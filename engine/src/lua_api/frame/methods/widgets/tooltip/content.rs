@@ -1,0 +1,855 @@
+//! Tooltip content population methods.
+
+use super::super::shared::opt_string;
+use super::line_frames::{table_array_get, tooltip_line_from_table};
+use super::sizing::refresh_tooltip_geometry;
+use crate::lua_api::globals::real::wrath_spell_slots::{SpellSlot, spell_description};
+use crate::lua_api::methods::{
+    borrow_state, borrow_state_mut, call_function_state, call_function_state_multi, create_string,
+    create_table, frame_id_from_stack, frame_ref, table_get, table_set, table_set_num,
+    val_to_string,
+};
+use crate::lua_api::script_helpers::{
+    call_void_function_state, get_dispatch_script, run_script_entry,
+};
+use crate::lua_api::state::SEEDED_LOCAL_CHARACTER_GUID;
+use crate::lua_api::tooltip::TooltipLine;
+use crate::lua_bridge::stack_val;
+use rilua::vm::state::LuaState;
+use rilua::{LuaResult, Val};
+
+fn c_tooltip_info_method(state: &mut LuaState, method: &str, args: &[Val]) -> LuaResult<Val> {
+    let globals = Val::Table(state.global);
+    let namespace = table_get(state, globals, "C_TooltipInfo");
+    let func = table_get(state, namespace, method);
+    call_function_state(state, func, args)
+}
+
+fn apply_tooltip_table(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    tooltip: Val,
+    spell_id: Option<u32>,
+) -> LuaResult<bool> {
+    let lines_table = table_get(state, tooltip, "lines");
+    let word_wrap_min_width = tooltip_word_wrap_min_width(state, tooltip);
+    let lines = tooltip_lines_from_table(state, lines_table);
+    let allow_show_with_no_lines = tooltip_allows_showing_without_lines(state, tooltip_id)?;
+    let has_lines = !lines.is_empty();
+    set_primary_tooltip_data(state, tooltip_id, tooltip)?;
+
+    apply_tooltip_lines(
+        state,
+        tooltip_id,
+        lines,
+        word_wrap_min_width,
+        spell_id,
+        has_lines || allow_show_with_no_lines,
+    )?;
+    Ok(has_lines)
+}
+
+fn set_primary_tooltip_data(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    tooltip_data: Val,
+) -> LuaResult<()> {
+    let tooltip = frame_ref(state, tooltip_id)?;
+    let info = primary_tooltip_info(state, tooltip);
+    table_set(state, info, "tooltipData", tooltip_data);
+    table_set(state, tooltip, "processingInfo", info);
+
+    let info_list = primary_tooltip_info_list(state, tooltip);
+    if let Val::Table(info_list_ref) = info_list {
+        table_set_num(state, info_list_ref, 1.0, info);
+    }
+    Ok(())
+}
+
+fn primary_tooltip_info(state: &mut LuaState, tooltip: Val) -> Val {
+    match table_get(state, tooltip, "processingInfo") {
+        Val::Table(_) => table_get(state, tooltip, "processingInfo"),
+        _ => create_table(state),
+    }
+}
+
+fn primary_tooltip_info_list(state: &mut LuaState, tooltip: Val) -> Val {
+    match table_get(state, tooltip, "infoList") {
+        Val::Table(_) => table_get(state, tooltip, "infoList"),
+        _ => {
+            let info_list = create_table(state);
+            table_set(state, tooltip, "infoList", info_list);
+            info_list
+        }
+    }
+}
+
+fn tooltip_allows_showing_without_lines(state: &LuaState, tooltip_id: u64) -> LuaResult<bool> {
+    let sim = borrow_state(state)?;
+    Ok(sim
+        .tooltips
+        .get(&tooltip_id)
+        .map(|td| td.allow_show_with_no_lines)
+        .unwrap_or(false))
+}
+
+pub(super) fn apply_tooltip_lines(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    lines: Vec<TooltipLine>,
+    word_wrap_min_width: Option<f32>,
+    spell_id: Option<u32>,
+    visible: bool,
+) -> LuaResult<()> {
+    replace_tooltip_rows(state, tooltip_id, lines, word_wrap_min_width, spell_id)?;
+    super::rows::sync_replaced_rows(state, tooltip_id)?;
+    let wrath = crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath;
+    let mut sim = borrow_state_mut(state)?;
+    // 12340 content setters show the tooltip through `ShowThis`, which runs
+    // `CalculateSize` synchronously (tooltip-addtexture-12340.md).
+    if visible && wrath {
+        super::sizing::size_wrath_tooltip_on_show(&mut sim, tooltip_id);
+    }
+    sim.set_frame_visible(tooltip_id, visible);
+    Ok(())
+}
+
+fn replace_tooltip_rows(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    lines: Vec<TooltipLine>,
+    word_wrap_min_width: Option<f32>,
+    spell_id: Option<u32>,
+) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    let td = sim.tooltips.entry(tooltip_id).or_default();
+    td.lines = lines;
+    super::attachments::release_tooltip_attachments(&mut sim, tooltip_id);
+    let td = sim.tooltips.entry(tooltip_id).or_default();
+    if let Some(word_wrap_min_width) = word_wrap_min_width {
+        td.custom_word_wrap_min_width = Some(word_wrap_min_width);
+    }
+    td.spell_id = spell_id;
+    td.unit_token = None;
+    td.unit_name = None;
+    td.unit_guid = None;
+    refresh_tooltip_geometry(&mut sim, tooltip_id);
+    Ok(())
+}
+
+pub(super) fn tooltip_word_wrap_min_width(state: &mut LuaState, tooltip: Val) -> Option<f32> {
+    match table_get(state, tooltip, "wordWrapMinWidth") {
+        Val::Num(width) => Some(width as f32),
+        _ => None,
+    }
+}
+
+fn tooltip_lines_from_table(state: &mut LuaState, lines_table: Val) -> Vec<TooltipLine> {
+    // Resolving named colors runs the `_G` `__index` bootstrap, which can
+    // allocate. Keep the line tables reachable while they are parsed.
+    let saved_top = state.top;
+    state.push(lines_table);
+    let mut lines = Vec::new();
+    let mut index = 1;
+    loop {
+        let line = table_array_get(state, lines_table, index);
+        if !matches!(line, Val::Table(_)) {
+            state.top = saved_top;
+            return lines;
+        }
+        if let Some(parsed) = tooltip_line_from_table(state, line) {
+            lines.push(parsed);
+        }
+        index += 1;
+    }
+}
+
+fn populate_tooltip_from_method(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    method: &str,
+    args: &[Val],
+    spell_id: Option<u32>,
+) -> LuaResult<bool> {
+    let tooltip = c_tooltip_info_method(state, method, args)?;
+    apply_tooltip_table(state, tooltip_id, tooltip, spell_id)
+}
+
+fn unit_guid_for_token(state: &LuaState, unit_token: &str) -> Option<String> {
+    let sim = borrow_state(state).ok()?;
+    match unit_token {
+        "player" => Some(SEEDED_LOCAL_CHARACTER_GUID.to_string()),
+        "target" => Some(
+            sim.current_target
+                .as_ref()
+                .map(|target| target.guid.clone())
+                .unwrap_or_else(|| "Creature-0000-00000000".to_string()),
+        ),
+        "focus" => Some(
+            sim.current_focus
+                .as_ref()
+                .map(|target| target.guid.clone())
+                .unwrap_or_else(|| "Creature-0000-00000000".to_string()),
+        ),
+        other => crate::lua_api::globals::unit_api::active_group_member_index(&sim, other).map(|idx| {
+            crate::lua_api::globals::unit_misc::party_guid_for_index(idx)
+        }),
+    }
+}
+
+fn set_displayed_unit(state: &mut LuaState, tooltip_id: u64, unit_token: String) -> LuaResult<()> {
+    let unit_guid = unit_guid_for_token(state, &unit_token);
+    let mut sim = borrow_state_mut(state)?;
+    let Some(td) = sim.tooltips.get_mut(&tooltip_id) else {
+        return Ok(());
+    };
+    td.unit_name = td.lines.first().map(|line| line.left_text.clone());
+    td.unit_token = Some(unit_token);
+    td.unit_guid = unit_guid;
+    Ok(())
+}
+
+pub(super) fn fire_tooltip_script(state: &mut LuaState, tooltip_id: u64, script_name: &str) {
+    let Some(handler) = get_dispatch_script(state, tooltip_id, script_name) else {
+        return;
+    };
+    let Ok(self_ref) = frame_ref(state, tooltip_id) else {
+        return;
+    };
+    let _ = run_script_entry(state, &handler, |state, handler| {
+        call_void_function_state(state, handler, &[self_ref])
+    });
+}
+
+pub(super) fn fire_tooltip_script_with_args(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    script_name: &str,
+    args: &[Val],
+) {
+    let Some(handler) = get_dispatch_script(state, tooltip_id, script_name) else {
+        return;
+    };
+    let Ok(self_ref) = frame_ref(state, tooltip_id) else {
+        return;
+    };
+    let mut call_args = Vec::with_capacity(args.len() + 1);
+    call_args.push(self_ref);
+    call_args.extend_from_slice(args);
+    let _ = run_script_entry(state, &handler, |state, handler| {
+        call_void_function_state(state, handler, &call_args)
+    });
+}
+
+pub(super) fn set_wrath_spell(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let record = crate::lua_api::globals::real::wrath_spell_slots::find_numeric_spell_slot(
+        state, 2, "SetSpell",
+    )?;
+    if let Some(record) = record {
+        let spell_id = record.spell_id;
+        let lines = wrath_spell_lines(record);
+        apply_tooltip_lines(state, tooltip_id, lines, None, Some(spell_id), true)?;
+    }
+    state.push(Val::Nil);
+    Ok(1)
+}
+
+/// `SetEquipmentSet(name)`: the set name, then its items (INFERRED content).
+pub(super) fn set_wrath_equipment_set(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let argument = stack_val(state, 2);
+    let name = val_to_string(state, argument).unwrap_or_default();
+    let lines = {
+        let sim = borrow_state(state)?;
+        let sets = &sim.equipment_manager.sets;
+        let Some(set) = sets.iter().find(|set| set.name == name) else {
+            return Ok(0);
+        };
+        let items: std::collections::BTreeMap<_, _> = set.item_ids.iter().collect();
+        let names = items
+            .values()
+            .filter_map(|&&item_id| crate::items::get_item(item_id))
+            .map(|item| item.name.to_string());
+        std::iter::once(name)
+            .chain(names)
+            .map(plain_tooltip_line)
+            .collect()
+    };
+    apply_tooltip_lines(state, tooltip_id, lines, None, None, true)?;
+    Ok(0)
+}
+
+/// Name with the rank on the right, then the description.
+fn wrath_spell_lines(record: SpellSlot) -> Vec<TooltipLine> {
+    let description = spell_description(record.spell_id);
+    let title = TooltipLine {
+        right_text: Some(record.rank).filter(|rank| !rank.is_empty()),
+        right_color: (0.5, 0.5, 0.5),
+        ..plain_tooltip_line(record.name)
+    };
+    let body = TooltipLine {
+        left_color: (1.0, 0.82, 0.0),
+        wrap: true,
+        ..plain_tooltip_line(description)
+    };
+    let mut lines = vec![title];
+    if !body.left_text.is_empty() {
+        lines.push(body);
+    }
+    lines
+}
+
+pub(super) fn set_spell_by_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let spell_id = stack_val(state, 2);
+    let spell_id_num = match spell_id {
+        Val::Num(value) if value > 0.0 => Some(value as u32),
+        _ => None,
+    };
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetSpellByID", &[spell_id], spell_id_num)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetSpell");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_shapeshift(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let slot = match stack_val(state, 2) {
+        Val::Num(value) if value > 0.0 => value as usize,
+        _ => return Ok(0),
+    };
+    let Some((name, spell_id)) = shapeshift_tooltip_data(state, slot)? else {
+        return Ok(0);
+    };
+
+    if crate::lua_api::globals::missing_surface::tooltip_info::uses_stance_spell_content() {
+        populate_tooltip_from_method(
+            state,
+            tooltip_id,
+            "GetShapeshift",
+            &[Val::Num(slot as f64)],
+            Some(spell_id),
+        )?;
+    } else {
+        set_tooltip_single_line(state, tooltip_id, name, Some(spell_id))?;
+        let tooltip_data = spell_tooltip_data(state, spell_id);
+        set_primary_tooltip_data(state, tooltip_id, tooltip_data)?;
+    }
+    fire_tooltip_script(state, tooltip_id, "OnTooltipSetSpell");
+    Ok(0)
+}
+
+fn shapeshift_tooltip_data(state: &mut LuaState, slot: usize) -> LuaResult<Option<(String, u32)>> {
+    let zero_based = slot.saturating_sub(1);
+    Ok(borrow_state(state)?
+        .shapeshift_forms
+        .get(zero_based)
+        .map(|form| (form.name.clone(), form.spell_id)))
+}
+
+/// The `SetItemByID` content for an item the caller resolved.
+#[cfg(any(feature = "client-era", feature = "client-anniversary"))]
+pub(super) fn set_item_tooltip(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    item_id: u32,
+) -> LuaResult<()> {
+    let item = [Val::Num(f64::from(item_id))];
+    if populate_tooltip_from_method(state, tooltip_id, "GetItemByID", &item, None)? {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(())
+}
+
+pub(super) fn set_item_by_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let item_id = stack_val(state, 2);
+    show_item_tooltip(state, tooltip_id, item_id)?;
+    Ok(0)
+}
+
+pub(super) fn show_item_tooltip(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    item_id: Val,
+) -> LuaResult<()> {
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetItemByID", &[item_id], None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(())
+}
+
+pub(super) fn set_toy_by_item_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let item_id = stack_val(state, 2);
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetToyByItemID", &[item_id], None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_heirloom_by_item_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let item_id = stack_val(state, 2);
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetHeirloomByItemID", &[item_id], None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_talent(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [
+        stack_val(state, 2),
+        stack_val(state, 3),
+        stack_val(state, 4),
+    ];
+    let has_lines = populate_tooltip_from_method(state, tooltip_id, "GetTalent", &args, None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetSpell");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_glyph(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let socket_id = stack_val(state, 2);
+    let talent_group = stack_val(state, 3);
+    let info = glyph_socket_info(state, socket_id, talent_group)?;
+    let label = glyph_tooltip_label(state, socket_id, info.glyph_id)?;
+    set_tooltip_single_line(state, tooltip_id, label, info.spell_id)?;
+    fire_tooltip_script(state, tooltip_id, "OnTooltipSetSpell");
+    Ok(0)
+}
+
+struct GlyphSocketTooltipInfo {
+    glyph_id: Option<u32>,
+    spell_id: Option<u32>,
+}
+
+fn glyph_socket_info(
+    state: &mut LuaState,
+    socket_id: Val,
+    talent_group: Val,
+) -> LuaResult<GlyphSocketTooltipInfo> {
+    let globals = Val::Table(state.global);
+    let get_socket_info = table_get(state, globals, "GetGlyphSocketInfo");
+    if !matches!(get_socket_info, Val::Function(_)) {
+        return Ok(GlyphSocketTooltipInfo {
+            glyph_id: None,
+            spell_id: None,
+        });
+    }
+
+    let values = call_function_state_multi(state, get_socket_info, &[socket_id, talent_group])?;
+    Ok(GlyphSocketTooltipInfo {
+        glyph_id: value_as_u32(values.get(5).copied()),
+        spell_id: value_as_u32(values.get(3).copied()),
+    })
+}
+
+fn glyph_tooltip_label(
+    state: &mut LuaState,
+    socket_id: Val,
+    glyph_id: Option<u32>,
+) -> LuaResult<String> {
+    if let Some(glyph_id) = glyph_id
+        && let Some(name) = glyph_name_by_id(state, glyph_id)?
+    {
+        return Ok(name);
+    }
+
+    let slot = value_as_u32(Some(socket_id)).unwrap_or(0);
+    Ok(format!("Glyph Slot {slot}"))
+}
+
+fn glyph_name_by_id(state: &mut LuaState, glyph_id: u32) -> LuaResult<Option<String>> {
+    let globals = Val::Table(state.global);
+    let namespace = table_get(state, globals, "C_GlyphInfo");
+    let get_glyph_info = table_get(state, namespace, "GetGlyphInfoByID");
+    if !matches!(get_glyph_info, Val::Function(_)) {
+        return Ok(None);
+    }
+
+    let values = call_function_state_multi(state, get_glyph_info, &[Val::Num(glyph_id as f64)])?;
+    Ok(values
+        .first()
+        .copied()
+        .and_then(|value| val_to_string(state, value)))
+}
+
+fn value_as_u32(value: Option<Val>) -> Option<u32> {
+    match value {
+        Some(Val::Num(number)) if number > 0.0 => Some(number as u32),
+        _ => None,
+    }
+}
+
+fn set_tooltip_single_line(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    label: String,
+    spell_id: Option<u32>,
+) -> LuaResult<()> {
+    let line = plain_tooltip_line(label);
+    apply_tooltip_lines(state, tooltip_id, vec![line], None, spell_id, true)
+}
+
+fn plain_tooltip_line(text: String) -> TooltipLine {
+    TooltipLine {
+        left_text: text,
+        left_color: (1.0, 1.0, 1.0),
+        left_segments: Vec::new(),
+        right_text: None,
+        right_color: (1.0, 1.0, 1.0),
+        right_segments: Vec::new(),
+        wrap: false,
+        texture: None,
+        inset: 0.0,
+    }
+}
+
+fn spell_tooltip_data(state: &mut LuaState, spell_id: u32) -> Val {
+    let tooltip = create_table(state);
+    let lines = create_table(state);
+    table_set(state, tooltip, "type", Val::Num(1.0));
+    table_set(state, tooltip, "id", Val::Num(spell_id as f64));
+    table_set(state, tooltip, "lines", lines);
+    tooltip
+}
+
+pub(super) fn set_mount_by_spell_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [stack_val(state, 2), stack_val(state, 3)];
+    let spell_id = match args[0] {
+        Val::Num(value) if value > 0.0 => Some(value as u32),
+        _ => None,
+    };
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetMountBySpellID", &args, spell_id)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetSpell");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_companion_pet(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let pet_id = stack_val(state, 2);
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetCompanionPet", &[pet_id], None)?;
+    Ok(0)
+}
+
+pub(super) fn set_hyperlink(state: &mut LuaState) -> LuaResult<u32> {
+    use crate::c_api::c_tooltip_info_hyperlink::parse::{HyperlinkRequest, parse};
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let Some(link) = opt_string(state, 2) else {
+        return Ok(0);
+    };
+    let request = parse(&link, None, None, false, 0);
+    let spell_id = match &request {
+        Some(HyperlinkRequest::Spell(spell)) => Some(spell.spell_id),
+        _ => None,
+    };
+    let args = [
+        create_string(state, &link),
+        stack_val(state, 3),
+        stack_val(state, 4),
+        stack_val(state, 5),
+    ];
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetHyperlink", &args, spell_id)?;
+    if has_lines {
+        match request {
+            Some(HyperlinkRequest::Item(_)) => {
+                fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem")
+            }
+            Some(HyperlinkRequest::Spell(_)) => {
+                fire_tooltip_script(state, tooltip_id, "OnTooltipSetSpell")
+            }
+            _ => {}
+        }
+    }
+    Ok(0)
+}
+
+pub(super) fn set_action(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let slot = stack_val(state, 2);
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetAction", &[slot], None)?;
+    Ok(0)
+}
+
+pub(super) fn set_bag_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [stack_val(state, 2), stack_val(state, 3)];
+    let has_lines = populate_tooltip_from_method(state, tooltip_id, "GetBagItem", &args, None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    state.push(Val::Bool(false));
+    state.push(Val::Nil);
+    Ok(2)
+}
+
+pub(super) fn set_backpack_token(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let index = stack_val(state, 2);
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetBackpackToken", &[index], None)?;
+    Ok(0)
+}
+
+pub(super) fn set_currency_token(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let index = stack_val(state, 2);
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetCurrencyToken", &[index], None)?;
+    Ok(0)
+}
+
+pub(super) fn set_unit(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let unit = stack_val(state, 2);
+    let unit_token = val_to_string(state, unit.clone());
+    let has_lines = populate_tooltip_from_method(state, tooltip_id, "GetUnit", &[unit], None)?;
+    if has_lines {
+        if let Some(unit_token) = unit_token {
+            set_displayed_unit(state, tooltip_id, unit_token)?;
+        }
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetUnit");
+    }
+    state.push(Val::Bool(has_lines));
+    Ok(1)
+}
+
+pub(super) fn set_unit_buff(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [
+        stack_val(state, 2),
+        stack_val(state, 3),
+        stack_val(state, 4),
+    ];
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetUnitBuff", &args, None)?;
+    Ok(0)
+}
+
+pub(super) fn set_unit_buff_by_aura_instance_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [
+        stack_val(state, 2),
+        stack_val(state, 3),
+        stack_val(state, 4),
+    ];
+    let _ = populate_tooltip_from_method(
+        state,
+        tooltip_id,
+        "GetUnitBuffByAuraInstanceID",
+        &args,
+        None,
+    )?;
+    Ok(0)
+}
+
+pub(super) fn set_unit_debuff(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [
+        stack_val(state, 2),
+        stack_val(state, 3),
+        stack_val(state, 4),
+    ];
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetUnitDebuff", &args, None)?;
+    Ok(0)
+}
+
+pub(super) fn set_unit_debuff_by_aura_instance_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [
+        stack_val(state, 2),
+        stack_val(state, 3),
+        stack_val(state, 4),
+    ];
+    let _ = populate_tooltip_from_method(
+        state,
+        tooltip_id,
+        "GetUnitDebuffByAuraInstanceID",
+        &args,
+        None,
+    )?;
+    Ok(0)
+}
+
+pub(super) fn set_unit_aura(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [
+        stack_val(state, 2),
+        stack_val(state, 3),
+        stack_val(state, 4),
+    ];
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetUnitAura", &args, None)?;
+    Ok(0)
+}
+
+pub(super) fn set_unit_aura_by_aura_instance_id(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [stack_val(state, 2), stack_val(state, 3)];
+    let _ = populate_tooltip_from_method(
+        state,
+        tooltip_id,
+        "GetUnitAuraByAuraInstanceID",
+        &args,
+        None,
+    )?;
+    Ok(0)
+}
+
+pub(super) fn set_inventory_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [stack_val(state, 2), stack_val(state, 3)];
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetInventoryItem", &args, None)?;
+    state.push(Val::Bool(has_lines));
+    Ok(1)
+}
+
+#[cfg(not(any(feature = "client-era", feature = "client-anniversary")))]
+pub(super) fn set_spell_book_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let slot = stack_val(state, 2);
+    let book_type = stack_val(state, 3);
+    let has_lines = populate_tooltip_from_method(
+        state,
+        tooltip_id,
+        "GetSpellBookItem",
+        &[slot, book_type],
+        None,
+    )?;
+    state.push(Val::Bool(has_lines));
+    Ok(1)
+}
+
+pub(super) fn set_socketed_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetSocketedItem", &[], None)?;
+    Ok(0)
+}
+
+/// Native method the Mists `Blizzard_ReforgingUI.xml` item slot calls.
+pub(super) fn set_reforge_item(state: &mut LuaState) -> LuaResult<u32> {
+    use crate::c_api::item_location::ItemSlot;
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let Some(slot) = crate::c_api::c_reforge::selected_slot(&*borrow_state(state)?) else {
+        return Ok(0);
+    };
+    let (method, args) = match slot {
+        ItemSlot::Bag(bag, index) => {
+            let args = [Val::Num(f64::from(bag)), Val::Num(f64::from(index))];
+            ("GetBagItem", args)
+        }
+        ItemSlot::Equipment(index) => {
+            let unit = create_string(state, "player");
+            ("GetInventoryItem", [unit, Val::Num(f64::from(index))])
+        }
+    };
+    let _ = populate_tooltip_from_method(state, tooltip_id, method, &args, None)?;
+    Ok(0)
+}
+
+pub(super) fn set_socket_gem(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let index = stack_val(state, 2);
+    let _ = populate_tooltip_from_method(state, tooltip_id, "GetSocketGem", &[index], None)?;
+    Ok(0)
+}
+
+pub(super) fn set_existing_socket_gem(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let index = stack_val(state, 2);
+    let _ =
+        populate_tooltip_from_method(state, tooltip_id, "GetExistingSocketGem", &[index], None)?;
+    Ok(0)
+}
+
+pub(super) fn set_trade_player_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let slot = stack_val(state, 2);
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetTradePlayerItem", &[slot], None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_trade_target_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let slot = stack_val(state, 2);
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetTradeTargetItem", &[slot], None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_inbox_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [stack_val(state, 2), stack_val(state, 3)];
+    let has_lines = populate_tooltip_from_method(state, tooltip_id, "GetInboxItem", &args, None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_send_mail_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [stack_val(state, 2)];
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetSendMailItem", &args, None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(0)
+}
+
+pub(super) fn set_trade_skill_item(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let args = [stack_val(state, 2), stack_val(state, 3)];
+    let has_lines =
+        populate_tooltip_from_method(state, tooltip_id, "GetTradeSkillItem", &args, None)?;
+    if has_lines {
+        fire_tooltip_script(state, tooltip_id, "OnTooltipSetItem");
+    }
+    Ok(0)
+}
+
+pub(super) fn is_equipped_item(state: &mut LuaState) -> LuaResult<u32> {
+    let _tooltip_id = frame_id_from_stack(state, 1)?;
+    state.push(Val::Bool(false));
+    Ok(1)
+}
+
+pub(super) fn reset_secondary_compare_item(state: &mut LuaState) -> LuaResult<u32> {
+    let _tooltip_id = frame_id_from_stack(state, 1)?;
+    Ok(0)
+}
+
+pub(super) fn advance_secondary_compare_item(state: &mut LuaState) -> LuaResult<u32> {
+    let _tooltip_id = frame_id_from_stack(state, 1)?;
+    Ok(0)
+}
+
+pub(super) fn set_compare_item(state: &mut LuaState) -> LuaResult<u32> {
+    let _tooltip_id = frame_id_from_stack(state, 1)?;
+    state.push(Val::Bool(false));
+    state.push(Val::Bool(false));
+    Ok(2)
+}

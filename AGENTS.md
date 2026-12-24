@@ -1,0 +1,75 @@
+# Working on a WoW addon with Mecha
+
+Mecha loads an addon in a simulated 12.2.0 client (interface 120200), without the game. Use it to check every change. Commands are
+`node <mecha folder>/cli/mecha.mjs <command>`, written `mecha` below. A headless run takes a few seconds and opens no window.
+
+## Loop
+
+1. `mecha check <addon> --json`: does it load? Lists Lua errors with file and line, blocked and forbidden actions, an outdated .toc.
+2. `mecha test <addon> --json`: runs `<addon>/tests/**/*.lua`. Add `--filter <text>` while working on one test.
+3. `mecha shot <addon> -o out.png --frame <GlobalFrameName> --crop frame`: then look at the image. Use it for anything visual.
+4. `mecha lua '<code>' <addon>`: ask the running client. Values and prints come back; `@file.lua` runs a file.
+5. `mecha tree <addon> --frame <name>`: position, size, anchors and visibility, when something is missing or misplaced.
+
+Repeat what matters under conditions that break addons: `--scenario combat`, `raid-boss`, `mythic-plus`, `pvp-arena`
+(`mecha scenarios` lists all). They turn on combat lockdown and secret values as the game would there.
+
+Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the engine, the addon or a test file did not load,
+4 no tests found. Judge by the exit code, not by the text. `shot` also exits 1 when the addon has errors; the image is still written.
+
+## Reading results
+
+- `errors` / `luaErrors` belong to the addon. `noise` is Blizzard's code or the simulator; do not fix the addon for it.
+- `unmodelledCalls` are calls of your code to functions that Mecha does not simulate: they give a default answer, such as 0 or false.
+  `unmodelledApi` are such functions that your code mentions. Neither is an addon bug, but a test that depends on one proves nothing: say so.
+- "script ran too long" means one call ran too many Lua instructions. It does not depend on how busy the computer is, so running it
+  again will not help: look for an endless or very long loop. The game limits time instead, and the simulator's number is an estimate.
+- `blocked` and `forbidden` are real taint problems most of the time. The file and line are the addon's call.
+
+## Writing tests
+
+    local addonName, ns = ...            -- the addon's name and private table, as in its own files
+
+    test("shows the panel", function()
+        ns.Open()
+        assertTrue(MyPanel:IsShown())
+    end)
+
+    test("does not touch secure frames in combat", function()
+        Mecha.EnterCombat()
+        assertNotBlocked(function() ns.Refresh() end)
+    end)
+
+    async_test("closes after five seconds", function(done)
+        ns.Open()
+        C_Timer.After(6, function() done(function() assertFalse(MyPanel:IsShown()) end) end)
+    end)
+
+- Each file gets a fresh client, logged in, with the addon loaded. Files whose names start with `_` are skipped, for helpers.
+- Tests run as the addon's own tainted code, so protected calls and secret values behave as they do for the addon.
+- Time is simulated. Async tests may take 10 simulated seconds. In a normal test, `Mecha.AdvanceTime(seconds)` runs timers.
+- A test also fails when the addon raises an error in an event or script handler while it runs (`--allow-lua-errors` turns that off).
+  A blocked action alone does not fail a test: use `assertNotBlocked`.
+- Assertions: `assertEquals(expected, actual)`, `assertNotEquals`, `assertTrue`, `assertFalse`, `assertNil`, `assertNotNil`,
+  `assertError(fn)`, `assertContains`, `assertMatches`, `assertCount`; for security `assertBlocked(fn)`, `assertForbidden(fn)`,
+  `assertNotBlocked(fn)`, `assertTainted(table, key)`, `assertNotTainted`, `assertSecret(value)`, `assertNotSecret`, `assertNoErrors(fn)`.
+- `Mecha` has `ApplyScenario(name)`, `Reset()`, `EnterCombat()`, `LeaveCombat()`, `StartEncounter()`, `Secret(value)`, `Click(frame)`,
+  `Hover(frame)`, `WaitForEvent(event)`, `CaptureErrors(fn)`, `RunTainted(addon, fn)` and more; see `lua/src/` in the Mecha folder.
+
+## With a window open
+
+Plain `mecha` and `mecha <addon>` open the app for a person. Without a terminal they only print the help and exit with 2, so
+use the commands above.
+
+When a person has Mecha open, `mecha lua` and `mecha tree` without an addon path act on that window, and it reloads by
+itself when you save. `--headless` keeps you out of it. Do not close it. To start your own, run
+`mecha dev <addon> --no-panel --no-sound` (the person at the computer sees and hears it otherwise) in the background and stop it
+with Ctrl+C or `mecha lua 'Quit()' --window <pid>`.
+
+`mecha lua` runs as secure code, like Blizzard's own, so it may do what an addon may not. To see what the addon can do, use
+`--as <addon>`, which runs it with that addon's taint.
+
+## Limits
+
+Mecha never writes to the addon folder or the real WTF folder, and its SavedVariables start empty; `--wtf <folder>` imports real ones.
+The simulator is not the game. Report what you checked here as "checked in the simulator".

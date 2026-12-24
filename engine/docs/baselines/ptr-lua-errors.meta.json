@@ -1,0 +1,56 @@
+{
+  "verified": "2026-11-14",
+  "profile": "ptr",
+  "status": "CLEAN authenticated 70493 stock lua-errors; no native, rendered, full-suite, or add-on acceptance claim",
+  "source_revision": "0214e7d83c8f1f23b3525a7e0b1fd00148c0997a",
+  "runtime_source_basis": "0214e7d83c8f1f23b3525a7e0b1fd00148c0997a",
+  "source_identity": {
+    "build_key": "fc3eaa61ff0ade6bf35dbab9727bc161",
+    "cdn_key": "c13b476a09cb3262797a6fdc88103036",
+    "gethe_revision": "2cdbc7ff511ec6a8c2f4f8341accd1da44a3c9af",
+    "install_key": "bb46ab983520a2617d8b2119662ef38b",
+    "product": "wowt",
+    "schema": 1,
+    "version": "12.1.7.70493"
+  },
+  "cargo_features": [
+    "sound",
+    "gui",
+    "casc",
+    "client-ptr",
+    "optional-tests"
+  ],
+  "interface": 120107,
+  "manifest_sha256": "ba4414999237ad7b50de73a2a61d7dd18fee31b2f2c3b70d5a21ad3cdc34d328",
+  "content_index_sha256": "e84a8de626166c53d7cccbe0cba65e141488f8cf315d4b03a36c4f181585da00",
+  "provenance_sha256": "5dc36452b60d6f159ca3ad423322ad36a83a30a1881488193aca63bcfc6221b2",
+  "source_entries_verified": 4578,
+  "source_verification": "Authenticated owner companion cache checksum manifest; no downloads or vendor changes in lt-7f57.",
+  "execution_argv": [
+    "timeout",
+    "90",
+    "wow-sim",
+    "--no-addons",
+    "--no-saved-vars",
+    "lua-errors"
+  ],
+  "stock_command_disclosure": "Fresh independent XDG data/config, byte-exact copied cvars.json, pinned owner cache, no sound override.",
+  "exit_code": 0,
+  "error_records": 0,
+  "error_occurrences": 0,
+  "baseline_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+  "baseline_transform": "none; byte-identical captured stdout including trailing LF",
+  "binary_sha256": "d4fb688b036826d43b84b4f22f43492da129468152f39a0bf98cd536384c2bee",
+  "cargo_stdout_sha256": "02ce0365f574da2df2615f5655691aa9944ef942fd2b3b7995932aaa33e900d3",
+  "previous_baseline_revision": "e50a145a34246d32807b7ebb463c8fd04b538780",
+  "previous_baseline_sha256": "2281134d2e6bcc216f6ad59689a96bb2cc177b76a99673b6ad454ee320fb11f6",
+  "before_runtime_revision": "af5225577dd5e9817b2114149a9a66bcefcf495c",
+  "before_runtime_sha256": "aa2ce23fd6818f3c994c214d2c684f5f5729aef43c37ff2e046739932c978ed2",
+  "before_error_records": 20,
+  "before_error_occurrences": 274,
+  "compiler_warnings": [],
+  "capture_notes": [
+    "Exact runtime source above uses the five PTR-only model publications from lt-7f57; prior 2026-10-24 432-record snapshot remains in Git history.",
+    "This stock capture is not assurance about a populated single-criterion achievement; the original tracker takes an unmodeled IsAchievementEligible path outside the stock startup scenario."
+  ]
+}

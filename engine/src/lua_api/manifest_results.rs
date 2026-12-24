@@ -1,0 +1,182 @@
+//! Results of native functions, completed after the documentation of 12.2.
+//!
+//! The documentation names the results and the fields of a structure that are never nil.
+//! The data of the engine is partly older and has fewer fields, and an addon that relies on
+//! the documentation would fail on a nil that the client does not return. Such a value gets
+//! its documented default here, and the call counts as unmodelled. A file that the engine
+//! knows by its path becomes the file ID that the documentation names.
+
+use crate::api_manifest::{ApiManifest, FunctionDoc, ValueDoc, active};
+use crate::lua_api::manifest_api::{default_value, record_unmodelled};
+use crate::lua_api::methods::{table_get_static, table_set, val_to_string};
+use rilua::vm::gc::arena::GcRef;
+use rilua::vm::state::LuaState;
+use rilua::vm::table::Table;
+use rilua::{LuaResult, Val};
+
+/// Structures contain structures; the documentation has no deeper real nesting.
+const MAX_DEPTH: u32 = 4;
+
+/// Whether `complete` can find anything to do for these results.
+pub(crate) fn needs_completion(returns: &[ValueDoc]) -> bool {
+    returns.iter().any(|value| {
+        value.stride_index.is_none() && (is_required(value) || is_nested(value) || is_file(value))
+    })
+}
+
+/// Whether nils stand for the results of a function that may return nothing: the
+/// documentation has a value there that is never nil, so the client returned no values.
+pub(crate) fn returned_nothing(state: &LuaState, doc: &FunctionDoc, count: usize) -> bool {
+    let first = state.top - count;
+    doc.may_return_nothing
+        && (first..state.top).all(|slot| matches!(state.stack_get(slot), Val::Nil))
+        && doc.returns.iter().take(count).any(is_never_nil)
+}
+
+/// Complete the `count` results on top of the stack.
+pub(crate) fn complete(
+    state: &mut LuaState,
+    name: &str,
+    returns: &'static [ValueDoc],
+    count: usize,
+) -> LuaResult<()> {
+    let Some(manifest) = active() else {
+        return Ok(());
+    };
+    let first = state.top - count;
+    let mut missing = Vec::new();
+    for (index, value) in returns.iter().take(count).enumerate() {
+        if value.stride_index.is_some() {
+            break;
+        }
+        match state.stack_get(first + index) {
+            Val::Nil if is_never_nil(value) => {
+                let default = default_value(state, value, 0)?;
+                if !matches!(default, Val::Nil) {
+                    state.stack_set(first + index, default);
+                    missing.push(value.name.as_str());
+                }
+            }
+            Val::Table(table) if is_nested(value) => {
+                complete_table(state, manifest, value, table, 0, &mut missing)?;
+            }
+            path @ Val::Str(_) if is_file(value) => {
+                if let Some(id) = file_id(state, path) {
+                    state.stack_set(first + index, id);
+                }
+            }
+            _ => {}
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    record_unmodelled(state, &format!("{name}: {}", missing.join(", ")))
+}
+
+fn is_required(value: &ValueDoc) -> bool {
+    !value.nilable
+}
+
+/// The client pushes nil for a C string that is a null pointer (`C_AddOns.IsAddOnLoadable`
+/// and the reason why an addon does not load) and for a file that it does not know
+/// (`GetFileIDFromPath`), whatever the documentation says.
+fn is_never_nil(result: &ValueDoc) -> bool {
+    is_required(result) && result.kind != "cstring" && !is_file(result)
+}
+
+fn is_file(value: &ValueDoc) -> bool {
+    value.kind == "fileID"
+}
+
+/// The number that the client returns for a file that the engine knows by its path.
+fn file_id(state: &LuaState, path: Val) -> Option<Val> {
+    let path = val_to_string(state, path)?;
+    crate::limited_listfile::lookup_as_blp(&path).map(|id| Val::Num(f64::from(id)))
+}
+
+fn is_nested(value: &ValueDoc) -> bool {
+    let kind = value.inner_type.as_deref().unwrap_or(&value.kind);
+    active().is_some_and(|manifest| manifest.structures.contains_key(kind))
+}
+
+fn complete_table(
+    state: &mut LuaState,
+    manifest: &'static ApiManifest,
+    value: &'static ValueDoc,
+    table: GcRef<Table>,
+    depth: u32,
+    missing: &mut Vec<&'static str>,
+) -> LuaResult<()> {
+    if depth > MAX_DEPTH {
+        return Ok(());
+    }
+    let Some(inner) = value.inner_type.as_deref() else {
+        return match manifest.structures.get(&value.kind) {
+            Some(fields) => complete_fields(state, manifest, fields, table, depth, missing),
+            None => Ok(()),
+        };
+    };
+    let Some(fields) = manifest.structures.get(inner) else {
+        return Ok(());
+    };
+    for element in elements(state, table) {
+        complete_fields(state, manifest, fields, element, depth, missing)?;
+    }
+    Ok(())
+}
+
+fn complete_fields(
+    state: &mut LuaState,
+    manifest: &'static ApiManifest,
+    fields: &'static [ValueDoc],
+    table: GcRef<Table>,
+    depth: u32,
+    missing: &mut Vec<&'static str>,
+) -> LuaResult<()> {
+    // An object of Lua code answers for itself.
+    if state
+        .gc
+        .tables
+        .get(table)
+        .is_none_or(|table| table.metatable().is_some())
+    {
+        return Ok(());
+    }
+    for field in fields {
+        match table_get_static(state, Val::Table(table), &field.name) {
+            Val::Nil if is_required(field) => {
+                let default = default_value(state, field, 0)?;
+                if !matches!(default, Val::Nil) {
+                    table_set(state, Val::Table(table), &field.name, default);
+                    if !missing.contains(&field.name.as_str()) {
+                        missing.push(&field.name);
+                    }
+                }
+            }
+            Val::Table(inner) if is_nested(field) => {
+                complete_table(state, manifest, field, inner, depth + 1, missing)?;
+            }
+            path @ Val::Str(_) if is_file(field) => {
+                if let Some(id) = file_id(state, path) {
+                    table_set(state, Val::Table(table), &field.name, id);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn elements(state: &LuaState, table: GcRef<Table>) -> Vec<GcRef<Table>> {
+    let Some(table) = state.gc.tables.get(table) else {
+        return Vec::new();
+    };
+    (1..)
+        .map(|index| table.get_int(index))
+        .map_while(|value| match value {
+            Val::Table(element) => Some(element),
+            _ => None,
+        })
+        .collect()
+}

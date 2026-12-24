@@ -1,0 +1,36 @@
+use crate::common;
+
+use common::auction_fixtures::{auction_root, with_auction_ui};
+use common::panel_fixtures::{clear_recorded_lua_errors, recorded_lua_errors};
+
+#[test]
+fn blizzard_auction_house_ui_lod_loads_without_ingestion_errors() {
+    common::with_perf_lock(|| {
+        common::with_timeout(240, || {
+            with_auction_ui(|env| {
+                let root = auction_root();
+                clear_recorded_lua_errors(env);
+
+                let (loaded, reason): (bool, Option<String>) = env
+                    .eval(&format!(r#"return C_AddOns.LoadAddOn("{root}")"#))
+                    .expect("C_AddOns.LoadAddOn should return");
+                assert!(loaded, "`{root}` should load: {reason:?}");
+
+                let is_loaded: bool = env
+                    .eval(&format!(r#"return C_AddOns.IsAddOnLoaded("{root}")"#))
+                    .expect("C_AddOns.IsAddOnLoaded should return");
+                assert!(
+                    is_loaded,
+                    "`{root}` should be marked loaded after LoadAddOn"
+                );
+
+                let errors = recorded_lua_errors(env);
+                assert!(
+                    errors.is_empty(),
+                    "`{root}` emitted Lua errors during load:\n{}",
+                    errors.join("\n")
+                );
+            });
+        });
+    });
+}

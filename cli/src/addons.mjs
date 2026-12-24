@@ -1,0 +1,166 @@
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { CliError } from './errors.mjs';
+import { checkLua } from './luasyntax.mjs';
+import { TARGET } from './paths.mjs';
+
+const isDirectory = (dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const TOC_SUFFIX = /[-_](mainline|standard|classic|vanilla|tbc|wrath|cata|mists|bcc|camelot)$/i;
+
+const tocFiles = (dir) =>
+  readdirSync(dir).filter((name) => /\.toc$/i.test(name) && !name.startsWith('.'));
+
+/** Name the client knows the addon by: the folder name when a .toc matches it, else the .toc's own name. */
+function addonName(dir, tocs) {
+  const folder = path.basename(dir);
+  const bases = tocs.map((toc) => toc.replace(/\.toc$/i, '').replace(TOC_SUFFIX, ''));
+  if (bases.some((base) => base.toLowerCase() === folder.toLowerCase())) return folder;
+  return bases.sort((a, b) => a.length - b.length)[0];
+}
+
+export function readAddon(dir) {
+  const tocs = tocFiles(dir);
+  if (!tocs.length) return null;
+  const name = addonName(dir, tocs);
+  const preferred = [`${name}_Mainline.toc`, `${name}-Mainline.toc`, `${name}.toc`].map((file) => file.toLowerCase());
+  const rank = (toc) => (preferred.indexOf(toc.toLowerCase()) + 1 || 99);
+  const toc = tocs.sort((a, b) => rank(a) - rank(b))[0];
+  return { name, dir, toc: path.join(dir, toc) };
+}
+
+/** Addons at `target`: the folder itself when it holds a .toc, else each child folder that does. */
+export function discoverAddons(target) {
+  const dir = path.resolve(target);
+  if (!isDirectory(dir)) throw new CliError(`Not a folder: ${dir}`);
+  const own = readAddon(dir);
+  if (own) return [own];
+  const children = readdirSync(dir)
+    .filter((name) => !name.startsWith('.') && isDirectory(path.join(dir, name)))
+    .sort()
+    .map((name) => readAddon(path.join(dir, name)))
+    .filter(Boolean);
+  if (!children.length) throw new CliError(`No addon in ${dir}: neither it nor a folder in it has a .toc file.`);
+  return children;
+}
+
+/** A dependency is a path, or the name of a folder next to one of the addons. */
+export function resolveDependency(dependency, addons) {
+  if (isDirectory(dependency)) return discoverAddons(dependency);
+  const roots = [...new Set(addons.map((addon) => path.dirname(addon.dir)))];
+  const found = roots.map((root) => path.join(root, dependency)).find(isDirectory);
+  if (!found) {
+    throw new CliError(`Dependency "${dependency}" is neither a folder nor a sibling of the addon (looked in ${roots.join(', ')}).`);
+  }
+  return discoverAddons(found);
+}
+
+export function parseToc(source) {
+  const fields = {};
+  const files = [];
+  source.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((raw, index) => {
+    const line = raw.trim();
+    const field = /^##\s*([^:]+?)\s*:\s*(.*)$/.exec(line);
+    if (field) fields[field[1].toLowerCase()] = field[2];
+    else if (line && !line.startsWith('#')) files.push({ line: index + 1, path: line });
+  });
+  const list = (value) => (value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+  return {
+    fields,
+    files,
+    interfaces: list(fields.interface).map(Number),
+    dependencies: list(fields.dependencies ?? fields.requireddeps ?? fields.dependancies),
+  };
+}
+
+/** Finds `relative` below `dir` ignoring case, as the client does. */
+function findFile(dir, relative) {
+  let current = dir;
+  for (const part of relative.split(/[\\/]+/).filter((segment) => segment && segment !== '.')) {
+    const direct = path.join(current, part);
+    if (existsSync(direct)) {
+      current = direct;
+      continue;
+    }
+    const match = isDirectory(current) && readdirSync(current).find((name) => name.toLowerCase() === part.toLowerCase());
+    if (!match) return null;
+    current = path.join(current, match);
+  }
+  return current;
+}
+
+/** Error message and line for XML that is not well formed, or null. Not a validator: tags must balance. */
+export function checkXml(source) {
+  const lineAt = (index) => source.slice(0, index).split('\n').length;
+  const open = [];
+  const token = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!--|<!\[CDATA\[|<!DOCTYPE[^>]*>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>|</g;
+  for (let match; (match = token.exec(source)); ) {
+    const [text, closing, tag, , selfClosing] = match;
+    if (text === '<!--' || text === '<![CDATA[') return { message: `unterminated ${text}`, line: lineAt(match.index) };
+    if (text === '<') return { message: 'malformed tag', line: lineAt(match.index) };
+    if (!tag || selfClosing) continue;
+    if (!closing) {
+      open.push({ tag, index: match.index });
+      continue;
+    }
+    const last = open.pop();
+    if (last?.tag !== tag) {
+      const expected = last ? `expected </${last.tag}> (opened at line ${lineAt(last.index)})` : 'nothing is open';
+      return { message: `unexpected </${tag}>, ${expected}`, line: lineAt(match.index) };
+    }
+  }
+  const last = open.pop();
+  return last ? { message: `<${last.tag}> is never closed`, line: lineAt(last.index) } : null;
+}
+
+/** Reads every file the .toc loads (following XML includes). */
+export function inspectAddon(addon) {
+  const toc = parseToc(readFileSync(addon.toc, 'utf8'));
+  const problems = [];
+  const files = new Set([addon.toc]);
+  const refs = new Map();
+  const relative = (file) => path.relative(addon.dir, file);
+  const report = (file, line, message) => problems.push({ addon: addon.name, file, path: relative(file), line, message });
+
+  const visit = (from, dir, reference, line) => {
+    const file = findFile(dir, reference) ?? findFile(addon.dir, reference);
+    if (!file) return report(from, line, `file not found: ${reference}`);
+    if (files.has(file)) return;
+    files.add(file);
+    if (/\.lua$/i.test(file)) {
+      const { error, refs: found } = checkLua(readFileSync(file, 'utf8'));
+      if (error) report(file, error.line, error.message);
+      for (const [name, at] of found) if (!refs.has(name)) refs.set(name, { file, line: at });
+    } else if (/\.xml$/i.test(file)) {
+      const source = readFileSync(file, 'utf8');
+      const error = checkXml(source);
+      if (error) return report(file, error.line, error.message);
+      const code = source.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, ' '));
+      for (const match of code.matchAll(/<(?:\w+:)?(?:Script|Include)\s[^>]*?\bfile\s*=\s*["']([^"']+)["']/gi)) {
+        visit(file, path.dirname(file), match[1], code.slice(0, match.index).split('\n').length);
+      }
+    }
+  };
+  for (const entry of toc.files) {
+    const gameTypes = /\[AllowLoadGameType\s+([^\]]+)\]/i.exec(entry.path)?.[1];
+    if (gameTypes && !/\b(mainline|standard)\b/i.test(gameTypes)) continue;
+    // Conditions such as [AllowLoadGameType mainline] follow the path; [Family] and [Game] are part of it.
+    const reference = entry.path.replace(/\s+\[.*$/, '').replace(/\[Family\]/gi, 'Mainline').replace(/\[Game\]/gi, 'Mainline');
+    if (reference.includes('[')) continue; // text-locale variants
+    visit(addon.toc, addon.dir, reference, entry.line);
+  }
+  return { toc, problems, refs, files };
+}
+
+/** Syntax problems of single files, for hot reload. */
+export function checkFile(file) {
+  if (!/\.(lua|xml)$/i.test(file)) return null;
+  const source = readFileSync(file, 'utf8');
+  return /\.lua$/i.test(file) ? checkLua(source).error : checkXml(source);
+}
+
+/** Null when the .toc lists the target interface version, else why the client would refuse it. */
+export function tocOutdated(toc) {
+  if (toc.interfaces.includes(TARGET.interface)) return null;
+  const listed = toc.fields.interface ?? 'nothing';
+  return `## Interface lists ${listed}, not ${TARGET.interface}; the ${TARGET.version} client marks the addon out of date`;
+}

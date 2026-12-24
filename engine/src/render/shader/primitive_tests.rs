@@ -1,0 +1,548 @@
+use super::{
+    LoadedTexture, ResolvedTextureEntry, WowUiPipeline, WowUiPrimitive, apply_resolved_mask_entry,
+    apply_resolved_texture_entry, bc_texture_dimensions_fit_gpu_atlas, decode_crop_request,
+    load_texture_prefer_bc, load_texture_prefer_bc_with_telemetry, resolve_and_scale_quads,
+};
+use crate::render::BlendMode;
+use crate::render::shader::QuadBatch;
+use crate::render::shader::atlas::{BcFormat, BcTextureEntry};
+use crate::render::shader::quad::QuadVertex;
+use bytemuck::Zeroable;
+use iced::widget::shader::{Pipeline, Primitive as ShaderPrimitive, Viewport};
+use iced::{Point, Rectangle, Size};
+use std::sync::{Arc, Mutex};
+
+#[test]
+fn decode_crop_request_rejects_malformed_coords() {
+    let mut mgr = crate::texture::TextureManager::new();
+    assert!(decode_crop_request(&mut mgr, "foo@crop:0.1,0.2,0.3").is_none());
+}
+
+#[test]
+fn decode_crop_request_uses_cached_texture_dimensions() {
+    let mut mgr = crate::texture::TextureManager::new();
+    mgr.insert_test_texture(
+        r"Interface\Foo\Bar",
+        crate::texture::TextureData {
+            width: 200,
+            height: 100,
+            pixels: Arc::<[u8]>::from(vec![0; 200 * 100 * 4]),
+        },
+    );
+    let decoded = decode_crop_request(
+        &mut mgr,
+        r"Interface\Foo\Bar@crop:0.100000,0.600000,0.200000,0.700000",
+    )
+    .expect("crop request should decode");
+    assert_eq!(decoded.0, r"Interface\Foo\Bar");
+    assert_eq!(decoded.1, 20);
+    assert_eq!(decoded.2, 20);
+    assert_eq!(decoded.3, 100);
+    assert_eq!(decoded.4, 50);
+}
+
+#[test]
+fn load_texture_prefer_bc_reuses_cached_rgba_buffer() {
+    let mut mgr = crate::texture::TextureManager::new();
+    let cached_pixels = Arc::<[u8]>::from(vec![0xaa; 4 * 4 * 4]);
+    mgr.insert_test_texture(
+        r"Interface\Foo\Cached",
+        crate::texture::TextureData {
+            width: 4,
+            height: 4,
+            pixels: Arc::clone(&cached_pixels),
+        },
+    );
+
+    let loaded = load_texture_prefer_bc(&mut mgr, r"Interface\Foo\Cached")
+        .expect("cached RGBA texture should load");
+    let LoadedTexture::Rgba(upload) = loaded else {
+        panic!("plain cached texture should stay on the RGBA upload path");
+    };
+
+    assert_eq!(
+        upload.rgba.as_ptr(),
+        cached_pixels.as_ptr(),
+        "RGBA upload path should reuse cached pixels instead of cloning them"
+    );
+}
+
+#[test]
+fn load_texture_prefer_bc_reuses_cached_crop_buffer() {
+    let mut mgr = crate::texture::TextureManager::new();
+    mgr.insert_test_texture(
+        r"Interface\Foo\CropSource",
+        crate::texture::TextureData {
+            width: 8,
+            height: 8,
+            pixels: Arc::<[u8]>::from(vec![0xbb; 8 * 8 * 4]),
+        },
+    );
+
+    let crop_path = r"Interface\Foo\CropSource@crop:0.250000,0.750000,0.250000,0.750000";
+    let _ = mgr
+        .load_sub_region(r"Interface\Foo\CropSource", 2, 2, 4, 4)
+        .expect("crop should populate the sub-region cache");
+    let cached_crop_ptr = mgr
+        .load_sub_region(r"Interface\Foo\CropSource", 2, 2, 4, 4)
+        .expect("crop should stay cached");
+    let cached_crop_ptr = cached_crop_ptr.pixels.as_ptr();
+
+    let loaded =
+        load_texture_prefer_bc(&mut mgr, crop_path).expect("cached crop texture should load");
+    let LoadedTexture::Rgba(upload) = loaded else {
+        panic!("crop requests should stay on the RGBA upload path");
+    };
+
+    assert_eq!(
+        upload.rgba.as_ptr(),
+        cached_crop_ptr,
+        "crop upload path should reuse cached crop pixels instead of cloning them"
+    );
+}
+
+#[test]
+fn load_texture_prefer_bc_cached_crop_request_skips_crop_decode_work() {
+    let mut mgr = crate::texture::TextureManager::new();
+    mgr.insert_test_texture(
+        r"Interface\Foo\CropSource",
+        crate::texture::TextureData {
+            width: 8,
+            height: 8,
+            pixels: Arc::<[u8]>::from(vec![0xbb; 8 * 8 * 4]),
+        },
+    );
+
+    let crop_path = r"Interface\Foo\CropSource@crop:0.250000,0.750000,0.250000,0.750000";
+    let _ = load_texture_prefer_bc_with_telemetry(&mut mgr, crop_path)
+        .0
+        .expect("first crop request should populate the crop-request cache");
+
+    let (loaded, telemetry) = load_texture_prefer_bc_with_telemetry(&mut mgr, crop_path);
+    let LoadedTexture::Rgba(_) = loaded.expect("cached crop request should still load") else {
+        panic!("crop requests should stay on the RGBA upload path");
+    };
+
+    assert_eq!(
+        telemetry.crop_decode_elapsed,
+        std::time::Duration::ZERO,
+        "cached crop requests should bypass crop decoding entirely"
+    );
+    assert_eq!(
+        telemetry.crop_extract_elapsed,
+        std::time::Duration::ZERO,
+        "cached crop requests should bypass sub-region extraction entirely"
+    );
+}
+
+/// Quad edges sit on the cell edges, so a crop drawn at its own size gives its
+/// own texels back. The shader clamps samples to the cell, which keeps the
+/// neighbouring cell out (see `headless_atlas_edge_tests`).
+#[test]
+fn resolved_tab_crop_covers_its_atlas_slot_exactly() {
+    let _gpu = crate::render::headless::lock_gpu_device_lifetime();
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let (device, queue) = pollster::block_on(async {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("adapter");
+        adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("device")
+    });
+
+    let mut pipeline = WowUiPipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let path = r"Interface\FrameGeneral\UIFrameTabs@crop:0.015625,0.593750,0.324219,0.488281";
+    let entry = pipeline
+        .texture_atlas_mut()
+        .upload(&queue, path, 37, 42, &[0xff; 37 * 42 * 4])
+        .expect("tab crop should upload into the atlas");
+
+    let mut batch = QuadBatch::default();
+    batch.push_textured_path(
+        Rectangle::new(Point::ORIGIN, Size::new(37.0, 42.0)),
+        path,
+        [1.0, 1.0, 1.0, 1.0],
+        BlendMode::Alpha,
+    );
+
+    let resolved = resolve_and_scale_quads(&mut pipeline, &batch, 1.0);
+    let left = resolved.vertices[0].tex_coords[0];
+    let right = resolved.vertices[1].tex_coords[0];
+
+    // 37 texels wide in the 4096 px atlas.
+    let expected_left = entry.uv_x;
+    let expected_right = entry.uv_x + 37.0 / 4096.0;
+    assert!(
+        (left - expected_left).abs() < 1e-6,
+        "left = {left}, expected {expected_left} (slot edge {})",
+        entry.uv_x
+    );
+    assert!(
+        (right - expected_right).abs() < 1e-6,
+        "right = {right}, expected {expected_right} (slot edge {})",
+        entry.uv_x + entry.uv_width
+    );
+}
+
+#[test]
+fn bc_texture_dimensions_must_fill_the_bc_gpu_cell() {
+    // BC cells cannot hold a border, so filtering at the edge of a smaller
+    // texture would need texels that are not there. Those go to the RGBA atlas.
+    assert!(!bc_texture_dimensions_fit_gpu_atlas(4, 4));
+    assert!(bc_texture_dimensions_fit_gpu_atlas(
+        crate::render::shader::atlas::BC_CELL_SIZE,
+        crate::render::shader::atlas::BC_CELL_SIZE,
+    ));
+    assert!(!bc_texture_dimensions_fit_gpu_atlas(2, 4));
+    assert!(!bc_texture_dimensions_fit_gpu_atlas(
+        crate::render::shader::atlas::BC_CELL_SIZE + 4,
+        4,
+    ));
+}
+
+#[test]
+fn unresolved_pending_textures_become_transparent() {
+    let _gpu = crate::render::headless::lock_gpu_device_lifetime();
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let (device, queue) = pollster::block_on(async {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("adapter");
+        adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("device")
+    });
+
+    let mut pipeline = WowUiPipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let mut batch = QuadBatch::default();
+    batch.push_textured_path(
+        Rectangle::new(Point::ORIGIN, Size::new(16.0, 16.0)),
+        r"Interface\Missing\Pending",
+        [1.0, 1.0, 1.0, 1.0],
+        BlendMode::Alpha,
+    );
+
+    let resolved = resolve_and_scale_quads(&mut pipeline, &batch, 1.0);
+    assert!(
+        resolved
+            .vertices
+            .iter()
+            .all(|vertex| vertex.tex_index == -1)
+    );
+    assert!(
+        resolved
+            .vertices
+            .iter()
+            .all(|vertex| vertex.color[3] == 0.0)
+    );
+}
+
+#[test]
+fn prepare_bc_upload_failure_keeps_path_unready_and_requests_rgba_retry() {
+    let _gpu = crate::render::headless::lock_gpu_device_lifetime();
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let (device, queue) = pollster::block_on(async {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("adapter");
+        adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("device")
+    });
+
+    let mut pipeline = WowUiPipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    if crate::render::shader::atlas::is_bc_supported() {
+        let bc_blocks = vec![
+            0u8;
+            ((crate::render::shader::atlas::BC_CELL_SIZE / 4)
+                * (crate::render::shader::atlas::BC_CELL_SIZE / 4)
+                * 8) as usize
+        ];
+        let mut slot = 0usize;
+        while pipeline
+            .texture_atlas_mut()
+            .upload_bc(
+                &queue,
+                &format!("filled-bc-slot-{slot}"),
+                crate::render::shader::atlas::BC_CELL_SIZE,
+                crate::render::shader::atlas::BC_CELL_SIZE,
+                &bc_blocks,
+                BcFormat::Bc1,
+            )
+            .is_some()
+        {
+            slot += 1;
+        }
+    }
+
+    let path = r"Interface\WorldMap\Test\Tile01".to_string();
+    let request = crate::render::TextureRequest::new(path.clone(), 0, 4);
+
+    let mut primitive = WowUiPrimitive::empty();
+    primitive.bc_textures.push(crate::render::GpuBcTextureData {
+        path: path.clone(),
+        width: crate::render::shader::atlas::BC_CELL_SIZE,
+        height: crate::render::shader::atlas::BC_CELL_SIZE,
+        bc_data: Arc::<[u8]>::from(vec![
+            0u8;
+            ((crate::render::shader::atlas::BC_CELL_SIZE / 4)
+                * (crate::render::shader::atlas::BC_CELL_SIZE / 4)
+                * 8) as usize
+        ]),
+        bc_format: BcFormat::Bc1,
+    });
+    let tracker = Arc::new(Mutex::new(super::TextureRequestTracker::default()));
+    tracker.lock().unwrap().register_request(&request);
+    primitive.texture_requests = Some(Arc::clone(&tracker));
+
+    <WowUiPrimitive as ShaderPrimitive>::prepare(
+        &primitive,
+        &mut pipeline,
+        &device,
+        &queue,
+        &Rectangle::new(Point::ORIGIN, Size::new(64.0, 64.0)),
+        &Viewport::with_physical_size(Size::new(64, 64), 1.0),
+    );
+
+    assert!(request.handle.is_pending(), "failed uploads stay pending");
+    assert!(
+        request.handle.needs_force_rgba(),
+        "failed BC atlas uploads should retry through the RGBA atlas"
+    );
+    assert!(
+        !request.handle.is_staged(),
+        "failed BC atlas uploads must clear staged state so draw can retry"
+    );
+    assert!(
+        !request.handle.is_ready(),
+        "failed BC atlas uploads must not be marked ready"
+    );
+    assert!(
+        pipeline.texture_atlas_mut().get(&path).is_none()
+            && pipeline.texture_atlas_mut().get_bc(&path).is_none(),
+        "rejected BC uploads must not appear in the atlas"
+    );
+}
+
+#[test]
+fn resolved_textures_remap_quad_uvs_into_atlas_slot() {
+    let _gpu = crate::render::headless::lock_gpu_device_lifetime();
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let (device, queue) = pollster::block_on(async {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("adapter");
+        adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("device")
+    });
+
+    let mut pipeline = WowUiPipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let path = r"Interface\Foo\Resolved";
+    let entry = pipeline
+        .texture_atlas_mut()
+        .upload(&queue, path, 16, 16, &[0xff; 16 * 16 * 4])
+        .expect("texture should upload into the atlas");
+
+    let mut batch = QuadBatch::default();
+    batch.push_textured_path(
+        Rectangle::new(Point::ORIGIN, Size::new(16.0, 16.0)),
+        path,
+        [1.0, 1.0, 1.0, 1.0],
+        BlendMode::Alpha,
+    );
+
+    let resolved = resolve_and_scale_quads(&mut pipeline, &batch, 1.0);
+    for vertex in &resolved.vertices {
+        let expected_u = entry.uv_x + vertex.local_uv[0] * entry.uv_width;
+        let expected_v = entry.uv_y + vertex.local_uv[1] * entry.uv_height;
+        assert_eq!(vertex.tex_index, entry.tex_index());
+        assert!((vertex.tex_coords[0] - expected_u).abs() < 1e-6);
+        assert!((vertex.tex_coords[1] - expected_v).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn resolved_bc_entries_remap_quad_uvs_into_bc_slot() {
+    let bc_entry = BcTextureEntry {
+        format: BcFormat::Bc3,
+        grid_x: 0,
+        grid_y: 0,
+        original_width: 128,
+        original_height: 64,
+        uv_x: 0.25,
+        uv_y: 0.5,
+        uv_width: 0.125,
+        uv_height: 0.25,
+    };
+    let mut vertices = [
+        QuadVertex {
+            tex_coords: [0.0, 0.0],
+            local_uv: [0.0, 0.0],
+            tex_index: -2,
+            ..QuadVertex::zeroed()
+        },
+        QuadVertex {
+            tex_coords: [1.0, 1.0],
+            local_uv: [1.0, 1.0],
+            tex_index: -2,
+            ..QuadVertex::zeroed()
+        },
+    ];
+
+    apply_resolved_texture_entry(&mut vertices, ResolvedTextureEntry::Bc(bc_entry));
+
+    assert_eq!(vertices[0].tex_index, bc_entry.tex_index());
+    assert_eq!(vertices[1].tex_index, bc_entry.tex_index());
+    assert!((vertices[0].tex_coords[0] - 0.25).abs() < 1e-6);
+    assert!((vertices[0].tex_coords[1] - 0.5).abs() < 1e-6);
+    assert!((vertices[1].tex_coords[0] - 0.375).abs() < 1e-6);
+    assert!((vertices[1].tex_coords[1] - 0.75).abs() < 1e-6);
+}
+
+#[test]
+fn resolved_bc_entries_remap_mask_uvs_into_bc_slot() {
+    let bc_entry = BcTextureEntry {
+        format: BcFormat::Bc3,
+        grid_x: 0,
+        grid_y: 0,
+        original_width: 128,
+        original_height: 64,
+        uv_x: 0.25,
+        uv_y: 0.5,
+        uv_width: 0.125,
+        uv_height: 0.25,
+    };
+    let mut vertices = [
+        QuadVertex {
+            mask_tex_coords: [0.0, 0.0],
+            mask_tex_index: -2,
+            ..QuadVertex::zeroed()
+        },
+        QuadVertex {
+            mask_tex_coords: [1.0, 1.0],
+            mask_tex_index: -2,
+            ..QuadVertex::zeroed()
+        },
+    ];
+
+    apply_resolved_mask_entry(&mut vertices, ResolvedTextureEntry::Bc(bc_entry), 0);
+
+    assert_eq!(vertices[0].mask_tex_index, bc_entry.tex_index());
+    assert_eq!(vertices[1].mask_tex_index, bc_entry.tex_index());
+    assert!((vertices[0].mask_tex_coords[0] - 0.25).abs() < 1e-6);
+    assert!((vertices[0].mask_tex_coords[1] - 0.5).abs() < 1e-6);
+    assert!((vertices[1].mask_tex_coords[0] - 0.375).abs() < 1e-6);
+    assert!((vertices[1].mask_tex_coords[1] - 0.75).abs() < 1e-6);
+}
+
+#[test]
+fn pending_transition_reuploads_strata_vertices_with_resolved_tex_indices_after_ready() {
+    let _gpu = crate::render::headless::lock_gpu_device_lifetime();
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let (device, queue) = pollster::block_on(async {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("adapter");
+        adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("device")
+    });
+
+    let mut pipeline = WowUiPipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let path = r"Interface\WorldMap\Test\TileReady".to_string();
+    let mut batch = QuadBatch::default();
+    batch.push_textured_path(
+        Rectangle::new(Point::ORIGIN, Size::new(16.0, 16.0)),
+        &path,
+        [1.0, 1.0, 1.0, 1.0],
+        BlendMode::Alpha,
+    );
+    let request = batch.texture_requests[0].clone();
+    let batch = Arc::new(batch);
+
+    let mut first = WowUiPrimitive::empty();
+    first.strata_batches[0] = Some(Arc::clone(&batch));
+    <WowUiPrimitive as ShaderPrimitive>::prepare(
+        &first,
+        &mut pipeline,
+        &device,
+        &queue,
+        &Rectangle::new(Point::ORIGIN, Size::new(64.0, 64.0)),
+        &Viewport::with_physical_size(Size::new(64, 64), 1.0),
+    );
+
+    let pending_vertices = pipeline.uploaded_vertices(0).to_vec();
+    assert_eq!(pending_vertices.len(), batch.vertices.len());
+    assert!(
+        pending_vertices.iter().all(|vertex| vertex.tex_index == -1),
+        "unresolved first-open vertices should upload as hidden placeholders first"
+    );
+    assert!(
+        pending_vertices.iter().all(|vertex| vertex.color[3] == 0.0),
+        "pending first-open vertices should be transparent until the atlas entry exists"
+    );
+
+    let mut second = WowUiPrimitive::empty();
+    second.strata_batches[0] = Some(Arc::clone(&batch));
+    second.textures.push(crate::render::GpuTextureData {
+        path: path.clone(),
+        width: 16,
+        height: 16,
+        rgba: Arc::<[u8]>::from(vec![0xff; 16 * 16 * 4]),
+    });
+    let tracker = Arc::new(Mutex::new(super::TextureRequestTracker::default()));
+    tracker.lock().unwrap().register_request(&request);
+    second.texture_requests = Some(Arc::clone(&tracker));
+    <WowUiPrimitive as ShaderPrimitive>::prepare(
+        &second,
+        &mut pipeline,
+        &device,
+        &queue,
+        &Rectangle::new(Point::ORIGIN, Size::new(64.0, 64.0)),
+        &Viewport::with_physical_size(Size::new(64, 64), 1.0),
+    );
+
+    let entry = pipeline
+        .texture_atlas_mut()
+        .get(&path)
+        .copied()
+        .expect("second prepare should upload the pending texture into the atlas");
+    let uploaded_vertices = pipeline.uploaded_vertices(0);
+    assert_eq!(uploaded_vertices.len(), batch.vertices.len());
+    assert!(
+        request.handle.is_ready(),
+        "successful prepare should mark the path atlas-ready"
+    );
+    assert!(
+        !request.handle.needs_force_rgba(),
+        "plain RGBA uploads should not request BC fallback handling"
+    );
+
+    for (resolved, pending) in uploaded_vertices.iter().zip(&pending_vertices) {
+        let expected_u = entry.uv_x + resolved.local_uv[0] * entry.uv_width;
+        let expected_v = entry.uv_y + resolved.local_uv[1] * entry.uv_height;
+        assert_eq!(resolved.tex_index, entry.tex_index());
+        assert!((resolved.tex_coords[0] - expected_u).abs() < 1e-6);
+        assert!((resolved.tex_coords[1] - expected_v).abs() < 1e-6);
+        assert!(
+            resolved.color[3] > 0.0,
+            "resolved upload should restore visible vertex alpha"
+        );
+        assert_ne!(
+            resolved.tex_index, pending.tex_index,
+            "the retained strata slot must be rewritten, not left on the hidden placeholder state"
+        );
+    }
+}

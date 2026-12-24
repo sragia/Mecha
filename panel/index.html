@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark">
+<title>Mecha</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header id="bar"></header>
+<div id="work">
+  <aside id="situation" aria-label="Situation"></aside>
+  <main>
+    <div id="tabs" role="tablist"></div>
+    <section id="page" role="tabpanel" tabindex="-1"></section>
+    <div id="split" role="separator" aria-orientation="horizontal" aria-label="Resize the console" tabindex="0"></div>
+    <section id="console" aria-label="Console"></section>
+  </main>
+</div>
+<div id="welcome" hidden></div>
+<div id="toast" role="status"></div>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

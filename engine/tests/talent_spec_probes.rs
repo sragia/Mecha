@@ -1,0 +1,297 @@
+//! Integration tests for legacy talent/skill probe and spell-tab globals.
+
+use wow_ui_sim::lua_api::WowLuaEnv;
+
+fn env() -> WowLuaEnv {
+    WowLuaEnv::new().expect("WowLuaEnv init")
+}
+
+// ── Talent tab / talent info ──────────────────────────────────────────────────
+
+#[test]
+fn get_num_talent_tabs_counts_the_classic_talent_trees() {
+    let env = env();
+    let n: i32 = env.eval("return GetNumTalentTabs()").unwrap();
+    // The Paladin has three talent trees on the clients with talent trees.
+    let expected = if cfg!(any(
+        feature = "client-wrath",
+        feature = "client-era",
+        feature = "client-anniversary"
+    )) {
+        3
+    } else {
+        0
+    };
+    assert_eq!(n, expected);
+}
+
+#[cfg(not(feature = "client-retail"))]
+#[test]
+fn get_talent_info_returns_nil() {
+    let env = env();
+    let v: Option<String> = env.eval("return GetTalentInfo(1, 1)").unwrap();
+    assert_eq!(v, None);
+}
+
+#[cfg(feature = "client-retail")]
+fn load_original_specialization_addon(env: &WowLuaEnv) {
+    let ui = wow_ui_sim::client_profile::blizzard_ui_addons_dir_under(std::path::Path::new(env!(
+        "WOW_UI_SIM_TEST_SOURCE_ROOT"
+    )));
+    let toc = wow_ui_sim::loader::discover_blizzard_addons_for_screen(
+        &ui,
+        wow_ui_sim::screen::ScreenKind::Game,
+    )
+    .into_iter()
+    .find(|(name, _)| name == "Blizzard_DeprecatedSpecialization")
+    .map(|(_, path)| path)
+    .expect("selected Game screen specialization addon");
+    wow_ui_sim::loader::load_addon(&env.loader_env(), &toc)
+        .expect("selected specialization addon should load");
+}
+
+#[test]
+fn specialization_talent_info_uses_distinct_queries() {
+    let env = env();
+    #[cfg(feature = "client-retail")]
+    load_original_specialization_addon(&env);
+
+    let results: (Option<String>, Option<String>) = env
+        .eval("return GetTalentInfo(1, 1, 1, false, nil), GetTalentInfo(2, 3, 1, false, nil)")
+        .expect("talent owner should accept both distinct query shapes");
+    assert_eq!(results, (None, None));
+}
+
+#[test]
+fn get_talent_info_by_specialization_returns_nil() {
+    let env = env();
+    let v: Option<String> = env
+        .eval("return GetTalentInfoBySpecialization(1, 1, 1)")
+        .unwrap();
+    assert_eq!(v, None);
+}
+
+// ── Spellbook tabs ────────────────────────────────────────────────────────────
+
+#[test]
+fn get_num_spell_book_skill_lines_returns_seeded_lines() {
+    let env = env();
+    let n: i32 = env
+        .eval("return C_SpellBook.GetNumSpellBookSkillLines()")
+        .unwrap();
+    assert_eq!(n, 7);
+}
+
+#[test]
+fn get_spell_book_skill_line_info_returns_class_and_spec_data() {
+    let env = env();
+    let (name, offset, num_spells, spec_name, spec_id): (String, i32, i32, String, i32) = env
+        .eval(r#"
+            local class = C_SpellBook.GetSpellBookSkillLineInfo(2)
+            local spec = C_SpellBook.GetSpellBookSkillLineInfo(5)
+            return class.name, class.itemIndexOffset, class.numSpellBookItems, spec.name, spec.specID
+        "#)
+        .unwrap();
+    assert_eq!(name, "Paladin");
+    assert_eq!(offset, 3);
+    assert_eq!(num_spells, 25);
+    assert_eq!(spec_name, "Retribution");
+    assert_eq!(spec_id, 70);
+}
+
+#[test]
+fn get_spell_book_skill_line_info_nil_for_out_of_range_index() {
+    let env = env();
+    let v: Option<String> = env
+        .eval("return C_SpellBook.GetSpellBookSkillLineInfo(9999)")
+        .unwrap();
+    assert_eq!(v, None);
+}
+
+#[test]
+fn get_specialization_info_for_class_id_stops_after_class_specs() {
+    let env = env();
+    let (first_spec_id, fourth_spec_id): (i32, Option<i32>) = env
+        .eval("return GetSpecializationInfoForClassID(2, 1), GetSpecializationInfoForClassID(2, 4)")
+        .unwrap();
+
+    assert_eq!(
+        first_spec_id,
+        if cfg!(feature = "client-wowforever") {
+            1486
+        } else {
+            65
+        }
+    );
+    assert_eq!(fourth_spec_id, None);
+}
+
+#[cfg(feature = "retail-12-0-0")]
+#[test]
+fn specialization_class_id_selects_class_without_mutating_player() {
+    let env = env();
+    env.state().borrow_mut().player.class_index = 2;
+    env.state().borrow_mut().player.active_spec_index = 3;
+    env.exec(
+        r#"
+        local function check(classID, expectedID, expectedName)
+            local function query()
+                return C_SpecializationInfo.GetSpecializationInfo(1, false, false, nil, nil, nil, classID)
+            end
+            assert(select('#', query()) == 10)
+            local id, name, description, icon, role, stat, points, background, preview, unlocked = query()
+            assert(id == expectedID and name == expectedName)
+            assert(type(description) == 'string' and type(icon) == 'number')
+            assert(type(role) == 'string' and type(stat) == 'number')
+            assert(points == 0 and background == nil and preview == 0 and unlocked == true)
+        end
+        check(8, 62, 'Arcane')
+        check(2, 65, 'Holy')
+        check(8, 62, 'Arcane')
+        assert(C_SpecializationInfo.GetSpecializationInfo(1) == 65)
+        assert(C_SpecializationInfo.GetSpecializationInfo(1, false, false, nil, nil, nil, nil) == 65)
+        assert(C_SpecializationInfo.GetSpecializationInfo(99) == 70)
+        assert(C_SpecializationInfo.GetSpecialization() == 3)
+        "#,
+    )
+    .unwrap();
+    let state = env.state().borrow();
+    assert_eq!(state.player.class_index, 2);
+    assert_eq!(state.player.active_spec_index, 3);
+}
+
+#[cfg(feature = "retail-12-0-0")]
+#[test]
+fn specialization_class_id_invalid_explicit_selection_returns_default_tuple() {
+    let env = env();
+    env.exec(
+        r#"
+        local function check(index, classID)
+            local function query()
+                return C_SpecializationInfo.GetSpecializationInfo(index, false, false, nil, nil, nil, classID)
+            end
+            assert(select('#', query()) == 10)
+            local id, name, description, icon, role, stat, points, background, preview, unlocked = query()
+            assert(id == 0 and name == nil and description == nil and icon == nil)
+            assert(role == nil and stat == nil and points == 0)
+            assert(background == nil and preview == 0 and unlocked == true)
+        end
+        check(1, 999)
+        check(1, 0)
+        check(1, -1)
+        check(1, 8.5)
+        check(0, 8)
+        check(-1, 8)
+        check(4, 8)
+        check(1.5, 8)
+        "#,
+    )
+    .unwrap();
+}
+
+#[cfg(feature = "retail-12-0-0")]
+#[test]
+fn specialization_class_id_cooldown_viewer_uses_cross_class_tag() {
+    let env = env();
+    env.state().borrow_mut().player.class_index = 2;
+    let addons = wow_ui_sim::client_profile::blizzard_ui_addons_dir_under(std::path::Path::new(
+        env!("WOW_UI_SIM_TEST_SOURCE_ROOT"),
+    ));
+    for file in [
+        "CooldownViewerSettingsConstants.lua",
+        "CooldownViewerUtil.lua",
+    ] {
+        let source = std::fs::read_to_string(addons.join("Blizzard_CooldownViewer").join(file))
+            .expect("cached Blizzard CooldownViewer source");
+        env.exec(&source)
+            .expect("unmodified CooldownViewer source loads");
+    }
+    let mage: String = env
+        .eval("return CooldownViewerUtil.GetClassAndSpecTagText(81)")
+        .unwrap();
+    let paladin: String = env
+        .eval("return CooldownViewerUtil.GetClassAndSpecTagText(21)")
+        .unwrap();
+    assert_eq!(mage, "Mage - Arcane");
+    assert_eq!(paladin, "Paladin - Holy");
+}
+
+#[cfg(not(feature = "retail-12-0-0"))]
+#[test]
+fn specialization_class_id_preserves_non_retail_player_selection() {
+    let env = env();
+    env.state().borrow_mut().player.class_index = 2;
+    let id: i32 = env
+        .eval(
+            "return C_SpecializationInfo.GetSpecializationInfo(1, false, false, nil, nil, nil, 8)",
+        )
+        .unwrap();
+    assert_eq!(
+        id,
+        if cfg!(feature = "client-wowforever") {
+            1486
+        } else {
+            65
+        }
+    );
+}
+
+// ── PvP talents ───────────────────────────────────────────────────────────────
+
+#[cfg(not(feature = "client-retail"))]
+#[test]
+fn get_pvp_talent_slot_info_returns_table_for_valid_slots() {
+    let env = env();
+    let (slot_index, enabled, locked, selected): (i32, bool, bool, i32) = env
+        .eval(
+            r#"
+            local t = GetPvpTalentSlotInfo(2)
+            return t.slotIndex, t.enabled, t.locked, t.selectedTalentID
+            "#,
+        )
+        .unwrap();
+    assert_eq!(slot_index, 2);
+    assert!(enabled);
+    assert!(!locked);
+    assert_eq!(selected, 0);
+}
+
+#[cfg(not(feature = "client-retail"))]
+#[test]
+fn get_pvp_talent_slot_info_nil_for_out_of_range_slot() {
+    let env = env();
+    let v: Option<String> = env.eval("return GetPvpTalentSlotInfo(4)").unwrap();
+    assert_eq!(v, None);
+}
+
+// ── Arena opponent spec ───────────────────────────────────────────────────────
+
+#[test]
+fn get_arena_opponent_spec_zero() {
+    let env = env();
+    let spec_id: i32 = env.eval("return GetArenaOpponentSpec(1) or 0").unwrap();
+    assert_eq!(spec_id, 0);
+}
+
+// ── Skill lines (legacy) ──────────────────────────────────────────────────────
+
+#[test]
+fn get_num_skill_lines_zero() {
+    let env = env();
+    let n: i32 = env.eval("return GetNumSkillLines()").unwrap();
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn get_skill_line_info_nil() {
+    let env = env();
+    let v: Option<String> = env.eval("return GetSkillLineInfo(1)").unwrap();
+    assert_eq!(v, None);
+}
+
+#[test]
+fn get_selected_skill_zero() {
+    let env = env();
+    let n: i32 = env.eval("return GetSelectedSkill()").unwrap();
+    assert_eq!(n, 0);
+}

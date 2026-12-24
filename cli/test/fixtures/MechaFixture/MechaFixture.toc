@@ -1,0 +1,4 @@
+## Interface: 120200
+## Title: Mecha fixture
+## SavedVariables: MechaFixtureDB
+MechaFixture.lua

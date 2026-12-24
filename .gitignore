@@ -1,0 +1,7 @@
+# engine/, vendor/rilua/ and mac/ ignore their own build output.
+node_modules/
+__pycache__/
+.DS_Store
+
+# Screenshots of the game show Blizzard artwork and a character name. They stay on the computer that took them.
+/tests/render/reference/**/*.png

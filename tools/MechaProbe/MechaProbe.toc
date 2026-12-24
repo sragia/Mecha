@@ -1,0 +1,13 @@
+## Interface: 120200
+## Title: Mecha Probe
+## Notes: Records how the real client behaves, so that Mecha can be checked against it. Reads values and creates a few hidden frames.
+## SavedVariables: MechaProbeDB
+
+MechaProbe.lua
+Clock.lua
+Character.lua
+Talents.lua
+Engine.lua
+Render.lua
+Secrets.lua
+NamePlates.lua

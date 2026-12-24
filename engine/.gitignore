@@ -1,0 +1,42 @@
+/target
+/target-codex
+/target_codex_*
+/.cache/
+/cache/
+/iced-dynamic/target
+/iced-dynamic/Cargo.lock
+/Interface/AddOns/*
+!/Interface/AddOns/TestFramework
+!/Interface/AddOns/Admin
+!/Interface/AddOns/SimCommands
+/Interface/TestAddOns/*
+!/Interface/TestAddOns/Wowless
+/Interface/TestAddOns/Wowless/*
+!/Interface/TestAddOns/Wowless/tests
+/Interface/TestAddOns/Wowless/tests/*
+!/Interface/TestAddOns/Wowless/tests/admin_api.lua
+!/Interface/TestAddOns/Wowless/tests/test_event_dispatch_order.lua
+!/Interface/TestAddOns/Wowless/tests/test_region_rect.lua
+/Interface/BlizzardUI
+/vendor/
+/docs/local/
+PLAN*.md
+perf.data
+perf.data.old
+flamegraph.svg
+*.log
+.codex/
+.claude/settings.local.json
+target-perf/
+perf.data*.flamegraph.svg
+tests/rilua_bridge/target/
+.claude/worktrees/
+
+# Local maintenance-only full wowdev listfiles. Runtime should use the curated
+# restricted listfile; keep the huge full files local and untracked.
+/data/full-community-listfile*.csv
+/data/community-listfile-full*.csv
+# Agent proof receipts live under ~/.local/state/wow-ui-sim, never in the repo.
+/data/patch-api/evidence/
+/data/test-perf/evidence/
+__pycache__/

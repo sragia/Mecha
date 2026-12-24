@@ -1,0 +1,8 @@
+## Interface: 11509, 16001, 30300, 50504, 120000, 120005, 120007, 120100, 120105, 120107, 120200
+## Title: Admin
+## Notes: Simulator admin commands for controlling game state via A_Admin API
+## LoadOnDemand: 0
+## SavedVariables: WowSimTrackedRecipesDB
+
+Admin.lua
+AdminProfessions.lua

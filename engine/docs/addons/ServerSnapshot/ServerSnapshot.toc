@@ -1,0 +1,8 @@
+## Interface: 120007
+## Title: Server Snapshot
+## Notes: Saves character UI state including action bars, carried bags, addons, and keybindings into SavedVariables.
+## Author: Alessio
+## Version: 0.3.0
+## SavedVariables: ServerSnapshotDB
+
+ServerSnapshot.lua

@@ -1,0 +1,296 @@
+//! Pure hierarchy helpers shared by the rilua frame method modules.
+
+use crate::widget::{FrameStrata, WidgetRegistry};
+
+/// A proposed parent creates a cycle when its ancestry already contains the child.
+/// The existing hierarchy is assumed acyclic; this checks the new edge before mutation.
+pub fn would_create_parent_cycle(
+    widgets: &WidgetRegistry,
+    child_id: u64,
+    new_parent_id: Option<u64>,
+) -> bool {
+    let mut ancestor_id = new_parent_id;
+    while let Some(id) = ancestor_id {
+        if id == child_id {
+            return true;
+        }
+        ancestor_id = widgets.get(id).and_then(|frame| frame.parent_id);
+    }
+    false
+}
+
+pub fn reparent_widget(widgets: &mut WidgetRegistry, child_id: u64, new_parent_id: Option<u64>) {
+    let old_parent_id = widgets.get(child_id).and_then(|frame| frame.parent_id);
+    let same_parent = old_parent_id.is_some() && old_parent_id == new_parent_id;
+
+    if !same_parent {
+        detach_from_old_parent(widgets, child_id, old_parent_id);
+    }
+
+    let parent_props = read_parent_props(widgets, new_parent_id);
+    let old_level = widgets.get(child_id).map(|frame| frame.frame_level);
+    update_child_parent_link(widgets, child_id, new_parent_id, same_parent, parent_props);
+    if !same_parent {
+        widgets.copy_window_movement_context(child_id, new_parent_id);
+        move_descendants_with_reparented_root(widgets, child_id, old_level);
+    }
+
+    let parent_eff_alpha = parent_props.map(|(_, _, alpha, _)| alpha).unwrap_or(1.0);
+    let parent_eff_scale = parent_props.map(|(_, _, _, scale)| scale).unwrap_or(1.0);
+    widgets.propagate_effective_alpha(child_id, parent_eff_alpha);
+    widgets.propagate_effective_scale(child_id, parent_eff_scale);
+
+    if !same_parent {
+        attach_to_new_parent(widgets, child_id, new_parent_id);
+        widgets.wake_deferred_roots_in_subtree(child_id);
+    }
+}
+
+fn detach_from_old_parent(widgets: &mut WidgetRegistry, child_id: u64, old_parent_id: Option<u64>) {
+    if let Some(old_pid) = old_parent_id {
+        let detached_button_text = detached_text_from_button(widgets, child_id, old_pid);
+        if let Some(old_parent) = widgets.get_mut_visual(old_pid) {
+            old_parent.children.retain(|&id| id != child_id);
+            old_parent
+                .children_keys
+                .retain(|_, value| *value != child_id);
+            if detached_button_text {
+                clear_button_text_fields(old_parent);
+            }
+        }
+    }
+    if let Some(child) = widgets.get_mut_visual(child_id) {
+        child.parent_key = None;
+    }
+}
+
+fn detached_text_from_button(widgets: &WidgetRegistry, child_id: u64, parent_id: u64) -> bool {
+    let is_font_string = widgets
+        .get(child_id)
+        .is_some_and(|child| child.widget_type == crate::widget::WidgetType::FontString);
+    let parent = widgets.get(parent_id);
+    is_font_string
+        && parent.is_some_and(|p| {
+            matches!(
+                p.widget_type,
+                crate::widget::WidgetType::Button | crate::widget::WidgetType::CheckButton
+            ) && p.children_keys.get("Text") == Some(&child_id)
+        })
+}
+
+fn clear_button_text_fields(button: &mut crate::widget::Frame) {
+    button.text = None;
+    button.text_stripped = None;
+    button.text_segments.clear();
+}
+
+fn read_parent_props(
+    widgets: &WidgetRegistry,
+    new_parent_id: Option<u64>,
+) -> Option<(FrameStrata, i32, f32, f32)> {
+    new_parent_id.and_then(|pid| {
+        widgets.get(pid).map(|parent| {
+            (
+                parent.frame_strata,
+                parent.frame_level,
+                parent.effective_alpha,
+                parent.effective_scale,
+            )
+        })
+    })
+}
+
+fn update_child_parent_link(
+    widgets: &mut WidgetRegistry,
+    child_id: u64,
+    new_parent_id: Option<u64>,
+    same_parent: bool,
+    parent_props: Option<(FrameStrata, i32, f32, f32)>,
+) {
+    let Some(frame) = widgets.get_mut_visual(child_id) else {
+        return;
+    };
+    frame.parent_id = new_parent_id;
+    if same_parent {
+        return;
+    }
+    if let Some((parent_strata, parent_level, _, _)) = parent_props {
+        if !frame.has_fixed_frame_strata {
+            frame.frame_strata = parent_strata;
+        }
+        if !frame.has_fixed_frame_level {
+            let offset = frame.frame_level_offset.unwrap_or(1);
+            frame.frame_level = parent_level + offset;
+        }
+    } else if !frame.has_fixed_frame_level {
+        frame.frame_level = 0;
+    }
+}
+
+fn attach_to_new_parent(widgets: &mut WidgetRegistry, child_id: u64, new_parent_id: Option<u64>) {
+    if let Some(new_pid) = new_parent_id
+        && let Some(new_parent) = widgets.get_mut_visual(new_pid)
+    {
+        new_parent.children.push(child_id);
+    }
+}
+
+pub fn propagate_strata_level_pub(widgets: &mut WidgetRegistry, root_id: u64, delta: i32) {
+    propagate_strata_level(widgets, root_id, delta);
+}
+
+pub fn recalculate_strata_level_pub(widgets: &mut WidgetRegistry, root_id: u64) {
+    recalculate_strata_level(widgets, root_id);
+}
+
+// Same-strata descendants shift by the parent's level delta, a fixed level does not
+// (measured, probe5), nor do the levels below it (probe6).
+fn propagate_strata_level(widgets: &mut WidgetRegistry, root_id: u64, delta: i32) {
+    let Some(root) = widgets.get(root_id) else {
+        return;
+    };
+    let root_strata = root.frame_strata;
+    let mut queue = root.children.clone();
+    while let Some(child_id) = queue.pop() {
+        let Some(child) = widgets.get_mut_visual(child_id) else {
+            continue;
+        };
+        if child.frame_strata != root_strata || child.has_fixed_frame_level {
+            continue;
+        }
+        shift_level(child, delta);
+        queue.extend(child.children.iter().copied());
+    }
+}
+
+/// The reparented frame takes its level from the new parent and its descendants keep their
+/// distance to it. A fixed level stays, and so do the levels below it (measured, probe5 and 6).
+fn move_descendants_with_reparented_root(
+    widgets: &mut WidgetRegistry,
+    root_id: u64,
+    old_level: Option<i32>,
+) {
+    let Some(root) = widgets.get(root_id) else {
+        return;
+    };
+    let delta = old_level.map_or(0, |old| root.frame_level - old);
+    let mut queue: Vec<(u64, FrameStrata, i32)> = root
+        .children
+        .iter()
+        .map(|&id| (id, root.frame_strata, delta))
+        .collect();
+    while let Some((child_id, parent_strata, delta)) = queue.pop() {
+        let Some(child) = widgets.get_mut_visual(child_id) else {
+            continue;
+        };
+        if !child.has_fixed_frame_strata {
+            child.frame_strata = parent_strata;
+        }
+        let delta = if child.has_fixed_frame_level { 0 } else { delta };
+        shift_level(child, delta);
+        let strata = child.frame_strata;
+        queue.extend(child.children.iter().map(|&id| (id, strata, delta)));
+    }
+}
+
+/// Measured, probe6: a level that a shift takes below 0 becomes the maximum, and stays there
+/// when a later shift goes up.
+fn shift_level(frame: &mut crate::widget::Frame, delta: i32) {
+    const MAX_LEVEL: i32 = 10_000;
+    let level = frame.frame_level + delta;
+    frame.frame_level = if level < 0 { MAX_LEVEL } else { level.min(MAX_LEVEL) };
+}
+
+fn recalculate_strata_level(widgets: &mut WidgetRegistry, root_id: u64) {
+    let Some(root) = widgets.get(root_id) else {
+        return;
+    };
+    let root_strata = root.frame_strata;
+    let root_level = root.frame_level;
+    let mut queue: Vec<(u64, FrameStrata, i32)> = root
+        .children
+        .iter()
+        .map(|&id| (id, root_strata, root_level))
+        .collect();
+
+    while let Some((child_id, parent_strata, parent_level)) = queue.pop() {
+        let Some(child) = widgets.get_mut_visual(child_id) else {
+            continue;
+        };
+        if !child.has_fixed_frame_strata {
+            child.frame_strata = parent_strata;
+        }
+        if !child.has_fixed_frame_level {
+            let offset = child.frame_level_offset.unwrap_or(1);
+            child.frame_level = parent_level + offset;
+        }
+        let child_strata = child.frame_strata;
+        let child_level = child.frame_level;
+        let children = child.children.clone();
+        for &grandchild_id in &children {
+            queue.push((grandchild_id, child_strata, child_level));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reparent_widget;
+    use crate::widget::{Frame, WidgetRegistry, WidgetType};
+
+    #[test]
+    fn reparent_widget_does_not_duplicate_same_parent_child() {
+        let mut widgets = WidgetRegistry::new();
+        let parent_id = register_frame(&mut widgets, "Parent", None);
+        let child_id = register_frame(&mut widgets, "Child", Some(parent_id));
+
+        widgets
+            .get_mut_visual(parent_id)
+            .expect("parent should exist")
+            .children
+            .push(child_id);
+
+        reparent_widget(&mut widgets, child_id, Some(parent_id));
+
+        let parent = widgets.get(parent_id).expect("parent should exist");
+        assert_eq!(parent.children, vec![child_id]);
+    }
+
+    #[test]
+    fn reparent_widget_moves_child_between_parent_lists() {
+        let mut widgets = WidgetRegistry::new();
+        let old_parent_id = register_frame(&mut widgets, "OldParent", None);
+        let new_parent_id = register_frame(&mut widgets, "NewParent", None);
+        let child_id = register_frame(&mut widgets, "Child", Some(old_parent_id));
+
+        widgets
+            .get_mut_visual(old_parent_id)
+            .expect("old parent should exist")
+            .children
+            .push(child_id);
+
+        reparent_widget(&mut widgets, child_id, Some(new_parent_id));
+
+        assert!(
+            widgets
+                .get(old_parent_id)
+                .expect("old parent should exist")
+                .children
+                .is_empty()
+        );
+        assert_eq!(
+            widgets
+                .get(new_parent_id)
+                .expect("new parent should exist")
+                .children,
+            vec![child_id]
+        );
+    }
+
+    fn register_frame(widgets: &mut WidgetRegistry, name: &str, parent_id: Option<u64>) -> u64 {
+        let frame = Frame::new(WidgetType::Frame, Some(name.to_string()), parent_id);
+        let id = frame.id;
+        widgets.register(frame);
+        id
+    }
+}

@@ -1,0 +1,617 @@
+//! Tooltip line frame helpers.
+
+use super::super::shared::{opt_f32, opt_string};
+use super::sizing::refresh_tooltip_geometry;
+use crate::lua_api::frame::methods::button_anchor_hierarchy::{
+    linked_font_object, project_font_object_for_frame,
+};
+use crate::lua_api::frame::methods::text_attribute_event::refresh_text_measurements;
+use crate::lua_api::globals::create_frame::create_frame_instance;
+use crate::lua_api::methods::{
+    borrow_state, borrow_state_mut, frame_id_from_stack, frame_ref, table_get, val_to_string,
+};
+use crate::lua_api::state::SimState;
+use crate::lua_api::tooltip::{TooltipLine, TooltipTextSegment, TooltipTexture};
+use crate::lua_bridge::stack_val;
+use crate::widget::{TextJustify, WidgetType};
+use rilua::vm::state::LuaState;
+use rilua::{LuaResult, Val};
+
+fn tooltip_line_exists(state: &LuaState, tooltip_id: u64, line_index: usize) -> bool {
+    if line_index == 0 {
+        return false;
+    }
+    let Ok(sim) = borrow_state(state) else {
+        return false;
+    };
+    let line_count = sim.tooltips.get(&tooltip_id).map(|td| td.lines.len());
+    line_count.is_some_and(|count| line_index <= count)
+}
+
+fn tooltip_line_name(
+    sim: &SimState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> Option<String> {
+    let tooltip_name = sim.widgets.get(tooltip_id)?.name.as_ref()?;
+    let suffix = if right_side { "Right" } else { "Left" };
+    Some(format!("{tooltip_name}Text{suffix}{line_index}"))
+}
+
+fn find_existing_tooltip_line_id(
+    sim: &SimState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> Option<u64> {
+    let is_row = |id: &u64| is_tooltip_font_string(sim, tooltip_id, *id);
+    let td = sim.tooltips.get(&tooltip_id)?;
+    let ids = if right_side {
+        &td.right_line_ids
+    } else {
+        &td.left_line_ids
+    };
+    let known = ids.get(line_index.checked_sub(1)?).copied();
+    known.filter(is_row).or_else(|| {
+        let name = tooltip_line_name(sim, tooltip_id, right_side, line_index);
+        let named = name.and_then(|name| sim.widgets.get_id_by_name(&name));
+        named.filter(is_row).or_else(|| {
+            let key = tooltip_line_parent_key(right_side, line_index);
+            let children = &sim.widgets.get(tooltip_id)?.children_keys;
+            children.get(key.as_str()).copied().filter(is_row)
+        })
+    })
+}
+
+fn is_tooltip_font_string(sim: &SimState, tooltip_id: u64, id: u64) -> bool {
+    sim.widgets.get(id).is_some_and(|frame| {
+        frame.parent_id == Some(tooltip_id) && frame.widget_type == WidgetType::FontString
+    })
+}
+
+/// Use the FontStrings of an `AddFontStrings` call for the row after those that the
+/// tooltip has.
+pub(super) fn add_supplied_row(sim: &mut SimState, tooltip_id: u64, left_id: u64, right_id: u64) {
+    if ![left_id, right_id]
+        .iter()
+        .all(|&id| is_tooltip_font_string(sim, tooltip_id, id))
+    {
+        return;
+    }
+    let is_earlier_row = |row: &usize| {
+        let existing = find_existing_tooltip_line_id(sim, tooltip_id, false, *row);
+        existing.is_some_and(|id| id != left_id)
+    };
+    let row = 1 + (1..).take_while(is_earlier_row).count();
+    record_tooltip_line_child_id(sim, tooltip_id, left_id, false, row);
+    record_tooltip_line_child_id(sim, tooltip_id, right_id, true, row);
+}
+
+fn ensure_tooltip_line_id(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<Option<u64>> {
+    if !tooltip_line_exists(state, tooltip_id, line_index) {
+        return Ok(None);
+    }
+    let existing =
+        find_existing_tooltip_line_id(&*borrow_state(state)?, tooltip_id, right_side, line_index);
+    if let Some(existing_id) = existing {
+        record_existing_tooltip_line_id(state, tooltip_id, existing_id, right_side, line_index)?;
+        return Ok(Some(existing_id));
+    }
+    create_tooltip_line_id(state, tooltip_id, right_side, line_index).map(Some)
+}
+
+fn record_existing_tooltip_line_id(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    line_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    record_tooltip_line_child_id(&mut sim, tooltip_id, line_id, right_side, line_index);
+    Ok(())
+}
+
+fn create_tooltip_line_id(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<u64> {
+    let name = tooltip_line_name(&*borrow_state(state)?, tooltip_id, right_side, line_index);
+    let child_id = create_frame_instance(
+        state,
+        WidgetType::FontString,
+        "FontString",
+        name,
+        Some(tooltip_id),
+        true,
+        None,
+    )?;
+    apply_body_font_to_synthesized_line(state, tooltip_id, child_id, right_side, line_index)?;
+    let mut sim = borrow_state_mut(state)?;
+    configure_tooltip_line_child(&mut sim, child_id, right_side, line_index);
+    record_tooltip_line_child_id(&mut sim, tooltip_id, child_id, right_side, line_index);
+    Ok(child_id)
+}
+
+/// A tooltip declares two font slots: `textLeft1Font`/`textRight1Font` for row 1
+/// and `textLeft2Font`/`textRight2Font` for row 2
+/// (`Blizzard_SharedXML/SharedTooltipTemplates.xml` lines 12-15, applied by
+/// `SharedTooltip_OnLoad`, `SharedTooltipTemplates.lua` lines 16-19). Later rows
+/// have no declared font, so the synthesized FontString takes the declared body
+/// font instead of the frame default. INFERRED: without a declared body font it
+/// takes that of the row before it, so that the pair of an `AddFontStrings` call
+/// decides about all rows. WM63 L23 section 3: row height is the
+/// measured left FontString height, not a fixed font-size pair.
+fn apply_body_font_to_synthesized_line(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    line_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<()> {
+    if !native_attachments() {
+        return Ok(());
+    }
+    let key = if right_side {
+        "textRight2Font"
+    } else {
+        "textLeft2Font"
+    };
+    let declared = if line_index < 3 {
+        Val::Nil
+    } else {
+        declared_font_object(state, tooltip_id, key)?
+    };
+    let font_object = match declared {
+        Val::Table(_) => declared,
+        _ => neighbour_font_object(state, tooltip_id, right_side, line_index)?,
+    };
+    if matches!(font_object, Val::Table(_)) {
+        project_font_object_for_frame(state, line_id, font_object)?;
+    }
+    Ok(())
+}
+
+/// The Font of the left side of the same row, or of the row before.
+fn neighbour_font_object(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<Val> {
+    let row = if right_side {
+        line_index
+    } else {
+        line_index - 1
+    };
+    let neighbour = find_existing_tooltip_line_id(&*borrow_state(state)?, tooltip_id, false, row);
+    Ok(match neighbour {
+        Some(id) => linked_font_object(state, id),
+        None => Val::Nil,
+    })
+}
+
+/// Reads a font-object field of the tooltip frame, resolving a font-object name
+/// through the global table the way `SetFontObject` accepts a string.
+fn declared_font_object(state: &mut LuaState, tooltip_id: u64, key: &str) -> LuaResult<Val> {
+    let tooltip = frame_ref(state, tooltip_id)?;
+    let value = table_get(state, tooltip, key);
+    let Val::Str(_) = value else {
+        return Ok(value);
+    };
+    let Some(name) = val_to_string(state, value) else {
+        return Ok(Val::Nil);
+    };
+    Ok(table_get(state, Val::Table(state.global), &name))
+}
+
+fn configure_tooltip_line_child(
+    sim: &mut SimState,
+    child_id: u64,
+    right_side: bool,
+    line_index: usize,
+) {
+    let Some(child) = sim.widgets.get_mut_visual(child_id) else {
+        return;
+    };
+    child.parent_key = Some(tooltip_line_parent_key(right_side, line_index));
+    child.justify_h = tooltip_line_justify(right_side);
+}
+
+fn tooltip_line_parent_key(right_side: bool, line_index: usize) -> String {
+    if right_side {
+        format!("TextRight{line_index}")
+    } else {
+        format!("TextLeft{line_index}")
+    }
+}
+
+fn tooltip_line_justify(right_side: bool) -> TextJustify {
+    if right_side {
+        TextJustify::Right
+    } else {
+        TextJustify::Left
+    }
+}
+
+fn record_tooltip_line_child_id(
+    sim: &mut SimState,
+    tooltip_id: u64,
+    child_id: u64,
+    right_side: bool,
+    line_index: usize,
+) {
+    let td = sim.tooltips.entry(tooltip_id).or_default();
+    let ids = if right_side {
+        &mut td.right_line_ids
+    } else {
+        &mut td.left_line_ids
+    };
+    if ids.len() < line_index {
+        ids.resize(line_index, 0);
+    }
+    ids[line_index - 1] = child_id;
+}
+
+pub(super) fn sync_tooltip_line_frame(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<Option<u64>> {
+    let Some(line_id) = ensure_tooltip_line_id(state, tooltip_id, right_side, line_index)? else {
+        return Ok(None);
+    };
+    let line = {
+        let sim = borrow_state(state)?;
+        sim.tooltips
+            .get(&tooltip_id)
+            .and_then(|td| td.lines.get(line_index - 1).cloned())
+    };
+    let Some(line) = line else {
+        return Ok(None);
+    };
+    write_tooltip_line_frame(state, line_id, line, right_side)?;
+    // A FontString without a stored size takes its extent from its text, as
+    // SetText does; a sole-anchor zero-size region has no valid rectangle (dd80779628).
+    refresh_text_measurements(state, line_id);
+    Ok(Some(line_id))
+}
+
+fn write_tooltip_line_frame(
+    state: &mut LuaState,
+    line_id: u64,
+    line: TooltipLine,
+    right_side: bool,
+) -> LuaResult<()> {
+    let wrap = line.wrap;
+    let (text, color, mut text_segments) = tooltip_line_frame_content(line, right_side);
+    if crate::client_profile::ACTIVE.draws_tooltip_rows_as_font_strings() {
+        // The FontString draws the colors in its text itself.
+        text_segments.clear();
+    }
+    let stripped = text
+        .as_ref()
+        .map(|value| crate::render::strip_wow_markup(value));
+    let mut sim = borrow_state_mut(state)?;
+    if let Some(frame) = sim.widgets.get_mut_visual(line_id) {
+        frame.text = text;
+        frame.text_stripped = stripped;
+        frame.text_color = color;
+        frame.text_segments = text_segments;
+        if super::rows::rows_show_with_text() {
+            frame.word_wrap = !right_side && wrap;
+            frame.visible = frame.text.as_ref().is_some_and(|text| !text.is_empty());
+        }
+    }
+    Ok(())
+}
+
+fn tooltip_line_frame_content(
+    line: TooltipLine,
+    right_side: bool,
+) -> (
+    Option<String>,
+    crate::widget::Color,
+    Vec<crate::widget::TextSegment>,
+) {
+    if right_side {
+        (
+            line.right_text,
+            tooltip_line_frame_color(line.right_color),
+            tooltip_line_frame_segments(line.right_segments),
+        )
+    } else {
+        (
+            Some(line.left_text),
+            tooltip_line_frame_color(line.left_color),
+            tooltip_line_frame_segments(line.left_segments),
+        )
+    }
+}
+
+fn tooltip_line_frame_color(color: (f32, f32, f32)) -> crate::widget::Color {
+    let (r, g, b) = color;
+    crate::widget::Color::new(r, g, b, 1.0)
+}
+
+fn tooltip_line_frame_segments(
+    segments: Vec<TooltipTextSegment>,
+) -> Vec<crate::widget::TextSegment> {
+    segments
+        .into_iter()
+        .map(|segment| crate::widget::TextSegment {
+            text: segment.text,
+            color: crate::widget::Color::new(
+                segment.color.0,
+                segment.color.1,
+                segment.color.2,
+                1.0,
+            ),
+        })
+        .collect()
+}
+
+fn push_tooltip_line_ref(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<u32> {
+    if line_index == 0 {
+        state.push(Val::Nil);
+        return Ok(1);
+    }
+    let line_id = if tooltip_line_exists(state, tooltip_id, line_index) {
+        // A row that exists has its content, and may have been changed by Lua since.
+        let existing = find_existing_tooltip_line_id(
+            &*borrow_state(state)?,
+            tooltip_id,
+            right_side,
+            line_index,
+        );
+        match existing {
+            Some(id) if crate::client_profile::ACTIVE.draws_tooltip_rows_as_font_strings() => {
+                Some(id)
+            }
+            _ => sync_tooltip_line_frame(state, tooltip_id, right_side, line_index)?,
+        }
+    } else {
+        declared_tooltip_line_id(state, tooltip_id, right_side, line_index)?
+    };
+    let Some(line_id) = line_id else {
+        state.push(Val::Nil);
+        return Ok(1);
+    };
+    let line_ref = frame_ref(state, line_id)?;
+    state.push(line_ref);
+    Ok(1)
+}
+
+fn declared_tooltip_line_id(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    right_side: bool,
+    line_index: usize,
+) -> LuaResult<Option<u64>> {
+    let tooltip = frame_ref(state, tooltip_id)?;
+    let key = tooltip_line_parent_key(right_side, line_index);
+    let region = table_get(state, tooltip, &key);
+    let Some(id) = crate::lua_api::methods::extract_frame_id(state, region) else {
+        return Ok(None);
+    };
+    let sim = borrow_state(state)?;
+    Ok(sim.widgets.get(id).and_then(|widget| {
+        (widget.parent_id == Some(tooltip_id) && widget.widget_type == WidgetType::FontString)
+            .then_some(id)
+    }))
+}
+
+fn add_texture_line(
+    state: &mut LuaState,
+    tooltip_id: u64,
+    texture: TooltipTexture,
+) -> LuaResult<u32> {
+    let mut sim = borrow_state_mut(state)?;
+    sim.tooltips
+        .entry(tooltip_id)
+        .or_default()
+        .lines
+        .push(TooltipLine {
+            left_text: legacy_texture_row_text(&texture),
+            left_color: (1.0, 1.0, 1.0),
+            left_segments: Vec::new(),
+            right_text: None,
+            right_color: (1.0, 1.0, 1.0),
+            right_segments: Vec::new(),
+            wrap: false,
+            texture: Some(texture),
+            inset: 0.0,
+        });
+    refresh_tooltip_geometry(&mut sim, tooltip_id);
+    Ok(0)
+}
+
+pub(super) fn add_texture(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+        return super::wrath::attach_texture(state, tooltip_id);
+    }
+    if native_attachments() {
+        super::attachments::add_texture(state, tooltip_id)?;
+        return Ok(0);
+    }
+    let texture = legacy_texture_source(state);
+    let Some(texture) = texture else {
+        return Ok(0);
+    };
+    add_texture_line(state, tooltip_id, texture)
+}
+
+fn legacy_texture_source(state: &LuaState) -> Option<TooltipTexture> {
+    match stack_val(state, 2) {
+        Val::Num(value) if value >= 0.0 => Some(TooltipTexture::FileDataId(value as u32)),
+        value => {
+            let text = val_to_string(state, value)?;
+            if let Ok(id) = text.parse::<u32>() {
+                Some(TooltipTexture::FileDataId(id))
+            } else if crate::client_profile::ACTIVE
+                == crate::client_profile::ClientProfile::WowForever
+                && !text.trim().is_empty()
+            {
+                Some(TooltipTexture::Path(text))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// INFERRED Camelot presentation: preserve the separate texture-row policy,
+/// using the same existing inline icon renderer as ordinary tooltip text.
+fn legacy_texture_row_text(texture: &TooltipTexture) -> String {
+    match texture {
+        TooltipTexture::Path(path) => format!("|T{path}:{}|t", super::sizing::TEXTURE_LINE_SIZE),
+        _ => String::new(),
+    }
+}
+
+pub(super) fn add_atlas(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    if native_attachments() {
+        super::attachments::add_atlas(state, tooltip_id)?;
+        return Ok(0);
+    }
+    let Some(atlas) = opt_string(state, 2) else {
+        return Ok(0);
+    };
+    add_texture_line(state, tooltip_id, TooltipTexture::Atlas(atlas))
+}
+
+fn native_attachments() -> bool {
+    matches!(
+        crate::client_profile::ACTIVE,
+        crate::client_profile::ClientProfile::Retail | crate::client_profile::ClientProfile::Ptr
+    )
+}
+
+pub(super) fn get_left_line(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let line_index = opt_f32(state, 2).unwrap_or(0.0).max(0.0) as usize;
+    push_tooltip_line_ref(state, tooltip_id, false, line_index)
+}
+
+pub(super) fn get_right_line(state: &mut LuaState) -> LuaResult<u32> {
+    let tooltip_id = frame_id_from_stack(state, 1)?;
+    let line_index = opt_f32(state, 2).unwrap_or(0.0).max(0.0) as usize;
+    push_tooltip_line_ref(state, tooltip_id, true, line_index)
+}
+
+pub(super) fn table_array_get(state: &LuaState, table: Val, index: i64) -> Val {
+    let Val::Table(table_ref) = table else {
+        return Val::Nil;
+    };
+    state
+        .gc
+        .tables
+        .get(table_ref)
+        .map(|table| table.get_int(index))
+        .unwrap_or(Val::Nil)
+}
+
+fn line_color_component(state: &mut LuaState, color: Val, key: &str, default: f32) -> f32 {
+    match table_get(state, color, key) {
+        Val::Num(value) => value as f32,
+        _ => default,
+    }
+}
+
+pub(super) fn normal_font_color(state: &mut LuaState) -> (f32, f32, f32) {
+    let (r, g, b) = crate::lua_api::global_colors::global_color_rgb(state, "NORMAL_FONT_COLOR")
+        .unwrap_or((1.0, 0.82, 0.0));
+    (r as f32, g as f32, b as f32)
+}
+
+fn line_color(state: &mut LuaState, line: Val, key: &str) -> (f32, f32, f32) {
+    let color = table_get(state, line, key);
+    if !matches!(color, Val::Table(_)) {
+        return normal_font_color(state);
+    }
+    (
+        line_color_component(state, color, "r", 1.0),
+        line_color_component(state, color, "g", 1.0),
+        line_color_component(state, color, "b", 1.0),
+    )
+}
+
+pub(super) fn line_color_segments(
+    state: &mut LuaState,
+    line: Val,
+    key: &str,
+) -> Vec<TooltipTextSegment> {
+    let segments_table = table_get(state, line, key);
+    let mut segments = Vec::new();
+    let mut index = 1;
+
+    loop {
+        let segment = table_array_get(state, segments_table, index);
+        if !matches!(segment, Val::Table(_)) {
+            break;
+        }
+        let text_val = table_get(state, segment, "text");
+        let text = val_to_string(state, text_val).unwrap_or_default();
+        let color = line_color(state, segment, "color");
+        segments.push(TooltipTextSegment { text, color });
+        index += 1;
+    }
+
+    segments
+}
+
+pub(super) fn tooltip_line_from_table(state: &mut LuaState, line: Val) -> Option<TooltipLine> {
+    if !matches!(line, Val::Table(_)) {
+        return None;
+    }
+    let left_text_val = table_get(state, line, "leftText");
+    let right_text_val = table_get(state, line, "rightText");
+    let wrap_val = table_get(state, line, "wrapText");
+    let left_text = val_to_string(state, left_text_val).unwrap_or_default();
+    let right_text = val_to_string(state, right_text_val);
+    let wrap = matches!(wrap_val, Val::Bool(true));
+    let left_color = line_color(state, line, "leftColor");
+    let right_color = line_color(state, line, "rightColor");
+    let modern = crate::c_api::tooltip_data::enabled();
+    let left_segments = if modern {
+        super::text_markup::presentation_segments(state, &left_text, left_color)
+    } else {
+        line_color_segments(state, line, "leftColorSegments")
+    };
+    let right_segments = if modern {
+        super::text_markup::presentation_segments(
+            state,
+            right_text.as_deref().unwrap_or(""),
+            right_color,
+        )
+    } else {
+        line_color_segments(state, line, "rightColorSegments")
+    };
+    Some(TooltipLine {
+        left_text,
+        left_color,
+        left_segments,
+        right_text,
+        right_color,
+        right_segments,
+        wrap,
+        texture: None,
+        inset: 0.0,
+    })
+}

@@ -1,0 +1,53 @@
+// Made-up content for working on the window without a game: index.html?demo, &tab=frames, &case=clean|broken|welcome.
+export function demo(receive, useDemo, setTab) {
+  const query = new URLSearchParams(location.search);
+  const kind = query.get('case');
+  const at = new Date(2026, 11, 24, 17, 48, 2).getTime();
+  const home = '/Users/me';
+  const problem = (more) => ({ severity: 'error', side: 'addon', owner: 'ExalityUI', detail: null, stack: [], count: 1, lastAt: at, file: `${home}/${more.path}`, id: `${more.path}${more.line}`, ...more });
+  const source = {
+    230: ['        for index = 1, #units do', '            local unit = units[index]', '            local text = healthText:GetText()', '            if text ~= frame.lastText then', '                frame.lastText = text', '            end'],
+    88: ['    local function Reposition()', '        local anchor = self.anchor or UIParent', '        self.bar:SetPoint("CENTER", anchor)', '        self.bar:Show()', '    end'],
+    41: ['local locale = GetLocale()', 'if (locale == "enUS" then', '    return', 'end'],
+  };
+  const list = [
+    problem({ kind: 'luaError', path: 'ExalityUI/Modules/UnitFrames/Health.lua', line: 232, message: "attempt to compare local 'text' (a secret string value, while execution tainted by 'ExalityUI')", detail: 'OnEvent of ElvUF_Target, UNIT_HEALTH', count: 14, stack: ["Interface/AddOns/ExalityUI/Modules/UnitFrames/Health.lua:233: in function 'UpdateText'", 'Interface/AddOns/ExalityUI/Core.lua:71: in function <...>'] }),
+    problem({ kind: 'blocked', path: 'ExalityUI/Modules/ActionBars.lua', line: 90, message: 'ExalityUIBar1:SetPoint()', count: 2, stack: ["Interface/AddOns/ExalityUI/Modules/ActionBars.lua:90: in function 'Reposition'"] }),
+    problem({ kind: 'unknownApi', severity: 'note', path: 'ExalityUI/Core.lua', line: 12, message: 'GetSpellInfo is not in the 12.2 documentation and nil here' }),
+    problem({ kind: 'unmodelledApi', severity: 'note', side: 'simulator', path: 'ExalityUI/Core.lua', line: 30, message: 'C_Housing.GetCurrentHouseInfo is missing in the simulator' }),
+  ];
+  const broken = problem({ id: 'held:1', kind: 'syntax', path: 'ExalityUI/Locales/enUS.lua', line: 42, message: "')' expected near 'then'" });
+  const place = (name, description) => ({ name, description, unmodelled: ['no nameplates or threat table besides the target', 'no combat log or damage meter data'] });
+  const session = {
+    addons: [{ name: 'ExalityUI', dir: `${home}/ExalityUI`, role: 'addon' }], phase: 'running', message: null, held: kind === 'broken', pendingChanges: false, autoReload: true, needsRestart: [],
+    lastLoad: { kind: 'reloaded', at, ms: 1870, files: ['Modules/UnitFrames/Health.lua'] }, scenario: 'party-dungeon', combat: true,
+    scenarios: [
+      place('combat', 'Alone in the open world, fighting one enemy. Combat lockdown and combat secrets are on.'), place('dead', 'The player died in the open world.'), place('max-auras', '40 buffs and 40 debuffs.'),
+      place('mythic-plus', 'Active keystone run.'), place('party-dungeon', 'In a five-player dungeon with a full party, between pulls. Map restriction only; pass combat = true to pull.'), place('pvp-arena', 'Arena match.'), place('raid', 'In a raid instance with 30 players, between bosses. Map restriction only, as in a dungeon (assumed); pass combat = true to pull trash.'), place('raid-boss', 'Raid encounter.'), place('solo-idle', 'Alone in the open world.'), place('vehicle', 'Driving a vehicle.'),
+    ],
+    classes: [{ name: 'Paladin', specs: ['Holy', 'Protection', 'Retribution'] }, { name: 'Monk', specs: ['Brewmaster', 'Mistweaver', 'Windwalker'] }], races: ['Human', 'Dwarf'],
+    character: { class: 'Paladin', spec: 'Retribution', race: 'Human' }, display: { width: null, height: null, uiScale: null }, screen: { width: 3024, height: 1964 },
+    live: { players: 5, rotDamage: 0, xp: null, moving: false, mounted: false, flying: false, falling: false, swimming: false },
+    savedVariables: { dir: '', savedAt: at, problem: null, files: [{ addon: 'ExalityUI', scope: 'account', file: '', bytes: 48210, modifiedAt: at }] },
+  };
+  const frame = (name, type, width, height, x, y, strata, level) => ({ name, type, width, height, x, y, strata, level, visible: true, addon: 'ExalityUI', details: ['anchored CENTER to UIParent CENTER 0, 0'] });
+  useDemo((command, { line } = {}) => ({
+    readLines: () => { const [from, lines] = Object.entries(source).map(([first, text]) => [Number(first), text]).find(([first, text]) => line >= first && line < first + text.length) ?? [0, []]; return { from, lines }; },
+    findAddons: () => ({ addons: [{ name: 'BigWigs', dir: '/Applications/World of Warcraft/_retail_/Interface/AddOns/BigWigs' }, { name: 'WeakAuras', dir: '/Applications/World of Warcraft/_retail_/Interface/AddOns/WeakAuras' }] }),
+    listFrames: () => ({ total: 3, frames: [frame('ExalityUIOptions', 'Frame', 1100, 720, 410, 180, 'DIALOG', 100), frame('ExalityUIOptions.CloseButton', 'Button', 32, 32, 1468, 188, 'DIALOG', 120), frame('ExalityUIBar1', 'Frame', 480, 36, 720, 1010, 'MEDIUM', 4)] }),
+    listEvents: () => ({ events: [{ name: 'PLAYER_TARGET_CHANGED', payload: [] }, { name: 'UNIT_HEALTH', payload: ['unitTarget'] }] }),
+    findWtf: () => ({ folders: ['/Applications/World of Warcraft/_retail_/WTF', '/Applications/World of Warcraft/_xptr_/WTF'] }),
+  })[command]?.() ?? null);
+  setTab(query.get('tab') ?? 'problems');
+  receive({ type: 'hello', home, editors: [{ id: 'vscode', name: 'Visual Studio Code' }, { id: 'default', name: 'System default' }] });
+  const state = { type: 'state', session: kind === 'welcome' ? null : session, recents: [{ names: ['ExalityUI'], paths: [`${home}/ExalityUI`] }], editor: 'vscode', sound: { muted: true, volume: 0.8, live: true }, background: { kind: 'default', file: null } };
+  if (kind !== 'welcome' && kind !== 'broken') {
+    receive({ ...state, session: { ...session, phase: 'reloading', lastLoad: null } });
+    receive({ type: 'problems', problems: [problem({ kind: 'luaError', path: 'ExalityUI/Modules/Minimap.lua', line: 1926, message: "attempt to index field 'roundBorder' (a nil value)" })], dropped: 0 });
+    receive({ type: 'problems', problems: [], dropped: 0 });
+  }
+  receive(state);
+  if (kind === 'welcome') return;
+  receive({ type: 'problems', problems: kind === 'clean' ? [] : kind === 'broken' ? [broken] : list, dropped: 0 });
+  for (const [from, text] of [['output', 'ExalityUI 1.0.0-dev loaded, /exui opens the options'], ['input', 'return UnitHealth("target")'], ['result', '<secret number>'], ['input', '/exui unlock'], ['output', 'Frames unlocked']]) receive({ type: 'console', entry: { at, source: from, text } });
+}

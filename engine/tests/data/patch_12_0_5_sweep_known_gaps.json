@@ -1,0 +1,13 @@
+[
+  "wt-events-CLASS_TALENTS_SWITCH_TO_LOADOUT_BY_INDEX-777",
+  "wt-events-CLASS_TALENTS_SWITCH_TO_SPECIALIZATION_BY_INDEX-779",
+  "wt-events-CLASS_TALENTS_SWITCH_TO_SPECIALIZATION_BY_NAME-780",
+  "wt-scriptobjects-HousingCatalogSearcher:IsOwnedOnlyActive-712",
+  "wt-scriptobjects-HousingCatalogSearcher:SetOwnedOnly-714",
+  "wt-scriptobjects-HousingCatalogSearcher:ToggleOwnedOnly-716",
+  "wt-scriptobjects-NamePlate:CanChangeHitTestPoints-655",
+  "wt-scriptobjects-NamePlate:ClearAllHitTestPoints-656",
+  "wt-scriptobjects-NamePlate:GetHitTestPoints-657",
+  "wt-scriptobjects-NamePlate:SetAllHitTestPoints-658",
+  "wt-scriptobjects-NamePlate:SetHitTestPoints-659"
+]

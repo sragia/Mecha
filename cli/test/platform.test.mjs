@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cacheRoot, engineBinary, stageParent, wowInstallCandidates } from '../src/platform.mjs';
+
+test('cache folder on each platform', () => {
+  assert.equal(cacheRoot('win32', { LOCALAPPDATA: 'D:\\Data\\Local' }, 'C:\\Users\\me'), 'D:\\Data\\Local\\mecha');
+  assert.equal(cacheRoot('win32', {}, 'C:\\Users\\me'), 'C:\\Users\\me\\AppData\\Local\\mecha');
+  assert.equal(cacheRoot('darwin', { XDG_CACHE_HOME: '/x' }, '/Users/me'), '/Users/me/Library/Caches/mecha');
+  assert.equal(cacheRoot('linux', {}, '/home/me'), '/home/me/.cache/mecha');
+  assert.equal(cacheRoot('linux', { XDG_CACHE_HOME: '/x' }, '/home/me'), '/x/mecha');
+  assert.equal(cacheRoot('win32', { MECHA_CACHE_DIR: 'E:\\cache' }, 'C:\\Users\\me'), 'E:\\cache');
+  for (const platform of ['darwin', 'linux']) assert.equal(cacheRoot(platform, { MECHA_CACHE_DIR: '/c' }, '/h'), '/c');
+});
+
+test('engine name and temporary folder', () => {
+  assert.equal(engineBinary('win32'), 'wow-sim.exe');
+  assert.equal(engineBinary('darwin'), 'wow-sim');
+  assert.equal(engineBinary('linux'), 'wow-sim');
+  assert.equal(stageParent('win32', 'C:\\Temp'), 'C:\\Temp');
+  assert.equal(stageParent('linux', '/var/tmp'), '/tmp');
+});
+
+test('places to look for the game', () => {
+  const windows = wowInstallCandidates('win32', { WOW_INSTALL_PATH: 'X:\\WoW', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' }, 'C:\\Users\\me');
+  assert.equal(windows[0], 'X:\\WoW');
+  assert.equal(windows[1], 'C:\\Program Files (x86)\\World of Warcraft');
+  assert.ok(windows.includes('D:\\World of Warcraft'));
+  assert.ok(windows.includes('D:\\Games\\World of Warcraft'));
+  assert.equal(new Set(windows).size, windows.length);
+  assert.equal(wowInstallCandidates('darwin', {}, '/Users/me')[0], '/Applications/World of Warcraft');
+  assert.ok(wowInstallCandidates('linux', {}, '/home/me').every((dir) => dir.startsWith('/home/me/')));
+});

@@ -1,0 +1,9 @@
+GetContainerItemID
+GetContainerItemLink
+GetContainerNumSlots
+GetItemID
+GetPlayerAuraBySpellID
+GetTradeSkillTexture
+UnitAura
+UnitBuff
+UnitDebuff

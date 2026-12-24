@@ -1,0 +1,97 @@
+//! Integration tests for `src/lua_api/chat_init.rs`.
+//!
+//! These tests construct a bare WowLuaEnv (no full addon loading) and call the
+//! chat_init helpers directly, asserting their observable side-effects via
+//! `WowLuaEnv::eval`.
+
+use wow_ui_sim::lua_api::WowLuaEnv;
+
+fn env() -> WowLuaEnv {
+    WowLuaEnv::new().expect("WowLuaEnv init")
+}
+
+// ── show_chat_frame ──────────────────────────────────────────────────────────
+
+/// When ChatFrame1 is absent, show_chat_frame is a silent no-op.
+#[test]
+fn show_chat_frame_no_op_when_chat_frame1_absent() {
+    let env = env();
+    env.exec("ChatFrame1 = nil").unwrap();
+    // Ensure ChatFrame1 is nil before calling the helper.
+    let is_nil: bool = env.eval("return ChatFrame1 == nil").unwrap();
+    assert!(is_nil, "test setup should clear ChatFrame1");
+    // Must not panic or error.
+    wow_ui_sim::lua_api::chat_init::show_chat_frame(&env);
+}
+
+/// When ChatFrame1 exists, show_chat_frame initialises _FakeChat with the four
+/// channel tables. It sets DEFAULT_CHAT_FRAME on every client except Wrath,
+/// where the vendor code sets it (FrameXML/ChatFrame.lua:6).
+#[test]
+fn show_chat_frame_sets_default_chat_frame_and_fake_chat() {
+    let env = env();
+    // Provide a minimal ChatFrame1 stub with the WoW frame methods we use.
+    env.exec(
+        r#"
+        ChatFrame1 = CreateFrame("Frame", "ChatFrame1", UIParent)
+        function ChatFrame1:_AddMessageSilent() end
+        "#,
+    )
+    .unwrap();
+
+    let edit_box_is_absent: bool = env.eval("return ChatFrame1EditBox == nil").unwrap();
+    assert!(edit_box_is_absent, "test requires no ChatFrame1EditBox");
+
+    wow_ui_sim::lua_api::chat_init::show_chat_frame(&env);
+
+    if !cfg!(feature = "client-wrath") {
+        let same: bool = env.eval("return DEFAULT_CHAT_FRAME == ChatFrame1").unwrap();
+        assert!(same, "DEFAULT_CHAT_FRAME should be ChatFrame1");
+    }
+
+    // _FakeChat must be populated with all four channels.
+    let general_count: i64 = env.eval("return #_FakeChat.msgs.general").unwrap();
+    assert!(general_count > 0, "general messages should be non-empty");
+
+    let trade_count: i64 = env.eval("return #_FakeChat.msgs.trade").unwrap();
+    assert!(trade_count > 0, "trade messages should be non-empty");
+
+    let say_count: i64 = env.eval("return #_FakeChat.msgs.say").unwrap();
+    assert!(say_count > 0, "say messages should be non-empty");
+
+    let guild_count: i64 = env.eval("return #_FakeChat.msgs.guild").unwrap();
+    assert!(guild_count > 0, "guild messages should be non-empty");
+}
+
+#[cfg(feature = "client-wrath")]
+#[test]
+fn wrath_vendor_code_sets_default_chat_frame() {
+    let env = crate::common::panel_fixtures::setup_env();
+    let same: bool = env
+        .eval("return ChatFrame1 ~= nil and DEFAULT_CHAT_FRAME == ChatFrame1")
+        .unwrap();
+    assert!(same, "ChatFrame.lua:6 sets DEFAULT_CHAT_FRAME");
+}
+
+/// _FakeChat:pick rotates through messages deterministically.
+#[test]
+fn fake_chat_pick_cycles_messages() {
+    let env = env();
+    env.exec(
+        r#"
+        ChatFrame1 = CreateFrame("Frame", "ChatFrame1", UIParent)
+        function ChatFrame1:_AddMessageSilent() end
+        "#,
+    )
+    .unwrap();
+    wow_ui_sim::lua_api::chat_init::show_chat_frame(&env);
+
+    // Pick the same channel twice — should return different messages on the
+    // second call (assuming at least 2 messages exist, which the data guarantees).
+    let msg1: String = env.eval("return (_FakeChat:pick('general'))").unwrap();
+    let msg2: String = env.eval("return (_FakeChat:pick('general'))").unwrap();
+    assert_ne!(
+        msg1, msg2,
+        "successive picks should cycle to the next message"
+    );
+}

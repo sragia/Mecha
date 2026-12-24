@@ -1,0 +1,134 @@
+{
+  "build": "12.2.0.71601",
+  "sources": {
+    "TraitTree.csv": {
+      "url": "https://wago.tools/db2/TraitTree/csv?build=12.2.0.71601",
+      "sha256": "7f844e8493815b80b06f86e726bc8918b8cfe669e491b0f3e242cdd0cb29ea18"
+    },
+    "TraitNode.csv": {
+      "url": "https://wago.tools/db2/TraitNode/csv?build=12.2.0.71601",
+      "sha256": "128a2a0d59d8744966b2d85c13a0cc6d8e8d0d75e66c7491475ba30a5051513f"
+    },
+    "TraitNodeEntry.csv": {
+      "url": "https://wago.tools/db2/TraitNodeEntry/csv?build=12.2.0.71601",
+      "sha256": "21bef123f491b053785c130fc5fdd3fd2a15c7f1f43606276d1f5fed0212c5b7"
+    },
+    "TraitNodeXTraitNodeEntry.csv": {
+      "url": "https://wago.tools/db2/TraitNodeXTraitNodeEntry/csv?build=12.2.0.71601",
+      "sha256": "559e43e90c7d6ee53bd03e0c4d6792bd1aee085cd773b39e5a315f4f51686599"
+    },
+    "TraitEdge.csv": {
+      "url": "https://wago.tools/db2/TraitEdge/csv?build=12.2.0.71601",
+      "sha256": "a90f930172d34b5b05d3d24b5e1b3e51515ef0d8de7e72f445374cc7eccbf0cf"
+    },
+    "TraitDefinition.csv": {
+      "url": "https://wago.tools/db2/TraitDefinition/csv?build=12.2.0.71601",
+      "sha256": "3c9c23cb0314a6de7e62b6cdd589b13488fbda2e983ea75022b3445404cd2e1c"
+    },
+    "TraitTreeXTraitCurrency.csv": {
+      "url": "https://wago.tools/db2/TraitTreeXTraitCurrency/csv?build=12.2.0.71601",
+      "sha256": "3c818bc0d4e4e8ac8606971469a108970b882e252f71f48d55f111298f4badd5"
+    },
+    "TraitCurrency.csv": {
+      "url": "https://wago.tools/db2/TraitCurrency/csv?build=12.2.0.71601",
+      "sha256": "4b23d214efaccc9235e5e9debab26300f4c3be30b748d67f7541b0e8d7c824ed"
+    },
+    "TraitCurrencySource.csv": {
+      "url": "https://wago.tools/db2/TraitCurrencySource/csv?build=12.2.0.71601",
+      "sha256": "f971f569d0d3d828be5112c110f4aff3c410c1e9f4a4bbce278db518c9bd8609"
+    },
+    "TraitCost.csv": {
+      "url": "https://wago.tools/db2/TraitCost/csv?build=12.2.0.71601",
+      "sha256": "720c29094b831c8591e9505882ab1ddb770fdfb2d8951468bae0aef27c983af8"
+    },
+    "TraitTreeXTraitCost.csv": {
+      "url": "https://wago.tools/db2/TraitTreeXTraitCost/csv?build=12.2.0.71601",
+      "sha256": "e560191747a461e87491c3b3a5f786e147007458de5c65a46fca733b57efbcce"
+    },
+    "TraitNodeXTraitCost.csv": {
+      "url": "https://wago.tools/db2/TraitNodeXTraitCost/csv?build=12.2.0.71601",
+      "sha256": "ba1107a9730c0e336234a5e632d2067e0fc39b3282e5e29b177bd7b991c57faa"
+    },
+    "TraitNodeGroupXTraitCost.csv": {
+      "url": "https://wago.tools/db2/TraitNodeGroupXTraitCost/csv?build=12.2.0.71601",
+      "sha256": "4e663028f19fc7d4500a55ad18975b08c2ede1d2a0b6922ebbcd94d53f01d0bd"
+    },
+    "TraitNodeEntryXTraitCost.csv": {
+      "url": "https://wago.tools/db2/TraitNodeEntryXTraitCost/csv?build=12.2.0.71601",
+      "sha256": "0a340cceee86b2f6c2432336d2979e73cbede34b6cae4c06d3cbf62a8c67f70c"
+    },
+    "TraitCond.csv": {
+      "url": "https://wago.tools/db2/TraitCond/csv?build=12.2.0.71601",
+      "sha256": "8e465c7cb376389e8a313293bcce7442724fe806a62aebbe1825d57084f694a6"
+    },
+    "TraitNodeXTraitCond.csv": {
+      "url": "https://wago.tools/db2/TraitNodeXTraitCond/csv?build=12.2.0.71601",
+      "sha256": "a8d4b8b7bacfaed9c8374aca6411e6977ab7097995cfab575fff0646dfb54dfd"
+    },
+    "TraitNodeGroupXTraitCond.csv": {
+      "url": "https://wago.tools/db2/TraitNodeGroupXTraitCond/csv?build=12.2.0.71601",
+      "sha256": "aa48689cf9ea5fa07c40c349977ba7482673d31af5f557319a405156ee4cdfcc"
+    },
+    "TraitNodeEntryXTraitCond.csv": {
+      "url": "https://wago.tools/db2/TraitNodeEntryXTraitCond/csv?build=12.2.0.71601",
+      "sha256": "c4992380d3889395cb14af7476dbca1c0543aa7da88a59588a5e3804b3b1d778"
+    },
+    "TraitNodeGroupXTraitNode.csv": {
+      "url": "https://wago.tools/db2/TraitNodeGroupXTraitNode/csv?build=12.2.0.71601",
+      "sha256": "763be9688974360b699b19ffd82b94febe8bdc4f8dc0cc098bfece4077749db1"
+    },
+    "TraitSubTree.csv": {
+      "url": "https://wago.tools/db2/TraitSubTree/csv?build=12.2.0.71601",
+      "sha256": "2906478f5a0e03eb6715e9f102ac6a02584ab3cf4f53050e1a05bfed391e180e"
+    },
+    "TraitTreeLoadout.csv": {
+      "url": "https://wago.tools/db2/TraitTreeLoadout/csv?build=12.2.0.71601",
+      "sha256": "9025d19d28c2e7f04ee46fbc59ec3a7039a12e1a7f65fff5221c5b4179007e5e"
+    },
+    "TraitTreeLoadoutEntry.csv": {
+      "url": "https://wago.tools/db2/TraitTreeLoadoutEntry/csv?build=12.2.0.71601",
+      "sha256": "70a7a402f3aca21c8c0c1e9093879301701898dbb14d6c5b440a21cce5c719ef"
+    },
+    "SkillLineXTraitTree.csv": {
+      "url": "https://wago.tools/db2/SkillLineXTraitTree/csv?build=12.2.0.71601",
+      "sha256": "3b76ea484cffcfb37f63d9331987ba35bc89b5411b66b2ff479ea6725bbbc254"
+    },
+    "SkillRaceClassInfo.csv": {
+      "url": "https://wago.tools/db2/SkillRaceClassInfo/csv?build=12.2.0.71601",
+      "sha256": "781d29d5ad3d8225493705a17f9a8a31b62c585fc166abb7534879507e3ae584"
+    },
+    "SpecSetMember.csv": {
+      "url": "https://wago.tools/db2/SpecSetMember/csv?build=12.2.0.71601",
+      "sha256": "abea2fb03577dab08d986435fc96f81ad70af175d92ff304852190d3a6e90636"
+    },
+    "ChrSpecialization.csv": {
+      "url": "https://wago.tools/db2/ChrSpecialization/csv?build=12.2.0.71601",
+      "sha256": "dd72e67226b4ff36ec505b3e56cfa10501e5c0ecf4e32fc8f0986bb9f34532bd"
+    },
+    "SharedString.csv": {
+      "url": "https://wago.tools/db2/SharedString/csv?build=12.2.0.71601",
+      "sha256": "e19c8cbb7d08b22900c7ffcf4084887ded2e4b8172b86764e39b0e2354e93901"
+    }
+  },
+  "derived": {
+    "TraitSpells.csv": {
+      "tool": "tools/gen_trait_rules.py --subset-spells Spell.csv SpellMisc.csv",
+      "rows": "Spells that TraitDefinition names; SpellMisc row with DifficultyID 0",
+      "sha256": "60b75c1f0375f351efe5b6259f79d101f03d4458495488072610271fb4c911a0",
+      "inputs": {
+        "Spell.csv": {
+          "url": "https://wago.tools/db2/Spell/csv?build=12.2.0.71601",
+          "sha256": "801be49b8887b1631250f187d036a02a78115fd36b1b08858b785cb0e578f12b"
+        },
+        "SpellMisc.csv": {
+          "url": "https://wago.tools/db2/SpellMisc/csv?build=12.2.0.71601",
+          "sha256": "bbc23edee1c4b74af514b606d2d9b8c809d80a62e05946aa0e53194999451303"
+        }
+      }
+    }
+  },
+  "outputs": {
+    "crates/sim-data/data/traits.rs": "wow-cli generate traits",
+    "crates/sim-data/data/trait_rules.rs": "python3 -I tools/gen_trait_rules.py"
+  }
+}

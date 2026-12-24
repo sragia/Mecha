@@ -1,0 +1,227 @@
+//! Integration tests for `src/lua_api/globals/group_verbs.rs`.
+
+use wow_ui_sim::lua_api::WowLuaEnv;
+
+use crate::common::event_log;
+
+fn env() -> WowLuaEnv {
+    let env = WowLuaEnv::new().expect("WowLuaEnv init");
+    event_log::install(&env);
+    env
+}
+
+/// Wrath reports a roster change with its own two events.
+fn roster_changed(env: &WowLuaEnv) -> bool {
+    let count = |name| event_log::count_after_pass(env, name);
+    if cfg!(feature = "client-wrath") {
+        count("PARTY_MEMBERS_CHANGED") == 1
+            && count("RAID_ROSTER_UPDATE") == 1
+            && count("GROUP_ROSTER_UPDATE") == 0
+    } else {
+        count("GROUP_ROSTER_UPDATE") > 0
+    }
+}
+
+// ── InviteToGroup ─────────────────────────────────────────────────────────────
+
+#[test]
+fn invite_to_group_appends_member_and_flags_active() {
+    let env = env();
+    let before = env.state().borrow().party_members.len();
+    env.exec(r#"InviteToGroup("Arthas")"#).unwrap();
+    let st = env.state().borrow();
+    assert_eq!(st.party_members.len(), before + 1);
+    assert_eq!(
+        st.party_members.last().map(|m| m.name.clone()),
+        Some("Arthas".to_string())
+    );
+    assert!(st.party_group_active);
+    drop(st);
+    assert!(roster_changed(&env));
+}
+
+#[test]
+fn invite_to_group_empty_name_is_noop() {
+    let env = env();
+    let before = env.state().borrow().party_members.len();
+    env.exec(r#"InviteToGroup("")"#).unwrap();
+    assert_eq!(env.state().borrow().party_members.len(), before);
+}
+
+// ── AcceptGroup / DeclineGroup ────────────────────────────────────────────────
+
+#[test]
+fn accept_group_flags_active_and_fires_roster() {
+    let env = env();
+    env.state().borrow_mut().party_group_active = false;
+    env.exec("AcceptGroup()").unwrap();
+    assert!(env.state().borrow().party_group_active);
+    assert!(roster_changed(&env));
+}
+
+#[test]
+fn decline_group_is_silent_noop() {
+    let env = env();
+    env.exec("DeclineGroup()").unwrap();
+    env.process_timers().unwrap();
+    assert!(
+        event_log::take(&env).is_empty(),
+        "DeclineGroup must not send events"
+    );
+}
+
+// ── LeaveParty ────────────────────────────────────────────────────────────────
+
+#[test]
+fn leave_party_clears_roster_and_fires_event() {
+    let env = env();
+    // Default party has members — confirm they disappear.
+    let had_members = !env.state().borrow().party_members.is_empty();
+    {
+        let mut st = env.state().borrow_mut();
+        st.party_leader_index = Some(0);
+        st.is_party_lfg = true;
+        st.everyone_assistant = true;
+        #[cfg(feature = "retail-12-0-7")]
+        {
+            st.party_assistants.insert("Ada-Realm".into());
+            let player_name = st.player.name.clone();
+            st.party_assistant_exclusions.insert(player_name);
+        }
+    }
+    env.exec("LeaveParty()").unwrap();
+    let st = env.state().borrow();
+    assert!(st.party_members.is_empty());
+    assert!(!st.party_group_active);
+    assert_eq!(st.party_leader_index, None);
+    assert!(!st.is_party_lfg);
+    assert!(!st.everyone_assistant);
+    #[cfg(feature = "retail-12-0-7")]
+    {
+        assert!(st.party_assistants.is_empty());
+        assert!(st.party_assistant_exclusions.is_empty());
+    }
+    drop(st);
+    if had_members {
+        assert!(roster_changed(&env));
+    }
+}
+
+// ── RemoveFromParty ───────────────────────────────────────────────────────────
+
+#[test]
+fn remove_from_party_by_name_succeeds() {
+    let env = env();
+    let first_name = env
+        .state()
+        .borrow()
+        .party_members
+        .first()
+        .map(|m| m.name.clone())
+        .expect("default party should exist");
+    let before = env.state().borrow().party_members.len();
+    env.exec(&format!(r#"RemoveFromParty("{first_name}")"#))
+        .unwrap();
+    let st = env.state().borrow();
+    assert_eq!(st.party_members.len(), before - 1);
+    assert!(st.party_members.iter().all(|m| m.name != first_name));
+    drop(st);
+    assert!(roster_changed(&env));
+}
+
+#[test]
+fn remove_from_party_unknown_name_is_noop() {
+    let env = env();
+    let before = env.state().borrow().party_members.len();
+    env.exec(r#"RemoveFromParty("NobodyHere")"#).unwrap();
+    assert_eq!(env.state().borrow().party_members.len(), before);
+}
+
+// ── UninviteUnit / KickUnit ───────────────────────────────────────────────────
+
+#[test]
+fn uninvite_unit_by_party_token_removes_indexed_member() {
+    let env = env();
+    let first_name = env.state().borrow().party_members[0].name.clone();
+    #[cfg(feature = "retail-12-0-7")]
+    {
+        env.state().borrow_mut().party_group_active = true;
+    }
+    #[cfg(not(feature = "retail-12-0-7"))]
+    env.exec(r#"UninviteUnit("party1")"#).unwrap();
+    #[cfg(feature = "retail-12-0-7")]
+    env.exec(r#"assert(rawget(_G, "UninviteUnit") == nil); C_PartyInfo.UninviteUnit("party1")"#)
+        .unwrap();
+    assert!(
+        env.state()
+            .borrow()
+            .party_members
+            .iter()
+            .all(|m| m.name != first_name)
+    );
+}
+
+#[test]
+fn uninvite_unit_by_name_removes_matching_member() {
+    let env = env();
+    let second_name = env.state().borrow().party_members[1].name.clone();
+    #[cfg(feature = "retail-12-0-7")]
+    {
+        env.state().borrow_mut().party_group_active = true;
+    }
+    #[cfg(not(feature = "retail-12-0-7"))]
+    env.exec(&format!(r#"UninviteUnit("{second_name}")"#))
+        .unwrap();
+    #[cfg(feature = "retail-12-0-7")]
+    env.exec(&format!(
+        r#"assert(rawget(_G, "UninviteUnit") == nil); C_PartyInfo.UninviteUnit("{second_name}")"#
+    ))
+    .unwrap();
+    assert!(
+        env.state()
+            .borrow()
+            .party_members
+            .iter()
+            .all(|m| m.name != second_name)
+    );
+}
+
+#[test]
+fn kick_unit_aliases_uninvite_unit() {
+    let env = env();
+    let name = env.state().borrow().party_members[0].name.clone();
+    env.exec(r#"KickUnit("party1")"#).unwrap();
+    assert!(
+        env.state()
+            .borrow()
+            .party_members
+            .iter()
+            .all(|m| m.name != name)
+    );
+}
+
+// ── ReadyCheck ────────────────────────────────────────────────────────────────
+
+#[test]
+fn ready_check_fires_event() {
+    let env = env();
+    let delivered: bool = env
+        .eval(
+            r#"
+            local frame = CreateFrame("Frame")
+            local event
+            frame:RegisterEvent("READY_CHECK")
+            frame:SetScript("OnEvent", function(_, firedEvent)
+                event = firedEvent
+            end)
+            ReadyCheck()
+            return event == "READY_CHECK"
+            "#,
+        )
+        .unwrap();
+
+    assert!(
+        delivered,
+        "ReadyCheck should synchronously deliver READY_CHECK"
+    );
+}

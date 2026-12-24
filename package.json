@@ -1,0 +1,13 @@
+{
+  "name": "mecha",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runs World of Warcraft addons outside the game: headless for agents and CI, or in a window with hot reload.",
+  "type": "module",
+  "bin": { "mecha": "cli/mecha.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test:cli": "node --test \"cli/test/*.test.mjs\"",
+    "test:cli:engine": "node --test --test-concurrency=2 \"cli/test/engine/*.test.mjs\""
+  }
+}

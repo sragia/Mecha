@@ -1,0 +1,226 @@
+//! `C_PlayerInteractionManager` surface consumed by NPC-interaction frames
+//! (allied races, gossip, vendor, ...).
+//!
+//! State source:
+//!
+//! - `state.active_player_interactions: HashSet<i32>` — the set of
+//!   `Enum.PlayerInteractionType` values whose corresponding NPC dialog is
+//!   currently open. `ClearInteraction(type)` removes an active entry, fires
+//!   its mapped close event when present, then requests the generic manager-hide
+//!   notification with the interaction type outside Wrath.
+//!
+//! Only the type-specific close-event mapping the project currently consumes
+//! is wired up. New interaction types should add a row to
+//! [`close_event_for_interaction`] when their addon code lands.
+
+use crate::c_api::helpers::ensure_namespace;
+use crate::client_profile::{ACTIVE, ClientProfile};
+use crate::lua_api::methods::{borrow_state, borrow_state_mut};
+use crate::lua_api::script_helpers::fire_named_event_state;
+use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
+use rilua::LuaResult;
+use rilua::vm::state::LuaState;
+
+/// `Enum.PlayerInteractionType.AlliedRaceDetailsGiver`. Sourced from
+/// `globals/enum_data/game_system.rs` `PLAYER_INTERACTION_TYPE` (position 9
+/// after `None=0`, `TradePartner=1`, ..., `Banker=8`).
+const ALLIED_RACE_DETAILS_GIVER: i32 = 9;
+#[cfg(feature = "client-wowforever")]
+pub(crate) mod shard_transfer;
+pub(crate) const TAXI_NODE_INTERACTION: i32 = 6;
+
+pub(crate) fn register_c_player_interaction_manager_surface(state: &mut LuaState) -> LuaResult<()> {
+    let ns = ensure_namespace(state, "C_PlayerInteractionManager")?;
+    table_set_rust_fn_static(state, ns, "ClearInteraction", clear_interaction)?;
+    register_query_surface(state, ns)?;
+    if matches!(
+        ACTIVE,
+        ClientProfile::Retail | ClientProfile::Ptr | ClientProfile::WowForever
+    ) {
+        register_confirmation(state, ns)?;
+    }
+    #[cfg(feature = "client-wowforever")]
+    shard_transfer::register(state, ns)?;
+    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    table_set_rust_fn_static(state, ns, "InteractUnit", interact_unit)?;
+    Ok(())
+}
+
+fn register_query_surface(
+    state: &mut LuaState,
+    ns: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
+) -> LuaResult<()> {
+    // Retail/PTR/WowForever PlayerInteractionManagerDocumentation.lua:64-70 and
+    // Mists/Era/Anniversary PlayerInteractionManagerDocumentation.lua:60-65 declare
+    // `IsReplacingUnit`; Blizzard_UnitFrame/Classic/TargetFrame.lua:168 calls it on
+    // every target change. The pinned 3.3.5 Wrath tree has no such documentation file.
+    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath {
+        table_set_rust_fn_static(
+            state,
+            ns,
+            "IsInteractingWithNpcOfType",
+            is_interacting_with_npc_of_type,
+        )?;
+        table_set_rust_fn_static(state, ns, "IsReplacingUnit", is_replacing_unit)?;
+    }
+    Ok(())
+}
+
+// PlayerInteractionManagerDocumentation.lua:31; INFERRED local request for an eligible unit.
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+fn interact_unit(state: &mut LuaState) -> LuaResult<u32> {
+    let token = String::from_stack(state, 1)?;
+    let exact = Option::<bool>::from_stack(state, 2)?.unwrap_or(false);
+    let loose = Option::<bool>::from_stack(state, 3)?.unwrap_or(true);
+    let interaction = resolve_interaction(&*borrow_state(state)?, &token, exact, loose);
+    let Some(unit) = interaction else {
+        state.push(rilua::Val::Bool(false));
+        return Ok(1);
+    };
+    borrow_state_mut(state)?.last_interacted_guid = Some(unit.guid);
+    #[cfg(feature = "client-wowforever")]
+    if unit.interaction.has_loot {
+        super::c_loot::auto_loot_interaction(state)?;
+    }
+    state.push(rilua::Val::Bool(true));
+    Ok(1)
+}
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+fn resolve_interaction(
+    sim: &crate::lua_api::SimState,
+    token: &str,
+    exact: bool,
+    loose: bool,
+) -> Option<sim_input::TargetInfo> {
+    use crate::lua_api::globals::targeting_verbs::resolve_unit_snapshot;
+    let eligible = |token| {
+        resolve_unit_snapshot(sim, token).filter(|unit| {
+            unit.interaction.in_range
+                && (unit.interaction.interactable || unit.interaction.has_loot)
+        })
+    };
+    if token == "anyinteract" {
+        return eligible("target").or_else(|| eligible("softinteract"));
+    }
+    eligible(token).or_else(|| {
+        if !exact && loose && token == "softinteract" {
+            eligible("target")
+        } else {
+            None
+        }
+    })
+}
+
+fn register_confirmation(
+    state: &mut LuaState,
+    ns: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
+) -> LuaResult<()> {
+    table_set_rust_fn_static(
+        state,
+        ns,
+        "IsValidNPCInteraction",
+        is_interacting_with_npc_of_type,
+    )?;
+    table_set_rust_fn_static(state, ns, "ConfirmationInteraction", confirm_interaction)?;
+    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+        let covenant = ensure_namespace(state, "C_CovenantPreview")?;
+        table_set_rust_fn_static(state, covenant, "CloseFromUI", close_covenant_preview)?;
+    }
+    Ok(())
+}
+
+// INFERRED: record a confirmation request only for a currently active interaction.
+fn confirm_interaction(state: &mut LuaState) -> LuaResult<u32> {
+    let requested = Option::<i32>::from_stack(state, 1)?;
+    let mut sim = borrow_state_mut(state)?;
+    let interaction = requested.or_else(|| {
+        (sim.active_player_interactions.len() == 1)
+            .then(|| sim.active_player_interactions.iter().copied().next())
+            .flatten()
+    });
+    if let Some(kind) = interaction.filter(|kind| sim.active_player_interactions.contains(kind)) {
+        sim.last_confirmed_interaction = Some(kind);
+    }
+    Ok(0)
+}
+
+fn is_interacting_with_npc_of_type(state: &mut LuaState) -> LuaResult<u32> {
+    let interaction_type = i32::from_stack(state, 1)?;
+    let is_interacting = borrow_state(state)?
+        .active_player_interactions
+        .contains(&interaction_type);
+    state.push(rilua::Val::Bool(is_interacting));
+    Ok(1)
+}
+
+fn is_replacing_unit(state: &mut LuaState) -> LuaResult<u32> {
+    // User-approved default, not native evidence.
+    state.push(rilua::Val::Bool(false));
+    Ok(1)
+}
+
+fn clear_interaction(state: &mut LuaState) -> LuaResult<u32> {
+    let Ok(interaction_type) = i32::from_stack(state, 1) else {
+        return Ok(0);
+    };
+    clear_interaction_type(state, interaction_type)?;
+    Ok(0)
+}
+
+pub(crate) fn clear_interaction_type(state: &mut LuaState, interaction_type: i32) -> LuaResult<()> {
+    let was_active = borrow_state_mut(state)?
+        .active_player_interactions
+        .remove(&interaction_type);
+    if was_active {
+        if let Some(event) = close_event_for_interaction(interaction_type) {
+            fire_named_event_state(state, event, &[]);
+        }
+        if ACTIVE != ClientProfile::Wrath {
+            // PlayerInteractionManagerDocumentation.lua:95-103 declares the type payload.
+            fire_named_event_state(
+                state,
+                "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+                &[rilua::Val::Num(f64::from(interaction_type))],
+            );
+        }
+    }
+    Ok(())
+}
+
+fn close_event_for_interaction(interaction_type: i32) -> Option<&'static str> {
+    let has_taxi_panel = matches!(
+        ACTIVE,
+        ClientProfile::Retail | ClientProfile::Wrath | ClientProfile::WowForever
+    );
+    if has_taxi_panel && interaction_type == TAXI_NODE_INTERACTION {
+        return Some("TAXIMAP_CLOSED");
+    }
+    match interaction_type {
+        ALLIED_RACE_DETAILS_GIVER => Some("ALLIED_RACE_CLOSE"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allied_race_details_giver_matches_sequential_enum_position() {
+        let entries = crate::lua_api::globals::enum_data::PLAYER_INTERACTION_TYPE.1;
+        let position = entries
+            .iter()
+            .position(|name| *name == "AlliedRaceDetailsGiver")
+            .expect("AlliedRaceDetailsGiver must be registered in PLAYER_INTERACTION_TYPE");
+        assert_eq!(position as i32, ALLIED_RACE_DETAILS_GIVER);
+    }
+}
+
+// CovenantPreviewDocumentation.lua:11 and PlayerInteractionManagerConstantsDocumentation.lua:59.
+const COVENANT_PREVIEW_INTERACTION: i32 = 46;
+
+fn close_covenant_preview(state: &mut LuaState) -> LuaResult<u32> {
+    clear_interaction_type(state, COVENANT_PREVIEW_INTERACTION)?;
+    Ok(0)
+}

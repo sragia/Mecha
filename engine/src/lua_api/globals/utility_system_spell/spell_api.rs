@@ -1,0 +1,756 @@
+//! Spell-related globals: UnitHealth, UnitPower, UnitCastingInfo, CastSpellBy*.
+
+use crate::lua_api::globals::group_queries::{unit_exists_in_state, visible_party_member};
+use crate::lua_api::globals::real::heal_prediction::{PredictedValues, store_unit_values};
+#[cfg(not(feature = "retail-12-2-0"))]
+use crate::lua_api::globals::unit_stats::secondary_power_max;
+use crate::lua_api::globals::unit_api::is_absent;
+use crate::lua_api::methods::{borrow_state, create_string, val_to_string};
+use crate::lua_api::state_types::SecondaryPowerState;
+use crate::lua_bridge::stack_val;
+use rilua::LuaApiMut;
+use rilua::vm::state::LuaState;
+use rilua::{LuaResult, Val};
+
+// ── Unit vitals ──────────────────────────────────────────────────────────────
+
+#[derive(Clone)]
+pub(super) struct UnitVitals {
+    pub(super) health: i32,
+    pub(super) health_max: i32,
+    pub(super) power: i32,
+    pub(super) power_max: i32,
+    pub(super) power_type: i32,
+    pub(super) power_type_name: String,
+    present: bool,
+}
+
+pub(super) fn lookup_unit_vitals(state: &LuaState, unit: &str) -> UnitVitals {
+    let sim = borrow_state(state).expect("sim state should exist");
+    let unit = crate::lua_api::globals::unit_api::canonical_unit(&sim, unit);
+    if matches!(unit, "pet" | "vehicle") && is_absent(&sim, unit) {
+        return absent_vitals();
+    }
+    if matches!(unit, "player" | "self" | "pet" | "vehicle") {
+        return player_vitals(&sim.player);
+    }
+    if let Some(member) = visible_party_member(&sim, unit) {
+        return member_vitals(member);
+    }
+    if !unit_exists_in_state(&sim, unit) {
+        return absent_vitals();
+    }
+    crate::lua_api::globals::targeting_verbs::resolve_unit_snapshot(&sim, unit)
+        .as_ref()
+        .map(target_vitals)
+        .unwrap_or_else(absent_vitals)
+}
+
+fn player_vitals(player: &crate::lua_api::state::PlayerState) -> UnitVitals {
+    UnitVitals {
+        health: player.health,
+        health_max: player.health_max,
+        power: player.power,
+        power_max: player.power_max,
+        power_type: player.power_type,
+        power_type_name: power_type_name(player.power_type).to_string(),
+        present: true,
+    }
+}
+
+fn member_vitals(member: &crate::lua_api::game_data::PartyMember) -> UnitVitals {
+    UnitVitals {
+        health: member.health,
+        health_max: member.health_max,
+        power: member.power,
+        power_max: member.power_max,
+        power_type: member.power_type,
+        power_type_name: member.power_type_name.clone(),
+        present: true,
+    }
+}
+
+fn target_vitals(target: &sim_input::TargetInfo) -> UnitVitals {
+    UnitVitals {
+        health: target.health,
+        health_max: target.health_max,
+        power: target.power,
+        power_max: target.power_max,
+        power_type: target.power_type,
+        power_type_name: target.power_type_name.clone(),
+        present: true,
+    }
+}
+
+fn absent_vitals() -> UnitVitals {
+    UnitVitals {
+        health: 0,
+        health_max: 0,
+        power: 0,
+        power_max: 0,
+        power_type: 0,
+        power_type_name: power_type_name(0).to_string(),
+        present: false,
+    }
+}
+
+fn requested_power_type(state: &LuaState) -> Option<i64> {
+    match stack_val(state, 2) {
+        Val::Num(n) => Some(n as i64),
+        _ => None,
+    }
+}
+
+fn is_secondary_power_type(power_type: Option<i64>) -> bool {
+    matches!(
+        power_type,
+        // 19 = Essence (Evoker; Enum.PowerType.Essence, base maximum 5).
+        Some(4 | 5 | 6 | 7 | 8 | 9 | 11 | 12 | 13 | 16 | 17 | 18 | 19)
+    )
+}
+
+pub(super) fn power_type_name(power_type: i32) -> &'static str {
+    match power_type {
+        0 => "MANA",
+        1 => "RAGE",
+        2 => "FOCUS",
+        3 => "ENERGY",
+        5 => "RUNES",
+        6 => "RUNIC_POWER",
+        7 => "SOUL_SHARDS",
+        8 => "LUNAR_POWER",
+        9 => "HOLY_POWER",
+        11 => "MAELSTROM",
+        13 => "INSANITY",
+        17 => "FURY",
+        18 => "PAIN",
+        _ => "MANA",
+    }
+}
+
+// ── Unit stat functions ──────────────────────────────────────────────────────
+
+fn unit_health(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-0-7")]
+    let unit = crate::lua_api::unsupported_unit_inputs::authenticate_unit_arguments(state)?;
+    #[cfg(not(feature = "retail-12-0-7"))]
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    #[cfg(feature = "retail-12-0-7")]
+    if crate::lua_api::unsupported_unit_inputs::is_unsupported(state, &unit)? {
+        state.push(Val::Num(0.0));
+        return Ok(1);
+    }
+    let vitals = lookup_unit_vitals(state, &unit);
+    state.push(Val::Num(vitals.health as f64));
+    Ok(1)
+}
+
+fn unit_health_max(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-0-7")]
+    let unit = crate::lua_api::unsupported_unit_inputs::authenticate_unit_arguments(state)?;
+    #[cfg(not(feature = "retail-12-0-7"))]
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    #[cfg(feature = "retail-12-0-7")]
+    if crate::lua_api::unsupported_unit_inputs::is_unsupported(state, &unit)? {
+        state.push(Val::Num(0.0));
+        return Ok(1);
+    }
+    let vitals = lookup_unit_vitals(state, &unit);
+    state.push(Val::Num(vitals.health_max as f64));
+    Ok(1)
+}
+
+#[cfg(modern_retail_api)]
+fn unit_health_missing(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    let vitals = lookup_unit_vitals(state, &unit);
+    // Prediction state is unmodeled; usePredicted shares the current-health view.
+    let missing = vitals.health_max as f64 - vitals.health as f64;
+    state.push(Val::Num(missing));
+    Ok(1)
+}
+
+fn unit_health_percent(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    let vitals = lookup_unit_vitals(state, &unit);
+    let ratio = if vitals.health_max > 0 {
+        vitals.health as f64 / vitals.health_max as f64
+    } else {
+        0.0
+    };
+    // Prediction remains unmodeled; use current health.
+    let result = evaluate_unit_percent(state, ratio, 3)?;
+    state.push(result);
+    Ok(1)
+}
+
+fn unit_power(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-0-7")]
+    let unit = crate::lua_api::unsupported_unit_inputs::authenticate_unit_arguments(state)?;
+    #[cfg(not(feature = "retail-12-0-7"))]
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    #[cfg(feature = "retail-12-0-7")]
+    if crate::lua_api::unsupported_unit_inputs::is_unsupported(state, &unit)? {
+        state.push(Val::Num(0.0));
+        return Ok(1);
+    }
+    let vitals = lookup_unit_vitals(state, &unit);
+    let power = requested_power_values(state, &unit, &vitals).current;
+    state.push(Val::Num(power as f64));
+    Ok(1)
+}
+
+#[cfg(modern_retail_api)]
+fn unit_has_power_type(state: &mut LuaState) -> LuaResult<u32> {
+    if !matches!(stack_val(state, 1), Val::Str(_)) {
+        return Err(rilua::runtime_error(
+            "UnitHasPowerType: unitToken must be a string",
+        ));
+    }
+    let unit = val_to_string(state, stack_val(state, 1))
+        .ok_or_else(|| rilua::runtime_error("UnitHasPowerType: unitToken must be a string"))?;
+    let power_type = read_power_capability_type(state)?;
+    let vitals = lookup_unit_vitals(state, &unit);
+    // Capability is inferred from modeled presence, not resource quantities.
+    // Pet/vehicle primary vitals alias player, but secondary capabilities do not.
+    let is_player = {
+        let sim = borrow_state(state)?;
+        matches!(
+            crate::lua_api::globals::unit_api::canonical_unit(&sim, &unit),
+            "player" | "self"
+        )
+    };
+    let has_secondary = is_player && lookup_secondary_player_power(state, power_type).is_some();
+    let has_power = vitals.present && (vitals.power_type == power_type || has_secondary);
+    state.push(Val::Bool(has_power));
+    Ok(1)
+}
+
+#[cfg(modern_retail_api)]
+fn read_power_capability_type(state: &LuaState) -> LuaResult<i32> {
+    match stack_val(state, 2) {
+        Val::Num(number)
+            if number.is_finite()
+                && number.fract() == 0.0
+                && (i32::MIN as f64..=i32::MAX as f64).contains(&number) =>
+        {
+            Ok(number as i32)
+        }
+        _ => Err(rilua::runtime_error(
+            "UnitHasPowerType: powerType must be a numeric integer in the i32 range",
+        )),
+    }
+}
+
+fn unit_power_max(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-0-7")]
+    let unit = crate::lua_api::unsupported_unit_inputs::authenticate_unit_arguments(state)?;
+    #[cfg(not(feature = "retail-12-0-7"))]
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    #[cfg(feature = "retail-12-0-7")]
+    if crate::lua_api::unsupported_unit_inputs::is_unsupported(state, &unit)? {
+        state.push(Val::Num(0.0));
+        return Ok(1);
+    }
+    let vitals = lookup_unit_vitals(state, &unit);
+    let power_max = requested_power_values(state, &unit, &vitals).max;
+    state.push(Val::Num(power_max as f64));
+    Ok(1)
+}
+
+/// `UnitPercentHealthFromGUID(guid)`: health fraction (0..1) of the visible unit with
+/// that GUID; nil when no unit token resolves to it. Original consumer:
+/// Blizzard_GameTooltip GameTooltipUnitHealthBarMixin:UpdateUnitHealth.
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+fn unit_percent_health_from_guid(state: &mut LuaState) -> LuaResult<u32> {
+    let guid = val_to_string(state, stack_val(state, 1)).unwrap_or_default();
+    let unit = guid_unit_token(state, &guid);
+    let percent = unit
+        .map(|unit| lookup_unit_vitals(state, &unit))
+        .and_then(|vitals| {
+            (vitals.present && vitals.health_max > 0)
+                .then(|| f64::from(vitals.health) / f64::from(vitals.health_max))
+        });
+    state.push(percent.map_or(Val::Nil, Val::Num));
+    Ok(1)
+}
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+fn guid_unit_token(state: &LuaState, guid: &str) -> Option<String> {
+    let sim = borrow_state(state).ok()?;
+    let fixed = ["player", "target", "focus", "mouseover"].map(String::from);
+    let party = (1..=4).map(|index| format!("party{index}"));
+    let raid = (1..=40).map(|index| format!("raid{index}"));
+    fixed.into_iter().chain(party).chain(raid).find(|unit| {
+        crate::lua_api::globals::unit_misc::existing_guid_for_unit(&sim, unit).as_deref()
+            == Some(guid)
+    })
+}
+
+#[cfg(modern_retail_api)]
+fn unit_power_missing(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    let vitals = lookup_unit_vitals(state, &unit);
+    let power = requested_power_values(state, &unit, &vitals);
+    // Unmodified resource scaling is unmodeled, as in UnitPower/UnitPowerMax.
+    state.push(Val::Num(power.max as f64 - power.current as f64));
+    Ok(1)
+}
+
+fn unit_power_percent(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    let vitals = lookup_unit_vitals(state, &unit);
+    let power = requested_power_values(state, &unit, &vitals);
+    let ratio = if power.max > 0 {
+        power.current as f64 / power.max as f64
+    } else {
+        0.0
+    };
+    // Unmodified resource scaling remains unmodeled.
+    let result = evaluate_unit_percent(state, ratio, 4)?;
+    state.push(result);
+    Ok(1)
+}
+
+/// The documentation calls both the plain result and the input of the curve "the percentage", and
+/// Blizzard's `CurveConstants.ScaleTo100` takes it from 0 to 1.
+fn evaluate_unit_percent(state: &mut LuaState, ratio: f64, curve_index: i32) -> LuaResult<Val> {
+    let curve = stack_val(state, curve_index);
+    let curves_exist = cfg!(any(
+        feature = "retail-12-0-0",
+        feature = "client-wowforever"
+    ));
+    if !curves_exist || matches!(curve, Val::Nil) {
+        return Ok(Val::Num(ratio));
+    }
+    crate::c_api::c_curve_util::evaluate_curve_value(state, curve, ratio)
+}
+
+fn requested_power_values(
+    state: &LuaState,
+    unit: &str,
+    vitals: &UnitVitals,
+) -> SecondaryPowerState {
+    power_values(state, unit, vitals, requested_power_type(state))
+}
+
+/// The power type that a query is about, and how much of it the unit can have.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn unit_power_type_and_max(
+    state: &LuaState,
+    unit: &str,
+    power_type: Option<i32>,
+) -> (i32, i32) {
+    let vitals = lookup_unit_vitals(state, unit);
+    let max = power_values(state, unit, &vitals, power_type.map(i64::from)).max;
+    (power_type.unwrap_or(vitals.power_type), max)
+}
+
+fn power_values(
+    state: &LuaState,
+    unit: &str,
+    vitals: &UnitVitals,
+    requested: Option<i64>,
+) -> SecondaryPowerState {
+    if !vitals.present {
+        return SecondaryPowerState { current: 0, max: 0 };
+    }
+    let Some(requested) = requested else {
+        return SecondaryPowerState {
+            current: vitals.power,
+            max: vitals.power_max,
+        };
+    };
+    let requested = requested as i32;
+    if requested == vitals.power_type {
+        return SecondaryPowerState {
+            current: vitals.power,
+            max: vitals.power_max,
+        };
+    }
+    if unit == "player"
+        && is_secondary_power_type(Some(requested.into()))
+        && let Some(power) = lookup_secondary_player_power(state, requested)
+    {
+        return power;
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    {
+        let sim = borrow_state(state).expect("sim state should exist");
+        let is_player = matches!(
+            crate::lua_api::globals::unit_api::canonical_unit(&sim, unit),
+            "player" | "self"
+        );
+        class_power(is_player.then_some(&sim.player), requested)
+    }
+    #[cfg(not(feature = "retail-12-2-0"))]
+    legacy_power(vitals, requested)
+}
+
+/// A power type that is not the unit's primary one and has no modelled amount. The client
+/// answers 0, 0 for a type that the player's class or specialization lacks.
+#[cfg(feature = "retail-12-2-0")]
+fn class_power(
+    player: Option<&crate::lua_api::state::PlayerState>,
+    power_type: i32,
+) -> SecondaryPowerState {
+    const EMPTY: SecondaryPowerState = SecondaryPowerState { current: 0, max: 0 };
+    let Some(player) = player else {
+        return EMPTY;
+    };
+    let max = match power_type {
+        // Measured without such a bar.
+        23 | 24 => 100,
+        // Simulator default of a mana pool.
+        0 if matches!(player.class_index, 2 | 5 | 7..=11 | 13) => 100_000,
+        _ => class_resource_max(player.class_index, player.active_spec_index, power_type),
+    };
+    SecondaryPowerState {
+        current: if power_type == 0 { max } else { 0 },
+        max,
+    }
+}
+
+/// Resources next to the primary one. Measured for a Monk with energy as the primary type
+/// (energy, chi and mana); the probes do not record the specialization, and its role TANK in a
+/// follower dungeon speaks for Brewmaster. The other classes are INFERRED from their class
+/// bars, with maxima without talents.
+#[cfg(feature = "retail-12-2-0")]
+fn class_resource_max(class: i32, spec: i32, power_type: i32) -> i32 {
+    match (class, spec, power_type) {
+        (2, _, 9) => 5,         // Holy Power
+        (4, _, 4) => 5,         // Combo Points
+        (5, 3, 13) => 100,      // Insanity
+        (6, _, 5) => 6,         // Runes
+        (7, 1, 11) => 100,      // Maelstrom
+        (8, 1, 16) => 4,        // Arcane Charges
+        (9, _, 7) => 5,         // Soul Shards
+        (10, 1 | 3, 12) => 4,   // Chi
+        (10 | 11, _, 3) => 100, // Energy
+        (11, _, 1) => 100,      // Rage
+        (11, _, 4) => 5,        // Combo Points
+        (11, 1, 8) => 100,      // Astral Power
+        (13, _, 19) => 5,       // Essence
+        _ => 0,
+    }
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
+fn legacy_power(vitals: &UnitVitals, requested: i32) -> SecondaryPowerState {
+    if is_secondary_power_type(Some(requested.into())) {
+        return SecondaryPowerState {
+            current: 0,
+            max: secondary_power_max(requested),
+        };
+    }
+    SecondaryPowerState {
+        current: vitals.power,
+        max: vitals.power_max,
+    }
+}
+
+fn lookup_secondary_player_power(state: &LuaState, power_type: i32) -> Option<SecondaryPowerState> {
+    let sim = borrow_state(state).expect("sim state should exist");
+    sim.player.secondary_powers.get(&power_type).copied()
+}
+
+fn unit_power_type(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    let vitals = lookup_unit_vitals(state, &unit);
+    if cfg!(feature = "retail-12-2-0") && !vitals.present {
+        return Ok(0);
+    }
+    let power_type_name_val = create_string(state, &vitals.power_type_name);
+    state.push(Val::Num(vitals.power_type as f64));
+    state.push(power_type_name_val);
+    // The color of an alternate power; the client returns nil for the common types.
+    #[cfg(feature = "retail-12-2-0")]
+    {
+        for _ in 0..3 {
+            state.push(Val::Nil);
+        }
+        Ok(5)
+    }
+    #[cfg(not(feature = "retail-12-2-0"))]
+    Ok(2)
+}
+
+fn unit_power_bar_id(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    let id = {
+        let unit =
+            val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+        crate::lua_api::globals::real::unit_power_bars::assigned_id(
+            state,
+            &unit.to_ascii_lowercase(),
+            None,
+        )?
+        .unwrap_or_default()
+    };
+    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    let id = 0;
+    state.push(Val::Num(f64::from(id)));
+    Ok(1)
+}
+
+fn unit_get_incoming_heals(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Num(0.0));
+    Ok(1)
+}
+
+fn unit_get_total_absorbs(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Num(0.0));
+    Ok(1)
+}
+
+fn unit_get_total_heal_absorbs(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Num(0.0));
+    Ok(1)
+}
+
+/// Absorbs and incoming heals are not modelled, as in the functions above.
+fn unit_get_detailed_heal_prediction(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
+    let calculator = stack_val(state, 3);
+    let vitals = lookup_unit_vitals(state, &unit);
+    let values = PredictedValues {
+        health: vitals.health as f64,
+        health_max: vitals.health_max as f64,
+        ..PredictedValues::default()
+    };
+    store_unit_values(state, calculator, values)?;
+    Ok(0)
+}
+
+// ── Cast info readers ────────────────────────────────────────────────────────
+//
+// CastSpellByID / CastSpellByName are registered from
+// `src/lua_api/globals/combat_verbs.rs` — they drive `SimState.casting`.
+
+#[derive(Clone, Copy)]
+enum CastSlot {
+    Casting,
+    Channeling,
+}
+
+struct CastInfoSnapshot {
+    spell_name: String,
+    spell_subtext: &'static str,
+    icon_path: String,
+    start_time: f64,
+    end_time: f64,
+    cast_id: u32,
+    spell_id: u32,
+    num_empower_stages: u32,
+    #[cfg(feature = "player-cast-durations")]
+    delay_time: f64,
+}
+
+fn unit_casting_info(state: &mut LuaState) -> LuaResult<u32> {
+    push_unit_cast_info(state, CastSlot::Casting)
+}
+
+fn unit_channel_info(state: &mut LuaState) -> LuaResult<u32> {
+    push_unit_cast_info(state, CastSlot::Channeling)
+}
+
+fn push_unit_cast_info(state: &mut LuaState, slot: CastSlot) -> LuaResult<u32> {
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath
+        && !matches!(stack_val(state, 1), Val::Str(_))
+    {
+        let usage = match slot {
+            CastSlot::Casting => "Usage: UnitCastingInfo(\"unit\")",
+            CastSlot::Channeling => "Usage: UnitChannelInfo(\"unit\")",
+        };
+        return Err(rilua::runtime_error(usage));
+    }
+    let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_default();
+    if unit != "player" {
+        return Ok(0);
+    }
+    let Some(cast_info) = extract_cast_info(state, slot)? else {
+        return Ok(0);
+    };
+    if matches!(slot, CastSlot::Channeling) {
+        return Ok(push_channel_info(state, &cast_info));
+    }
+    Ok(push_cast_info(state, &cast_info))
+}
+
+fn extract_cast_info(state: &mut LuaState, slot: CastSlot) -> LuaResult<Option<CastInfoSnapshot>> {
+    let sim = borrow_state(state)?;
+    let source = match slot {
+        CastSlot::Casting => sim.casting.as_ref(),
+        CastSlot::Channeling => sim.channeling.as_ref(),
+    };
+    let Some(cast) = source else {
+        return Ok(None);
+    };
+    let Some(spell_subtext) = read_cast_subtext(&sim, cast) else {
+        return Ok(None);
+    };
+    Ok(Some(CastInfoSnapshot {
+        spell_name: cast.spell_name.clone(),
+        spell_subtext,
+        icon_path: cast.icon_path.clone(),
+        start_time: cast.start_time,
+        end_time: cast.end_time(),
+        cast_id: cast.cast_id,
+        spell_id: cast.spell_id,
+        num_empower_stages: cast.empower_stage_count() as u32,
+        #[cfg(feature = "player-cast-durations")]
+        delay_time: cast.delay_time,
+    }))
+}
+
+fn read_cast_subtext(
+    sim: &crate::lua_api::SimState,
+    cast: &crate::lua_api::game_data::CastingState,
+) -> Option<&'static str> {
+    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath {
+        return Some("");
+    }
+    if sim.clock_elapsed().as_secs_f64() >= cast.end_time() {
+        return None;
+    }
+    crate::spells::get_spell(cast.spell_id).map(|spell| spell.subtext)
+}
+
+fn legacy_cast_icon_filename(path: &str) -> String {
+    if path.is_empty() {
+        return String::new();
+    }
+    let filename = path.replace('/', "\\");
+    if filename.to_ascii_lowercase().starts_with("interface\\") {
+        filename
+    } else {
+        format!("Interface\\{filename}")
+    }
+}
+
+fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot) {
+    let spell_name_val = create_string(state, &cast_info.spell_name);
+    // INFERRED: display-override and localized-channel inputs are not modeled.
+    let spell_name_display_val = create_string(state, &cast_info.spell_name);
+    let icon_path_val =
+        if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+            let filename = legacy_cast_icon_filename(&cast_info.icon_path);
+            create_string(state, &filename)
+        } else {
+            create_string(state, &cast_info.icon_path)
+        };
+    state.push(spell_name_val);
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+        let rank = create_string(state, cast_info.spell_subtext);
+        state.push(rank);
+    }
+    state.push(spell_name_display_val);
+    state.push(icon_path_val);
+    state.push(Val::Num(cast_info.start_time * 1000.0));
+    state.push(Val::Num(cast_info.end_time * 1000.0));
+    state.push(Val::Bool(false));
+}
+
+fn push_cast_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 {
+    push_common_cast_fields(state, cast_info);
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+        state.push(Val::Num(cast_info.cast_id as f64));
+        state.push(Val::Bool(false));
+        return 9;
+    }
+    #[cfg(feature = "player-cast-durations")]
+    {
+        let guid = crate::lua_api::spellcast_events::cast_guid(cast_info.cast_id);
+        let value = create_string(state, &guid);
+        state.push(value);
+    }
+    #[cfg(not(feature = "player-cast-durations"))]
+    state.push(Val::Num(cast_info.cast_id as f64));
+    state.push(Val::Bool(false));
+    state.push(Val::Num(cast_info.spell_id as f64));
+    #[cfg(feature = "player-cast-durations")]
+    {
+        state.push(Val::Num(cast_info.cast_id as f64));
+        state.push(Val::Num(cast_info.delay_time * 1000.0));
+        11
+    }
+    #[cfg(not(feature = "player-cast-durations"))]
+    {
+        9
+    }
+}
+
+fn push_channel_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 {
+    push_common_cast_fields(state, cast_info);
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+        state.push(Val::Bool(false));
+        return 8;
+    }
+    state.push(Val::Bool(false));
+    state.push(Val::Num(cast_info.spell_id as f64));
+    state.push(Val::Bool(cast_info.num_empower_stages > 0));
+    state.push(Val::Num(cast_info.num_empower_stages as f64));
+    #[cfg(feature = "player-cast-durations")]
+    {
+        state.push(Val::Num(cast_info.cast_id as f64));
+        11
+    }
+    #[cfg(not(feature = "player-cast-durations"))]
+    {
+        10
+    }
+}
+
+// ── Registration ─────────────────────────────────────────────────────────────
+
+/// Forever UnitDocumentation.lua declares the Retail blocks byte-identically.
+#[cfg(modern_retail_api)]
+fn register_unit_capacity_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
+    LuaApiMut::register_function(lua, "UnitHealthMissing", unit_health_missing)?;
+    LuaApiMut::register_function(lua, "UnitHasPowerType", unit_has_power_type)?;
+    LuaApiMut::register_function(lua, "UnitPowerMissing", unit_power_missing)
+}
+
+pub(super) fn register_spell_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
+    #[cfg(modern_retail_api)]
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
+        register_unit_capacity_globals(lua)?;
+    }
+    #[cfg(feature = "player-cast-durations")]
+    crate::lua_api::channeling::register_queries(lua)?;
+    LuaApiMut::register_function(lua, "UnitHealth", unit_health)?;
+    LuaApiMut::register_function(lua, "UnitHealthMax", unit_health_max)?;
+    LuaApiMut::register_function(lua, "UnitHealthPercent", unit_health_percent)?;
+    LuaApiMut::register_function(lua, "UnitPower", unit_power)?;
+    LuaApiMut::register_function(lua, "UnitPowerMax", unit_power_max)?;
+    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    LuaApiMut::register_function(
+        lua,
+        "UnitPercentHealthFromGUID",
+        unit_percent_health_from_guid,
+    )?;
+    LuaApiMut::register_function(lua, "UnitPowerPercent", unit_power_percent)?;
+    LuaApiMut::register_function(lua, "UnitPowerBarID", unit_power_bar_id)?;
+    LuaApiMut::register_function(lua, "UnitPowerType", unit_power_type)?;
+    LuaApiMut::register_function(lua, "UnitGetIncomingHeals", unit_get_incoming_heals)?;
+    LuaApiMut::register_function(lua, "UnitGetTotalAbsorbs", unit_get_total_absorbs)?;
+    LuaApiMut::register_function(lua, "UnitGetTotalHealAbsorbs", unit_get_total_heal_absorbs)?;
+    LuaApiMut::register_function(
+        lua,
+        "UnitGetDetailedHealPrediction",
+        unit_get_detailed_heal_prediction,
+    )?;
+    LuaApiMut::register_function(lua, "UnitCastingInfo", unit_casting_info)?;
+    LuaApiMut::register_function(lua, "UnitChannelInfo", unit_channel_info)?;
+    LuaApiMut::register_function(
+        lua,
+        "PlayerGetTimerunningSeasonID",
+        crate::c_api::c_spec::player_get_timerunning_season_id,
+    )?;
+    LuaApiMut::register_function(
+        lua,
+        "PlayerIsTimerunning",
+        crate::c_api::c_spec::player_is_timerunning,
+    )?;
+    Ok(())
+}

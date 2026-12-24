@@ -1,0 +1,161 @@
+//! Temporary portrait texture helpers.
+//!
+//! Retail and Forever have Rust unit and creature portrait observations.
+//! Older profiles keep the existing startup artwork; bag portraits are
+//! independently owned by the container API where supported.
+
+#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+const UNIT_PORTRAIT_TEXTURE_LUA: &str = r#"
+if SetPortraitTexture == nil then
+  function SetPortraitTexture(texture, unit, _disablePortraitMask)
+    if not texture then
+      return
+    end
+
+    if UnitIsPlayer ~= nil and UnitIsPlayer(unit) then
+      local _, classFile = UnitClass(unit)
+      if classFile then
+        local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
+        if coords and texture.SetTexture and texture.SetTexCoord then
+          texture:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
+          texture:SetTexCoord(unpack(coords))
+          return
+        end
+
+        local atlas = GetClassAtlas and GetClassAtlas(classFile)
+        if atlas and texture.SetAtlas then
+          texture:SetAtlas(atlas)
+          return
+        end
+      end
+    end
+
+    if texture.SetTexture then
+      texture:SetTexture("Interface\\ICONS\\INV_Misc_QuestionMark")
+    end
+  end
+end
+
+if SetPortraitTextureFromCreatureDisplayID == nil then
+  function SetPortraitTextureFromCreatureDisplayID(texture, _creatureDisplayID)
+    if texture and texture.SetTexture then
+      texture:SetTexture("Interface\\ICONS\\INV_Misc_QuestionMark")
+    end
+  end
+end
+
+"#;
+
+/// Retail/PTR/Forever publish the modeled `C_Container.SetBagPortraitTexture`
+/// (`c_api::container_item_queries`); other profiles keep this Lua fallback.
+const BAG_PORTRAIT_TEXTURE_LUA: &str = r#"
+-- C_Container's metatable can expose generated method stubs through __index;
+-- rawget keeps this workaround tied to the explicit table slot.
+if C_Container ~= nil and type(rawget(C_Container, "SetBagPortraitTexture")) ~= "function" then
+  function C_Container.SetBagPortraitTexture(texture, bagID)
+    if texture == nil then
+      return
+    end
+    -- INFERRED: the native call draws the backpack icon for container 0.
+    if bagID == 0 then
+      texture:SetTexture("Interface\\Buttons\\Button-Backpack-Up")
+      return
+    end
+    local inventoryID = C_Container.ContainerIDToInventoryID(bagID)
+    texture:SetTexture(inventoryID and GetInventoryItemTexture("player", inventoryID))
+  end
+end
+"#;
+
+pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
+    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    lua.exec(UNIT_PORTRAIT_TEXTURE_LUA)?;
+    if !crate::c_api::item_spell::has_modern_container_queries() {
+        lua.exec(BAG_PORTRAIT_TEXTURE_LUA)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lua_api::WowLuaEnv;
+
+    #[test]
+    #[cfg(not(any(
+        feature = "client-retail",
+        feature = "client-ptr",
+        feature = "client-wowforever"
+    )))]
+    fn installs_bag_portrait_texture_helper_when_missing() {
+        let env = WowLuaEnv::new().expect("lua env should initialize");
+        env.exec(
+            r#"
+            rawset(C_Container, "SetBagPortraitTexture", nil)
+            C_Container.ContainerIDToInventoryID = function()
+              return 21
+            end
+            GetInventoryItemTexture = function()
+              return "portrait_texture"
+            end
+            "#,
+        )
+        .expect("fixture should reset helper and inventory texture");
+
+        {
+            let mut lua = env.lua.borrow_mut();
+            super::apply_bootstrap(&mut lua).expect("container portrait helper should apply");
+        }
+        let helper_type: String = env
+            .eval("return type(C_Container.SetBagPortraitTexture)")
+            .expect("helper type probe should run");
+        assert_eq!(helper_type, "function");
+
+        let texture: String = env
+            .eval(
+                r#"
+                local portrait = {
+                  value = nil,
+                  SetTexture = function(self, texture)
+                    self.value = texture
+                  end,
+                }
+                C_Container.SetBagPortraitTexture(portrait, Enum.BagIndex.Bag_1)
+                return portrait.value
+                "#,
+            )
+            .expect("bag portrait helper should run");
+
+        assert_eq!(texture, "portrait_texture");
+    }
+
+    #[test]
+    fn preserves_existing_bag_portrait_texture_helper() {
+        let env = WowLuaEnv::new().expect("lua env should initialize");
+        env.exec(
+            r#"
+            C_Container.SetBagPortraitTexture = function(texture)
+              texture:SetTexture("custom")
+            end
+            "#,
+        )
+        .expect("fixture should install custom helper");
+
+        {
+            let mut lua = env.lua.borrow_mut();
+            super::apply_bootstrap(&mut lua).expect("container portrait helper should apply");
+        }
+
+        let texture: String = env
+            .eval(
+                r#"
+                local frame = CreateFrame("Frame")
+                local portrait = frame:CreateTexture(nil, "ARTWORK")
+                C_Container.SetBagPortraitTexture(portrait, Enum.BagIndex.Bag_1)
+                return portrait:GetTexture()
+                "#,
+            )
+            .expect("custom bag portrait helper should run");
+
+        assert_eq!(texture, "custom");
+    }
+}

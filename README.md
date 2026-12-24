@@ -1,0 +1,99 @@
+# Mecha
+
+Runs World of Warcraft addons outside the game, against Blizzard's own interface code for 12.2.0. For addon authors it is a
+window that reloads when you save. For coding agents and CI it is a set of one-shot commands with JSON output and honest exit
+codes, and no window.
+
+It simulates the client's API, taint, secret values and protected functions. It is close to the game, not identical: check
+anything important in the game too.
+
+## Setup
+
+You need [Node.js](https://nodejs.org) 22 or newer, git, and Rust to build the engine.
+
+    cd engine && cargo build --release --bin wow-sim --features retail-12-2-0,tools && cd ..
+    node cli/mecha.mjs setup
+
+`setup` downloads Blizzard's interface code (44 MB, once) and says what is still missing and how to fix
+it. A WoW installation is optional; with one, game art is shown. To type `mecha` instead of `node cli/mecha.mjs`, run
+`npm link` in this folder.
+
+On macOS 26, build the app with Xcode 26 or newer:
+
+    mac/build.sh
+
+It becomes `mac/build/Mecha.app`. Run the script again after you move this folder.
+
+## Start
+
+    mecha                  open Mecha; in an addon's folder, or a repository with one in it, with that addon
+    mecha MyAddon          open Mecha with that addon
+
+The game's UI fills one window and reloads when you save a file. A second window has everything else: recent and installed
+addons, dependencies, scenarios, problems with file and line, a console for Lua and slash commands, character, screen, sound,
+SavedVariables and screenshots. Mecha remembers your choices for each addon. The terminal stays free, and typing `mecha` again brings
+the windows to the front. You can also open Mecha.app from the Finder, or drop an addon folder on it. Closing the control window
+closes the game and saves; closing only the game window keeps the session.
+
+On Windows the second window is the same one, shown by Edge, and the terminal stays in use while Mecha is open. On a Mac without
+the app, `mecha` asks in the terminal which addon to open, and then shows the game window with a few controls of its own.
+
+Both forms need a terminal. Started by a script, they open nothing, print the help and exit with 2. A folder that is named like a
+command needs a `./` in front.
+
+## Commands
+
+These are for scripts and coding agents.
+
+    mecha dev MyAddon                      open the windows and keep a log in the terminal; --no-panel, --no-sound
+    mecha test MyAddon                     run MyAddon/tests/*.lua, headless
+    mecha check MyAddon                    load it and report errors, blocked actions, outdated .toc, missing API
+    mecha shot MyAddon -o ui.png           save an image; --frame <name> --crop frame for one frame
+    mecha tree MyAddon --frame <name>      print frames with size, position and anchors
+    mecha lua 'return UnitName("player")'  run Lua in the open dev window, or headless without one
+    mecha scenarios                        list situations: raid-boss, mythic-plus, combat, dead, ...
+    mecha help                             all options
+
+Most take `--scenario <name>`, `--class`, `--spec` and `--dep <path or name>`. `test`, `check`, `shot`, `lua`, `scenarios` and `setup`
+take `--json`. A path is a folder with a `.toc`, or a folder with several addons.
+
+Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the engine or the UI did not load, 4 no tests found.
+
+`mecha dev` checks changed files first: when one does not compile, it prints the line and keeps the last working UI. Mecha loads
+a private copy of the addon and keeps its own SavedVariables, so it never writes to your addon folder or your WTF folder.
+
+Defaults can go into a `mecha.config.json` in the folder you work in, or a parent:
+
+    { "addons": ["MyAddon"], "dependencies": ["../LibFoo"], "scenario": "raid-boss", "class": "PALADIN", "size": "1920x1080" }
+
+## With coding agents
+
+Point the agent at [AGENTS.md](AGENTS.md), for example with a line in your addon's own `AGENTS.md` or `CLAUDE.md`.
+
+## Windows
+
+Mecha is written to run on Windows, but **has not been run on Windows yet**. What differs there:
+
+- The engine is `engine\target\release\wow-sim.exe`.
+- Downloads and saved state go to `%LOCALAPPDATA%\mecha` (macOS: `~/Library/Caches/mecha`, Linux: `~/.cache/mecha`).
+- WoW is looked for in the usual folders of each drive. Set `WOW_INSTALL_PATH` if it is elsewhere.
+- `mecha` opens the same control window as on macOS, in Edge without browser controls. Nothing has to be built for it. It is not
+  tested on Windows yet.
+- Mecha talks to its window over a local port with a token instead of a socket file. It needs no admin rights.
+
+## Settings
+
+| Variable | Meaning |
+| --- | --- |
+| `MECHA_ENGINE` | use this engine binary |
+| `MECHA_CACHE_DIR` | folder for downloads, sessions and SavedVariables |
+| `WOW_INSTALL_PATH` | the World of Warcraft folder |
+| `MECHA_EDITOR` | command that opens a file, such as `code -g {file}:{line}` |
+| `MECHA_PANEL` | use this control window app |
+
+## Licence
+
+The engine in `engine/` is a fork of [wow-ui-sim](https://github.com/Osso/wow-ui-sim) at commit db4ac923 (23 December 2026) and is
+licensed under the GPL-3.0. Its Lua machine in `vendor/rilua/` is a fork of [rilua](https://github.com/wowemulation-dev/rilua)
+0.1.21, licensed under MIT or Apache-2.0. Blizzard's interface code is not part of this repository; `setup` downloads it to your
+computer, and it remains Blizzard's.

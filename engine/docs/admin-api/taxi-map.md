@@ -1,0 +1,37 @@
+# Taxi map
+
+`A_Admin.SetTaxiMapNodes(nodes)` supplies the flight-master nodes that `C_TaxiMap` and the legacy taxi slot globals read. Each node table requires `mapID`, `nodeID`, `name`, `atlasName`, `textureKit`, `faction` (0–2), `x`, `y`, `state` (`Enum.FlightPathState`, 0–2), `slotIndex`, `isUndiscovered`, `useSpecialIcon` and `isMapLayerTransition`. `specialIconCostString` is optional.
+
+Optional fields for World Map projection (Retail and Forever, R88h137):
+
+- `worldMapNodeFlag`, `worldMapConditionMet`: the supplied outcomes of the node flag and applicable condition checks. Default to `true` for supplied eligible nodes.
+- `projectionMapID`, `projectionStatus`: the supplied projection result map (defaults to `mapID`) and status (defaults to 0). Zero result map or status 1 rejects the pin. `mapID` selects the canvas.
+- `worldMapXOffset`, `worldMapYOffset`: display offsets, default 0. The World Map adds X and subtracts Y without clamping. The flight-master APIs keep `x` and `y` unchanged.
+- `isUndiscovered` and `useSpecialIcon` supply the discovery failure and special condition outcomes. Modern World Map art is selected from these and `faction`, not from the input `atlasName`. Historical map shapes still use the supplied atlas name. `textureKit` is the host-resolved kit; native kit record lookup is not simulated.
+
+Two optional fields feed the Retail and Forever legacy globals:
+
+- `cost`: the supplied nonnegative adjusted copper fare before rounding. Retail rounds the single-precision amount to nearest-even (INFERRED rounding mode), Forever rounds the double-precision amount with half ties away from zero (VERIFIED R88h159). A valid node without `cost` reports 0. Invalid slots raise an error. The same rounded fare is used for deferred settlement.
+- `routes`: an array of hops `{ sourceSlot = n, destinationSlot = m }` from the current node to this node. `GetNumRoutes`, `TaxiGetNodeSlot`, `TaxiIsDirectFlight` and `TaxiGetSrcX`/`Y`, `TaxiGetDestX`/`Y` read it. A node without `routes` has no hops.
+
+```lua
+A_Admin.SetTaxiMapNodes({
+    { mapID = 14, nodeID = 901, name = "Alpha", atlasName = "TaxiNode", textureKit = "", faction = 0,
+      x = 0.2, y = 0.3, state = Enum.FlightPathState.Current, slotIndex = 1, isUndiscovered = false,
+      useSpecialIcon = false, isMapLayerTransition = false },
+    { mapID = 14, nodeID = 902, name = "Beta", atlasName = "TaxiNode", textureKit = "", faction = 0,
+      x = 0.4, y = 0.5, state = Enum.FlightPathState.Reachable, slotIndex = 2, isUndiscovered = false,
+      useSpecialIcon = false, isMapLayerTransition = false, cost = 15,
+      routes = { { sourceSlot = 1, destinationSlot = 2 } } },
+})
+```
+
+Retail and Forever support `A_Admin.SetTaxiMapID(uiMapID)` and `A_Admin.OpenTaxiMap(uiMapSystem)`. Set the map ID and nodes before opening the panel. Opening fires `PLAYER_INTERACTION_MANAGER_FRAME_SHOW` and `TAXIMAP_OPENED`. The event argument selects the panel, not the map ID. The map ID selects the original FlightMap canvas; the original legacy TaxiFrame uses the assigned world map's texture (INFERRED lookup, R88h128 and R88h137).
+
+## INFERRED R88g9 (native evidence pending)
+
+- `NumTaxiNodes` returns the highest supplied `slotIndex`.
+- `TaxiNodeGetType` returns `"CURRENT"`, `"REACHABLE"` or `"UNREACHABLE"` for states 0, 1 and 2, and `"NONE"` for a slot with no node. The simulator does not model `"DISTANT"`.
+- `TaxiNodeName` and `TaxiNodePosition` return no values for an empty slot.
+- `TaxiIsDirectFlight` is true when the node has exactly one hop.
+- Hop coordinates are the supplied `x` and `y` of the hop's source or destination node.

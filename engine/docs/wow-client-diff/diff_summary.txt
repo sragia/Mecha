@@ -1,0 +1,14 @@
+C_* namespaces missing: 0
+C_* namespaces extra: 0
+C_* functions missing: 97
+C_* functions extra: 119
+Global functions missing: 107
+Global functions extra: 16
+Enums missing: 0
+Enums extra: 0
+Enum values to add: 0
+Frame methods missing: 1382
+Frame methods extra: 3810
+Constants missing: 164
+Constants extra: 12
+Constants wrong value: 0

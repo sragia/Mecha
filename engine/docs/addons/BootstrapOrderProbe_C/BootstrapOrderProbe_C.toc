@@ -1,0 +1,7 @@
+## Interface: 120105
+## Title: Bootstrap Order Probe C
+## Notes: PTR 69594 eager observation and explicit probe-only loading
+## Author: Alessio
+## Version: 0.2.0
+
+C.lua

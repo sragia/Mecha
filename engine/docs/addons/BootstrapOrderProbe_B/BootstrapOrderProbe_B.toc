@@ -1,0 +1,10 @@
+## Interface: 120105
+## Title: Bootstrap Order Probe B LoD
+## Notes: PTR 69594 mixed LoD bootstrap order
+## Author: Alessio
+## Version: 0.2.0
+## LoadOnDemand: 1
+
+Before.lua
+Bootstrap.lua [Bootstrap]
+Normal.lua

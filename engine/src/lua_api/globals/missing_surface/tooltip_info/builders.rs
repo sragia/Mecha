@@ -1,0 +1,1304 @@
+use super::super::{
+    LINE_TYPE_EQUIP_SLOT, LINE_TYPE_ITEM_BINDING, LINE_TYPE_ITEM_LEVEL, LINE_TYPE_ITEM_NAME,
+    LINE_TYPE_SPELL_DESCRIPTION, LINE_TYPE_SPELL_NAME, TOOLTIP_TYPE_ITEM, set_table_array,
+};
+use crate::items;
+use crate::lua_api::frame::methods::widgets::tooltip::text_markup::{
+    TooltipColorSegment, tooltip_line_text_and_color,
+};
+use crate::lua_api::methods::{
+    borrow_state, borrow_state_mut, call_function_state, create_string, create_table,
+    registry_table_or_create, table_get, table_set, val_to_string,
+};
+use crate::lua_bridge::stack_val;
+use rilua::vm::state::LuaState;
+use rilua::{LuaResult, Val};
+
+const LINE_TYPE_SELL_PRICE: f64 = 11.0;
+const LINE_TYPE_GEM_SOCKET: f64 = 3.0;
+const SELL_PRICE_REQUEST_MODE: u8 = 0;
+const SELL_PRICE_NO_INVENTORY_TYPE: u8 = 0;
+const SELL_PRICE_CALCULATED_ITEM_CLASS: u8 = 3;
+const SELL_PRICE_CALCULATED_ITEM_SUBCLASS: u8 = 11;
+const SELL_PRICE_EXCLUSION_FLAGS_1: u32 = 4096;
+const SELL_PRICE_FORCE_STORED_FLAGS_1: u32 = 16384;
+const SELL_PRICE_EXCLUSION_FLAGS_3: u32 = 524288;
+const SELL_PRICE_PREVIEW_EXCEPTION_FLAGS_3: u32 = 32768;
+const SELL_PRICE_ITEM_STATUS_FLAGS: u32 = 1;
+const SELL_PRICE_ITEM_STATUS_FLAGS_0: u32 = 4096;
+const SELL_PRICE_INSTANCE_STATUS_MARKER: u32 = 2;
+const SELL_PRICE_STATUS_DURATION_SECONDS: i64 = 7_200;
+
+/// INFERRED (simulator mapping; R88aw.1-.3): carry each supported getter's request, preview and instance inputs.
+#[derive(Clone, Copy)]
+pub(super) struct RetailSellPriceRequest {
+    request_mode: u8,
+    preview: bool,
+    item_instance_location: Option<(i32, i32)>,
+}
+
+impl RetailSellPriceRequest {
+    pub(super) const fn without_instance(preview: bool) -> Self {
+        Self {
+            request_mode: SELL_PRICE_REQUEST_MODE,
+            preview,
+            item_instance_location: None,
+        }
+    }
+
+    pub(super) const fn bag_item(bag: i32, slot: i32) -> Self {
+        Self {
+            request_mode: SELL_PRICE_REQUEST_MODE,
+            preview: false,
+            item_instance_location: Some((bag, slot)),
+        }
+    }
+}
+
+#[cfg(all(test, any(feature = "profile-retail", feature = "client-ptr")))]
+#[path = "builder_contract_tests.rs"]
+mod builder_contract_tests;
+
+pub(super) fn color_table(state: &mut LuaState, r: f64, g: f64, b: f64, a: f64) -> Val {
+    let key = state.gc.intern_string(b"CreateColor");
+    let create_color = state
+        .gc
+        .tables
+        .get(state.global)
+        .map(|globals| globals.get_str(key, &state.gc.string_arena))
+        .unwrap_or(Val::Nil);
+    match call_function_state(
+        state,
+        create_color,
+        &[Val::Num(r), Val::Num(g), Val::Num(b), Val::Num(a)],
+    ) {
+        Ok(color) => color,
+        Err(_) => create_table(state),
+    }
+}
+
+pub(super) fn push_tooltip_line(
+    state: &mut LuaState,
+    lines: Val,
+    index: i64,
+    line_type: f64,
+    left_text: &str,
+    left_color: Option<(f64, f64, f64)>,
+    wrap: bool,
+) -> Val {
+    // CreateColor executes Lua and may collect; Rust-held Vals are not GC roots.
+    let saved_top = state.top;
+    state.push(lines);
+    let line = create_table(state);
+    set_table_array(state, lines, index, line);
+    let line_type = remap_line_type(state, line_type, left_color, 1.0);
+    table_set(state, line, "type", Val::Num(line_type));
+    if uses_modern_tooltip_data() {
+        publish_modern_line(state, line, left_text, left_color);
+    } else {
+        publish_legacy_line(state, line, left_text, left_color);
+    }
+    if wrap {
+        table_set(state, line, "wrapText", Val::Bool(true));
+    }
+    state.top = saved_top;
+    line
+}
+
+fn publish_modern_line(state: &mut LuaState, line: Val, text: &str, rgb: Option<(f64, f64, f64)>) {
+    let rgb = rgb
+        .or_else(|| global_color(state, b"NORMAL_FONT_COLOR"))
+        .unwrap_or((1.0, 0.82, 0.0));
+    let color = color_table(state, rgb.0, rgb.1, rgb.2, 1.0);
+    crate::c_api::tooltip_data::publish_rgb(state, color, rgb);
+    crate::c_api::tooltip_data::publish_side(state, line, false, Some(text), color);
+}
+
+fn publish_legacy_line(state: &mut LuaState, line: Val, text: &str, rgb: Option<(f64, f64, f64)>) {
+    let parsed = tooltip_line_text_and_color(state, text, rgb);
+    let left_text_val = create_string(state, &parsed.text);
+    table_set(state, line, "leftText", left_text_val);
+    if let Some((r, g, b)) = parsed.color {
+        let color = color_table(state, r, g, b, 1.0);
+        table_set(state, line, "leftColor", color);
+    }
+    if !parsed.segments.is_empty() {
+        let segments = color_segment_table(state, parsed.segments);
+        table_set(state, line, "leftColorSegments", segments);
+    }
+}
+
+pub(super) fn uses_modern_tooltip_data() -> bool {
+    crate::c_api::tooltip_data::enabled()
+}
+
+/// D56 builder initialization assigns the next `dataInstanceID` when a producer opts in.
+pub(super) fn stamp_data_instance(state: &mut LuaState, tooltip: Val) {
+    if !uses_modern_tooltip_data() {
+        return;
+    }
+    crate::c_api::tooltip_data::stamp_instance(state, tooltip);
+}
+
+fn remap_line_type(
+    state: &mut LuaState,
+    line_type: f64,
+    color: Option<(f64, f64, f64)>,
+    alpha: f64,
+) -> f64 {
+    if !uses_modern_tooltip_data()
+        && crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::WowForever
+    {
+        return line_type;
+    }
+    let rgba = color.map(|(r, g, b)| (r, g, b, alpha));
+    crate::c_api::tooltip_data::classify_line_type(state, line_type, rgba)
+}
+
+fn color_segment_table(state: &mut LuaState, segments: Vec<TooltipColorSegment>) -> Val {
+    let saved_top = state.top;
+    let table = create_table(state);
+    state.push(table);
+    for (index, segment) in segments.into_iter().enumerate() {
+        let entry = create_table(state);
+        set_table_array(state, table, index as i64 + 1, entry);
+        let text = create_string(state, &segment.text);
+        table_set(state, entry, "text", text);
+        let (r, g, b) = segment.color;
+        let color = color_table(state, r, g, b, 1.0);
+        table_set(state, entry, "color", color);
+    }
+    state.top = saved_top;
+    table
+}
+
+#[cfg(feature = "client-retail")]
+/// Fresh builder used when native ordinary spell content stops before identity.
+/// Its final miss-result shape remains EMULATED and is not a native parity claim.
+pub(crate) fn empty_untyped_tooltip(state: &mut LuaState) -> Val {
+    let tooltip = create_table(state);
+    let lines = create_table(state);
+    table_set(state, tooltip, "lines", lines);
+    stamp_data_instance(state, tooltip);
+    tooltip
+}
+
+pub(super) fn empty_tooltip(state: &mut LuaState, tooltip_type: f64) -> Val {
+    let tooltip = create_table(state);
+    let lines = create_table(state);
+    table_set(state, tooltip, "lines", lines);
+    if uses_modern_tooltip_data() {
+        crate::c_api::tooltip_data::assign_identity(state, tooltip, tooltip_type, 0, Val::Nil);
+    } else {
+        table_set(state, tooltip, "type", Val::Num(tooltip_type));
+    }
+    tooltip
+}
+
+/// VERIFIED (R88o.2 q1): serialize an unresolved conversion result without an item identity.
+pub(crate) fn build_unresolved_conversion_item_tooltip(state: &mut LuaState) -> Val {
+    let saved_top = state.top;
+    let tooltip = create_table(state);
+    state.push(tooltip);
+    let lines = create_table(state);
+    table_set(state, tooltip, "lines", lines);
+    stamp_data_instance(state, tooltip);
+
+    if let Some(text) = super::global_text(state, "RETRIEVING_ITEM_INFO") {
+        let line = create_table(state);
+        set_table_array(state, lines, 1, line);
+        table_set(state, line, "type", Val::Num(41.0));
+        let text = create_string(state, &text);
+        table_set(state, line, "leftText", text);
+
+        let rgb = global_color(state, b"ERROR_COLOR").unwrap_or((1.0, 0.0, 1.0));
+        let color = color_table(state, rgb.0, rgb.1, rgb.2, 1.0);
+        for (key, value) in [("r", rgb.0), ("g", rgb.1), ("b", rgb.2)] {
+            table_set(state, color, key, Val::Num(value));
+        }
+        table_set(state, color, "a", Val::Nil);
+        table_set(state, line, "leftColor", color);
+    }
+
+    state.top = saved_top;
+    tooltip
+}
+
+const TOOLTIP_TYPE_ITEM_INTERACTION_CLEANSING: f64 = 20.0;
+
+/// Serialize only host-supplied rows for the native cleansing-preview identity.
+pub(crate) fn build_item_interaction_cleansing_tooltip(
+    state: &mut LuaState,
+    rows: &[crate::c_api::ItemInteractionTooltipLine],
+) -> Val {
+    let saved_top = state.top;
+    let tooltip = empty_tooltip(state, TOOLTIP_TYPE_ITEM_INTERACTION_CLEANSING);
+    state.push(tooltip);
+    stamp_data_instance(state, tooltip);
+    let lines = table_get(state, tooltip, "lines");
+    for (index, row) in rows.iter().enumerate() {
+        push_supplied_item_interaction_line(state, lines, index as i64 + 1, row);
+    }
+    state.top = saved_top;
+    tooltip
+}
+
+fn push_supplied_item_interaction_line(
+    state: &mut LuaState,
+    lines: Val,
+    index: i64,
+    row: &crate::c_api::ItemInteractionTooltipLine,
+) {
+    let saved_top = state.top;
+    state.push(lines);
+    let line = create_table(state);
+    set_table_array(state, lines, index, line);
+    let line_type = remap_line_type(
+        state,
+        row.line_type,
+        row.left_color,
+        row.left_color_alpha.unwrap_or(1.0),
+    );
+    table_set(state, line, "type", Val::Num(line_type));
+    let color = row.left_color.map_or(Val::Nil, |(r, g, b)| {
+        let color = color_table(state, r, g, b, 1.0);
+        crate::c_api::tooltip_data::publish_rgb(state, color, (r, g, b));
+        color
+    });
+    crate::c_api::tooltip_data::publish_side(state, line, false, Some(&row.left_text), color);
+    if row.wrap {
+        table_set(state, line, "wrapText", Val::Bool(true));
+    }
+    state.top = saved_top;
+}
+
+const TOOLTIP_TYPE_QUEST_PARTY_PROGRESS: f64 = 24.0;
+const LINE_TYPE_QUEST_TITLE: f64 = 17.0;
+const LINE_TYPE_PARTICIPANT_HEADING: f64 = 18.0;
+const LINE_TYPE_QUEST_PROGRESS: f64 = 8.0;
+
+/// WM94: build verified party-progress rows from an explicit host snapshot.
+pub(crate) fn build_quest_party_progress_tooltip(
+    state: &mut LuaState,
+    quest_id: i32,
+    omit_title: bool,
+    ignore_active_player: bool,
+    snapshot: &crate::c_api::quest_party_progress::QuestPartyProgressSnapshot,
+) -> LuaResult<Option<Val>> {
+    let has_title = !omit_title && snapshot.title.is_some();
+    let has_participant_rows = snapshot
+        .participants
+        .iter()
+        .any(|participant| participant_has_included_content(participant, ignore_active_player));
+    if !has_title && !has_participant_rows {
+        return Ok(None);
+    }
+
+    let saved_top = state.top;
+    let tooltip = empty_tooltip(state, TOOLTIP_TYPE_QUEST_PARTY_PROGRESS);
+    state.push(tooltip);
+    table_set(state, tooltip, "id", Val::Num(f64::from(quest_id)));
+    stamp_data_instance(state, tooltip);
+    let lines = table_get(state, tooltip, "lines");
+    append_quest_party_progress_lines(
+        state,
+        lines,
+        quest_id,
+        omit_title,
+        ignore_active_player,
+        snapshot,
+    );
+    state.top = saved_top;
+    Ok(Some(tooltip))
+}
+
+fn participant_has_included_content(
+    participant: &crate::c_api::quest_party_progress::QuestPartyProgressParticipant,
+    ignore_active_player: bool,
+) -> bool {
+    let is_included = !ignore_active_player || !participant.exclude_when_ignoring_active_player;
+    let has_content = participant.heading.is_some() || !participant.rows.is_empty();
+    is_included && has_content
+}
+
+fn append_quest_party_progress_lines(
+    state: &mut LuaState,
+    lines: Val,
+    quest_id: i32,
+    omit_title: bool,
+    ignore_active_player: bool,
+    snapshot: &crate::c_api::quest_party_progress::QuestPartyProgressSnapshot,
+) {
+    let mut index = append_quest_party_progress_title(state, lines, quest_id, omit_title, snapshot);
+    for participant in &snapshot.participants {
+        if participant_has_included_content(participant, ignore_active_player) {
+            index = append_quest_party_participant(state, lines, index, participant);
+        }
+    }
+}
+
+fn append_quest_party_progress_title(
+    state: &mut LuaState,
+    lines: Val,
+    quest_id: i32,
+    omit_title: bool,
+    snapshot: &crate::c_api::quest_party_progress::QuestPartyProgressSnapshot,
+) -> i64 {
+    if omit_title {
+        return 1;
+    }
+    let Some(title) = &snapshot.title else {
+        return 1;
+    };
+    let line = push_tooltip_line(
+        state,
+        lines,
+        1,
+        LINE_TYPE_QUEST_TITLE,
+        &title.text,
+        Some(title.color),
+        false,
+    );
+    table_set(state, line, "id", Val::Num(f64::from(quest_id)));
+    2
+}
+
+fn append_quest_party_participant(
+    state: &mut LuaState,
+    lines: Val,
+    index: i64,
+    participant: &crate::c_api::quest_party_progress::QuestPartyProgressParticipant,
+) -> i64 {
+    let index = append_quest_party_heading(state, lines, index, participant);
+    append_quest_progress_rows(state, lines, index, participant)
+}
+
+fn append_quest_party_heading(
+    state: &mut LuaState,
+    lines: Val,
+    index: i64,
+    participant: &crate::c_api::quest_party_progress::QuestPartyProgressParticipant,
+) -> i64 {
+    let Some(heading) = &participant.heading else {
+        return index;
+    };
+    let line = push_tooltip_line(
+        state,
+        lines,
+        index,
+        LINE_TYPE_PARTICIPANT_HEADING,
+        &heading.name,
+        Some(heading.color),
+        false,
+    );
+    let guid = create_string(state, &heading.guid);
+    table_set(state, line, "guid", guid);
+    index + 1
+}
+
+fn append_quest_progress_rows(
+    state: &mut LuaState,
+    lines: Val,
+    index: i64,
+    participant: &crate::c_api::quest_party_progress::QuestPartyProgressParticipant,
+) -> i64 {
+    let mut index = index;
+    for row in &participant.rows {
+        append_quest_progress_row(state, lines, index, row);
+        index += 1;
+    }
+    index
+}
+
+fn append_quest_progress_row(
+    state: &mut LuaState,
+    lines: Val,
+    index: i64,
+    row: &crate::c_api::quest_party_progress::QuestPartyProgressRow,
+) {
+    let line = push_tooltip_line(
+        state,
+        lines,
+        index,
+        LINE_TYPE_QUEST_PROGRESS,
+        &row.text,
+        Some(row.color),
+        false,
+    );
+    table_set(state, line, "completed", Val::Bool(row.completed));
+    if let Some(num_required) = row.num_required {
+        table_set(
+            state,
+            line,
+            "numRequired",
+            Val::Num(f64::from(num_required)),
+        );
+    }
+    if let Some(num_fulfilled) = row.num_fulfilled {
+        table_set(
+            state,
+            line,
+            "numFulfilled",
+            Val::Num(f64::from(num_fulfilled)),
+        );
+    }
+    if let Some(progress_bar_percent) = row.progress_bar_percent {
+        table_set(
+            state,
+            line,
+            "progressBarPercent",
+            Val::Num(progress_bar_percent),
+        );
+    }
+}
+
+/// WM94: totems have two plain lines and identity type 18 with zero native ID.
+pub(super) fn tooltip_for_totem_text(
+    state: &mut LuaState,
+    name: &str,
+    remaining: &str,
+) -> LuaResult<Val> {
+    let highlight = global_color(state, b"HIGHLIGHT_FONT_COLOR")
+        .ok_or_else(|| rilua::runtime_error("GetTotem requires HIGHLIGHT_FONT_COLOR"))?;
+    let saved_top = state.top;
+    let tooltip = empty_tooltip(state, 18.0);
+    state.push(tooltip);
+    stamp_data_instance(state, tooltip);
+    let lines = table_get(state, tooltip, "lines");
+    push_tooltip_line(state, lines, 1, 0.0, name, None, false);
+    push_tooltip_line(state, lines, 2, 0.0, remaining, Some(highlight), false);
+    state.top = saved_top;
+    Ok(tooltip)
+}
+
+pub(super) fn create_identified_tooltip(state: &mut LuaState, tooltip_type: f64, id: u32) -> Val {
+    let tooltip = empty_tooltip(state, tooltip_type);
+    table_set(state, tooltip, "id", Val::Num(id as f64));
+    tooltip
+}
+
+pub(crate) fn item_quality_color(quality: u8) -> (f64, f64, f64) {
+    match quality {
+        0 => (0.62, 0.62, 0.62),
+        1 => (1.0, 1.0, 1.0),
+        2 => (0.12, 1.0, 0.0),
+        3 => (0.0, 0.44, 0.87),
+        4 => (0.64, 0.21, 0.93),
+        5 => (1.0, 0.5, 0.0),
+        _ => (1.0, 1.0, 1.0),
+    }
+}
+
+fn item_equip_slot_label(inv_type: u8) -> &'static str {
+    ITEM_EQUIP_SLOT_LABELS
+        .iter()
+        .find(|(item_inv_type, _)| *item_inv_type == inv_type)
+        .map(|(_, label)| *label)
+        .unwrap_or("")
+}
+
+const ITEM_EQUIP_SLOT_LABELS: &[(u8, &str)] = &[
+    (1, "Head"),
+    (2, "Neck"),
+    (3, "Shoulder"),
+    (4, "Shirt"),
+    (5, "Chest"),
+    (6, "Waist"),
+    (7, "Legs"),
+    (8, "Feet"),
+    (9, "Wrist"),
+    (10, "Hands"),
+    (11, "Finger"),
+    (12, "Trinket"),
+    (13, "One-Hand"),
+    (14, "Shield"),
+    (15, "Ranged"),
+    (16, "Back"),
+    (17, "Two-Hand"),
+    (20, "Chest"),
+    (21, "Main Hand"),
+    (22, "Off Hand"),
+    (23, "Held In Off-hand"),
+];
+
+fn push_item_name_line(state: &mut LuaState, lines: Val, item: &items::ItemInfo) {
+    push_tooltip_line(
+        state,
+        lines,
+        1,
+        LINE_TYPE_ITEM_NAME,
+        item.name,
+        Some(item_quality_color(item.quality)),
+        false,
+    );
+}
+
+/// VERIFIED (R88p.p1): prepared maximum quantity recalculates `maxPrice` only
+/// when it exceeds current quantity; absent and non-increasing inputs keep -1.
+fn calculate_retail_sell_price_max(
+    state: &LuaState,
+    item_id: u32,
+    price: u32,
+    has_item_instance: bool,
+) -> f64 {
+    if has_item_instance {
+        return -1.0;
+    }
+    let Some((current, prepared_max)) = borrow_state(state).ok().and_then(|sim| {
+        sim.item_tooltip_sell_price_quantities
+            .get(&item_id)
+            .copied()
+    }) else {
+        return -1.0;
+    };
+    if prepared_max <= current {
+        return -1.0;
+    }
+    f64::from(price.wrapping_mul(prepared_max))
+}
+
+/// VERIFIED (R88aw.3): the forced-stored flag and inventory/class branch select stored SellPrice.
+/// INFERRED (simulator mapping): other calculated prices need an explicit host value.
+fn calculate_initial_retail_unit_price(
+    state: &LuaState,
+    item_id: u32,
+    item: &items::ItemInfo,
+) -> Option<u32> {
+    let forced_stored_price = item
+        .flags_1
+        .is_some_and(|flags| flags & SELL_PRICE_FORCE_STORED_FLAGS_1 != 0);
+    let has_item_classification = item.item_class.is_some() && item.item_subclass.is_some();
+    let uses_calculated_price_exception = item.item_class == Some(SELL_PRICE_CALCULATED_ITEM_CLASS)
+        && item.item_subclass == Some(SELL_PRICE_CALCULATED_ITEM_SUBCLASS);
+    let uses_stored_price_by_type = item.inventory_type == SELL_PRICE_NO_INVENTORY_TYPE
+        && has_item_classification
+        && !uses_calculated_price_exception;
+    if forced_stored_price || uses_stored_price_by_type {
+        return Some(item.sell_price);
+    }
+
+    borrow_state(state)
+        .ok()?
+        .item_tooltip_sell_price_unit_prices
+        .get(&(item_id, item.item_level))
+        .copied()
+}
+
+fn retail_sell_price_flags_allow(item: &items::ItemInfo, preview: bool) -> bool {
+    let Some(flags_1) = item.flags_1 else {
+        return false;
+    };
+    let Some(flags_3) = item.flags_3 else {
+        return false;
+    };
+    let no_sell_exclusion =
+        flags_1 & SELL_PRICE_EXCLUSION_FLAGS_1 == 0 && flags_3 & SELL_PRICE_EXCLUSION_FLAGS_3 == 0;
+    let preview_allowed = !preview || flags_3 & SELL_PRICE_PREVIEW_EXCEPTION_FLAGS_3 != 0;
+    no_sell_exclusion && preview_allowed
+}
+
+fn update_retail_item_status_for_sell_price(
+    state: &mut LuaState,
+    item: &items::ItemInfo,
+    location: (i32, i32),
+) -> Option<bool> {
+    let mut sim = borrow_state_mut(state).ok()?;
+    let status = sim
+        .bag_item_tooltip_sell_price_statuses
+        .get_mut(&location)?;
+    match status {
+        crate::c_api::item_tooltip::SellPriceStatusInput::StatusRecord {
+            flags,
+            recorded_time,
+            client_clock,
+        } => Some(recorded_sell_price_status_allows(
+            *flags,
+            *recorded_time,
+            *client_clock,
+        )),
+        crate::c_api::item_tooltip::SellPriceStatusInput::NoStatusRecord {
+            instance_marker_flags,
+        } => {
+            let item_flags = item.flags_0?;
+            Some(mark_sell_price_status_instance(
+                item_flags,
+                instance_marker_flags,
+            ))
+        }
+    }
+}
+
+fn recorded_sell_price_status_allows(flags: u32, recorded_time: i64, client_clock: i64) -> bool {
+    let remaining = recorded_time + SELL_PRICE_STATUS_DURATION_SECONDS - client_clock;
+    flags & SELL_PRICE_ITEM_STATUS_FLAGS == 0 && remaining > 0
+}
+
+fn mark_sell_price_status_instance(item_flags: u32, instance_marker_flags: &mut u32) -> bool {
+    let should_mark = item_flags & SELL_PRICE_ITEM_STATUS_FLAGS_0 != 0
+        && *instance_marker_flags & SELL_PRICE_INSTANCE_STATUS_MARKER == 0;
+    if should_mark {
+        *instance_marker_flags |= SELL_PRICE_INSTANCE_STATUS_MARKER;
+    }
+    should_mark
+}
+
+/// VERIFIED (R88p.p1/R88aw): mode, status, item flags, preview and nonzero initial price gate type 11.
+/// INFERRED (simulator mapping): catalog/stored-price fields and explicit status snapshots supply those inputs.
+fn push_retail_sell_price_line(
+    state: &mut LuaState,
+    lines: Val,
+    index: i64,
+    item_id: u32,
+    item: &items::ItemInfo,
+    request: Option<RetailSellPriceRequest>,
+) {
+    let Some((request, price)) = eligible_retail_sell_price(state, item_id, item, request) else {
+        return;
+    };
+    let max_price = calculate_retail_sell_price_max(
+        state,
+        item_id,
+        price,
+        request.item_instance_location.is_some(),
+    );
+    let line = push_tooltip_line(state, lines, index, LINE_TYPE_SELL_PRICE, "", None, false);
+    table_set(state, line, "price", Val::Num(f64::from(price)));
+    table_set(state, line, "maxPrice", Val::Num(max_price));
+}
+
+fn eligible_retail_sell_price(
+    state: &mut LuaState,
+    item_id: u32,
+    item: &items::ItemInfo,
+    request: Option<RetailSellPriceRequest>,
+) -> Option<(RetailSellPriceRequest, u32)> {
+    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Retail {
+        return None;
+    }
+    let request = request?;
+    if !retail_sell_price_gates_allow(state, item, request) {
+        return None;
+    }
+    let price = calculate_initial_retail_unit_price(state, item_id, item)?;
+    (price != 0).then_some((request, price))
+}
+
+fn retail_sell_price_gates_allow(
+    state: &mut LuaState,
+    item: &items::ItemInfo,
+    request: RetailSellPriceRequest,
+) -> bool {
+    if request.request_mode != SELL_PRICE_REQUEST_MODE
+        || !retail_sell_price_flags_allow(item, request.preview)
+    {
+        return false;
+    }
+    let Some(location) = request.item_instance_location else {
+        return true;
+    };
+    update_retail_item_status_for_sell_price(state, item, location) == Some(false)
+}
+
+fn tooltip_detail_color(state: &mut LuaState) -> (f64, f64, f64) {
+    global_color_or_fallback(state, b"HIGHLIGHT_FONT_COLOR", (1.0, 0.82, 0.0))
+}
+
+fn push_item_level_line(state: &mut LuaState, lines: Val, item: &items::ItemInfo) {
+    let item_level = format!("Item Level {}", item.item_level);
+    let detail_color = tooltip_detail_color(state);
+    push_tooltip_line(
+        state,
+        lines,
+        2,
+        LINE_TYPE_ITEM_LEVEL,
+        &item_level,
+        Some(detail_color),
+        false,
+    );
+}
+
+fn item_binding_text(state: &mut LuaState, bonding: u8) -> Option<String> {
+    if bonding != 1 {
+        return None;
+    }
+    let item_bind_key = state.gc.intern_string(b"ITEM_BIND_ON_PICKUP");
+    state
+        .gc
+        .tables
+        .get(state.global)
+        .map(|globals| globals.get_str(item_bind_key, &state.gc.string_arena))
+        .and_then(|value| val_to_string(state, value))
+        .or_else(|| Some("Binds when picked up".to_string()))
+}
+
+fn push_item_equip_slot_line(
+    state: &mut LuaState,
+    lines: Val,
+    inventory_type: u8,
+    next_index: &mut i64,
+) {
+    let equip_slot = item_equip_slot_label(inventory_type);
+    if equip_slot.is_empty() {
+        return;
+    }
+    let detail_color = tooltip_detail_color(state);
+    push_tooltip_line(
+        state,
+        lines,
+        *next_index,
+        LINE_TYPE_EQUIP_SLOT,
+        equip_slot,
+        Some(detail_color),
+        false,
+    );
+    *next_index += 1;
+}
+
+fn push_item_binding_line(
+    state: &mut LuaState,
+    lines: Val,
+    next_index: &mut i64,
+    item: &items::ItemInfo,
+) {
+    let Some(binding) = item_binding_text(state, item.bonding) else {
+        return;
+    };
+    let detail_color = tooltip_detail_color(state);
+    push_tooltip_line(
+        state,
+        lines,
+        *next_index,
+        LINE_TYPE_ITEM_BINDING,
+        &binding,
+        Some(detail_color),
+        false,
+    );
+    *next_index += 1;
+}
+
+/// R88h271 VERIFIED (70707) components: GlobalStrings "Use:" plus the
+/// item spell's resolved description. The exact native tooltip emission
+/// is UNKNOWN, so this INFERRED generic line is spelled from those inputs.
+fn item_use_text(state: &mut LuaState, item_id: u32) -> Option<String> {
+    let (spell_id, _) = crate::c_api::item_spell::selected_use_spell(item_id)?;
+    let description = {
+        let sim = borrow_state(state).ok()?;
+        crate::spell_description_resolver::resolve_spell_description_or_empty(&sim, spell_id)
+    };
+    if description.is_empty() {
+        return None;
+    }
+    let label = global_string_or_fallback(state, b"ITEM_SPELL_TRIGGER_ONUSE", "Use:");
+    Some(format!("{label} {description}"))
+}
+
+fn push_item_use_line(state: &mut LuaState, lines: Val, item_id: u32, next_index: &mut i64) {
+    // RETAIL (VERIFIED 70688 tooltip callers; DB2 6948 -> 8690 TriggerType 0)
+    // and Forever publish the trigger-0 `Use:` line. Native Retail line
+    // type/colour/placement remain UNKNOWN; the Forever generic composition
+    // is reused as INFERRED. Other profiles keep their pinned contracts.
+    if !crate::client_profile::ACTIVE.publishes_item_use_line() {
+        return;
+    }
+    let Some(text) = item_use_text(state, item_id) else {
+        return;
+    };
+    let detail_color = tooltip_detail_color(state);
+    push_tooltip_line(
+        state,
+        lines,
+        *next_index,
+        LINE_TYPE_SPELL_DESCRIPTION,
+        &text,
+        Some(detail_color),
+        true,
+    );
+    *next_index += 1;
+}
+
+fn global_string_or_fallback(state: &mut LuaState, key: &[u8], fallback: &str) -> String {
+    let interned_key = state.gc.intern_string(key);
+    state
+        .gc
+        .tables
+        .get(state.global)
+        .map(|globals| globals.get_str(interned_key, &state.gc.string_arena))
+        .and_then(|value| val_to_string(state, value))
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+pub(super) fn global_color(state: &mut LuaState, key: &[u8]) -> Option<(f64, f64, f64)> {
+    let name = std::str::from_utf8(key).ok()?;
+    crate::lua_api::global_colors::global_color_rgb(state, name)
+}
+
+fn global_color_or_fallback(
+    state: &mut LuaState,
+    key: &[u8],
+    fallback: (f64, f64, f64),
+) -> (f64, f64, f64) {
+    global_color(state, key).unwrap_or(fallback)
+}
+
+fn push_item_stat_lines(
+    state: &mut LuaState,
+    lines: Val,
+    stats: &[crate::c_api::item_tooltip::ItemTooltipStat],
+    next_index: &mut i64,
+) {
+    let stat_color = global_color_or_fallback(state, b"GREEN_FONT_COLOR", (0.12, 1.0, 0.0));
+    // R80 Q2: ordinary item-mod amounts are not proved by the admitted calculator.
+    // Keep the existing position, but publish only final amounts supplied by the host.
+    for stat in stats {
+        let line_text = format!("{:+} {}", stat.amount, stat.label);
+        push_tooltip_line(
+            state,
+            lines,
+            *next_index,
+            LINE_TYPE_SPELL_NAME,
+            &line_text,
+            Some(stat_color),
+            false,
+        );
+        *next_index += 1;
+    }
+}
+
+fn publish_item_metadata(
+    state: &mut LuaState,
+    tooltip: Val,
+    input: &crate::c_api::item_tooltip::ItemTooltipInput,
+) {
+    for (key, value) in [("guid", &input.guid), ("hyperlink", &input.hyperlink)] {
+        if let Some(value) = value {
+            let value = create_string(state, value);
+            table_set(state, tooltip, key, value);
+        }
+    }
+    if let Some(level) = input.override_item_level.filter(|level| *level != 0) {
+        table_set(
+            state,
+            tooltip,
+            "overrideItemLevel",
+            Val::Num(f64::from(level)),
+        );
+    }
+    for (key, value) in [
+        ("isCorruptedItem", input.is_corrupted_item),
+        ("isAzeriteEmpoweredItem", input.is_azerite_empowered_item),
+        ("isAzeriteItem", input.is_azerite_item),
+    ] {
+        if let Some(value) = value {
+            table_set(state, tooltip, key, Val::Bool(value));
+        }
+    }
+}
+
+pub(super) fn tooltip_for_item_id(state: &mut LuaState, item_id: u32) -> Val {
+    let Some(item) = items::get_item(item_id) else {
+        return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
+    };
+    tooltip_for_item_info(state, item_id, item)
+}
+
+pub(super) fn tooltip_for_item_id_with_request(
+    state: &mut LuaState,
+    item_id: u32,
+    request: RetailSellPriceRequest,
+) -> Val {
+    let Some(item) = items::get_item(item_id) else {
+        return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
+    };
+    tooltip_for_item_info_with_request(state, item_id, item, request)
+}
+
+pub(super) fn tooltip_for_bag_item_id(
+    state: &mut LuaState,
+    item_id: u32,
+    request: Option<RetailSellPriceRequest>,
+    projection: &[sim_inventory::ItemSocketProjectionRow],
+    current_level: Option<u32>,
+) -> Val {
+    let Some(item) = items::get_item(item_id) else {
+        return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
+    };
+    let item = with_owned_item_level(item, current_level);
+    build_item_tooltip(state, item_id, &item, request, Some(projection))
+}
+
+pub(super) fn tooltip_for_socket_description(
+    state: &mut LuaState,
+    item_id: u32,
+    level: Option<u32>,
+) -> Val {
+    let Some(item) = items::get_item(item_id) else {
+        return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
+    };
+    let item = with_owned_item_level(item, level);
+    tooltip_for_item_info(state, item_id, &item)
+}
+
+fn with_owned_item_level(item: &items::ItemInfo, level: Option<u32>) -> items::ItemInfo {
+    let mut item = item.clone();
+    if let Some(level) = level.and_then(|level| u16::try_from(level).ok()) {
+        item.item_level = level;
+    }
+    item
+}
+
+pub(super) fn tooltip_for_item_info(
+    state: &mut LuaState,
+    item_id: u32,
+    item: &items::ItemInfo,
+) -> Val {
+    build_item_tooltip(state, item_id, item, None, None)
+}
+
+pub(super) fn tooltip_for_item_info_with_socket_projection(
+    state: &mut LuaState,
+    item_id: u32,
+    item: &items::ItemInfo,
+    projection: &[sim_inventory::ItemSocketProjectionRow],
+) -> Val {
+    build_item_tooltip(state, item_id, item, None, Some(projection))
+}
+
+pub(super) fn tooltip_for_item_info_with_request(
+    state: &mut LuaState,
+    item_id: u32,
+    item: &items::ItemInfo,
+    request: RetailSellPriceRequest,
+) -> Val {
+    build_item_tooltip(state, item_id, item, Some(request), None)
+}
+
+fn build_item_tooltip(
+    state: &mut LuaState,
+    item_id: u32,
+    item: &items::ItemInfo,
+    request: Option<RetailSellPriceRequest>,
+    socket_projection: Option<&[sim_inventory::ItemSocketProjectionRow]>,
+) -> Val {
+    let tooltip = create_identified_tooltip(state, TOOLTIP_TYPE_ITEM, item_id);
+    stamp_data_instance(state, tooltip);
+    populate_item_tooltip_lines(state, tooltip, item_id, item, request);
+    if let Some(projection) = socket_projection {
+        append_item_socket_projection(state, tooltip, projection);
+    }
+    tooltip
+}
+
+/// Pinned `TooltipInfoSharedDocumentation.lua:37` declares GemSocket as 3 and
+/// `TooltipDataRules.lua:18-33` consumes its metadata. Native row selection is
+/// not inferred: only explicit instance rows supplied by the host are appended.
+fn append_item_socket_projection(
+    state: &mut LuaState,
+    tooltip: Val,
+    projection: &[sim_inventory::ItemSocketProjectionRow],
+) {
+    let saved_top = state.top;
+    state.push(tooltip);
+    let lines = table_get(state, tooltip, "lines");
+    state.push(lines);
+    let mut index = super::spell::tooltip_line_count(state, lines) + 1;
+    for row in projection {
+        let line = create_table(state);
+        set_table_array(state, lines, index, line);
+        table_set(state, line, "type", Val::Num(LINE_TYPE_GEM_SOCKET));
+        publish_socket_field(state, line, "socketType", row.socket_type.as_deref());
+        publish_socket_field(state, line, "gemIcon", row.gem_icon.as_deref());
+        if let Some(item_id) = row.gem_item_id {
+            table_set(state, line, "gemItemID", Val::Num(f64::from(item_id)));
+        }
+        index += 1;
+    }
+    state.top = saved_top;
+}
+
+fn publish_socket_field(state: &mut LuaState, line: Val, key: &str, value: Option<&str>) {
+    if let Some(value) = value {
+        let value = create_string(state, value);
+        table_set(state, line, key, value);
+    }
+}
+
+/// WM97 DQ4: relic lines run inside the item producer, after the shared item
+/// lines. The native line order is UNKNOWN; only the texts are asserted.
+pub(super) fn tooltip_for_socketed_relic(
+    state: &mut LuaState,
+    item_id: u32,
+    item: &items::ItemInfo,
+    relic: &crate::c_api::item_descriptor::RelicMetadata,
+) -> LuaResult<Val> {
+    let tooltip = tooltip_for_item_info(state, item_id, item);
+    append_socketed_relic_lines(state, tooltip, relic)?;
+    Ok(tooltip)
+}
+
+fn append_socketed_relic_lines(
+    state: &mut LuaState,
+    tooltip: Val,
+    relic: &crate::c_api::item_descriptor::RelicMetadata,
+) -> LuaResult<()> {
+    let type_text = relic_type_line(state, relic.slot_type)?;
+    let increase_text = if relic.item_levels > 0 {
+        Some(format_global_string(
+            state,
+            b"RELIC_TOOLTIP_ILVL_INCREASE",
+            "+%d Item Levels",
+            &[Val::Num(f64::from(relic.item_levels))],
+        )?)
+    } else {
+        None
+    };
+    let saved_top = state.top;
+    state.push(tooltip);
+    let lines = table_get(state, tooltip, "lines");
+    let mut index = super::spell::tooltip_line_count(state, lines) + 1;
+    let artifact_color = global_color_or_fallback(state, b"ITEM_ARTIFACT_COLOR", (0.9, 0.8, 0.5));
+    push_tooltip_line(
+        state,
+        lines,
+        index,
+        LINE_TYPE_SPELL_NAME,
+        &type_text,
+        Some(artifact_color),
+        false,
+    );
+    index += 1;
+    if let Some(text) = increase_text {
+        push_tooltip_line(
+            state,
+            lines,
+            index,
+            LINE_TYPE_SPELL_NAME,
+            &text,
+            None,
+            false,
+        );
+    }
+    state.top = saved_top;
+    Ok(())
+}
+
+fn relic_type_line(
+    state: &mut LuaState,
+    slot_type: Option<crate::c_api::item_descriptor::RelicSlotType>,
+) -> LuaResult<String> {
+    let label = match slot_type {
+        Some(slot_type) => {
+            let key = format!("RELIC_SLOT_TYPE_{}", slot_type.token);
+            global_string_or_fallback(state, key.as_bytes(), slot_type.label)
+        }
+        None => global_string_or_fallback(state, b"UNKNOWN", "Unknown"),
+    };
+    let label_val = create_string(state, &label);
+    format_global_string(
+        state,
+        b"RELIC_TOOLTIP_TYPE",
+        "%s Artifact Relic",
+        &[label_val],
+    )
+}
+
+/// Apply a global format string through `string.format`, preserving positional
+/// specifiers. Failures propagate; a missing localised shape is not masked.
+fn format_global_string(
+    state: &mut LuaState,
+    key: &[u8],
+    fallback: &str,
+    args: &[Val],
+) -> LuaResult<String> {
+    let format = global_string_or_fallback(state, key, fallback);
+    let format_val = create_string(state, &format);
+    let globals = Val::Table(state.global);
+    let string_table = table_get(state, globals, "string");
+    let format_fn = table_get(state, string_table, "format");
+    let mut call_args = Vec::with_capacity(args.len() + 1);
+    call_args.push(format_val);
+    call_args.extend_from_slice(args);
+    let formatted = call_function_state(state, format_fn, &call_args)?;
+    val_to_string(state, formatted)
+        .ok_or_else(|| rilua::runtime_error("string.format did not return a string"))
+}
+
+pub(super) fn populate_item_tooltip_lines(
+    state: &mut LuaState,
+    tooltip: Val,
+    item_id: u32,
+    item: &items::ItemInfo,
+    sell_price_request: Option<RetailSellPriceRequest>,
+) {
+    let saved_top = state.top;
+    state.push(tooltip);
+    let lines = table_get(state, tooltip, "lines");
+    push_item_name_line(state, lines, item);
+    push_item_level_line(state, lines, item);
+
+    let mut next_index = 3;
+    push_item_equip_slot_line(state, lines, item.inventory_type, &mut next_index);
+    push_item_binding_line(state, lines, &mut next_index, item);
+    push_item_use_line(state, lines, item_id, &mut next_index);
+    // A standalone Lua state has no host input provider: publish headers only.
+    let input = borrow_state(state).ok().and_then(|sim| {
+        sim.item_tooltip_inputs
+            .get(&(item_id, item.item_level))
+            .cloned()
+    });
+    if let Some(input) = input {
+        publish_item_metadata(state, tooltip, &input);
+        push_item_stat_lines(state, lines, &input.stats, &mut next_index);
+    }
+    push_retail_sell_price_line(state, lines, next_index, item_id, item, sell_price_request);
+    state.top = saved_top;
+}
+
+pub(super) fn push_plain_line(state: &mut LuaState, lines: Val, index: i64, text: &str) {
+    push_tooltip_line(state, lines, index, LINE_TYPE_SPELL_NAME, text, None, false);
+}
+
+const PET_STATE_REGISTRY_KEY: &str = "__wow_C_PetInfo_state";
+
+/// Return the registry-backed mutable state table for `C_PetInfo` queries.
+pub(super) fn ensure_pet_info_state(state: &mut LuaState) -> Val {
+    let pet_state = registry_table_or_create(state, PET_STATE_REGISTRY_KEY);
+    for key in [
+        "spellByPetActionID",
+        "petActionsByID",
+        "petTamersByMapID",
+        "passivePetActionIDs",
+    ] {
+        if !matches!(table_get(state, pet_state, key), Val::Table(_)) {
+            let subtable = create_table(state);
+            table_set(state, pet_state, key, subtable);
+        }
+    }
+    pet_state
+}
+
+pub(super) fn table_get_int(state: &LuaState, table: Val, index: i32) -> Val {
+    let Val::Table(table_ref) = table else {
+        return Val::Nil;
+    };
+    state
+        .gc
+        .tables
+        .get(table_ref)
+        .map(|t| t.get_int(index as i64))
+        .unwrap_or(Val::Nil)
+}
+
+pub(super) fn pet_action_spell_id(state: &mut LuaState, slot: i32) -> Option<u32> {
+    let pet_state = ensure_pet_info_state(state);
+    // spellByPetActionID[slot] → spell id (direct integer key mapping)
+    let spell_map = table_get(state, pet_state, "spellByPetActionID");
+    if let Some(spell_id) = table_get_u32(state, table_get_int(state, spell_map, slot)) {
+        return Some(spell_id);
+    }
+    // petActionsByID[slot].spellID fallback
+    let action_map = table_get(state, pet_state, "petActionsByID");
+    let entry = table_get_int(state, action_map, slot);
+    let spell_value = table_get(state, entry, "spellID");
+    if let Some(spell_id) = table_get_u32(state, spell_value) {
+        return Some(spell_id);
+    }
+    None
+}
+
+fn pet_info_slot_from_stack(state: &LuaState, slot_index: i32) -> Option<i32> {
+    match stack_val(state, slot_index) {
+        Val::Num(n) => Some(n as i32),
+        Val::Str(_) => val_to_string(state, stack_val(state, slot_index))
+            .and_then(|text| text.parse::<i32>().ok()),
+        _ => None,
+    }
+}
+
+fn table_get_u32(state: &LuaState, value: Val) -> Option<u32> {
+    match value {
+        Val::Num(n) if n >= 0.0 => Some(n as u32),
+        Val::Str(_) => val_to_string(state, value).and_then(|text| text.parse::<u32>().ok()),
+        _ => None,
+    }
+}
+
+fn clone_pet_tamer_entry(state: &mut LuaState, entry: Val) -> Val {
+    let copy = create_table(state);
+    for key in ["areaPoiID", "name", "atlasName", "textureIndex"] {
+        let value = table_get(state, entry, key);
+        if !matches!(value, Val::Nil) {
+            table_set(state, copy, key, value);
+        }
+    }
+    let position = table_get(state, entry, "position");
+    if matches!(position, Val::Table(_)) {
+        let position_copy = create_table(state);
+        for key in ["x", "y"] {
+            let value = table_get(state, position, key);
+            if !matches!(value, Val::Nil) {
+                table_set(state, position_copy, key, value);
+            }
+        }
+        table_set(state, copy, "position", position_copy);
+    }
+    copy
+}
+
+fn clone_pet_tamers_for_map(state: &mut LuaState, tamers: Val) -> Val {
+    let clone = create_table(state);
+    let mut index = 1_i64;
+    loop {
+        let entry = table_get_int(state, tamers, index as i32);
+        if matches!(entry, Val::Nil) {
+            break;
+        }
+        let entry_copy = clone_pet_tamer_entry(state, entry);
+        set_table_array(state, clone, index, entry_copy);
+        index += 1;
+    }
+    clone
+}
+
+pub(super) fn get_pet_tamers_for_map(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(map_id) = pet_info_slot_from_stack(state, 1) else {
+        let empty = create_table(state);
+        state.push(empty);
+        return Ok(1);
+    };
+    let pet_state = ensure_pet_info_state(state);
+    let tamers_by_map = table_get(state, pet_state, "petTamersByMapID");
+    let tamers = table_get_int(state, tamers_by_map, map_id);
+    let result = match tamers {
+        Val::Table(_) => clone_pet_tamers_for_map(state, tamers),
+        _ => create_table(state),
+    };
+    state.push(result);
+    Ok(1)
+}
+
+pub(super) fn get_spell_for_pet_action(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(slot) = pet_info_slot_from_stack(state, 1) else {
+        state.push(Val::Nil);
+        return Ok(1);
+    };
+    match pet_action_spell_id(state, slot) {
+        Some(spell_id) => state.push(Val::Num(spell_id as f64)),
+        None => state.push(Val::Nil),
+    }
+    Ok(1)
+}
+
+pub(super) fn is_pet_action_passive(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(slot) = pet_info_slot_from_stack(state, 1) else {
+        state.push(Val::Bool(false));
+        return Ok(1);
+    };
+    let pet_state = ensure_pet_info_state(state);
+    let passive_actions = table_get(state, pet_state, "passivePetActionIDs");
+    let action_map = table_get(state, pet_state, "petActionsByID");
+    let action_entry = table_get_int(state, action_map, slot);
+    let is_passive = matches!(table_get_int(state, passive_actions, slot), Val::Bool(true))
+        || matches!(table_get(state, action_entry, "isPassive"), Val::Bool(true));
+    state.push(Val::Bool(is_passive));
+    Ok(1)
+}

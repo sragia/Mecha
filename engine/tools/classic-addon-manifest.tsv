@@ -1,0 +1,25 @@
+# Mists addon test manifest. Read by scripts/test-classic-addons.sh.
+# Tab-separated; lines starting with # are comments; blank lines ignored.
+#
+# Columns:
+#   name     Slug used as Interface/AddOns/<name> and vendor/addons/<name>
+#   profile  Cargo client-* feature without the prefix (currently mists)
+#   url      Git repo URL, or local:<absolute-path> for installed addons
+#   ref      Branch / tag / SHA to pin (avoid HEAD — pin everything).
+#            Use "-" for local sources.
+#   subpath  Path inside the source where the addon's TOC lives.
+#            "." means root. Use multiple lines per repo if the addon ships
+#            sibling sub-addons (e.g. DBM-Core + DBM-PvP).
+#
+# See docs/baselines/classic-addon-test-targets.md for picks rationale.
+
+name	profile	url	ref	subpath
+AllTheThings	mists	mists-addon:AllTheThings	-	.
+Auctionator	mists	mists-addon:Auctionator	-	.
+BlizzMove	mists	mists-addon:BlizzMove	-	.
+DeModal	mists	mists-addon:DeModal	-	.
+DialogueUI	mists	mists-addon:DialogueUI	-	.
+Leatrix_Maps	mists	mists-addon:Leatrix_Maps	-	.
+Leatrix_Plus	mists	mists-addon:Leatrix_Plus	-	.
+Plater	mists	mists-addon:Plater	-	.
+SimpleItemLevel	mists	mists-addon:SimpleItemLevel	-	.

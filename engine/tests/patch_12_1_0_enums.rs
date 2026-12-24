@@ -1,0 +1,132 @@
+//! Numeric enum publication only: no consumer or domain behavior implied.
+#![cfg(feature = "client-retail")]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Deserialize;
+use wow_ui_sim::lua_api::WowLuaEnv;
+
+#[path = "common/pinned_enums.rs"]
+mod pinned_enums;
+
+// Frozen from the cached retail Blizzard_APIDocumentationGenerated declarations.
+const DATA: &str = include_str!("data/patch_12_1_0_enums.json");
+const KNOWN_GAPS: &str = include_str!("data/patch_12_1_0_enum_known_gaps.json");
+const ROW_COUNT: usize = 58;
+
+#[derive(Deserialize)]
+struct Data {
+    enums: BTreeMap<String, DocEnum>,
+    rows: Vec<Row>,
+}
+
+#[derive(Deserialize)]
+struct DocEnum {
+    doc: String,
+    values: BTreeMap<String, i64>,
+}
+
+#[derive(Deserialize)]
+struct Row {
+    source_id: String,
+    #[serde(rename = "enum")]
+    enum_name: String,
+    member: Option<String>,
+    value: Option<i64>,
+}
+
+const OBSERVE_MEMBER: &str = r#"
+local name, member = ...
+local values = rawget(Enum, name)
+if type(values) ~= 'table' then return 'parent missing' end
+local raw, lookup = rawget(values, member), values[member]
+return 'raw=' .. tostring(raw) .. '; lookup=' .. tostring(lookup)
+"#;
+
+// Lua decimal byte escapes keep arbitrary names out of the script syntax.
+fn quote_lua(value: &str) -> String {
+    let escaped: String = value.bytes().map(|byte| format!("\\{byte:03}")).collect();
+    format!("\"{escaped}\"")
+}
+
+fn expected_member(value: Option<i64>) -> String {
+    let shown = value.map_or("nil".to_owned(), |value| value.to_string());
+    format!("raw={shown}; lookup={shown}")
+}
+
+/// Returns (ok, detail) for one ledger row.
+fn check_row(env: &WowLuaEnv, data: &Data, row: &Row) -> (bool, String) {
+    let doc = &data.enums[&row.enum_name];
+    let name = quote_lua(&row.enum_name);
+    let pinned = pinned_enums::read_pinned_enum(&doc.doc, &row.enum_name);
+    match &row.member {
+        None => {
+            let mut failures = Vec::new();
+            for member in doc.values.keys() {
+                let current = pinned.values.get(member).copied().unwrap_or_else(|| {
+                    panic!("{}.{} absent from pinned documentation", row.enum_name, member)
+                });
+                let code = format!("return (function(...) {OBSERVE_MEMBER} end)({name}, {})", quote_lua(member));
+                let observed: String = env.eval(&code).expect("observe enum member");
+                let expected = expected_member(Some(current));
+                if observed != expected {
+                    failures.push(format!("{member}: expected {expected}; observed {observed}"));
+                }
+            }
+            (failures.is_empty(), failures.join("; "))
+        }
+        Some(member) => {
+            let code = format!(
+                "return (function(...) {OBSERVE_MEMBER} end)({name}, {})",
+                quote_lua(member)
+            );
+            let observed: String = env.eval(&code).expect("observe enum member");
+            let current = pinned.values.get(member).copied();
+            if row.value.is_some() {
+                assert!(current.is_some(), "{}: introduced member absent from pinned documentation", row.source_id);
+            }
+            let expected = expected_member(current);
+            (
+                observed == expected,
+                format!("{member}: expected {expected}; observed {observed}"),
+            )
+        }
+    }
+}
+
+fn read_data() -> Data {
+    let data: Data = serde_json::from_str(DATA).expect("parse 12.1.0 enum data");
+    assert_eq!(data.rows.len(), ROW_COUNT, "enum row count changed");
+    let ids: BTreeSet<_> = data.rows.iter().map(|row| &row.source_id).collect();
+    assert_eq!(ids.len(), ROW_COUNT, "duplicate source IDs");
+    for row in &data.rows {
+        assert!(data.enums.contains_key(&row.enum_name), "{}", row.source_id);
+    }
+    data
+}
+
+prefork_full_ui_case! {
+fn patch_12_1_0_enum_publication(env: &WowLuaEnv) {
+    let data = read_data();
+    let known: BTreeSet<String> = serde_json::from_str(KNOWN_GAPS).expect("parse known gaps");
+    let results = {
+        data.rows
+            .iter()
+            .map(|row| (row.source_id.clone(), check_row(&env, &data, row)))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let mut non_ok = BTreeSet::new();
+    for (id, (ok, detail)) in &results {
+        if !ok {
+            eprintln!("enum gap {id}: {detail}");
+            non_ok.insert(id.clone());
+        }
+    }
+    let new_gaps: Vec<_> = non_ok.difference(&known).collect();
+    let resolved_gaps: Vec<_> = known.difference(&non_ok).collect();
+    assert_eq!(
+        non_ok, known,
+        "new gaps: {new_gaps:?}; resolved/stale gaps: {resolved_gaps:?}"
+    );
+}
+}

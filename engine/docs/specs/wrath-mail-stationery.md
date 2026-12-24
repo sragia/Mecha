@@ -1,0 +1,7 @@
+# Wrath stationery catalog
+
+The Wrath scenario starts with an empty stationery catalog. `A_Admin.SetStationeryCatalog` replaces it with an ordered array of entries: `name` is a string, `texture` is a path or file ID, and `cost` is nonnegative copper or nil. Nil means free or owned for display purposes. These are simulator scenario inputs and defaults, not verified native inventory or prices.
+
+On Wrath, `GetNumStationeries()` returns the catalog length and `GetStationeryInfo(index)` returns name, texture and cost for a one-based index; an out-of-range index returns no values. These tuple and invalid-index conventions are simulator assumptions, not verified native behavior. The pinned Wrath `FrameXML/MailFrame.lua:1012-1040` consumes the count and three fields, treats nil cost as free or owned, and displays each entry in the original popup. No other pinned profile's MailFrame uses these functions.
+
+On Wrath, `SelectStationery(index)` selects a one-based catalog entry and `GetSelectedStationeryTexture()` returns its texture, or nil when no entry is selected. Selection is session-local. As best-guess scenario defaults, selection starts empty, an invalid index clears it, and replacing the supplied catalog clears it. Native behavior for these defaults is unknown. The pinned original `FrameXML/MailFrame.lua:1062-1071` consumes both calls; `FrameXML/MailFrame.xml:1235-1236` and `MailFrame.lua:946-953` invoke that consumer on send-mail show and reset.

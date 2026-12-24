@@ -1,0 +1,26 @@
+# Tooltip comparison (lt-ff6d, R88n.6)
+
+## Verified Retail boundary
+
+R88n.6 (Retail 12.1.5.70688) establishes the ordinary prototype and result routes.
+
+- Comparison items are tables. An accepted nonzero decoded item GUID takes precedence over a link, independently of inventory lookup; otherwise a hyperlink containing item: is used. Invalid required arguments raise errors. An optional finite signed-32 numeric or numeric-string item level truncates toward zero; an invalid optional value is ignored.
+- CompareItem checks the descriptor, the backed GameTooltip, and optional backed Frame in that order; success returns no values. VERIFIED (native): the typed callback container exists; its native dispatch timing is UNKNOWN. VERIFIED (pinned documentation): `TooltipComparisonDocumentation.lua:63–72` declares `TOOLTIP_SHOW_ITEM_COMPARISON` as a callback event with the comparison descriptor, tooltip, and optional anchor frame. INFERRED (simulator): after validation, Retail and Forever dispatch the documented event synchronously through the existing event dispatcher; the original manager's registered callback consumes it. No direct manager call or inferred tooltip hook is installed. PTR declares the event but lacks the modeled global callback registration used by this bridge.
+- GetItemComparisonInfo publishes no values on producer failure and one record on success, with method, item, and a one-based additionalItems table even when empty. Existing Enum.TooltipComparisonMethod already supplies 0/1/2/3.
+- GetItemComparisonDelta checks two required descriptors, an optional paired descriptor, and optional Lua truthiness; it does not infer an equipped operand. On success it publishes one one-based table of strings, including empty; unresolved inputs return no values.
+
+The simulator reuses ordinary object backing and available access restrictions. Arbitrary native guard states, full contextual error decoration, native stack-capacity outcomes and unsupported restricted-object cases are not claimed. Do not loosen any access check to get comparison output.
+
+## Explicit simulator inference
+
+Use the current SimState equipment and bag storage, existing item descriptor/catalog and item-link builders, and the existing host-supplied item tooltip stat rows keyed by effective item level. No default equipment or stat data is inserted. A syntactically recognized simulator item GUID does not imply occupancy; resolve it from the live bag slot. Broader native GUID grammar is not modeled. INFERRED (Retail audit 52): an upgraded equipped copy must preserve its owned level through the original manager’s GUID lookup. The comparison record retains its existing hyperlink and supplies a simulator-only token for the existing owned identity of an upgraded copy. The native descriptor encoding is UNKNOWN. Other equipment keeps the existing link projection.
+
+Ordinary matched worn armor/accessories use simulator inventory slots and Single method. Use the second populated matching ring/trinket slot as primary with the first as additional, consistent with the verified two-match behavior without claiming the native slot scan's exact order. Unmodeled weapon-special/bag optimization branches are not guessed.
+
+The inferred arithmetic uses supplied rows only. Delta is proposed minus equipped; paired rows go to the proposed side when addPairedStats is truthy, otherwise to the equipped side, as suggested by the original consumer's two-hands versus bag-pair branches. Missing host stats are not fabricated or silently zeroed; explicitly empty or equal supplied results can publish an empty table. Output rows use deterministic signed host-label text; native localized formatting, colors, ranking and two-entry cache are not modeled.
+
+## Sources and profile applicability
+
+Original Retail SharedXMLGame TooltipComparisonManager.lua:11–20,148–165,208–260,290–292 and Mainline GameTooltip.lua:483–490. The original Retail manager test uses real GameTooltip and ShoppingTooltip frames, two catalog helms, and host-supplied stat rows, and independently rejects constant Info and Delta. VERIFIED: both Retail and Forever original `TooltipComparisonManager.lua:381–387` register `TOOLTIP_SHOW_ITEM_COMPARISON`, and `GameTooltip.lua:483–491` requests comparison. `tests/tooltip_hover.rs::original_backpack_hover_shows_selected_equipped_comparison` exercises the original bag hover and update with two reversed equipment pairs, automatic comparison disabled, and a direct original-manager control. Native callback dispatch timing, login/equipment population, and native formatting remain UNKNOWN. Matching generated TooltipComparisonDocumentation.lua declares the surface on PTR and Forever; publishing the Retail simulator adapter there is separate inference, not another native claim.
+
+**INFERRED R88h256:** Retail ordinary one-hand candidates (`INVTYPE_WEAPON`) compare to an occupied ordinary one-hand main hand when off hand is empty. The original backpack hover must show the actual equipped item in the first shopping tooltip in both directions. The native descriptor, method and class eligibility are UNKNOWN; paired, two-handed, shield and dual-wield policies are outside this inference.

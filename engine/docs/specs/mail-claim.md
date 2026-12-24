@@ -1,0 +1,57 @@
+# Inbox payload claims
+
+INFERRED simulator contract from the pinned original UI and R88h149; native settlement, timing and predicate details remain unknown.
+
+## What it must do
+
+- [x] An attachment claim must transfer the supplied item and count into a player bag; a money claim must credit the supplied copper balance before clearing the source. A failed bag insertion retains the attachment.
+
+- [ ] INFERRED: Accepting the original COD prompt debits the supplied quote once per message, transfers the selected attachment, and clears the COD amount. Cancel, insufficient money, and failed bag insertion leave the priced attachment and balance unchanged. The original confirmed auto-loot route uses the same settlement policy.
+- VERIFIED: The pinned Forever `Blizzard_StaticPopup_Game/GameDialogDefs.lua:960–973` calls `TakeInboxItem` only on Accept; the mailbox presents the price before that call.
+
+## Retail single attachment
+
+- [x] **INFERRED (R88h243):** A valid non-COD attachment claim with no space leaves the attachment available and reports `ERR_INV_FULL` through `UI_ERROR_MESSAGE`. After the player frees one general bag slot, clicking the same attachment transfers the item and clears it from the message.
+- **VERIFIED:** Retail `Blizzard_MailFrame.toc:5–8` selects `MailFrame.xml:252–258` and the non-COD click in `MailFrame.lua:913–924`. `SystemDocumentation.lua:189–197` declares `UI_ERROR_MESSAGE`. R88h243 verifies the click and existing error metadata, not the error produced by the server or the native retry outcome.
+- `tests/ui_fix_69.rs` uses the original sword and helm attachment buttons. Open All, COD and outgoing mail retain their existing behavior.
+
+## Forever inbox reads
+
+- [x] VERIFIED (R88h203): a valid unread `GetInboxText(index)` read can set the header's `wasRead` bit before returning. INFERRED: the simulator applies that transition to the selected record on a body read and refreshes its unread-sender projection. Reading headers does not mark mail read. The simulator uses the original click handler's inbox refresh; native `MAIL_INBOX_UPDATE` timing is UNKNOWN.
+- VERIFIED (Forever 70707): `Blizzard_MailFrame.toc:5–8` selects `MailFrame.lua:340,370–388,459–472,781–782`, which reads the body and refreshes the selected row through the inbox model.
+
+## Forever Copy Letter
+
+- [x] VERIFIED (R88h203): return 11 of `GetInboxHeaderInfo` reflects successful copying; return 4 of `GetInboxText` reflects eligibility and is false after copying. Only the selected record changes. Copy does not clear the body, claim money or attachments, or delete the inbox entry. The original reader may delete a payload-free copied letter when it closes (`MailFrame.lua:573–588`).
+- [x] INFERRED host contract: a supplied eligible, nonempty letter can create one nonstacking, readable Plain Letter in a free general bag slot. Store the selected body, sender and subject with that item.
+- [ ] INFERRED: if no slot is free, leave the inbox and inventory unchanged. Exact server eligibility, delivery timing, full-bag response and native item identity are UNKNOWN.
+- VERIFIED (Forever 70707): `MailFrame.lua:766–784,987–992` consumes the flags and `MailFrame.xml:1245–1258` binds `TakeInboxTextItem(index)`. The selected `Blizzard_UIPanels_Game.toc:131–132` loads the original `Mainline/ItemTextFrame.lua:3–7,31–36,83–132,174–211` and XML; these call the existing legacy item-text APIs. No matching names occur in Forever's generated API documentation. Pinned `Item.csv` and `ItemSparse.csv` row 8383 identify the simulator's Plain Letter item (CSV SHA-256 `8b30348d54e54b6ee3ce4ff1ff46ac600f9b5c07290944330aa1d26045515539` and `618874efe2230345931ed7fd1937e42673f0b1135d2f3f9c1c9289be30512359`).
+
+## Retail Copy Letter
+
+- VERIFIED (R88h214): `GetInboxHeaderInfo` positions 9 and 11 are independent Boolean flags; 11 reports copied text, not body presence. `GetInboxText` position 4 reports takeability. Retail publishes `TakeInboxTextItem` (`data/secure-publication/retail-12-1-5-70688.csv:6511`); the selected `Blizzard_MailFrame.toc:5–8`, `MailFrame.lua:403–426,530–546,752–756`, and `MailFrame.xml:1224–1239` consume these flags.
+- INFERRED: reading marks the selected letter read without copying it; an eligible uncopied letter survives Close. Copy creates a readable owned Plain Letter, sets copied state only after insertion, and refreshes the reader; Close may then delete a payload-free copied letter. Ineligible text remains distinct from copied text and attachments. The Retail catalog identity for the copied letter and server settlement timing are UNKNOWN; reuse the existing Forever Plain Letter model.
+- Tests: `tests/retail_visible_ui_43.rs` exercises the original Close and Copy actions with distinct letters and attachment controls.
+
+## How it works
+
+- [Original producer boundaries](../wiki/investigations/forever-visible-ui-audit8.md)
+
+## Implementation inventory
+
+- `src/lua_api/globals/mail_verbs.rs` and `mail_probes.rs`: settlement and the inbox Lua reads.
+- `src/lua_api/globals/real/interaction_dialogs/item_text.rs`: copied text tied to the owned item and read through the existing reader.
+
+## Tests asserting this spec
+
+- `tests/forever_transaction_consumers.rs::inbox_claim_reaches_bag_and_balance`
+- `tests/visible_ui_cod.rs::original_cod_confirmation_settles_bag_and_wallet`
+- `tests/forever_trade_and_letters.rs`: two envelope reads check the selected and untouched rows; two copy routes preserve distinct body text and reject money-only and ineligible text mail.
+
+## Known gaps (current cycle)
+
+None identified by the first Forever exact test run; final profile proof is recorded in the lane handoff.
+
+## Out of scope
+
+UNKNOWN: Native sender remittance, multiple-attachment settlement, server validation, and exact event timing.

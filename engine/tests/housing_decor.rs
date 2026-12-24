@@ -1,0 +1,163 @@
+use wow_ui_sim::lua_api::WowLuaEnv;
+
+const HOUSING_DECOR_PREVIEW_STATE_SCRIPT: &str = r#"
+    if C_HousingDecor.IsPreviewState() ~= false or C_HousingDecor.GetNumPreviewDecor() ~= 0 then
+        return "wrong_initial_preview_state"
+    end
+
+    C_HousingDecor.EnterPreviewState()
+    if C_HousingDecor.IsPreviewState() ~= true or C_HousingDecor.GetNumPreviewDecor() ~= expected_count then
+        return "enter_preview_not_reflected"
+    end
+
+    C_HousingDecor.ExitPreviewState()
+    if C_HousingDecor.IsPreviewState() ~= false or C_HousingDecor.GetNumPreviewDecor() ~= 0 then
+        return "exit_preview_not_reflected"
+    end
+
+    return "ok"
+"#;
+
+const HOUSING_DECOR_SCRIPT: &str = r#"
+    if C_HousingDecor.IsDecorSelected() ~= true then
+        return "selected_decor_not_reported"
+    end
+
+    local info = C_HousingDecor.GetSelectedDecorInfo()
+    if not info then
+        return "missing_selected_decor_info"
+    end
+
+    if info.decorGUID ~= "Decor-Selection-2001" then
+        return "wrong_selected_guid:" .. tostring(info.decorGUID)
+    end
+
+    if info.name ~= "Azure Reading Lamp" then
+        return "wrong_selected_name:" .. tostring(info.name)
+    end
+
+    if info.canBeRemoved ~= true then
+        return "wrong_selected_removable_state"
+    end
+
+    if info.isLocked ~= false then
+        return "wrong_selected_locked_state"
+    end
+
+    local hyperlink = C_HousingDecor.GetDecorHyperlink(91002)
+    if hyperlink ~= "|cff66bbff|Hhousingdecor:91002|h[Azure Upholstery]|h|r" then
+        return "wrong_hyperlink:" .. tostring(hyperlink)
+    end
+
+    if C_HousingDecor.GetDecorHyperlink(99999) ~= nil then
+        return "unknown_hyperlink_should_be_nil"
+    end
+
+    return "ok"
+"#;
+
+fn env() -> WowLuaEnv {
+    WowLuaEnv::new().expect("Failed to create Lua environment")
+}
+
+#[test]
+fn housing_decor_preview_state_round_trips() {
+    let env = env();
+    let expected_count = if cfg!(feature = "client-retail") { 0 } else { 1 };
+    let result: String = env
+        .eval(&format!("local expected_count = {expected_count}; {HOUSING_DECOR_PREVIEW_STATE_SCRIPT}"))
+        .expect("seeded C_HousingDecor preview state should be queryable");
+    assert_eq!(result, "ok");
+}
+
+#[test]
+fn housing_decor_selection_and_hyperlink_methods_use_seeded_state() {
+    let env = env();
+    let result: String = env
+        .eval(HOUSING_DECOR_SCRIPT)
+        .expect("seeded C_HousingDecor methods should be queryable");
+    assert_eq!(result, "ok");
+}
+
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[test]
+fn decor_links_use_explicit_catalog_identity() {
+    let env = env();
+    let decor: i32 = env.eval("return Enum.HousingCatalogEntryType.Decor").unwrap();
+    let room: i32 = env.eval("return Enum.HousingCatalogEntryType.Room").unwrap();
+    supply_record(&env, decor, 1002, "Azure Reading Lamp");
+    supply_record(&env, decor, 900001, "Fixture Lantern");
+    supply_record(&env, room, 900001, "Unrelated room");
+    env.exec(r#"
+        for _, row in ipairs({{1002,'Azure Reading Lamp'}, {900001,'Fixture Lantern'}}) do
+            assert(C_HousingDecor.GetDecorName(row[1]) == row[2])
+            local link = C_HousingDecor.GetDecorHyperlink(row[1])
+            assert(link == ('|cff66bbff|Hhousingdecor:%d|h[%s]|h|r'):format(unpack(row)))
+        end
+        assert(C_HousingDecor.GetDecorHyperlink(99999) == nil)
+    "#).unwrap();
+}
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+fn supply_record(env: &WowLuaEnv, entry_type: i32, record_id: i32, name: &str) {
+    use wow_ui_sim::c_api::c_housing::catalog::{HousingCatalogEntryID, HousingCatalogEntryRecord};
+    env.state().borrow_mut().housing.catalog.entries.insert(
+        HousingCatalogEntryID { record_id, entry_type },
+        HousingCatalogEntryRecord {
+            item_id: None,
+            name: name.into(),
+            is_unique_trophy: false,
+            total_num_stored: None,
+            total_num_placed: None,
+            remaining_redeemable: None,
+        },
+    );
+}
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[test]
+fn original_collected_decor_toast_tracks_catalog_icon() {
+    let env = env();
+    crate::common::load_game_startup_inventory(&env);
+    env.sync_addon_names_to_lua();
+    env.apply_post_load_workarounds();
+    wow_ui_sim::startup::fire_startup_events_for_screen(&env, wow_ui_sim::screen::ScreenKind::Game);
+    env.exec(r#"
+        assert(C_AddOns.IsAddOnLoaded('Blizzard_ObjectiveTracker'))
+        local kind = Enum.HousingCatalogEntryType.Decor
+        for _, row in ipairs({{49001,134400},{49002,134414}}) do
+            A_Admin.SetHousingCatalogBaseEntry(([=[{"recordID":%d,"entryType":%d,"name":"Lane decor","isUniqueTrophy":false,"totalNumStored":0,"totalNumPlaced":0,"remainingRedeemable":0,"numStored":0,"destroyableInstanceCount":0,"iconTexture":%d,"placementCost":0,"firstAcquisitionBonus":0,"sourceText":"","canCustomize":false}]=]):format(row[1],kind,row[2]))
+            AdventureObjectiveTracker:OnTrackableItemCollected(Enum.ContentTrackingType.Decor,row[1])
+            local found = false
+            for toast in ObjectiveTrackerManager.rewardsToastPool:EnumerateActive() do
+                for reward in toast.framePool:EnumerateActive() do
+                    if reward.Label:GetText() == 'Lane decor' and reward.ItemIcon:GetTexture() == row[2] then found = true end
+                end
+            end
+            assert(found, 'original collected decor toast did not display supplied icon')
+            ObjectiveTrackerManager.rewardsToastPool:ReleaseAll()
+        end
+    "#).unwrap();
+}
+
+#[cfg(feature = "client-retail")]
+#[test]
+fn preview_placement_count_is_cleared_on_exit_and_editor_close() {
+    env().exec(RETAIL_PREVIEW_LIFECYCLE).unwrap();
+}
+
+#[cfg(feature = "client-retail")]
+const RETAIL_PREVIEW_LIFECYCLE: &str = r#"
+    C_HousingDecor.EnterPreviewState()
+    A_Admin.SetHousingPreviewDecorCount(2)
+    C_HousingDecor.EnterPreviewState()
+    assert(C_HousingDecor.IsPreviewState() and C_HousingDecor.GetNumPreviewDecor() == 2)
+    C_HousingDecor.ExitPreviewState()
+    assert(not C_HousingDecor.IsPreviewState() and C_HousingDecor.GetNumPreviewDecor() == 0)
+    C_HousingDecor.EnterPreviewState()
+    A_Admin.SetHousingPreviewDecorCount(3)
+    C_HouseEditor.LeaveHouseEditor()
+    C_HousingDecor.EnterPreviewState()
+    assert(C_HousingDecor.GetNumPreviewDecor() == 0)
+"#;

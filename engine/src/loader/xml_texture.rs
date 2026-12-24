@@ -1,0 +1,509 @@
+//! Texture creation from XML definitions.
+
+use crate::lua_api::LoaderEnv;
+use crate::xml::collect_texture_mixins;
+
+use super::helpers::{
+    emit_region_parent_refs, emit_region_size, escape_lua_string, lua_frame_ref_by_id,
+    lua_table_field_ref,
+};
+use super::helpers_anim::generate_animation_group_code;
+use super::xml_lua_args::XmlLuaArgs;
+use std::borrow::Cow;
+
+fn emit_file_code(texture: &crate::xml::TextureXml) -> String {
+    if let Some(file) = &texture.file {
+        return format!(
+            r#"
+        tex:SetTexture("{}")
+        "#,
+            escape_lua_string(file)
+        );
+    }
+    String::new()
+}
+
+fn emit_atlas_code(texture: &crate::xml::TextureXml, is_mask: bool) -> String {
+    if let Some(atlas) = &texture.atlas {
+        let use_atlas_size = texture
+            .use_atlas_size
+            .unwrap_or_else(|| is_mask || unsized_texture_has_free_axis(texture));
+        return format!(
+            r#"
+        tex:SetAtlas("{}", {})
+        "#,
+            escape_lua_string(atlas),
+            use_atlas_size
+        );
+    }
+    String::new()
+}
+
+fn emit_tex_coords_code(texture: &crate::xml::TextureXml) -> String {
+    if let Some(tc) = &texture.tex_coords {
+        let left = tc.left.unwrap_or(0.0);
+        let right = tc.right.unwrap_or(1.0);
+        let top = tc.top.unwrap_or(0.0);
+        let bottom = tc.bottom.unwrap_or(1.0);
+        return format!(
+            r#"
+        tex:SetTexCoord({}, {}, {}, {})
+        "#,
+            left, right, top, bottom
+        );
+    }
+    String::new()
+}
+
+/// Generate Lua code for texture source (file or atlas) and size.
+///
+/// `is_mask`: MaskTextures default to `useAtlasSize=true` when not explicit,
+/// matching WoW behavior where masks auto-size from their atlas.  This matters
+/// because the mask frame must be larger than the icon so the icon samples only
+/// the opaque center of the mask texture.
+fn generate_texture_source_code(
+    texture: &crate::xml::TextureXml,
+    is_mask: bool,
+    args: &mut XmlLuaArgs,
+) -> String {
+    let mut code = String::new();
+    code.push_str(&emit_file_code(texture));
+    code.push_str(&emit_atlas_code(texture, is_mask));
+    code.push_str(&emit_tex_coords_code(texture));
+    code.push_str(&emit_region_size("tex", texture.size.as_ref()));
+    code.push_str(&intrinsic_file_size_code(texture, args));
+    code
+}
+
+fn unsized_texture_has_free_axis(texture: &crate::xml::TextureXml) -> bool {
+    texture.size.is_none()
+        && texture.set_all_points != Some(true)
+        && texture.anchors.as_ref().is_some_and(|anchors| {
+            let (width, height) = intrinsic_texture_axes(anchors);
+            width || height
+        })
+}
+
+fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaArgs) -> String {
+    // The layout takes the size of the file itself, also when the file changes later.
+    if crate::client_profile::ACTIVE.sizes_textures_from_their_source()
+        || texture.file.is_none()
+        || texture.atlas.is_some()
+        || texture.size.is_some()
+        || texture.set_all_points == Some(true)
+    {
+        return String::new();
+    }
+    // Without authored anchors the loader supplies SetAllPoints.
+    let Some(anchors) = &texture.anchors else {
+        return String::new();
+    };
+    let (width, height) = intrinsic_texture_axes(anchors);
+    let mut code = String::new();
+    if width {
+        let file_width = args.bind_file_dimension("GetFileWidth");
+        code.push_str(&format!("\n        tex:SetWidth({file_width}(tex))\n        "));
+    }
+    if height {
+        let file_height = args.bind_file_dimension("GetFileHeight");
+        code.push_str(&format!("\n        tex:SetHeight({file_height}(tex))\n        "));
+    }
+    code
+}
+
+fn intrinsic_texture_axes(anchors: &crate::xml::AnchorsXml) -> (bool, bool) {
+    use crate::widget::AnchorPoint;
+    let mut points = anchors
+        .anchors
+        .iter()
+        .filter_map(|anchor| AnchorPoint::from_str(anchor.point.as_deref().unwrap_or("TOPLEFT")));
+    let Some(first) = points.next() else {
+        return (true, true);
+    };
+    // Canonical point order is the three columns of each of the three rows.
+    points.fold((true, true), |(width, height), point| {
+        (
+            width && point.horizontal_factor() == first.horizontal_factor(),
+            height && point.sort_key() / 3 == first.sort_key() / 3,
+        )
+    })
+}
+
+fn texture_color_method(texture: &crate::xml::TextureXml) -> &'static str {
+    if texture.file.is_some() || texture.atlas.is_some() {
+        "SetVertexColor"
+    } else {
+        "SetColorTexture"
+    }
+}
+
+fn emit_named_color_code(name: &str, color_method: &str) -> String {
+    format!(
+        r#"
+        do
+            local c = {name}
+            if c then
+                tex:{color_method}(c:GetRGBA())
+            end
+        end
+        "#,
+        name = name,
+        color_method = color_method
+    )
+}
+
+pub(super) fn emit_rgba_color_code(
+    target: &str,
+    color: &crate::xml::ColorXml,
+    color_method: &str,
+) -> String {
+    format!(
+        r#"
+        {target}:{color_method}({}, {}, {}, {})
+        "#,
+        color.r.unwrap_or(1.0),
+        color.g.unwrap_or(1.0),
+        color.b.unwrap_or(1.0),
+        color.a.unwrap_or(1.0),
+        color_method = color_method
+    )
+}
+
+fn emit_color_code(texture: &crate::xml::TextureXml) -> String {
+    let Some(color) = &texture.color else {
+        return String::new();
+    };
+    let color_method = texture_color_method(texture);
+
+    if let Some(name) = &color.color {
+        emit_named_color_code(name, color_method)
+    } else {
+        emit_rgba_color_code("tex", color, color_method)
+    }
+}
+
+fn emit_gradient_code(texture: &crate::xml::TextureXml) -> String {
+    let Some(gradient) = &texture.gradient else {
+        return String::new();
+    };
+    let orientation = gradient.orientation.as_deref().unwrap_or("VERTICAL");
+    let min = gradient.min_color.as_ref();
+    let max = gradient.max_color.as_ref();
+    format!(
+        r#"
+        tex:SetGradient("{}", {{ r = {}, g = {}, b = {}, a = {} }}, {{ r = {}, g = {}, b = {}, a = {} }})
+        "#,
+        escape_lua_string(orientation),
+        min.and_then(|color| color.r).unwrap_or(1.0),
+        min.and_then(|color| color.g).unwrap_or(1.0),
+        min.and_then(|color| color.b).unwrap_or(1.0),
+        min.and_then(|color| color.a).unwrap_or(1.0),
+        max.and_then(|color| color.r).unwrap_or(1.0),
+        max.and_then(|color| color.g).unwrap_or(1.0),
+        max.and_then(|color| color.b).unwrap_or(1.0),
+        max.and_then(|color| color.a).unwrap_or(1.0),
+    )
+}
+
+fn emit_tiling_flags_code(texture: &crate::xml::TextureXml) -> String {
+    let mut code = String::new();
+    if texture.wants_horiz_tile() {
+        code.push_str("\n        tex:SetHorizTile(true)\n        ");
+    }
+    if texture.wants_vert_tile() {
+        code.push_str("\n        tex:SetVertTile(true)\n        ");
+    }
+    if texture.set_all_points == Some(true) {
+        code.push_str("\n        tex:SetAllPoints(true)\n        ");
+    }
+    code
+}
+
+/// Generate Lua code for texture visual properties (color, tiling, parentKey).
+fn generate_texture_visual_code(texture: &crate::xml::TextureXml) -> String {
+    let mut code = String::new();
+    code.push_str(&emit_color_code(texture));
+    code.push_str(&emit_gradient_code(texture));
+    code.push_str(&emit_tiling_flags_code(texture));
+    let mut calls = texture.draw_options().lua_calls("tex");
+    calls.extend(texture.attribute_lua_calls("tex"));
+    for call in calls {
+        code.push_str(&format!("\n        {call}\n        "));
+    }
+    code.push_str(&emit_region_parent_refs(
+        "tex",
+        texture.parent_key.as_deref(),
+        texture.parent_array.as_deref(),
+    ));
+    code
+}
+
+/// Generate Lua Mixin() calls for texture mixins (from inherits and direct mixin attr).
+fn generate_mixin_code(texture: &crate::xml::TextureXml) -> String {
+    let mixins = collect_texture_mixins(texture);
+    if mixins.is_empty() {
+        return String::new();
+    }
+    let mut code = String::new();
+    for m in &mixins {
+        code.push_str(&format!(
+            "\n        if {} then Mixin(tex, {}) end\n        ",
+            m, m
+        ));
+    }
+    code
+}
+
+fn emit_create_header(
+    tex_name: Option<&str>,
+    parent_ref_name: &str,
+    create_region: &str,
+    draw_layer: &str,
+    sub_level: i32,
+    args: &mut XmlLuaArgs,
+) -> String {
+    let mut code = format!(
+        r#"
+        local parent = {}
+        local tex = {}(parent, {}, "{}")
+        "#,
+        args.bind_frame_ref(parent_ref_name),
+        create_region,
+        args.bind_region_name(tex_name),
+        escape_lua_string(draw_layer)
+    );
+    if sub_level != 0 {
+        code.push_str(&format!(
+            "\n        tex:SetDrawLayer(\"{}\", {})\n        ",
+            draw_layer, sub_level
+        ));
+    }
+    code
+}
+
+fn emit_line_thickness(texture: &crate::xml::TextureXml, is_line: bool) -> String {
+    if is_line {
+        if let Some(t) = texture.thickness {
+            return format!("\n        tex:SetThickness({})\n        ", t);
+        }
+    }
+    String::new()
+}
+
+fn emit_texture_visibility(texture: &crate::xml::TextureXml) -> String {
+    let mut code = String::new();
+    if texture.hidden == Some(true) {
+        code.push_str("\n        tex:Hide()\n        ");
+    }
+    if let Some(a) = texture.alpha {
+        code.push_str(&format!("\n        tex:SetAlpha({})\n        ", a));
+    }
+    if let Some(mode) = texture.effective_blend_mode() {
+        code.push_str(&format!(
+            "\n        tex:SetBlendMode(\"{}\")\n        ",
+            mode
+        ));
+    }
+    code
+}
+
+fn emit_masked_textures(texture: &crate::xml::TextureXml, is_mask: bool) -> String {
+    if !is_mask {
+        return String::new();
+    }
+    let mut code = String::new();
+    if let Some(ref masked) = texture.masked_textures {
+        for entry in &masked.entries {
+            if let Some(ref key) = entry.child_key {
+                let parent_field = lua_table_field_ref("parent", key);
+                code.push_str(&format!(
+                    r#"
+        if {parent_field} then {parent_field}:AddMaskTexture(tex) end
+        "#,
+                ));
+            }
+        }
+    }
+    code
+}
+
+/// Build the Lua code string that creates and configures a texture.
+pub(super) fn build_texture_lua(
+    tex_name: Option<&str>,
+    texture: &crate::xml::TextureXml,
+    parent_ref_name: &str,
+    subst_parent_name: &str,
+    draw_layer: &str,
+    is_mask: bool,
+    is_line: bool,
+    sub_level: i32,
+    args: &mut XmlLuaArgs,
+) -> String {
+    let create_region = args.bind_texture_creator(is_mask, is_line);
+    let mut code = emit_create_header(
+        tex_name,
+        parent_ref_name,
+        &create_region,
+        draw_layer,
+        sub_level,
+        args,
+    );
+    append_texture_properties(&mut code, texture, is_mask, is_line, args);
+    append_texture_anchors(&mut code, texture, subst_parent_name, draw_layer, args);
+    append_texture_finalize(&mut code, texture, is_mask);
+    code
+}
+
+fn append_texture_properties(
+    code: &mut String,
+    texture: &crate::xml::TextureXml,
+    is_mask: bool,
+    is_line: bool,
+    args: &mut XmlLuaArgs,
+) {
+    code.push_str(&generate_mixin_code(texture));
+    code.push_str(&emit_line_thickness(texture, is_line));
+    code.push_str(&generate_texture_source_code(texture, is_mask, args));
+    if let Some(scale) = texture.scale {
+        code.push_str(&format!("tex:SetScale({scale})\n"));
+    }
+    code.push_str(&generate_texture_visual_code(texture));
+}
+
+fn append_texture_finalize(code: &mut String, texture: &crate::xml::TextureXml, is_mask: bool) {
+    code.push_str(&emit_texture_visibility(texture));
+    code.push_str(&emit_masked_textures(texture, is_mask));
+    code.push_str(&super::xml_frame_codegen::generate_key_values_code(
+        texture.key_values.as_ref(),
+        "tex",
+    ));
+    let mut has_on_load = false;
+    for scripts in texture.inherited_scripts.iter().chain(&texture.scripts) {
+        code.push_str(&super::helpers::generate_scripts_code_for_target(
+            "tex", scripts,
+        ));
+        has_on_load |= !scripts.on_load.is_empty();
+    }
+    if has_on_load {
+        code.push_str(IMMEDIATE_TEXTURE_ONLOAD_LUA);
+    }
+}
+
+/// Apply a resolved template to the existing region `tex` of the frame `parent`. The
+/// loader's default position is for elements in XML: a region that Lua creates has no
+/// anchors unless its template declares them.
+pub(super) fn append_template_code(
+    code: &mut String,
+    texture: &crate::xml::TextureXml,
+    parent_name: &str,
+    (is_mask, is_line): (bool, bool),
+    args: &mut XmlLuaArgs,
+) {
+    append_texture_properties(code, texture, is_mask, is_line, args);
+    if texture.anchors.is_some() {
+        append_texture_anchors(code, texture, parent_name, "", args);
+    }
+    append_texture_finalize(code, texture, is_mask);
+}
+
+const IMMEDIATE_TEXTURE_ONLOAD_LUA: &str = r#"
+        do
+            local __onload = tex:GetScript("OnLoad")
+            if __onload then
+                local __ok, __err = pcall(__onload, tex)
+                if not __ok then
+                    local __report = GetGlobalEnvironment().debug.getregistry()["__report_script_error"]
+                    if __report then
+                        __report("[OnLoad] " .. tostring(tex.GetName and tex:GetName() or "?") .. ": " .. tostring(__err))
+                    else
+                        error(__err)
+                    end
+                end
+            end
+        end
+        "#;
+
+/// Append anchor or SetAllPoints code for a texture.
+fn append_texture_anchors(
+    code: &mut String,
+    texture: &crate::xml::TextureXml,
+    parent_name: &str,
+    draw_layer: &str,
+    args: &mut XmlLuaArgs,
+) {
+    if let Some(anchors) = &texture.anchors {
+        let anchors = normalize_published_texture_self_key(texture, anchors);
+        code.push_str(&args.anchor_code(&anchors, "tex", parent_name));
+    } else if texture.set_all_points != Some(true) {
+        if texture.atlas.is_some() && texture.use_atlas_size == Some(true) {
+            append_sized_region_default(code, texture, draw_layer);
+        } else {
+            code.push_str("\n        tex:SetAllPoints(true)\n        ");
+        }
+    }
+}
+
+// Anonymous button background/highlight layers act as the button skin.
+// A separately published region (e.g. the LFG category Cover) keeps its atlas size.
+fn append_sized_region_default(
+    code: &mut String,
+    texture: &crate::xml::TextureXml,
+    draw_layer: &str,
+) {
+    let anonymous =
+        texture.parent_key.is_none() && texture.parent_array.is_none() && texture.name.is_none();
+    if anonymous && matches!(draw_layer, "BACKGROUND" | "HIGHLIGHT") {
+        code.push_str("\n        if parent:IsObjectType('Button') then tex:SetAllPoints(true) else tex:SetPoint('CENTER') end\n        ");
+    } else {
+        code.push_str("\n        tex:SetPoint('CENTER')\n        ");
+    }
+}
+
+/// Own parentKey is published immediately before these anchors are emitted.
+/// Only that direct self-key becomes parent-relative; sibling/missing keys stay unchanged.
+fn normalize_published_texture_self_key<'a>(
+    texture: &crate::xml::TextureXml,
+    anchors: &'a crate::xml::AnchorsXml,
+) -> Cow<'a, crate::xml::AnchorsXml> {
+    let Some(parent_key) = texture.parent_key.as_deref() else {
+        return Cow::Borrowed(anchors);
+    };
+    if parent_key.contains('.') {
+        return Cow::Borrowed(anchors);
+    }
+    let self_key = format!("$parent.{parent_key}");
+    let is_self_key =
+        |anchor: &crate::xml::AnchorXml| anchor.relative_key.as_deref() == Some(self_key.as_str());
+    if !anchors.anchors.iter().any(is_self_key) {
+        return Cow::Borrowed(anchors);
+    }
+    let mut normalized = anchors.clone();
+    for anchor in &mut normalized.anchors {
+        if is_self_key(anchor) {
+            anchor.relative_key = None;
+            anchor.relative_to = Some("$parent".into());
+        }
+    }
+    Cow::Owned(normalized)
+}
+
+/// Process animation groups on a texture created from XML.
+pub(super) fn apply_texture_animations_xml(
+    env: &LoaderEnv<'_>,
+    anims: &crate::xml::AnimationsXml,
+    id: u64,
+) {
+    let mut anim_code = format!("local frame = {}\n", lua_frame_ref_by_id(id));
+    for anim_group_xml in &anims.animations {
+        if anim_group_xml.is_virtual == Some(true) {
+            if let Some(ref name) = anim_group_xml.name {
+                crate::xml::register_anim_group_template(name, anim_group_xml.clone());
+            }
+            continue;
+        }
+        anim_code.push_str(&generate_animation_group_code(anim_group_xml, "frame"));
+    }
+    if let Err(error) = env.exec_with_args(&anim_code, &[]) {
+        eprintln!("[AnimSetup] texture {id}: {error}");
+    }
+}

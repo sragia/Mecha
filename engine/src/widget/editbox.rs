@@ -1,0 +1,164 @@
+//! EditBox presentation retained between dirty-state flushes.
+
+use super::{Frame, TextJustify};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditBoxLayoutSettings {
+    pub font_size: f32,
+    pub width: f32,
+    pub height: f32,
+    pub insets: (f32, f32, f32, f32),
+    pub word_wrap: bool,
+    pub justify_h: TextJustify,
+    pub justify_v: TextJustify,
+    pub spacing: f32,
+    pub smooth_scaling: bool,
+    pub scale: f32,
+    pub password: bool,
+}
+
+impl EditBoxLayoutSettings {
+    fn from_frame(frame: &Frame, size: (f32, f32)) -> Self {
+        Self {
+            font_size: frame.font_size * frame.effective_scale,
+            width: size.0,
+            height: size.1,
+            insets: frame.editbox_text_insets,
+            word_wrap: frame.editbox_multi_line && frame.word_wrap && !frame.width_is_text_auto,
+            justify_h: frame.justify_h,
+            justify_v: frame.justify_v,
+            spacing: frame.text_line_spacing * frame.effective_scale,
+            smooth_scaling: frame.font_string_smooth_scaling,
+            scale: frame.effective_scale,
+            password: wrath_password(frame),
+        }
+    }
+
+    /// Preserve the existing EditBox content padding used by the renderer.
+    pub fn content_bounds(self) -> (f32, f32, f32, f32) {
+        let (left, right, top, bottom) = self.insets;
+        let left = if left > 0.0 { left } else { 4.0 };
+        let right = if right > 0.0 { right } else { 4.0 };
+        (
+            left,
+            top,
+            (self.width - left - right).max(0.0),
+            (self.height - top - bottom).max(0.0),
+        )
+    }
+}
+
+#[derive(Debug)]
+pub struct EditBoxLayoutInput {
+    pub text: Option<String>,
+    pub font: Option<String>,
+    pub cursor: usize,
+    pub settings: EditBoxLayoutSettings,
+}
+
+impl EditBoxLayoutInput {
+    pub fn from_frame(frame: &Frame, size: (f32, f32)) -> Self {
+        Self {
+            text: editbox_display_text(frame),
+            font: frame.font.clone(),
+            cursor: editbox_display_cursor(frame),
+            settings: EditBoxLayoutSettings::from_frame(frame, size),
+        }
+    }
+
+    pub fn matches_frame(&self, frame: &Frame, size: (f32, f32)) -> bool {
+        let same_text = self.text == editbox_display_text(frame);
+        let same_font = self.font == frame.font;
+        let same_cursor = self.cursor == editbox_display_cursor(frame);
+        let same_settings = self.settings == EditBoxLayoutSettings::from_frame(frame, size);
+        same_text && same_font && same_cursor && same_settings
+    }
+
+    pub fn storage_estimate_bytes(&self) -> usize {
+        self.text.as_ref().map_or(0, String::capacity)
+            + self.font.as_ref().map_or(0, String::capacity)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct EditBoxPresentation {
+    pub input: Option<EditBoxLayoutInput>,
+    pub shaped_text: Option<cosmic_text::Buffer>,
+    /// Intrinsic multiline extent in unscaled frame units, only in a scroll subtree.
+    pub(crate) scroll_content_height: Option<f32>,
+    /// Frame-local x/y/width/height; y is negative below the frame's top edge.
+    pub cursor_geometry: Option<(f32, f32, f32, f32)>,
+}
+
+impl EditBoxPresentation {
+    pub fn storage_estimate_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self
+                .input
+                .as_ref()
+                .map_or(0, EditBoxLayoutInput::storage_estimate_bytes)
+            + self.shaped_text.as_ref().map_or(0, |buffer| {
+                buffer.lines.capacity() * std::mem::size_of::<cosmic_text::BufferLine>()
+                    + buffer
+                        .lines
+                        .iter()
+                        .map(|line| line.text().len())
+                        .sum::<usize>()
+            })
+    }
+}
+
+fn wrath_password(frame: &Frame) -> bool {
+    crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath
+        && frame.editbox_password
+}
+
+fn editbox_display_text(frame: &Frame) -> Option<String> {
+    frame.text.as_ref().map(|text| {
+        if wrath_password(frame) {
+            "*".repeat(text.len())
+        } else {
+            text.clone()
+        }
+    })
+}
+
+fn editbox_display_cursor(frame: &Frame) -> usize {
+    let scalar = frame.editbox_cursor_pos.max(0) as usize;
+    if !wrath_password(frame) {
+        return scalar;
+    }
+    let text = frame.text.as_deref().unwrap_or_default();
+    text.char_indices()
+        .nth(scalar)
+        .map_or(text.len(), |(byte, _)| byte)
+}
+
+impl Frame {
+    pub(crate) fn editbox_presentation_mut(&mut self) -> &mut EditBoxPresentation {
+        self.editbox_presentation
+            .get_or_insert_with(Default::default)
+    }
+
+    pub(crate) fn mark_editbox_text_changed(&mut self, user_input: Option<bool>) {
+        // Real edits need cursor presentation even when hidden. The initial
+        // constructor notification does not imply a text edit (R88h259).
+        self.editbox_presentation_mut();
+        let origin = user_input
+            .or(self.editbox_pending_text_change)
+            .unwrap_or(false);
+        self.editbox_pending_text_change = Some(origin);
+    }
+
+    pub(crate) fn has_editbox_text_change(&self, defer_user_input: bool) -> bool {
+        self.editbox_pending_text_change
+            .is_some_and(|user_input| !(defer_user_input && user_input))
+    }
+
+    pub(crate) fn take_editbox_text_change(&mut self, defer_user_input: bool) -> Option<bool> {
+        if !self.has_editbox_text_change(defer_user_input) {
+            return None;
+        }
+        self.editbox_pending_text_change.take()
+    }
+}

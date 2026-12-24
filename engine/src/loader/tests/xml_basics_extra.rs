@@ -1,0 +1,1159 @@
+use super::*;
+
+#[test]
+fn xml_file_locale_annotations_load_only_selected_scripts_and_includes() {
+    let env = WowLuaEnv::new().unwrap();
+    let addon = tempfile::tempdir().unwrap();
+    let root = addon.path();
+    std::fs::write(root.join("LocaleProbe.toc"), "LocaleProbe.xml\n").unwrap();
+    std::fs::write(
+        root.join("LocaleProbe.xml"),
+        r#"<Ui>
+            <Script file="enUS.lua [AllowLoadTextLocale enUS]"/>
+            <Script file="deDE.lua [AllowLoadTextLocale deDE]"/>
+            <Include file="enUS.xml [AllowLoadTextLocale enUS]"/>
+            <Include file="extra.lua [AllowLoadTextLocale enUS]"/>
+            <Include file="deDE.xml [AllowLoadTextLocale deDE]"/>
+        </Ui>"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("enUS.lua"), "_G.XML_LOCALE_ORDER = 'script'\n").unwrap();
+    std::fs::write(
+        root.join("deDE.lua"),
+        "_G.XML_LOCALE_ORDER = 'wrong script'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("enUS.xml"),
+        r#"<Ui><Script>_G.XML_LOCALE_ORDER = _G.XML_LOCALE_ORDER .. ',include'</Script></Ui>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("deDE.xml"),
+        r#"<Ui><Script>_G.XML_LOCALE_ORDER = 'wrong include'</Script></Ui>"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        root.join("extra.lua"),
+        "_G.XML_LOCALE_ORDER = _G.XML_LOCALE_ORDER .. ',lua include'\n",
+    )
+    .unwrap();
+    let result = load_addon(&env.loader_env(), &root.join("LocaleProbe.toc")).unwrap();
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(
+        env.eval::<String>("return XML_LOCALE_ORDER").unwrap(),
+        "script,include,lua include"
+    );
+}
+
+#[test]
+fn xml_process_time_excludes_script_file_load_time() {
+    let env = WowLuaEnv::new().unwrap();
+    let temp_dir = tempfile::tempdir().unwrap();
+    let xml_path = temp_dir.path().join("root.xml");
+    let lua_path = temp_dir.path().join("large.lua");
+    let lua_body = (0..2_000)
+        .map(|index| format!("_G.__xml_timing_value = {index}\n"))
+        .collect::<String>();
+
+    std::fs::write(&xml_path, r#"<Ui><Script file="large.lua"/></Ui>"#).unwrap();
+    std::fs::write(&lua_path, lua_body).unwrap();
+
+    let addon_table = env.create_addon_table().unwrap();
+    let ctx = AddonContext::new(
+        env.lua(),
+        "TestAddon",
+        addon_table,
+        temp_dir.path(),
+        false,
+        false,
+    )
+    .unwrap();
+    let mut timing = LoadTiming::default();
+    load_xml_file(
+        &env.loader_env(),
+        &xml_path,
+        &ctx,
+        &mut timing,
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    assert!(
+        timing.lua_exec_time > timing.xml_process_time,
+        "external <Script> Lua time should not be double-counted as XML process time: {timing:?}"
+    );
+}
+
+#[cfg(feature = "retail-12-1-0")]
+#[test]
+fn patch_12_1_aura_widgets_parse_as_xml_elements() {
+    let ctx = load_test_xml(
+        "patch-12-1-aura-widget-tags",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <AuraContainer name="Patch121AuraContainerTemplate" virtual="true"/>
+            <AuraButton name="Patch121AuraButtonTemplate" virtual="true"/>
+            <ManagedAuraContainer name="Patch121ManagedAuraContainerTemplate" virtual="true"/>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_true(
+        "return CreateFrame('AuraContainer', nil, UIParent, 'Patch121AuraContainerTemplate'):GetObjectType() == 'AuraContainer'",
+        "AuraContainer XML tag should register a virtual template",
+    );
+    ctx.assert_lua_true(
+        "return CreateFrame('AuraButton', nil, UIParent, 'Patch121AuraButtonTemplate'):GetObjectType() == 'AuraButton'",
+        "AuraButton XML tag should register a virtual template",
+    );
+    ctx.assert_lua_true(
+        "return CreateFrame('ManagedAuraContainer', nil, UIParent, 'Patch121ManagedAuraContainerTemplate'):GetObjectType() == 'ManagedAuraContainer'",
+        "ManagedAuraContainer XML tag should register a virtual template",
+    );
+}
+
+// Preserve 03786f864's simulator policy outside authenticated Wrath 12340.
+#[cfg(not(feature = "client-wrath"))]
+#[test]
+fn missing_xml_include_reports_path_to_lua_error_handler() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        __xml_errors = {}
+        seterrorhandler(function(message)
+            table.insert(__xml_errors, message)
+        end)
+        "#,
+    )
+    .unwrap();
+
+    let temp_dir = tempfile::tempdir().unwrap();
+    let xml_path = temp_dir.path().join("root.xml");
+    let missing_path = temp_dir.path().join("missing.xml");
+    std::fs::write(
+        &xml_path,
+        r#"<Ui>
+        <Include file="missing.xml"/>
+    </Ui>"#,
+    )
+    .unwrap();
+
+    let addon_table = env.create_addon_table().unwrap();
+    let ctx = AddonContext::new(
+        env.lua(),
+        "TestAddon",
+        addon_table,
+        temp_dir.path(),
+        false,
+        false,
+    )
+    .unwrap();
+    let result = load_xml_file(
+        &env.loader_env(),
+        &xml_path,
+        &ctx,
+        &mut LoadTiming::default(),
+        &mut Vec::new(),
+    );
+
+    assert!(
+        result.is_err(),
+        "missing XML include should fail the XML load"
+    );
+
+    let captured: String = env
+        .eval("return table.concat(__xml_errors, [[\n---\n]])")
+        .unwrap();
+    assert!(
+        captured.contains(&missing_path.display().to_string()),
+        "Lua error should include missing include path, got: {captured}"
+    );
+    assert!(
+        !captured
+            .lines()
+            .any(|line| line == "IO error: No such file or directory (os error 2)"),
+        "Lua error should not be the old pathless IO message: {captured}"
+    );
+}
+
+#[test]
+fn test_hidden_xml_parent_does_not_hide_child_shown_flag() {
+    let ctx = load_test_xml(
+        "hidden-parent-child-shown",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Frame name="HiddenParent" parent="UIParent" hidden="true">
+                <Frames>
+                    <Frame name="HiddenParentChild"/>
+                </Frames>
+            </Frame>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_true(
+        "return HiddenParent ~= nil and HiddenParentChild ~= nil",
+        "frames should exist",
+    );
+    ctx.assert_lua_true(
+        "return HiddenParent:IsShown() == false",
+        "parent should start hidden",
+    );
+    ctx.assert_lua_true(
+        "return HiddenParentChild:IsShown() == true",
+        "child should keep its own shown flag even when parent starts hidden",
+    );
+    ctx.assert_lua_true(
+        "return HiddenParentChild:IsVisible() == false",
+        "child should not be effectively visible while parent is hidden",
+    );
+}
+
+#[test]
+fn fontstring_font_attribute_applies_font_object() {
+    let t = load_test_xml(
+        "fontstring-font-attribute",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Frame name="FontAttributeParent" parent="UIParent">
+                <Layers>
+                    <Layer level="OVERLAY">
+                        <FontString parentKey="Text" font="GameFontNormal"/>
+                    </Layer>
+                </Layers>
+            </Frame>
+        </Ui>
+        "#,
+    );
+
+    t.assert_lua_true(
+        "return (function() local font = FontAttributeParent.Text:GetFont(); return font == [[Fonts\\FRIZQT__.TTF]] end)()",
+        "FontString font attribute should apply the named font object",
+    );
+}
+
+#[test]
+fn layer_fontstring_without_anchors_uses_justify_h_default_point() {
+    let ctx = load_test_xml(
+        "layer-fontstring-justify-h-default-anchor",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Frame name="DefaultFontStringAnchorParent" parent="UIParent" hidden="true">
+                <Size><AbsDimension x="200" y="100"/></Size>
+                <Anchors><Anchor point="CENTER"/></Anchors>
+                <Layers>
+                    <Layer level="ARTWORK">
+                        <FontString name="$parentLeftTop"      inherits="GameFontNormal" text="LT" justifyH="LEFT"   justifyV="TOP"/>
+                        <FontString name="$parentLeftMiddle"   inherits="GameFontNormal" text="LM" justifyH="LEFT"   justifyV="MIDDLE"/>
+                        <FontString name="$parentLeftBottom"   inherits="GameFontNormal" text="LB" justifyH="LEFT"   justifyV="BOTTOM"/>
+                        <FontString name="$parentCenterTop"    inherits="GameFontNormal" text="CT" justifyH="CENTER" justifyV="TOP"/>
+                        <FontString name="$parentCenterMiddle" inherits="GameFontNormal" text="CM" justifyH="CENTER" justifyV="MIDDLE"/>
+                        <FontString name="$parentCenterBottom" inherits="GameFontNormal" text="CB" justifyH="CENTER" justifyV="BOTTOM"/>
+                        <FontString name="$parentRightTop"     inherits="GameFontNormal" text="RT" justifyH="RIGHT"  justifyV="TOP"/>
+                        <FontString name="$parentRightMiddle"  inherits="GameFontNormal" text="RM" justifyH="RIGHT"  justifyV="MIDDLE"/>
+                        <FontString name="$parentRightBottom"  inherits="GameFontNormal" text="RB" justifyH="RIGHT"  justifyV="BOTTOM"/>
+                    </Layer>
+                </Layers>
+            </Frame>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_str(
+        r#"
+        return (function()
+            local cases = {
+                { DefaultFontStringAnchorParentLeftTop, "LEFT" },
+                { DefaultFontStringAnchorParentLeftMiddle, "LEFT" },
+                { DefaultFontStringAnchorParentLeftBottom, "LEFT" },
+                { DefaultFontStringAnchorParentCenterTop, "CENTER" },
+                { DefaultFontStringAnchorParentCenterMiddle, "CENTER" },
+                { DefaultFontStringAnchorParentCenterBottom, "CENTER" },
+                { DefaultFontStringAnchorParentRightTop, "RIGHT" },
+                { DefaultFontStringAnchorParentRightMiddle, "RIGHT" },
+                { DefaultFontStringAnchorParentRightBottom, "RIGHT" },
+            }
+
+            local results = {}
+            for index, case in ipairs(cases) do
+                local region, expected = case[1], case[2]
+                local point, relativeTo, relativePoint, x, y = region:GetPoint(1)
+                results[index] = tostring(
+                    region:GetNumPoints() == 1
+                        and point == expected
+                        and relativeTo == DefaultFontStringAnchorParent
+                        and relativePoint == expected
+                        and x == 0
+                        and y == 0
+                )
+            end
+
+            return table.concat(results, "|")
+        end)()
+        "#,
+        "true|true|true|true|true|true|true|true|true",
+    );
+}
+
+#[test]
+fn layer_fontstring_size_variants_keep_justify_h_default_points() {
+    let ctx = load_test_xml(
+        "layer-fontstring-size-variants",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Frame name="FontStringSizeVariantParent" parent="UIParent" hidden="true">
+                <Layers>
+                    <Layer level="ARTWORK">
+                        <FontString name="$parentNoSize" inherits="GameFontNormal" text="NoSize" justifyH="LEFT"/>
+                        <FontString name="$parentWidthOnly" inherits="GameFontNormal" text="WidthOnly" justifyH="RIGHT">
+                            <Size x="160"/>
+                        </FontString>
+                        <FontString name="$parentHeightOnly" inherits="GameFontNormal" text="HeightOnly" justifyH="CENTER">
+                            <Size y="36"/>
+                        </FontString>
+                        <FontString name="$parentWidthHeight" inherits="GameFontNormal" text="WidthHeight" justifyH="LEFT">
+                            <Size x="180" y="40"/>
+                        </FontString>
+                    </Layer>
+                </Layers>
+            </Frame>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_str(
+        r#"
+        return (function()
+            local cases = {
+                { FontStringSizeVariantParentNoSize, "LEFT", nil, nil },
+                { FontStringSizeVariantParentWidthOnly, "RIGHT", 160, nil },
+                { FontStringSizeVariantParentHeightOnly, "CENTER", nil, 36 },
+                { FontStringSizeVariantParentWidthHeight, "LEFT", 180, 40 },
+            }
+
+            local results = {}
+            for index, case in ipairs(cases) do
+                local region, expectedPoint, expectedWidth, expectedHeight =
+                    case[1], case[2], case[3], case[4]
+                local point, relativeTo, relativePoint = region:GetPoint(1)
+                local widthMatches = expectedWidth == nil or region:GetWidth() == expectedWidth
+                local heightMatches = expectedHeight == nil or region:GetHeight() == expectedHeight
+                results[index] = tostring(
+                    region:GetNumPoints() == 1
+                        and point == expectedPoint
+                        and relativeTo == FontStringSizeVariantParent
+                        and relativePoint == expectedPoint
+                        and widthMatches
+                        and heightMatches
+                )
+            end
+
+            return table.concat(results, "|")
+        end)()
+        "#,
+        "true|true|true|true",
+    );
+}
+
+#[test]
+fn layer_fontstring_explicit_anchors_remain_authoritative() {
+    let ctx = load_test_xml(
+        "layer-fontstring-explicit-anchors",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Frame name="FontStringExplicitAnchorParent" parent="UIParent" hidden="true">
+                <Layers>
+                    <Layer level="ARTWORK">
+                        <FontString name="$parentTop" inherits="GameFontNormal" text="Top" justifyH="RIGHT">
+                            <Anchors><Anchor point="TOP"/></Anchors>
+                        </FontString>
+                        <FontString name="$parentBottom" inherits="GameFontNormal" text="Bottom" justifyH="LEFT">
+                            <Anchors><Anchor point="BOTTOM"/></Anchors>
+                        </FontString>
+                        <FontString name="$parentLeft" inherits="GameFontNormal" text="Left" justifyH="RIGHT">
+                            <Anchors><Anchor point="LEFT"/></Anchors>
+                        </FontString>
+                        <FontString name="$parentRight" inherits="GameFontNormal" text="Right" justifyH="LEFT">
+                            <Anchors><Anchor point="RIGHT"/></Anchors>
+                        </FontString>
+                        <FontString name="$parentTopLeft" inherits="GameFontNormal" text="TopLeft" justifyH="RIGHT">
+                            <Anchors><Anchor point="TOPLEFT"/></Anchors>
+                        </FontString>
+                    </Layer>
+                </Layers>
+            </Frame>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_str(
+        r#"
+        return (function()
+            local cases = {
+                { FontStringExplicitAnchorParentTop, "TOP" },
+                { FontStringExplicitAnchorParentBottom, "BOTTOM" },
+                { FontStringExplicitAnchorParentLeft, "LEFT" },
+                { FontStringExplicitAnchorParentRight, "RIGHT" },
+                { FontStringExplicitAnchorParentTopLeft, "TOPLEFT" },
+            }
+
+            local results = {}
+            for index, case in ipairs(cases) do
+                local region, expected = case[1], case[2]
+                local point, relativeTo, relativePoint, x, y = region:GetPoint(1)
+                results[index] = tostring(
+                    region:GetNumPoints() == 1
+                        and point == expected
+                        and relativeTo == FontStringExplicitAnchorParent
+                        and relativePoint == expected
+                        and x == 0
+                        and y == 0
+                )
+            end
+
+            return table.concat(results, "|")
+        end)()
+        "#,
+        "true|true|true|true|true",
+    );
+}
+
+#[test]
+fn test_xml_font_redefinition_keeps_font_object_metatable_methods() {
+    let ctx = load_test_xml(
+        "font-object-redefinition-methods",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Font name="GameFontNormal" font="Fonts\FRIZQT__.TTF" height="12"/>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_true(
+        r#"
+        (function()
+            local mt = getmetatable(GameFontNormal)
+            local index = mt and mt.__index
+            GameFontNormal:SetShadowColor(0.1, 0.2, 0.3, 0.4)
+            return type(index) == "table" and type(index.SetShadowColor) == "function"
+                and type(GameFontNormal.SetShadowColor) == "function"
+        end)()
+        "#,
+        "XML Font definitions should use the same Font object surface as CreateFont",
+    );
+}
+
+#[test]
+fn test_font_objects_share_metatable_mutations() {
+    let ctx = load_test_xml(
+        "font-object-shared-metatable",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Font name="SharedFontOne" font="Fonts\FRIZQT__.TTF" height="12"/>
+            <Font name="SharedFontTwo" font="Fonts\FRIZQT__.TTF" height="12"/>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_true(
+        r#"
+        (function()
+            getmetatable(SharedFontOne).__index.ExtraFontMethod = function() return "ok" end
+            return getmetatable(SharedFontOne) == getmetatable(SharedFontTwo)
+                and SharedFontTwo:ExtraFontMethod() == "ok"
+        end)()
+        "#,
+        "Font objects should share metatable additions by object type",
+    );
+}
+
+#[test]
+fn test_empty_script_tag_clears_inherited_handler() {
+    let ctx = load_test_xml(
+        "empty-script-clears-inherited-handler",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Frame name="BaseClearScriptTemplate" virtual="true">
+                <Scripts>
+                    <OnUpdate>_G.CLEAR_SCRIPT_BASE = true</OnUpdate>
+                </Scripts>
+            </Frame>
+            <Frame name="DerivedClearScriptTemplate" inherits="BaseClearScriptTemplate" virtual="true">
+                <Scripts>
+                    <OnUpdate></OnUpdate>
+                </Scripts>
+            </Frame>
+            <Frame name="ClearScriptFrame" parent="UIParent" inherits="DerivedClearScriptTemplate"/>
+        </Ui>
+        "#,
+    );
+
+    ctx.assert_lua_true(
+        "return ClearScriptFrame:GetScript('OnUpdate') == nil",
+        "An explicit empty XML script tag should clear the inherited handler",
+    );
+}
+
+#[test]
+fn test_empty_runtime_template_script_clears_intrinsic_handler() {
+    let ctx = load_test_xml(
+        "empty-runtime-template-script-clears-intrinsic-handler",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Frame name="IntrinsicClearScriptFrame" intrinsic="true">
+                <Scripts>
+                    <OnUpdate>_G.CLEAR_SCRIPT_INTRINSIC = true</OnUpdate>
+                </Scripts>
+            </Frame>
+            <Frame name="DerivedRuntimeClearScriptTemplate" inherits="IntrinsicClearScriptFrame" virtual="true">
+                <Scripts>
+                    <OnUpdate></OnUpdate>
+                </Scripts>
+            </Frame>
+        </Ui>
+        "#,
+    );
+
+    ctx.env
+        .exec(r#"CreateFrame("Frame", "RuntimeClearScriptFrame", UIParent, "DerivedRuntimeClearScriptTemplate")"#)
+        .unwrap();
+
+    ctx.assert_lua_true(
+        "return RuntimeClearScriptFrame:GetScript('OnUpdate') == nil",
+        "An explicit empty runtime template script tag should clear an intrinsic handler",
+    );
+}
+
+const REGION_ENUM_ATTRIBUTES_XML: &str = r#"
+        <Ui>
+            <Slider name="EnumInvalidSlider" orientation="invalid"/>
+            <Slider name="EnumHorizontalSlider" orientation="horizontal"/>
+            <StatusBar name="EnumVerticalStatusBar" orientation="vertical"/>
+            <StatusBar name="EnumHorizontalStatusBar" orientation="HORIZONTAL"/>
+            <StatusBar name="EnumDefaultStatusBar"/>
+            <Frame name="RegionEnumFrame"><Layers><Layer>
+                <FontString parentKey="First" justifyh="left" justifyv="BOTTOM"/>
+                <FontString parentKey="Second" justifyH="RIGHT" justifyV="top"/>
+                <FontString parentKey="Third" justifyh="invalid" justifyv="invalid"/>
+                <Texture parentKey="Add" alphamode="add"/>
+                <Texture parentKey="Mod" alphaMode="MOD"/>
+                <Texture parentKey="Default" alphamode="invalid"/>
+            </Layer></Layers></Frame>
+        </Ui>
+    "#;
+
+#[test]
+fn xml_region_enum_attributes_use_native_spelling_and_defaults() {
+    let t = load_test_xml("region-enum-attributes", REGION_ENUM_ATTRIBUTES_XML);
+    t.env
+        .exec(
+            r#"
+        local f = assert(RegionEnumFrame)
+        assert(f.First:GetJustifyH() == 'LEFT' and f.First:GetJustifyV() == 'BOTTOM')
+        assert(f.Second:GetJustifyH() == 'RIGHT' and f.Second:GetJustifyV() == 'TOP')
+        assert(f.Third:GetJustifyH() == 'CENTER' and f.Third:GetJustifyV() == 'MIDDLE')
+        assert(f.Add:GetBlendMode() == 'ADD' and f.Mod:GetBlendMode() == 'MOD')
+        assert(f.Default:GetBlendMode() == 'BLEND')
+        assert(EnumInvalidSlider:GetOrientation() == 'VERTICAL')
+        assert(EnumHorizontalSlider:GetOrientation() == 'HORIZONTAL')
+        local statusBarOrientation = EnumVerticalStatusBar:GetOrientation()
+        assert(statusBarOrientation == 'VERTICAL', 'Expected VERTICAL StatusBar, got ' .. statusBarOrientation)
+        assert(EnumHorizontalStatusBar:GetOrientation() == 'HORIZONTAL')
+        assert(EnumDefaultStatusBar:GetOrientation() == 'HORIZONTAL')
+    "#,
+        )
+        .unwrap();
+}
+
+#[test]
+fn xml_frame_keeps_animation_groups_from_every_section() {
+    let t = load_test_xml(
+        "repeated-animation-sections",
+        r#"
+        <Ui>
+            <Frame name="MultiAnimationFrame">
+                <Animations><AnimationGroup parentKey="Pulse" looping="bounce"/></Animations>
+                <Animations><AnimationGroup parentKey="Repeat" looping="REPEAT"/></Animations>
+                <Animations><AnimationGroup parentKey="Once" looping="invalid"/></Animations>
+            </Frame>
+        </Ui>
+    "#,
+    );
+    t.env
+        .exec(
+            r#"
+        local frame = assert(MultiAnimationFrame)
+        assert(frame.Pulse:GetLooping() == 'BOUNCE')
+        assert(frame.Repeat:GetLooping() == 'REPEAT')
+        assert(frame.Once:GetLooping() == 'NONE')
+        assert(select('#', frame:GetAnimationGroups()) == 3)
+    "#,
+        )
+        .unwrap();
+}
+
+#[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
+#[test]
+fn xml_fontstring_scale_mode_applies_to_template_and_instance() {
+    let t = load_test_xml(
+        "fontstring-scale-mode",
+        r#"
+        <Ui>
+            <FontString name="VertexFontStringTemplate" virtual="true" scaleAnimationMode="Vertex"/>
+            <Frame name="ScaleModeFrame"><Layers><Layer>
+                <FontString parentKey="Vertex" inherits="VertexFontStringTemplate"/>
+                <FontString parentKey="FontSize" inherits="VertexFontStringTemplate" scaleanimationmode="FontSize"/>
+                <FontString parentKey="Invalid" inherits="VertexFontStringTemplate" scaleanimationmode="invalid"/>
+            </Layer></Layers></Frame>
+        </Ui>
+    "#,
+    );
+    t.env
+        .exec(
+            r#"
+        local f = assert(ScaleModeFrame)
+        assert(f.Vertex:GetScaleAnimationMode() == 1)
+        assert(f.FontSize:GetScaleAnimationMode() == 0)
+        assert(f.Invalid:GetScaleAnimationMode() == 0)
+        assert(f.GetScaleAnimationMode == nil and f.SetScaleAnimationMode == nil)
+    "#,
+        )
+        .unwrap();
+}
+
+#[test]
+fn lua_animation_factories_apply_one_literal_template_name() {
+    let t = load_test_xml(
+        "literal-animation-template",
+        r#"
+        <Ui>
+            <Animation name="FactoryEaseIn" virtual="true" smoothing="IN"/>
+            <Animation name="FactoryEaseOut" virtual="true" smoothing="OUT"/>
+            <AnimationGroup name="FactoryRepeat" virtual="true" looping="REPEAT">
+                <Animation parentKey="FromTemplate" inherits="FactoryEaseIn"/>
+            </AnimationGroup>
+            <AnimationGroup name="FactoryBounce" virtual="true" looping="BOUNCE"/>
+        </Ui>
+    "#,
+    );
+    t.env.exec(r#"
+        local frame = CreateFrame('Frame')
+        local repeatGroup = frame:CreateAnimationGroup(nil, 'FactoryRepeat')
+        local bounceGroup = frame:CreateAnimationGroup(nil, 'FactoryBounce')
+        assert(repeatGroup:GetLooping() == 'REPEAT' and bounceGroup:GetLooping() == 'BOUNCE')
+        assert(repeatGroup.FromTemplate:GetSmoothing() == 'IN')
+        assert(repeatGroup:CreateAnimation(nil, nil, 'FactoryEaseOut'):GetSmoothing() == 'OUT')
+        assert(not pcall(frame.CreateAnimationGroup, frame, nil, 'FactoryRepeat,FactoryBounce'))
+        assert(not pcall(repeatGroup.CreateAnimation, repeatGroup, nil, nil, 'FactoryEaseIn,FactoryEaseOut'))
+        assert(select('#', frame:GetAnimationGroups()) == 2)
+        assert(select('#', repeatGroup:GetAnimations()) == 2)
+    "#).unwrap();
+}
+
+#[test]
+fn lua_region_factories_apply_one_literal_template_name() {
+    let t = load_test_xml(
+        "literal-region-template",
+        r#"
+        <Ui>
+            <Frame name="RegionKeyA" virtual="true"><KeyValues><KeyValue key="marker" type="number" value="17"/></KeyValues></Frame>
+            <Frame name="RegionKeyB" virtual="true"><KeyValues><KeyValue key="marker" type="number" value="31"/></KeyValues></Frame>
+        </Ui>
+    "#,
+    );
+    t.env.exec(r#"
+        local owner = CreateFrame('Frame')
+        for _, method in ipairs({'CreateTexture', 'CreateFontString', 'CreateLine', 'CreateMaskTexture'}) do
+            local create = owner[method]
+            local a = create(owner, nil, nil, 'RegionKeyA')
+            local b = create(owner, nil, nil, 'RegionKeyB')
+            assert(a.marker == 17 and b.marker == 31, method)
+            local n = select('#', owner:GetRegions())
+            assert(not pcall(create, owner, nil, nil, 'RegionKeyA,RegionKeyB'), method)
+            assert(select('#', owner:GetRegions()) == n, method)
+            assert(a:GetObjectType() == method:sub(7), method)
+        end
+    "#).unwrap();
+}
+
+#[test]
+fn slider_orientation_attribute_applies() {
+    let t = load_test_xml(
+        "slider-orientation-attribute",
+        r#"
+        <Ui xmlns="http://www.blizzard.com/wow/ui/">
+            <Slider name="VerticalSlider" parent="UIParent" orientation="VERTICAL"/>
+            <Slider name="DefaultOrientationSlider" parent="UIParent"/>
+            <Slider name="DefaultOrientationSliderTemplate" virtual="true" enableMouse="false"/>
+        </Ui>
+        "#,
+    );
+
+    t.assert_lua_true(
+        "return VerticalSlider:GetOrientation() == 'VERTICAL'",
+        "Slider orientation attribute should seed GetOrientation",
+    );
+    t.env
+        .exec("InheritedOrientationSlider = CreateFrame('Slider', nil, UIParent, 'DefaultOrientationSliderTemplate')")
+        .unwrap();
+    t.assert_lua_true(
+        "return DefaultOrientationSlider:GetOrientation() == 'VERTICAL'
+            and InheritedOrientationSlider:GetOrientation() == 'VERTICAL'",
+        "XML sliders and runtime instances of Slider templates should default to vertical",
+    );
+    t.assert_lua_true(
+        "return DefaultOrientationSlider:IsMouseEnabled() and not InheritedOrientationSlider:IsMouseEnabled()",
+        "Runtime Slider templates should preserve an explicit mouse opt-out",
+    );
+}
+
+#[test]
+fn test_xml_texture_color() {
+    let env = WowLuaEnv::new().unwrap();
+    let temp_dir = std::env::temp_dir().join("wow-sim-test-texcolor");
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let xml_path = temp_dir.join("test_texcolor.xml");
+    std::fs::write(
+        &xml_path,
+        r#"<Ui>
+        <Frame name="ColorTexFrame" parent="UIParent">
+            <Size x="100" y="100"/>
+            <Layers><Layer level="BACKGROUND">
+                <Texture name="ColorTexFrame_BG" parentKey="bg">
+                    <Size x="100" y="100"/>
+                    <Color r="1.0" g="0.5" b="0.25" a="0.8"/>
+                </Texture>
+            </Layer></Layers>
+        </Frame>
+    </Ui>"#,
+    )
+    .unwrap();
+
+    let addon_table = env.create_addon_table().unwrap();
+    let ctx =
+        AddonContext::new(env.lua(), "TestAddon", addon_table, &temp_dir, false, false).unwrap();
+    load_xml_file(
+        &env.loader_env(),
+        &xml_path,
+        &ctx,
+        &mut LoadTiming::default(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    assert!(
+        env.eval::<bool>("return ColorTexFrame.bg ~= nil").unwrap(),
+        "bg should exist"
+    );
+    assert!(
+        env.eval::<bool>("return ColorTexFrame_BG ~= nil").unwrap(),
+        "BG should exist as global"
+    );
+    std::fs::remove_file(&xml_path).ok();
+}
+
+#[test]
+fn test_xml_virtual_frames_skipped() {
+    let env = WowLuaEnv::new().unwrap();
+    let temp_dir = std::env::temp_dir().join("wow-sim-test-virtual");
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let xml_path = temp_dir.join("test_virtual.xml");
+    std::fs::write(
+        &xml_path,
+        r#"<Ui>
+        <Frame name="VirtualTemplate" virtual="true"><Size x="200" y="100"/></Frame>
+        <Frame name="ConcreteFrame" parent="UIParent" inherits="VirtualTemplate">
+            <Anchors><Anchor point="CENTER"/></Anchors>
+        </Frame>
+    </Ui>"#,
+    )
+    .unwrap();
+
+    let addon_table = env.create_addon_table().unwrap();
+    let ctx =
+        AddonContext::new(env.lua(), "TestAddon", addon_table, &temp_dir, false, false).unwrap();
+    load_xml_file(
+        &env.loader_env(),
+        &xml_path,
+        &ctx,
+        &mut LoadTiming::default(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    assert!(
+        !env.eval::<bool>("return VirtualTemplate ~= nil").unwrap(),
+        "VirtualTemplate should NOT exist"
+    );
+    assert!(
+        env.eval::<bool>("return ConcreteFrame ~= nil").unwrap(),
+        "ConcreteFrame should exist"
+    );
+    std::fs::remove_file(&xml_path).ok();
+}
+
+#[test]
+fn test_xml_multiple_anchors() {
+    let t = load_test_xml(
+        "test-multianchor",
+        r#"<Ui>
+            <Frame name="MultiAnchorFrame" parent="UIParent">
+                <Anchors>
+                    <Anchor point="TOPLEFT" x="10" y="-10"/>
+                    <Anchor point="BOTTOMRIGHT" x="-10" y="10"/>
+                </Anchors>
+            </Frame>
+        </Ui>"#,
+    );
+
+    assert_eq!(
+        t.env
+            .eval::<i32>("return MultiAnchorFrame:GetNumPoints()")
+            .unwrap(),
+        2
+    );
+    t.assert_lua_str(
+        r#"
+        local point, _, relPoint, x, y = MultiAnchorFrame:GetPoint(1)
+        return string.format("%s,%s,%d,%d", point, relPoint, x, y)
+    "#,
+        "TOPLEFT,TOPLEFT,10,-10",
+    );
+    t.assert_lua_str(
+        r#"
+        local point, _, relPoint, x, y = MultiAnchorFrame:GetPoint(2)
+        return string.format("%s,%s,%d,%d", point, relPoint, x, y)
+    "#,
+        "BOTTOMRIGHT,BOTTOMRIGHT,-10,10",
+    );
+}
+
+#[test]
+fn test_xml_set_all_points_keeps_explicit_anchors_authoritative() {
+    let t = load_test_xml(
+        "test-set-all-points-explicit-anchors",
+        r#"<Ui>
+            <Frame name="ExplicitAnchorParent" parent="UIParent">
+                <Size x="400" y="300"/>
+                <Anchors>
+                    <Anchor point="CENTER"/>
+                </Anchors>
+                <Frames>
+                    <Frame name="$parentInset" parentKey="Inset">
+                        <Anchors>
+                            <Anchor point="TOPLEFT" x="20" y="-30"/>
+                            <Anchor point="BOTTOMRIGHT" x="-40" y="50"/>
+                        </Anchors>
+                    </Frame>
+                    <Frame name="$parentChild" parentKey="Child" setAllPoints="true">
+                        <Anchors>
+                            <Anchor point="TOPLEFT" relativeTo="$parentInset" x="0" y="0"/>
+                            <Anchor point="BOTTOMRIGHT" relativeTo="$parentInset" x="0" y="0"/>
+                        </Anchors>
+                    </Frame>
+                </Frames>
+            </Frame>
+        </Ui>"#,
+    );
+
+    t.assert_lua_str(
+        r#"
+        local _, topLeftRelativeTo = ExplicitAnchorParent.Child:GetPoint(1)
+        local _, bottomRightRelativeTo = ExplicitAnchorParent.Child:GetPoint(2)
+        return tostring(topLeftRelativeTo == ExplicitAnchorParent.Inset)
+            .. "|"
+            .. tostring(bottomRightRelativeTo == ExplicitAnchorParent.Inset)
+    "#,
+        "true|true",
+    );
+}
+
+#[cfg(feature = "retail-12-1-0")]
+#[test]
+fn test_patch_12_1_xml_on_update_mode_and_forbidden_aspects() {
+    let t = load_test_xml(
+        "test-patch-12-1-xml-forbidden-aspects",
+        r#"<Ui>
+            <Button name="Patch121AuraButton" parent="UIParent" onUpdateMode="disabled">
+                <ForbiddenAspects>
+                    <ForbiddenAspect aspect="UntrustedScriptExecution"/>
+                    <ForbiddenAspect aspect="ScriptedInput"/>
+                </ForbiddenAspects>
+                <Scripts>
+                    <OnUpdate>
+                        PATCH_121_XML_ONUPDATE = (PATCH_121_XML_ONUPDATE or 0) + 1
+                    </OnUpdate>
+                </Scripts>
+            </Button>
+        </Ui>"#,
+    );
+
+    load_blizzard_shared_xml_base(&t.env);
+    t.assert_lua_true(
+        "FlagsUtil.IsSet(Patch121AuraButton:GetForbiddenAspects(), Enum.ForbiddenAspect.UntrustedScriptExecution)",
+        "XML ForbiddenAspects should initialize the forbidden bitmask",
+    );
+
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str("return tostring(PATCH_121_XML_ONUPDATE)", "nil");
+}
+
+#[cfg(feature = "retail-12-1-0")]
+#[test]
+fn test_patch_12_1_xml_forbidden_aspect_inheritance_modes() {
+    let t = load_test_xml(
+        "test-patch-12-1-xml-forbidden-aspect-inheritance",
+        r#"<Ui>
+            <Frame name="Patch121ParentOnlyForbidden" parent="UIParent">
+                <ForbiddenAspects>
+                    <ForbiddenAspect aspect="UntrustedScriptExecution"/>
+                </ForbiddenAspects>
+            </Frame>
+            <Frame name="Patch121LayoutOnlyForbidden" parent="UIParent">
+                <ForbiddenAspects>
+                    <ForbiddenAspect aspect="UntrustedLayoutScriptExecution"/>
+                </ForbiddenAspects>
+            </Frame>
+        </Ui>"#,
+    );
+
+    let inheritance_matches: bool = t
+        .env
+        .eval(
+            r#"
+            local parentMask = Patch121ParentOnlyForbidden:GetInheritableForbiddenAspects(Enum.ScriptObjectPropagationPath.Hierarchy)
+            local parentLayoutMask = Patch121ParentOnlyForbidden:GetInheritableForbiddenAspects(Enum.ScriptObjectPropagationPath.Layout)
+            local layoutMask = Patch121LayoutOnlyForbidden:GetInheritableForbiddenAspects(Enum.ScriptObjectPropagationPath.Layout)
+            local layoutParentMask = Patch121LayoutOnlyForbidden:GetInheritableForbiddenAspects(Enum.ScriptObjectPropagationPath.Hierarchy)
+            return parentMask == 4 and parentLayoutMask == 0 and layoutMask == 8 and layoutParentMask == 8
+            "#,
+        )
+        .unwrap();
+
+    assert!(
+        inheritance_matches,
+        "XML ForbiddenAspect inheritance should distinguish parent and layout propagation"
+    );
+}
+
+#[test]
+fn test_xml_all_script_handlers() {
+    let t = load_test_xml(
+        "test-allscripts",
+        r#"<Ui>
+            <Frame name="AllScriptsFrame" parent="UIParent">
+                <Scripts>
+                    <OnLoad>ONLOAD = true</OnLoad>
+                    <OnEvent>ONEVENT = true</OnEvent>
+                    <OnUpdate>ONUPDATE = true</OnUpdate>
+                    <OnShow>ONSHOW = true</OnShow>
+                    <OnHide>ONHIDE = true</OnHide>
+                </Scripts>
+            </Frame>
+            <Button name="AllScriptsButton" parent="UIParent">
+                <Scripts><OnClick>ONCLICK = true</OnClick></Scripts>
+            </Button>
+        </Ui>"#,
+    );
+
+    for handler in &["OnLoad", "OnEvent", "OnUpdate", "OnShow", "OnHide"] {
+        t.assert_script_set("AllScriptsFrame", handler);
+    }
+    t.assert_script_set("AllScriptsButton", "OnClick");
+}
+
+#[test]
+fn test_xml_intrinsic_onupdate_runs_during_update_tick() {
+    let t = load_test_xml(
+        "test-intrinsic-onupdate",
+        r#"<Ui>
+            <Frame name="IntrinsicOnUpdateFrame" parent="UIParent">
+                <Scripts>
+                    <OnUpdate intrinsicOrder="postcall">
+                        INTRINSIC_ONUPDATE_COUNT = (INTRINSIC_ONUPDATE_COUNT or 0) + 1
+                        if INTRINSIC_ONUPDATE_ORDER then
+                            table.insert(INTRINSIC_ONUPDATE_ORDER, "intrinsic")
+                        end
+                    </OnUpdate>
+                </Scripts>
+            </Frame>
+        </Ui>"#,
+    );
+
+    t.assert_lua_true(
+        "return IntrinsicOnUpdateFrame:GetScript('OnUpdate') == nil",
+        "inline intrinsic OnUpdate should not occupy the normal script binding",
+    );
+
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str("return tostring(INTRINSIC_ONUPDATE_COUNT)", "1");
+
+    t.env
+        .exec(
+            r#"
+            INTRINSIC_ONUPDATE_ORDER = {}
+            IntrinsicOnUpdateFrame:SetScript("OnUpdate", function()
+                table.insert(INTRINSIC_ONUPDATE_ORDER, "normal")
+            end)
+        "#,
+        )
+        .unwrap();
+
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str(
+        "return table.concat(INTRINSIC_ONUPDATE_ORDER, ',')",
+        "normal,intrinsic",
+    );
+}
+
+#[test]
+fn test_intrinsic_onupdate_uses_separate_binding_from_runtime_script() {
+    let t = load_test_xml(
+        "test-intrinsic-onupdate-bindings",
+        r#"<Ui>
+            <Frame name="IntrinsicOnUpdateBindingFrame" parent="UIParent">
+                <Scripts>
+                    <OnUpdate method="OnIntrinsicUpdate" intrinsicOrder="postcall"/>
+                </Scripts>
+            </Frame>
+        </Ui>"#,
+    );
+
+    t.env
+        .exec(
+            r#"
+            INTRINSIC_ONUPDATE_BINDING_ORDER = {}
+            function IntrinsicOnUpdateBindingFrame:OnIntrinsicUpdate()
+                table.insert(INTRINSIC_ONUPDATE_BINDING_ORDER, "intrinsic")
+            end
+        "#,
+        )
+        .unwrap();
+
+    t.assert_lua_true(
+        "return IntrinsicOnUpdateBindingFrame:GetScript('OnUpdate') == nil",
+        "GetScript should only expose the normal script binding",
+    );
+
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str(
+        "return table.concat(INTRINSIC_ONUPDATE_BINDING_ORDER, ',')",
+        "intrinsic",
+    );
+
+    t.env
+        .exec(
+            r#"
+            INTRINSIC_ONUPDATE_BINDING_ORDER = {}
+            IntrinsicOnUpdateBindingFrame:SetScript("OnUpdate", function()
+                table.insert(INTRINSIC_ONUPDATE_BINDING_ORDER, "normal")
+            end)
+        "#,
+        )
+        .unwrap();
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str(
+        "return table.concat(INTRINSIC_ONUPDATE_BINDING_ORDER, ',')",
+        "normal,intrinsic",
+    );
+
+    t.env
+        .exec(
+            r#"
+            INTRINSIC_ONUPDATE_BINDING_ORDER = {}
+            IntrinsicOnUpdateBindingFrame:SetScript("OnUpdate", nil)
+        "#,
+        )
+        .unwrap();
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str(
+        "return table.concat(INTRINSIC_ONUPDATE_BINDING_ORDER, ',')",
+        "intrinsic",
+    );
+
+    t.env
+        .exec(
+            r#"
+            INTRINSIC_ONUPDATE_BINDING_ORDER = {}
+            IntrinsicOnUpdateBindingFrame:HookScript("OnUpdate", function()
+                table.insert(INTRINSIC_ONUPDATE_BINDING_ORDER, "hook")
+            end)
+        "#,
+        )
+        .unwrap();
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str(
+        "return table.concat(INTRINSIC_ONUPDATE_BINDING_ORDER, ',')",
+        "hook,intrinsic",
+    );
+}
+
+#[test]
+fn test_intrinsic_template_default_script_uses_precall_binding() {
+    let t = load_test_xml(
+        "test-intrinsic-template-default-bindings",
+        r#"<Ui>
+            <Frame name="IntrinsicDefaultBase" virtual="true" intrinsic="true">
+                <Scripts>
+                    <OnUpdate>
+                        table.insert(INTRINSIC_TEMPLATE_ORDER, "intrinsic")
+                    </OnUpdate>
+                </Scripts>
+            </Frame>
+            <Frame name="IntrinsicDefaultDerived" parent="UIParent" inherits="IntrinsicDefaultBase">
+                <Scripts>
+                    <OnUpdate>
+                        table.insert(INTRINSIC_TEMPLATE_ORDER, "normal")
+                    </OnUpdate>
+                </Scripts>
+            </Frame>
+        </Ui>"#,
+    );
+
+    t.env
+        .exec("INTRINSIC_TEMPLATE_ORDER = {}")
+        .expect("seed order table");
+    t.assert_lua_true(
+        "return IntrinsicDefaultDerived:GetScript('OnUpdate') ~= nil",
+        "derived template script should occupy the normal binding",
+    );
+    t.assert_lua_true(
+        "return IntrinsicDefaultDerived:GetScript('OnUpdate', 0) ~= nil",
+        "intrinsic template default script should occupy the precall binding",
+    );
+
+    t.env.fire_on_update(0.016).unwrap();
+    t.assert_lua_str(
+        "return table.concat(INTRINSIC_TEMPLATE_ORDER, ',')",
+        "intrinsic,normal",
+    );
+}
+
+#[test]
+fn test_xml_fontstring_zero_height_uses_text_height() {
+    let t = load_test_xml(
+        "test-xml-fontstring-zero-height",
+        r#"<Ui>
+            <Frame name="ZeroHeightFontStringParent" parent="UIParent">
+                <Size x="300" y="32"/>
+                <Layers>
+                    <Layer level="ARTWORK">
+                        <FontString name="ZeroHeightFontStringLabel" parentKey="Label" text="Visible label" inherits="GameFontHighlight">
+                            <Size x="260" y="0"/>
+                            <Anchors>
+                                <Anchor point="LEFT"/>
+                            </Anchors>
+                        </FontString>
+                    </Layer>
+                </Layers>
+            </Frame>
+        </Ui>"#,
+    );
+
+    t.assert_lua_true(
+        "return ZeroHeightFontStringParent.Label:GetHeight() > 0",
+        "FontString XML labels with explicit zero height should use their measured text height",
+    );
+}

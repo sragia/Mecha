@@ -1,0 +1,773 @@
+//! rilua RustFn equivalents for global functions from create_frame.rs,
+//! global_frames.rs, and dropdown_api.rs.
+//!
+//! Each public function is a `rilua::RustFn` compatible signature:
+//!   `fn foo(state: &mut LuaState) -> LuaResult<u32>`
+//! Args start at index 1 (no self).
+//!
+//! `register_all` registers all globals on a rilua Lua state.
+
+mod dropdown_api;
+mod dropdown_children;
+mod helpers;
+pub mod helpers_shared;
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+mod options;
+mod simple_window;
+mod template_chain;
+
+pub(crate) use helpers::{
+    append_parent_array_entry, apply_frame_mixin, apply_frame_mixins,
+    move_children_to_forbidden_partition,
+};
+pub(crate) use helpers_shared::{
+    apply_parent_sub, create_frame_instance, mark_frame_uses_forbidden_object_table,
+};
+
+use crate::lua_api::methods::{
+    borrow_state, borrow_state_mut, extract_frame_id, frame_ref, val_to_string,
+};
+use crate::lua_bridge::FromStack;
+use crate::lua_bridge::stack_val;
+use crate::widget::WidgetType;
+use helpers::set_global_raw;
+use rilua::vm::state::LuaState;
+use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
+
+// ---------------------------------------------------------------------------
+// CreateFrame
+// ---------------------------------------------------------------------------
+
+pub fn create_frame(state: &mut LuaState) -> LuaResult<u32> {
+    let args = parse_create_frame_args(state)?;
+    create_frame_from_args(state, args)
+}
+
+fn create_frame_from_args(state: &mut LuaState, args: CreateFrameArgs) -> LuaResult<u32> {
+    let is_xml_creation = borrow_state(state)?.suppress_runtime_on_load_depth > 0;
+    if !is_xml_creation {
+        crate::lua_api::warnings::begin_warning_operation_state(state)?;
+    }
+    let previous_defer = limit_deferral_to_xml_creation(state, is_xml_creation)?;
+    let result = create_frame_from_args_inner(state, args);
+    let finish_result = if !is_xml_creation {
+        crate::lua_api::warnings::finish_warning_operation_state(state)
+    } else {
+        Ok(())
+    };
+    let restore_result = restore_xml_creation_deferral(state, previous_defer);
+    finish_result?;
+    restore_result?;
+    result
+}
+
+fn limit_deferral_to_xml_creation(
+    state: &mut LuaState,
+    is_xml_creation: bool,
+) -> LuaResult<Option<bool>> {
+    if is_xml_creation {
+        return Ok(None);
+    }
+    let mut sim = borrow_state_mut(state)?;
+    Ok(Some(std::mem::replace(
+        &mut sim.defer_xml_frame_anchors,
+        false,
+    )))
+}
+
+fn restore_xml_creation_deferral(state: &mut LuaState, previous: Option<bool>) -> LuaResult<()> {
+    let Some(previous) = previous else {
+        return Ok(());
+    };
+    let mut sim = borrow_state_mut(state)?;
+    sim.defer_xml_frame_anchors = previous;
+    Ok(())
+}
+
+fn create_frame_from_args_inner(state: &mut LuaState, mut args: CreateFrameArgs) -> LuaResult<u32> {
+    ensure_untainted_creation_allowed(state, &args.frame_type)?;
+    let (parent_id, parent_explicit) =
+        resolve_parent_id(state, args.parent_val, args.default_parent_allowed)?;
+    #[cfg(feature = "forbidden-aspects")]
+    let parent_val = args.parent_val;
+    let runtime_inherits = build_runtime_inherits(&args.frame_type, args.inherits.as_deref());
+    args.name = resolve_frame_name(state, args.name.take(), parent_id, parent_explicit)?;
+    let fire_on_load = borrow_state(state)?.suppress_runtime_on_load_depth == 0;
+    let frame_id = register_runtime_frame(state, &args, parent_id, parent_explicit)?;
+    initialize_runtime_frame(
+        state,
+        frame_id,
+        runtime_inherits.as_deref(),
+        fire_on_load,
+        &args,
+    )?;
+    write_frame_id_again(state, frame_id, args.id)?;
+    let frame_val = frame_ref(state, frame_id)?;
+    #[cfg(feature = "forbidden-aspects")]
+    let frame_val = crate::lua_api::script_object_transfer::project_created_frame(
+        state, parent_val, frame_val,
+    )?;
+    state.push(frame_val);
+    Ok(1)
+}
+
+pub fn enumerate_frames(state: &mut LuaState) -> LuaResult<u32> {
+    let current = stack_val(state, 1);
+    let after_id = if current == Val::Nil {
+        0
+    } else {
+        extract_frame_id(state, current)
+            .ok_or_else(|| runtime_error("bad argument #1 to 'EnumerateFrames' (Frame expected)"))?
+    };
+
+    let next_id = {
+        let sim = borrow_state(state)?;
+        sim.widgets.next_enumerable_id_after(after_id)
+    };
+
+    if let Some(next_id) = next_id {
+        let frame = frame_ref(state, next_id)?;
+        state.push(frame);
+    } else {
+        state.push(Val::Nil);
+    }
+    Ok(1)
+}
+
+pub(crate) use template_chain::{
+    apply_child_object_template, apply_runtime_template_chain,
+    apply_runtime_template_chain_with_frame_overrides, apply_template_scripts, declaration_source,
+    fire_template_on_load, first_fast_install_miss, has_named_font_global, is_actor_script_handler,
+    replay_runtime_template_parent_links, scripts_support_fast_install, template_source,
+    unknown_child_template, validate_optional_child_template,
+};
+struct CreateFrameArgs {
+    frame_type: String,
+    widget_type: WidgetType,
+    name: Option<String>,
+    parent_val: Val,
+    default_parent_allowed: bool,
+    inherits: Option<String>,
+    id: Option<i32>,
+    template_initializer: Val,
+    initial_flags: Option<InitialFrameFlags>,
+}
+
+#[derive(Clone, Copy)]
+struct InitialFrameFlags {
+    hidden: bool,
+    forbidden: bool,
+}
+
+impl InitialFrameFlags {
+    /// `hidden = true` is the `hidden="true"` of an own node after all templates. False and nil
+    /// add nothing, so the templates decide. VERIFIED on Retail and PTR, INFERRED
+    /// on Forever (item 77).
+    fn apply_hidden(self, state: &mut LuaState, frame_id: u64) -> LuaResult<()> {
+        use crate::lua_api::frame::methods::core_state::visibility::apply_xml_node_hidden;
+        if !self.hidden {
+            return Ok(());
+        }
+        let node = crate::xml::FrameXml {
+            hidden: Some(true),
+            ..Default::default()
+        };
+        let state_rc = template_chain::sim_state_rc(state)?;
+        apply_xml_node_hidden(state, &state_rc, frame_id, &node, "")
+    }
+
+    fn apply_forbidden(self, state: &mut LuaState, frame_id: u64) -> LuaResult<()> {
+        let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
+        if let Some(frame) = sim.widgets.get_mut_visual(frame_id) {
+            frame.forbidden |= self.forbidden;
+        }
+        Ok(())
+    }
+}
+
+/// Consume loader-owned creation flags before templates can execute user Lua.
+/// A public CreateFrame from a child OnLoad owns its own initialization.
+pub(crate) fn clear_xml_creation_context(state: &mut LuaState) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    sim.suppress_runtime_on_load_depth = 0;
+    Ok(())
+}
+
+fn fire_options_initial_on_show(state: &mut LuaState, frame_id: u64) -> LuaResult<()> {
+    let visible = {
+        let sim = borrow_state(state)?;
+        sim.widgets.is_ancestor_visible(frame_id)
+            && sim.widgets.get(frame_id).is_some_and(|frame| frame.visible)
+    };
+    if !visible {
+        return Ok(());
+    }
+    let frame = frame_ref(state, frame_id)?;
+    for handler in
+        crate::lua_api::script_helpers::get_scripts_for_dispatch(state, frame_id, "OnShow")
+    {
+        if let Err(error) =
+            crate::lua_api::script_helpers::run_script_entry(state, &handler, |state, handler| {
+                crate::lua_api::script_helpers::call_void_function_state(state, handler, &[frame])
+            })
+        {
+            crate::lua_api::script_helpers::call_error_handler_state(state, &error.to_string());
+        }
+    }
+    Ok(())
+}
+
+fn register_runtime_frame(
+    state: &mut LuaState,
+    args: &CreateFrameArgs,
+    parent_id: u64,
+    parent_explicit: bool,
+) -> LuaResult<u64> {
+    crate::lua_api::globals::create_frame::create_frame_instance(
+        state,
+        args.widget_type,
+        &args.frame_type,
+        args.name.clone(),
+        (parent_id != 0).then_some(parent_id),
+        parent_explicit,
+        args.id,
+    )
+}
+
+fn apply_runtime_frame_templates(
+    state: &mut LuaState,
+    frame_id: u64,
+    runtime_inherits: Option<&str>,
+    fire_on_load: bool,
+    template_initializer: Val,
+    initial_flags: Option<InitialFrameFlags>,
+) -> LuaResult<()> {
+    template_chain::ensure_runtime_slider_children(state, frame_id)?;
+    template_chain::apply_runtime_template_chain_with_initializer(
+        state,
+        frame_id,
+        runtime_inherits,
+        fire_on_load,
+        template_initializer,
+        initial_flags,
+    )?;
+    replay_runtime_template_parent_links(state, frame_id, runtime_inherits)
+}
+
+fn initialize_runtime_frame(
+    state: &mut LuaState,
+    frame_id: u64,
+    runtime_inherits: Option<&str>,
+    fire_on_load: bool,
+    args: &CreateFrameArgs,
+) -> LuaResult<()> {
+    clear_xml_creation_context(state)?;
+    if let Some(flags) = args.initial_flags {
+        flags.apply_forbidden(state, frame_id)?;
+    }
+    apply_runtime_frame_templates(
+        state,
+        frame_id,
+        runtime_inherits,
+        fire_on_load,
+        args.template_initializer,
+        args.initial_flags,
+    )?;
+    let has_options = args.initial_flags.is_some();
+    dispatch_runtime_initial_show(state, frame_id, has_options, fire_on_load)
+}
+
+/// The client writes a given id again after the creator returns, so it wins over a `SetID` in
+/// OnLoad. VERIFIED on Retail, PTR and Forever (item 79), INFERRED on the other clients.
+fn write_frame_id_again(state: &mut LuaState, frame_id: u64, id: Option<i32>) -> LuaResult<()> {
+    if let Some(id) = id {
+        let state_rc = template_chain::sim_state_rc(state)?;
+        crate::lua_api::globals::template::direct::set_id(&state_rc, frame_id, id);
+    }
+    Ok(())
+}
+
+fn dispatch_runtime_initial_show(
+    state: &mut LuaState,
+    frame_id: u64,
+    has_options: bool,
+    public_creation: bool,
+) -> LuaResult<()> {
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    use crate::lua_api::frame::methods::core_state::visibility::dispatch_initial_visibility;
+    match (ACTIVE, has_options) {
+        (ClientProfile::WowForever, _) if public_creation => {
+            dispatch_initial_visibility(state, frame_id)
+        }
+        (ClientProfile::WowForever, _) | (_, false) => Ok(()),
+        (_, true) => fire_options_initial_on_show(state, frame_id),
+    }
+}
+
+fn parse_create_frame_args(state: &mut LuaState) -> LuaResult<CreateFrameArgs> {
+    let frame_type: String = FromStack::from_stack(state, 1)?;
+    let raw_name = stack_val(state, 2);
+    let name = match raw_name {
+        Val::Str(_) => Option::<String>::from_stack(state, 2)?,
+        Val::Num(_) => Some(raw_name.to_string()),
+        _ => None,
+    };
+    let has_name_slot = matches!(raw_name, Val::Str(_) | Val::Num(_) | Val::Nil);
+    let parent_val = has_name_slot
+        .then_some(stack_val(state, 3))
+        .unwrap_or(Val::Nil);
+    if let Some(parent_id) = extract_frame_id(state, parent_val) {
+        crate::c_api::unit_aura_access::ensure_script_object_accessible(state, parent_id)?;
+    }
+    let default_parent_allowed = has_name_slot && state.top.saturating_sub(state.base) == 2;
+    let inherits = val_to_string(state, stack_val(state, 4));
+    let id = parse_frame_id(stack_val(state, 5));
+    let template_initializer = parse_template_initializer(state, stack_val(state, 6))?;
+    emit_unknown_frame_type_warning(state, &frame_type);
+    let widget_type = resolve_runtime_widget_type(state, &frame_type)?;
+    Ok(CreateFrameArgs {
+        frame_type,
+        widget_type,
+        name,
+        parent_val,
+        default_parent_allowed,
+        inherits,
+        id,
+        template_initializer,
+        initial_flags: None,
+    })
+}
+
+fn emit_unknown_frame_type_warning(state: &mut LuaState, frame_type: &str) {
+    let lower = frame_type.to_ascii_lowercase();
+    let nested = match borrow_state(state) {
+        Ok(sim) => sim
+            .xml_intrinsics
+            .get(&lower)
+            .is_some_and(|intrinsic| intrinsic.nested),
+        Err(_) => false,
+    };
+    let invalid = resolve_runtime_widget_type_for_name(frame_type).is_err();
+    if nested || (invalid && crate::xml::warns_unknown_type(&lower)) {
+        crate::lua_api::warnings::queue_warning_state(
+            state,
+            format!("Unknown frame type: {frame_type}"),
+        );
+    }
+}
+
+fn parse_frame_id(value: Val) -> Option<i32> {
+    match value {
+        Val::Num(id) => Some(id as i32),
+        _ => None,
+    }
+}
+
+fn parse_template_initializer(state: &LuaState, value: Val) -> LuaResult<Val> {
+    let is_xml_frame_creation = borrow_state(state)?.suppress_runtime_on_load_depth > 0;
+    let initializer = if is_xml_frame_creation && matches!(value, Val::Function(_)) {
+        value
+    } else {
+        Val::Nil
+    };
+    Ok(initializer)
+}
+
+fn resolve_runtime_widget_type(state: &LuaState, frame_type: &str) -> LuaResult<WidgetType> {
+    resolve_runtime_widget_type_for_name(frame_type).map_err(|_| {
+        let runtime = crate::xml::runtime();
+        if runtime.create_frame_taint {
+            let taint = rilua::api::stack_taint_origin(state)
+                .map(|origin| format!("\nLua Taint: {origin}"))
+                .unwrap_or_default();
+            rilua::runtime_error(format!(
+                "CreateFrame(): Unknown frame type '{frame_type}'{taint}"
+            ))
+        } else {
+            rilua::runtime_error(format!("CreateFrame: Unknown frame type '{frame_type}'"))
+        }
+    })
+}
+
+fn resolve_runtime_widget_type_for_name(frame_type: &str) -> LuaResult<WidgetType> {
+    // 12.1.0: addons can no longer create WorldFrame instances; the XML tag
+    // fallback to Frame must not leak into CreateFrame.
+    if is_non_createable_frame_type(frame_type) {
+        return Err(rilua::runtime_error(format!(
+            "unknown frame type '{frame_type}'"
+        )));
+    }
+    let mapped_frame_type =
+        crate::xml::widget_type_for_tag(frame_type).map(|(widget_type, _)| widget_type);
+    let intrinsic_template =
+        crate::xml::get_template(frame_type).filter(|entry| entry.frame.intrinsic == Some(true));
+    let widget_type_name = mapped_frame_type
+        .or_else(|| {
+            intrinsic_template
+                .as_ref()
+                .map(|entry| entry.widget_type.as_str())
+        })
+        .unwrap_or(frame_type);
+
+    match WidgetType::from_str(widget_type_name) {
+        Some(WidgetType::FontString | WidgetType::Texture | WidgetType::Line) | None => Err(
+            rilua::runtime_error(format!("unknown frame type '{frame_type}'")),
+        ),
+        Some(widget_type) => Ok(widget_type),
+    }
+}
+
+fn is_non_createable_frame_type(frame_type: &str) -> bool {
+    frame_type.eq_ignore_ascii_case("WorldFrame")
+        || matches!(
+            frame_type.to_ascii_lowercase().as_str(),
+            "fontstring" | "texture" | "line"
+        )
+}
+
+fn resolve_frame_name(
+    state: &mut LuaState,
+    name: Option<String>,
+    parent_id: u64,
+    parent_explicit: bool,
+) -> LuaResult<Option<String>> {
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    let parent_for_name_sub = (parent_explicit && parent_id != 0).then_some(parent_id);
+    let sim = borrow_state(state)?;
+    Ok(Some(
+        crate::lua_api::globals::create_frame::apply_parent_sub(&name, parent_for_name_sub, &sim),
+    ))
+}
+
+fn resolve_parent_id(
+    state: &mut LuaState,
+    parent_val: Val,
+    default_parent_allowed: bool,
+) -> LuaResult<(u64, bool)> {
+    let parent_explicit = !matches!(parent_val, Val::Nil);
+    let parent_id = if parent_explicit {
+        extract_frame_id(state, parent_val)
+            .ok_or_else(|| rilua::runtime_error("CreateFrame parent must be a frame or nil"))?
+    } else if !default_parent_allowed {
+        0
+    } else {
+        let sim = borrow_state(state)?;
+        sim.widgets.get_id_by_name("UIParent").unwrap_or_default()
+    };
+    Ok((parent_id, parent_explicit))
+}
+
+/// 12.1.0: "Addons no longer create AuraButtons directly." INFERRED: an intrinsic
+/// declared inside a `useForbiddenObjectTable` ScopedModifier without
+/// `allowUntaintedCreation="true"` (AuraButton, unlike AuraContainer) can only be
+/// created by untainted callers.
+fn ensure_untainted_creation_allowed(state: &LuaState, frame_type: &str) -> LuaResult<()> {
+    let Some(intrinsic) =
+        crate::xml::widget_type_for_tag(frame_type).and_then(|(_, intrinsic)| intrinsic)
+    else {
+        return Ok(());
+    };
+    let restricted = crate::xml::get_template(intrinsic).is_some_and(|entry| {
+        entry.frame.intrinsic == Some(true)
+            && entry.frame.use_forbidden_object_table
+            && !entry.frame.allow_untainted_creation
+    });
+    if restricted && !rilua::api::state_is_secure(state) {
+        return Err(runtime_error(format!(
+            "CreateFrame: {frame_type} cannot be created by addons"
+        )));
+    }
+    Ok(())
+}
+
+fn build_runtime_inherits(frame_type: &str, explicit_inherits: Option<&str>) -> Option<String> {
+    let registered_intrinsic = crate::xml::widget_type_for_tag(frame_type)
+        .and_then(|(_, intrinsic)| intrinsic)
+        .or_else(|| {
+            crate::xml::get_template(frame_type)
+                .filter(|entry| entry.frame.intrinsic == Some(true))
+                .map(|_| frame_type)
+        });
+    template_chain::build_child_inherits(registered_intrinsic, explicit_inherits)
+}
+
+// ---------------------------------------------------------------------------
+// Global frames registration
+// ---------------------------------------------------------------------------
+
+pub fn register_global_frames(lua: &mut rilua::Lua) -> LuaResult<()> {
+    let state = lua.state_mut();
+    let named_frames = {
+        let sim = borrow_state(state)?;
+        sim.widgets
+            .named_frames()
+            .map(|(id, name)| (id, name.clone()))
+            .collect::<Vec<_>>()
+    };
+    for (id, name) in named_frames {
+        let frame_val = frame_ref(state, id)?;
+        if name == "UIParent" && crate::client_profile::is_active_retail_12_1_5() {
+            publish_retail_ui_parent_name(state, frame_val)?;
+        } else {
+            set_global_raw(state, &name, frame_val);
+        }
+    }
+    Ok(())
+}
+
+/// Publish the Retail bootstrap UIParent name through the secure named-frame route.
+/// R88t verifies creation-policy flag 32, same-object publication, and preservation of existing names. Evidence: pr46-49-decomp-answers.md, sections R88t.
+fn publish_retail_ui_parent_name(state: &mut LuaState, frame: Val) -> LuaResult<()> {
+    let global = Val::Table(state.global);
+    if crate::lua_api::methods::table_get(state, global, "UIParent").is_nil() {
+        set_global_raw(state, "UIParent", frame.clone());
+    }
+
+    let Val::Table(secureenv) = crate::lua_api::methods::registry_get(state, "__secureenv") else {
+        return Ok(());
+    };
+    if crate::lua_api::methods::table_get(state, Val::Table(secureenv), "UIParent").is_nil() {
+        crate::lua_api::globals::security::set_secure_env_key_state(state, "UIParent", frame)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// register_all
+// ---------------------------------------------------------------------------
+
+/// Register all globals from create_frame.rs, global_frames.rs, and dropdown_api.rs
+/// onto the rilua Lua state.
+pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
+    super::loader_script_bindings::register_all(lua)?;
+    register_frame_creation_globals(lua)?;
+    register_global_frame_queries(lua)?;
+    register_dropdown_globals(lua)
+}
+
+fn register_frame_creation_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
+    // UNKNOWN (R88k.7): retained secure allowlist entry; native flags are not established. Evidence: pr46-49-decomp-answers.md, sections R88k.7.
+    super::security::register_unknown_allowlist_function(lua, "CreateFrame", create_frame)?;
+    if crate::client_profile::is_active_retail_12_1_5() {
+        // VERIFIED (R88i.1, R88k.7): Retail native pair-list registration has no per-name flag. Evidence: pr46-49-decomp-answers.md, sections R88i.1, R88k.7.
+        super::security::register_pair_list_function(
+            lua,
+            "GetFrameMetatable",
+            super::real::widget_metatables::frame_metatable,
+        )?;
+    }
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+    LuaApiMut::register_function(
+        lua,
+        "CreateFrameWithOptions",
+        options::create_frame_with_options,
+    )?;
+    #[cfg(feature = "retail-12-2-0")]
+    LuaApiMut::register_function(
+        lua,
+        "CreateForbiddenFrame",
+        options::create_forbidden_frame,
+    )?;
+    super::real::widget_metatables::register(lua)?;
+    LuaApiMut::register_function(lua, "CreateWindow", simple_window::create_window)
+}
+
+fn register_global_frame_queries(lua: &mut rilua::Lua) -> LuaResult<()> {
+    LuaApiMut::register_function(lua, "EnumerateFrames", enumerate_frames)?;
+    register_global_frames(lua)
+}
+
+fn register_dropdown_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
+    dropdown_api::register_dropdown_constants(lua)?;
+    dropdown_api::register_dropdown_mutators(lua)?;
+    dropdown_api::register_dropdown_selections(lua)?;
+    dropdown_api::register_dropdown_queries(lua)
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use crate::lua_api::WowLuaEnv;
+
+    #[test]
+    fn create_frame_registers_named_global_and_parent() {
+        let env = WowLuaEnv::new().expect("env");
+
+        env.exec(
+            r#"
+            local child = CreateFrame("Frame", "RiluaCreateFrameChild", UIParent)
+            assert(child ~= nil, "CreateFrame should return a frame")
+            assert(type(child) == "table", "CreateFrame should expose frames as tables")
+            assert(RiluaCreateFrameChild == child, "named frame should be global")
+            assert(child:GetParent() == UIParent, "parent should be assigned")
+        "#,
+        )
+        .expect("CreateFrame should create a named child frame");
+
+        let parent_name: Option<String> = env
+            .eval("local p = RiluaCreateFrameChild:GetParent(); return p and p:GetName()")
+            .expect("eval parent name");
+        assert_eq!(parent_name.as_deref(), Some("UIParent"));
+    }
+
+    #[test]
+    fn create_frame_accepts_intrinsic_widget_aliases() {
+        let env = WowLuaEnv::new().expect("env");
+
+        let result: String = env
+            .eval(
+                r#"
+                local dropdown = CreateFrame("DropDownToggleButton", "RuntimeDropDownToggle", UIParent)
+                local eventButton = CreateFrame("EventButton", "RuntimeEventButton", UIParent)
+                return table.concat({
+                    dropdown:GetObjectType(),
+                    tostring(dropdown:IsObjectType("Button")),
+                    eventButton:GetObjectType(),
+                    tostring(eventButton:IsObjectType("Button")),
+                }, "|")
+            "#,
+            )
+            .expect("CreateFrame should accept intrinsic aliases");
+
+        assert_eq!(result, "Button|true|Button|true");
+    }
+
+    #[test]
+    fn create_frame_named_ui_parent_preserves_existing_global() {
+        let env = WowLuaEnv::new().expect("env");
+
+        let result: String = env
+            .eval(
+                r#"
+                local original = UIParent
+                local replacement = CreateFrame("Frame", "UIParent")
+
+                if UIParent ~= original then
+                    return "global_replaced"
+                end
+                if replacement == original then
+                    return "returned_original"
+                end
+
+                local ok, err = pcall(function()
+                    replacement:SetAllPoints(UIParent)
+                end)
+                if not ok then
+                    return "set_all_points_failed:" .. tostring(err)
+                end
+
+                return "ok"
+            "#,
+            )
+            .expect("duplicate UIParent CreateFrame probe");
+
+        assert_eq!(
+            result, "ok",
+            "CreateFrame(\"Frame\", \"UIParent\") must not clobber the existing global UIParent: {result}"
+        );
+    }
+
+    #[test]
+    fn create_frame_omitted_parent_is_nil() {
+        let env = WowLuaEnv::new().expect("env");
+
+        let parents: (bool, Option<String>) = env
+            .eval(
+                r#"
+                local omitted = CreateFrame("Frame")
+                local explicitNilName = CreateFrame("Frame", nil)
+                local explicitNilParent = explicitNilName:GetParent()
+
+                return omitted:GetParent() == nil,
+                       explicitNilParent and explicitNilParent:GetName()
+            "#,
+            )
+            .expect("CreateFrame parent defaults should be observable");
+
+        assert!(
+            parents.0,
+            "omitting the parent argument must leave parent nil"
+        );
+        assert_eq!(
+            parents.1.as_deref(),
+            Some("UIParent"),
+            "passing nil as the name still uses the legacy UIParent default"
+        );
+    }
+
+    #[test]
+    fn enumerate_frames_walks_created_frames() {
+        let env = WowLuaEnv::new().expect("env");
+
+        let result: String = env
+            .eval(
+                r#"
+                local first = EnumerateFrames()
+                if first == nil then
+                    return "missing_first"
+                end
+
+                local second = EnumerateFrames(first)
+                if second == nil or second == first then
+                    return "missing_second"
+                end
+
+                local target = CreateFrame("Frame", "EnumerateFramesTarget", UIParent)
+                local object = EnumerateFrames()
+                while object do
+                    if object == target then
+                        return "ok"
+                    end
+                    object = EnumerateFrames(object)
+                end
+                return "target_not_found"
+            "#,
+            )
+            .expect("EnumerateFrames should be callable");
+
+        assert_eq!(result, "ok");
+    }
+
+    #[test]
+    fn enumerate_frames_skips_forbidden_frames() {
+        let env = WowLuaEnv::new().expect("env");
+
+        let result: (bool, bool, bool) = env
+            .eval(
+                r#"
+                local forbidden = CreateFrame("Frame", "EnumerateForbiddenProbe", UIParent)
+                forbidden:SetForbidden(true)
+                local visible = CreateFrame("Frame", "EnumerateVisibleProbe", UIParent)
+
+                local sawForbidden = false
+                local sawVisible = false
+                local object = EnumerateFrames()
+                while object do
+                    if object == forbidden then
+                        sawForbidden = true
+                    end
+                    if object == visible then
+                        sawVisible = true
+                    end
+                    object = EnumerateFrames(object)
+                end
+
+                return sawForbidden, sawVisible, forbidden:IsForbidden()
+            "#,
+            )
+            .expect(
+                "EnumerateFrames should skip forbidden frames without invalidating direct handles",
+            );
+
+        assert_eq!(
+            result,
+            (false, true, true),
+            "forbidden frames should remain directly usable but hidden from EnumerateFrames"
+        );
+    }
+}

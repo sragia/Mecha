@@ -1,0 +1,15 @@
+[package]
+name = "sim-xml"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[features]
+aura-xml-widgets = []
+
+[dependencies]
+quick-xml = { version = "0.41", features = ["serialize"] }
+serde = { version = "1.0", features = ["derive"] }
+regex = "1"
+tracing = "0.1"
+rilua = { path = "../../../vendor/rilua" }

@@ -1,0 +1,216 @@
+//! Integration tests for `src/lua_api/globals/spell_state_probes.rs`.
+
+use wow_ui_sim::lua_api::WowLuaEnv;
+
+fn env() -> WowLuaEnv {
+    WowLuaEnv::new().expect("WowLuaEnv init")
+}
+
+// ── IsCurrentSpell / IsCurrentAction ──────────────────────────────────────────
+
+#[test]
+fn is_current_spell_matches_active_cast() {
+    let env = env();
+    env.exec("CastSpellByID(42)").unwrap();
+    let b: bool = env.eval("return IsCurrentSpell(42)").unwrap();
+    assert!(b);
+}
+
+#[test]
+fn is_current_spell_false_for_different_id() {
+    let env = env();
+    env.exec("CastSpellByID(42)").unwrap();
+    let b: bool = env.eval("return IsCurrentSpell(7)").unwrap();
+    assert!(!b);
+}
+
+#[test]
+fn is_current_action_matches_action_bar_to_cast() {
+    let env = env();
+    env.state().borrow_mut().action_bars.insert(99, 42);
+    env.exec("CastSpellByID(42)").unwrap();
+    let b: bool = env.eval("return IsCurrentAction(99)").unwrap();
+    assert!(b);
+}
+
+#[test]
+fn c_action_bar_is_current_action_follows_cast_lifecycle() {
+    let env = env();
+    {
+        let mut state = env.state().borrow_mut();
+        state.action_bars.insert(99, 42);
+        state.action_bars.insert(98, 7);
+        state.action_bars.remove(&97);
+    }
+    env.exec(
+        r#"
+        local function assert_result(expected, ...)
+            assert(select('#', ...) == 1, 'IsCurrentAction returns one value')
+            local value = ...
+            assert(type(value) == 'boolean', 'IsCurrentAction returns a boolean')
+            assert(value == expected, 'unexpected current-action result')
+        end
+        assert_result(false, C_ActionBar.IsCurrentAction(99))
+        assert_result(false, C_ActionBar.IsCurrentAction(98))
+        assert_result(false, C_ActionBar.IsCurrentAction(97))
+
+        CastSpellByID(42)
+        assert(IsCurrentSpell(42), 'CastSpellByID must create the active cast')
+        assert_result(true, C_ActionBar.IsCurrentAction(99))
+        assert_result(false, C_ActionBar.IsCurrentAction(98))
+        assert_result(false, C_ActionBar.IsCurrentAction(97))
+
+        assert(SpellStopCasting(), 'SpellStopCasting must stop the active cast')
+        assert(not IsCurrentSpell(42))
+        assert_result(false, C_ActionBar.IsCurrentAction(99))
+        assert_result(false, C_ActionBar.IsCurrentAction(98))
+        assert_result(false, C_ActionBar.IsCurrentAction(97))
+        "#,
+    )
+    .expect("namespace current-action queries follow the actual cast lifecycle");
+}
+
+#[test]
+fn c_action_bar_is_current_action_reflects_slot_changes_during_cast() {
+    let env = env();
+    env.state().borrow_mut().action_bars.insert(99, 42);
+    env.exec(
+        "CastSpellByID(42); assert(IsCurrentSpell(42)); assert(C_ActionBar.IsCurrentAction(99))",
+    )
+    .expect("the assigned spell is current after the actual cast producer runs");
+
+    env.state().borrow_mut().action_bars.insert(99, 7);
+    env.exec("assert(IsCurrentSpell(42)); assert(C_ActionBar.IsCurrentAction(99) == false)")
+        .expect("remapping the slot changes the predicate without changing the cast");
+
+    env.state().borrow_mut().action_bars.insert(99, 42);
+    env.exec("assert(IsCurrentSpell(42)); assert(C_ActionBar.IsCurrentAction(99) == true)")
+        .expect("restoring the slot observes the same active cast");
+
+    env.state().borrow_mut().action_bars.remove(&99);
+    env.exec("assert(IsCurrentSpell(42)); assert(C_ActionBar.IsCurrentAction(99) == false)")
+        .expect("removing the slot clears the predicate while the cast stays active");
+}
+
+// ── IsSpellKnown ──────────────────────────────────────────────────────────────
+
+#[test]
+fn is_spell_known_reads_state_set() {
+    let env = env();
+    env.state().borrow_mut().known_spells.insert(12345);
+    let b: bool = env.eval("return IsSpellKnown(12345)").unwrap();
+    assert!(b);
+}
+
+#[test]
+fn is_spell_known_false_for_unknown_id() {
+    let env = env();
+    let b: bool = env.eval("return IsSpellKnown(99999)").unwrap();
+    assert!(!b);
+}
+
+#[test]
+fn is_spell_known_or_overrides_alias() {
+    let env = env();
+    env.state().borrow_mut().known_spells.insert(1);
+    let b: bool = env.eval("return IsSpellKnownOrOverridesKnown(1)").unwrap();
+    assert!(b);
+}
+
+// ── IsSpellInRange / IsItemInRange ────────────────────────────────────────────
+
+#[test]
+fn is_spell_in_range_requires_known_spell_and_visible_unit() {
+    let env = env();
+    env.state().borrow_mut().known_spells.insert(7);
+    // No target → nil; known spell and reachable player → 1.
+    let missing: bool = env.eval(r#"return IsSpellInRange(7, "target") == nil"#).unwrap();
+    assert!(missing);
+    let result: i32 = env.eval(r#"return IsSpellInRange(7, "player")"#).unwrap();
+    assert_eq!(result, 1);
+}
+
+#[test]
+fn is_item_in_range_follows_unit_reachability() {
+    let env = env();
+    let function = if wow_ui_sim::client_profile::ACTIVE.has_legacy_item_globals() { "IsItemInRange" } else { "C_Item.IsItemInRange" };
+    let b: bool = env.eval(&format!(r#"return {function}(6948, "player")"#)).unwrap();
+    assert!(b);
+    let b: bool = env.eval(&format!(r#"return {function}(6948, "")"#)).unwrap();
+    assert!(!b);
+}
+
+// ── IsUsableSpell ─────────────────────────────────────────────────────────────
+
+#[test]
+fn is_usable_spell_true_when_known_and_no_cooldown() {
+    let env = env();
+    env.state().borrow_mut().known_spells.insert(99);
+    let (usable, no_mana): (bool, bool) = env.eval("return C_Spell.IsSpellUsable(99)").unwrap();
+    assert!(usable);
+    assert!(!no_mana);
+}
+
+#[test]
+fn spell_readiness_false_on_cooldown() {
+    let env = env();
+    {
+        use wow_ui_sim::lua_api::state::SpellCooldownState;
+        let mut st = env.state().borrow_mut();
+        st.known_spells.insert(10);
+        let start = st.start_time.elapsed().as_secs_f64();
+        st.spell_cooldowns.insert(
+            10,
+            SpellCooldownState {
+                start,
+                duration: 3.0,
+            },
+        );
+    }
+    // Usability and cooldown readiness are separate successor observables.
+    let (usable, active): (bool, bool) = env
+        .eval("return C_Spell.IsSpellUsable(10), C_Spell.GetSpellCooldown(10).isActive")
+        .unwrap();
+    assert!(usable);
+    assert!(active);
+}
+
+// ── IsHarmfulSpell / IsHelpfulSpell ───────────────────────────────────────────
+
+#[test]
+fn is_harmful_spell_reads_state_set() {
+    let env = env();
+    env.state().borrow_mut().harmful_spells.insert(100);
+    let b: bool = env.eval("return IsHarmfulSpell(100)").unwrap();
+    assert!(b);
+}
+
+#[test]
+fn is_helpful_spell_reads_state_set() {
+    let env = env();
+    env.state().borrow_mut().helpful_spells.insert(200);
+    let b: bool = env.eval("return IsHelpfulSpell(200)").unwrap();
+    assert!(b);
+}
+
+// ── HasPetSpells ──────────────────────────────────────────────────────────────
+
+#[test]
+fn has_pet_spells_nil_when_empty() {
+    let env = env();
+    let is_nil: bool = env.eval("return HasPetSpells() == nil").unwrap();
+    assert!(is_nil);
+}
+
+#[test]
+fn has_pet_spells_returns_count_when_populated() {
+    let env = env();
+    {
+        let mut st = env.state().borrow_mut();
+        st.pet_spells.insert(1);
+        st.pet_spells.insert(2);
+        st.pet_spells.insert(3);
+    }
+    let n: i64 = env.eval("return HasPetSpells()").unwrap();
+    assert_eq!(n, 3);
+}

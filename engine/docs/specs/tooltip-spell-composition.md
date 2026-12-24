@@ -1,0 +1,63 @@
+# Spell tooltip composition
+
+The shared spell tooltip producer uses R81 Retail 12.1.5.70688 evidence for its outer composition. Its source is `src/lua_api/globals/missing_surface/tooltip_info/spell.rs`. [Tooltip data](../wiki/systems/lua-api.md#tooltip-data-and-merchant-cursor-presentation) describes the host-input boundary. This is not a claim of native parity for other builds.
+
+## What it must do
+
+- [x] INFERRED (R88h253 and matching retained 70448/70961 selected rows): the Retail Spellbook renders the first effect's area radius and amount magnitude for Devotion Aura and Crusader Aura, not simulated damage. The active Arcane Intellect and Power Word: Fortitude buff icons select their separate aura description templates and base effect values. The Fortitude second-effect positive condition is evaluated; no timer row is inferred. Exact 70783 effect links, live modifiers and rendered native body remain UNKNOWN.
+
+
+- [x] Retail and Forever original stance-bar hover resolves the supplied slot's spell. **VERIFIED (R88h194):** in both native builds, `UberTooltips` selects content mode. The name row (SpellName) can have subtext on the right in both modes; enhanced mode appends the ordinary wrapped SpellDescription, compact mode omits it. Other eligible rows can intervene. Keep the current modeled title, ID, and existing spell tooltip content; do not invent a description for an unresolved catalog entry. `TooltipInfoDocumentation.lua:960` declares `GetShapeshift` in both profiles; selected `Blizzard_ActionBar/Shared/StanceBar.lua:131–136` (Retail), `:132–137` (Forever) call `SetShapeshift`.
+- **VERIFIED (Forever 70707 DB2):** Paladin aura ranks use the exact SpellName, Spell, SpellMisc and first SpellEffect rows from the same-build exports authenticated by `data/db2/wowforever-1.60.1.70707/camelot-traits-provenance.json`. Devotion 643 has Rank 3 and stored base 275; Retribution 7294 has Rank 1 and stored base 5. Other modeled Paladin aura rank rows use that same source. **UNKNOWN:** exact radius row 10, final modified numbers, Retail 70688 spell-effect records. The shared simulator description resolver uses the available records without inventing the radius; do not claim native numeric text parity.
+- `tests/auction_chat_consumer_regressions.rs`: two original aura hover inputs on each profile with enhanced then compact CVar modes; exact title, identity, available description, and Forever rank text. `tests/tooltip_basic.rs` covers the direct method/data equivalence.
+
+- [x] Retail Mastery row hover resolves Fire Mage (12846, Mastery: Ignite) and Marksmanship Hunter (193468, Mastery: Sniper Training) through the shared spell tooltip producer. VERIFIED identities, icon, school and Attributes_9: `data/db2/retail-12.1.5.70783/{ChrSpecialization,SpellName,SpellMisc-class-spellbook-subset}.csv`. The original Mainline paper doll appends these spell records before the rating line (`PaperDollFrame.lua:1186–1213`). Native description and targeting remain UNKNOWN; missing fields use the existing catalog conventions.
+
+- [x] Resolve the Retail action-button descriptions for Disintegrate, Fiery Brand, Echo and Frost Strike using the 70783 effect, duration and variable rows listed in R88h154. Disintegrate uses periodic total; Echo evaluates `$ceil`; Fiery Brand reads its two separate effect slots; Frost Strike selects one weapon branch and expands the variables from `SpellDescriptionVariables` row 609. The off-hand predicate, preview formulas and rounding are INFERRED; these are not measured native per-character amounts. The original action-button test covers both weapon states.
+
+- [x] INFERRED (simulator catalog): `C_Spell.GetSpellLink` and the shared spell tooltip source recognize the same supplemental spell records as the guild perk identity getter. Retail GuildPerks.lua:41–46 uses the link on hover; the supplied Hasty Hearth and Mount Up rows must display their own tooltip titles. Native perk descriptions and exact effect amounts remain UNKNOWN. VERIFIED declarations: pinned Retail `Blizzard_APIDocumentationGenerated/SpellDocumentation.lua:408`, Forever `SpellDocumentation.lua:449`, and both `TooltipInfoDocumentation.lua:1045`.
+- [x] VERIFIED R81 Q1: GetSpellByID resolves an effective spell with override resolution enabled. A spell hyperlink keeps the parsed ID and passes a link context without suppressing cost or range.
+- [x] VERIFIED R81 Q1: ordinary detail rows follow replacement, Azerite annotation, cost/range, cast/recast order. Replacement requires a nonzero override, a resolved name and no suppression; it is left-only, type 0, normal color, without wrapText.
+- [x] VERIFIED R81 Q1/Q2: cost/range rows are highlighted type 0; first range may share cost's right side, remaining ranges go left. Empty buffers add nothing.
+- [x] VERIFIED R81 Q3: apply the supplied mode, native SpellMisc attribute-group masks, alternate-header and first-effect skip conditions. Existing attributes_9 catalog provenance remains separate from R81's verified native mask.
+- [x] VERIFIED R81 Q2: positive final cast milliseconds select SPELL_CAST_TIME_SEC below 60000 and SPELL_CAST_TIME_MIN otherwise, formatted through the Blizzard global. Nonpositive or absent results do not imply Instant.
+- [x] UNKNOWN helpers use neutral host inputs: final cost, range, alternate/recast/cooldown text and final cast milliseconds. An absent input omits its row. Aura remaining text is also already formatted and host-supplied by aura instance ID.
+- [x] The unsupported fixed slot-to-key binding line is absent.
+
+- [ ] INFERRED: `GetTraitEntry(entryID, rank)` resolves the supplied entry to its trait definition spell instead of a fixed spell, and the original talent hover displays the resolved description (`TooltipInfoDocumentation.lua:1164` in Retail and Forever). Native rank-specific line formatting is UNKNOWN.
+
+### UF83 and FF64 buff text
+
+- [x] Retail target `SetUnitDebuff` and `SetUnitDebuffByAuraInstanceID` must preserve the [fixture name](aura-spell-identifier.md) and show `Physical damage taken increased by 5%.` for spell 113746. VERIFIED (R88h287): the 70391, 70448 and 70961 aura templates use `$w1` with effect 126739 (index 0, base 5). Transfer to 70783 and rendering are INFERRED. This does not change the cast description or define behavior for absent aura data.
+- [x] **VERIFIED (UF83 Retail receipt):** `GameTooltip:SetUnitAura` and `SetUnitAuraByAuraInstanceID` show `Intellect increased by 3%.` for 1459, `Versatility increased by 3%.` for 1126, and `Cooldown of Hover reduced by 15%.` for 381748 in the simulator.
+- **VERIFIED (R88h280 Q3 and R88h283):** Retail exports 70391, 70448, and 70961 store `Versatility increased by $w1%.` for 1126 (aura effect row 404, base 3) and `Cooldown of Hover reduced by $s1%.` for 381748 (row 1012782, base −15). Both rows have radius index 12. Transfer to 70783 and the rendered magnitudes are **INFERRED**; the exact native rendered text is **UNKNOWN**. The two Retail additions are catalog rows used by the shared resolver, not a Forever rule.
+- [x] **VERIFIED (Forever test at `0c96561525`):** The Forever hover uses the 70707 `AuraDescription_lang`, not cast text. The combined `tests/ui_fix_83.rs` asserts `Increases Intellect by 2.` for 1459 and `Increases armor by 34.` for 1126 on both routes. Do not append the cast duration or use Retail percentages. No Forever assertion is made for 381748. The pre-integration UF83 Forever receipt used the older cast wording for 1459; it does not verify these combined assertions.
+
+## How it works
+
+- [Tooltip data](../wiki/systems/lua-api.md#tooltip-data-and-merchant-cursor-presentation)
+
+## Implementation inventory
+
+- `src/c_api/spell_tooltip.rs`: explicit host helper results and verified native masks.
+- `src/c_api/spell_tooltip_cost.rs`: resource display eligibility and host text.
+- `src/lua_api/globals/missing_surface/tooltip_info/spell.rs`: shared rows and aura presentation.
+- `src/c_api/c_tooltip_info_spell_mount.rs`: direct spell options and unchanged secret-input policy.
+- `src/lua_api/globals/missing_surface/tooltip_info/probes.rs`: generic option routing and action lookup.
+
+## Tests asserting this spec
+
+- **VERIFIED (`0c96561525`):** Retail and Forever each passed both `auction_chat_consumer_regressions::original_stance_hover_*` tests, `tooltip_basic::test_set_shapeshift_populates_spell_tooltip`, and `ui_fix_83::ui_fix_83_stocked_buff_hovers_publish_catalogued_texts`. Retail also passed the 113746 target test and `blizzard_game_tooltip_loads::original_talent_hover_uses_each_trait_description` for Vision of Sanctity and Ardent Defender. The talent hover does not isolate the direct `GetTraitEntry` return or prove rank-specific native text.
+- `tests/tooltip_spell_r81.rs`: original Blizzard setters and direct data consumers.
+- `tests/tooltip_item_spell.rs`: host-supplied presentation, colors and omission.
+- `src/c_api/spell_tooltip_cost_tests.rs`: cost eligibility.
+
+## Known gaps (current cycle)
+
+None. VERIFIED simulator proof: five original-consumer tests reject the base; Retail passes 2263 library and 641 tooltip integration cases, PTR passes 81 touched integration and 10 library cases, and Forever passes 23 available touched integration and 10 library cases. Final builds have zero compiler warnings. Native evidence limits remain below. Full logs and the exact-name profile manifest are in `/home/osso/.local/state/wow-ui-sim/handoff/tooltip-spell-r81/REPORT.md`.
+
+## Out of scope
+
+UNKNOWN resource formulas, cast/live modifiers, aura remaining-time calculation, charge/cooldown predicates, requirements, reward-path gates, exact later-row order and evaluated description templates. No 70448 DB2 mappings are introduced. Existing description behavior is unchanged by instruction. Full Azerite helper gates remain host-supplied.
+
+Evidence: `/home/osso/.local/state/wow-ui-sim/handoff/pr46-49-decomp-answers.md`, section R81, Q1–Q4. The selected Retail runtime cache stays at 70575; evidence for 70688 does not certify its serialized output.

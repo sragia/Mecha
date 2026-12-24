@@ -1,0 +1,713 @@
+//! WoW client profile selection — retail, PTR, wrath, mists, era, anniversary, Forever.
+//!
+//! Exactly one client profile marker must be enabled. The active profile
+//! determines which profile-scoped Blizzard UI cache the addon loader reads;
+//! cumulative retail epoch features select the exposed API version separately.
+
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientProfile {
+    Retail,
+    Ptr,
+    Wrath,
+    Mists,
+    Era,
+    Anniversary,
+    WowForever,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetailApiEpoch {
+    Retail12_0_0,
+    Retail12_0_5,
+    Retail12_0_7,
+    Retail12_1_0,
+    Retail12_1_5,
+    Retail12_2_0,
+}
+
+impl RetailApiEpoch {
+    pub const ALL: [RetailApiEpoch; 6] = [
+        RetailApiEpoch::Retail12_0_0,
+        RetailApiEpoch::Retail12_0_5,
+        RetailApiEpoch::Retail12_0_7,
+        RetailApiEpoch::Retail12_1_0,
+        RetailApiEpoch::Retail12_1_5,
+        RetailApiEpoch::Retail12_2_0,
+    ];
+
+    pub const fn interface_version(self) -> u32 {
+        match self {
+            RetailApiEpoch::Retail12_0_0 => 120000,
+            RetailApiEpoch::Retail12_0_5 => 120005,
+            RetailApiEpoch::Retail12_0_7 => 120007,
+            RetailApiEpoch::Retail12_1_0 => 120100,
+            RetailApiEpoch::Retail12_1_5 => 120105,
+            RetailApiEpoch::Retail12_2_0 => 120200,
+        }
+    }
+}
+
+#[cfg(feature = "retail-12-2-0")]
+pub const ACTIVE_RETAIL_API_EPOCH: RetailApiEpoch = RetailApiEpoch::Retail12_2_0;
+
+#[cfg(all(not(feature = "retail-12-2-0"), feature = "retail-12-1-5"))]
+pub const ACTIVE_RETAIL_API_EPOCH: RetailApiEpoch = RetailApiEpoch::Retail12_1_5;
+
+#[cfg(all(not(feature = "retail-12-1-5"), feature = "retail-12-1-0"))]
+pub const ACTIVE_RETAIL_API_EPOCH: RetailApiEpoch = RetailApiEpoch::Retail12_1_0;
+
+#[cfg(all(
+    not(feature = "retail-12-1-5"),
+    not(feature = "retail-12-1-0"),
+    feature = "retail-12-0-7"
+))]
+pub const ACTIVE_RETAIL_API_EPOCH: RetailApiEpoch = RetailApiEpoch::Retail12_0_7;
+
+#[cfg(all(
+    not(feature = "retail-12-1-5"),
+    not(feature = "retail-12-1-0"),
+    not(feature = "retail-12-0-7"),
+    feature = "retail-12-0-5"
+))]
+pub const ACTIVE_RETAIL_API_EPOCH: RetailApiEpoch = RetailApiEpoch::Retail12_0_5;
+
+#[cfg(all(
+    not(feature = "retail-12-1-5"),
+    not(feature = "retail-12-1-0"),
+    not(feature = "retail-12-0-7"),
+    not(feature = "retail-12-0-5"),
+    feature = "retail-12-0-0"
+))]
+pub const ACTIVE_RETAIL_API_EPOCH: RetailApiEpoch = RetailApiEpoch::Retail12_0_0;
+
+#[cfg(not(feature = "retail-12-0-0"))]
+pub const ACTIVE_RETAIL_API_EPOCH: RetailApiEpoch = RetailApiEpoch::Retail12_0_7;
+
+pub const RETAIL_API_INTERFACE_VERSION: u32 = ACTIVE_RETAIL_API_EPOCH.interface_version();
+
+pub const ACTIVE_INTERFACE_VERSION: u32 = ACTIVE.interface_version();
+
+pub(crate) const HAS_VECTOR_GRAPHICS: bool = cfg!(any(
+    feature = "retail-12-1-0",
+    feature = "client-wowforever"
+));
+
+pub(crate) const HAS_FONT_STRING_SCALE_ANIMATION_MODE: bool = cfg!(any(
+    feature = "retail-12-0-0",
+    feature = "client-wowforever"
+));
+
+/// Simulator locale policy shared by `GetLocale` and `C_Intl`.
+pub const SIMULATOR_LOCALE: &str = "enUS";
+
+/// Midnight level cap: Blizzard, "Level Up Your Talents in Midnight" (2025-10-01).
+/// Keep the existing compatibility cap for other profiles.
+pub const DEFAULT_MAX_PLAYER_LEVEL: i32 = if cfg!(feature = "client-retail") {
+    90
+} else {
+    80
+};
+
+/// Pinned Classic FrameXMLBase caps; Retail also supplies the last two expansion caps.
+pub const EXPANSION_LEVEL_CAPS: &[(i32, i32)] = &[
+    (0, 60),
+    (1, 70),
+    (2, 80),
+    (3, 85),
+    (4, 90),
+    #[cfg(feature = "client-retail")]
+    (10, 80),
+    #[cfg(feature = "client-retail")]
+    (11, DEFAULT_MAX_PLAYER_LEVEL),
+];
+
+/// Build date in `GetBuildInfo`. Wrath: the 3.3.5a (12340) release date,
+/// UNVERIFIED. 12.2.0: the date a 12.2.0.71569 client reports (wowless product
+/// wowxptr). Other profiles: no source records a date; INFERRED R88g9.
+pub(crate) const CLIENT_BUILD_DATE: &str = if cfg!(feature = "client-wrath") {
+    "Jun 24 2010"
+} else if cfg!(feature = "retail-12-2-0") {
+    "Dec 17 2026"
+} else {
+    "Jun 17 2026"
+};
+
+/// Version and build of the Blizzard UI that each profile loads. They match the
+/// `version=` line of its cache provenance. Wrath provenance records only a
+/// Gethe revision: its files declare `## Interface: 30300` (client 3.3.5a).
+/// PTR reads its pinned build index instead.
+#[cfg(not(feature = "client-ptr"))]
+pub(crate) const CLIENT_VERSION: &str = if cfg!(feature = "client-wowforever") {
+    "1.60.1"
+} else if cfg!(feature = "client-wrath") {
+    "3.3.5"
+} else if cfg!(feature = "client-mists") {
+    "5.5.4"
+} else if cfg!(any(feature = "client-era", feature = "client-anniversary")) {
+    "1.15.9"
+} else if cfg!(feature = "retail-12-2-0") {
+    "12.2.0"
+} else if cfg!(feature = "retail-12-1-5") {
+    "12.1.5"
+} else if cfg!(feature = "retail-12-1-0") {
+    "12.1.0"
+} else {
+    "12.0.7"
+};
+
+#[cfg(not(feature = "client-ptr"))]
+pub(crate) const CLIENT_BUILD: &str = if cfg!(feature = "client-wowforever") {
+    "70707"
+} else if cfg!(feature = "client-wrath") {
+    "12340"
+} else if cfg!(feature = "client-mists") {
+    "70268"
+} else if cfg!(any(feature = "client-era", feature = "client-anniversary")) {
+    "70003"
+} else if cfg!(feature = "retail-12-2-0") {
+    "71601"
+} else if cfg!(feature = "retail-12-1-5") {
+    "70783"
+} else {
+    "68256"
+};
+
+/// Forever keeps its earlier compatibility value; no source gives the native one.
+pub(crate) const CLIENT_DISPLAY_EXPANSION_LEVEL: u32 =
+    if matches!(ACTIVE, ClientProfile::WowForever) {
+        10
+    } else {
+        ACTIVE.current_expansion_level() as u32
+    };
+
+pub(crate) const CLIENT_INTERFACE: u32 =
+    if matches!(ACTIVE, ClientProfile::Retail) && !cfg!(feature = "retail-12-1-0") {
+        // Historical Retail epochs keep the 12.0.7 identity above.
+        120007
+    } else {
+        ACTIVE_INTERFACE_VERSION
+    };
+
+pub(crate) fn client_identity() -> crate::Result<(String, String)> {
+    #[cfg(feature = "client-ptr")]
+    {
+        let identity = crate::blizzard_ui_sync::ptr_client_identity()?;
+        return Ok((identity.version, identity.build));
+    }
+
+    #[cfg(not(feature = "client-ptr"))]
+    if let Some(identity) = crate::ui_source::version() {
+        return Ok(identity.clone());
+    }
+    #[cfg(not(feature = "client-ptr"))]
+    Ok((CLIENT_VERSION.to_owned(), CLIENT_BUILD.to_owned()))
+}
+
+/// Retail at the 12.1.5 epoch or any later one.
+pub fn is_active_retail_12_1_5() -> bool {
+    ACTIVE == ClientProfile::Retail
+        && RETAIL_API_INTERFACE_VERSION >= RetailApiEpoch::Retail12_1_5.interface_version()
+}
+
+/// Retail at the 12.2.0 epoch.
+pub const fn is_active_retail_12_2_0() -> bool {
+    matches!(ACTIVE, ClientProfile::Retail)
+        && RETAIL_API_INTERFACE_VERSION >= RetailApiEpoch::Retail12_2_0.interface_version()
+}
+
+/// The APIs Blizzard published with 12.1.7 (first seen on the PTR and Forever
+/// clients). Retail has them from the 12.2.0 epoch on.
+pub const fn has_ptr_forever_api() -> bool {
+    matches!(ACTIVE, ClientProfile::Ptr | ClientProfile::WowForever) || is_active_retail_12_2_0()
+}
+
+/// The 12.1.7 PTR client or its Retail successor, but not Forever.
+pub const fn has_ptr_api() -> bool {
+    matches!(ACTIVE, ClientProfile::Ptr) || is_active_retail_12_2_0()
+}
+
+impl ClientProfile {
+    /// These clients create a Slider's thumb only when XML or Lua supplies one.
+    pub const fn creates_slider_thumb_lazily(self) -> bool {
+        matches!(self, Self::Retail | Self::WowForever)
+    }
+
+    /// Retail and PTR expose these item APIs through their C_ namespaces.
+    pub const fn has_legacy_item_globals(self) -> bool {
+        !matches!(self, Self::Retail | Self::Ptr)
+    }
+
+    /// Disable Midnight secrets on the four official Classic profiles.
+    /// Forever retains its separate existing compatibility policy.
+    pub const fn uses_secret_values(self) -> bool {
+        match self {
+            Self::Retail | Self::Ptr | Self::WowForever => true,
+            Self::Wrath | Self::Mists | Self::Era | Self::Anniversary => false,
+        }
+    }
+
+    /// Retail, PTR and Forever publish these Retail 12.x API surfaces: Forever's
+    /// generated documentation declares byte-identical blocks, and the models
+    /// read profile-neutral supplied state.
+    pub const fn shares_retail_12_api(self) -> bool {
+        matches!(self, Self::Retail | Self::Ptr | Self::WowForever)
+    }
+
+    /// The rows of a tooltip are ordinary FontStrings (`GameTooltipTextLeft1`), which the
+    /// layout measures and places. The other profiles draw the rows from the tooltip's data.
+    pub const fn draws_tooltip_rows_as_font_strings(self) -> bool {
+        matches!(self, Self::Retail | Self::Ptr)
+    }
+
+    /// A texture without a size takes that of its file or atlas (`layout_natural_size`).
+    pub const fn sizes_textures_from_their_source(self) -> bool {
+        matches!(self, Self::Retail | Self::Ptr)
+    }
+
+    /// Wrath ships no Edit Mode; the other clients publish the layouts at world entry.
+    pub const fn publishes_edit_mode_layouts(self) -> bool {
+        !matches!(self, Self::Wrath)
+    }
+
+    /// Wowless-pass W1/W4 gates with native evidence on Retail and Forever
+    /// only (cleanroom-answer-1/-2). PTR keeps its base behavior, including
+    /// nil-member diagnostics, until profile evidence is supplied.
+    pub const fn uses_wowless_pass_geometry(self) -> bool {
+        matches!(self, Self::Retail | Self::WowForever)
+    }
+
+    /// Only Retail and Forever publish the Rust group-buff settings
+    /// model (base gates). Ptr keeps its base Lua-local storage;
+    /// Mists, Wrath, Era and Anniversary declare none of it.
+    #[cfg(feature = "aura-instance-enumeration")]
+    pub(crate) const fn registers_group_buff_settings(self) -> bool {
+        matches!(self, Self::Retail | Self::WowForever)
+    }
+
+    /// Retail and Forever use the supplied C_VignetteInfo model.
+    pub const fn uses_vignette_info_model(self) -> bool {
+        matches!(self, Self::Retail | Self::WowForever)
+    }
+
+    /// The simulator infers the `Use:` line from the selected trigger-0 spell.
+    /// Retail spell selection is VERIFIED; native line emission is UNKNOWN.
+    pub(crate) const fn publishes_item_use_line(self) -> bool {
+        matches!(self, Self::Retail | Self::WowForever)
+    }
+
+    /// Retail and Forever dispatch native MapCanvas pin map-change handlers.
+    pub(crate) const fn uses_native_map_canvas_pin_refresh(self) -> bool {
+        matches!(self, Self::Retail | Self::WowForever)
+    }
+
+    /// Retail and Forever use the generated tracked Mythic+ season-map rows.
+    pub const fn uses_tracked_season_maps(self) -> bool {
+        matches!(self, Self::Retail | Self::WowForever)
+    }
+
+    /// Expansion that the client runs: wowless `LE_EXPANSION_LEVEL_CURRENT`.
+    /// Wrath has no wowless product; 2 is the 3.3.5a expansion. Anniversary
+    /// follows the loaded 1.15.9 data, not the live 2.5 client.
+    pub const fn current_expansion_level(self) -> i32 {
+        match self {
+            Self::Retail | Self::Ptr => 11,
+            Self::Mists => 4,
+            Self::Wrath => 2,
+            Self::Era | Self::Anniversary | Self::WowForever => 0,
+        }
+    }
+
+    pub fn subdir(self) -> &'static str {
+        match self {
+            ClientProfile::Retail => "Retail",
+            ClientProfile::Ptr => "Ptr",
+            ClientProfile::Wrath => "Wrath",
+            ClientProfile::Mists => "Mists",
+            ClientProfile::Era => "Era",
+            ClientProfile::Anniversary => "Anniversary",
+            ClientProfile::WowForever => "WowForever",
+        }
+    }
+
+    pub fn cache_subdir(self) -> &'static str {
+        match self {
+            ClientProfile::Retail => "retail",
+            ClientProfile::Ptr => "ptr",
+            ClientProfile::Wrath => "wrath",
+            ClientProfile::Mists => "mists",
+            ClientProfile::Era => "era",
+            ClientProfile::Anniversary => "anniversary",
+            ClientProfile::WowForever => "wowforever",
+        }
+    }
+
+    pub const ALL: [ClientProfile; 7] = [
+        ClientProfile::Retail,
+        ClientProfile::Ptr,
+        ClientProfile::Wrath,
+        ClientProfile::Mists,
+        ClientProfile::Era,
+        ClientProfile::Anniversary,
+        ClientProfile::WowForever,
+    ];
+
+    pub const fn interface_version(self) -> u32 {
+        match self {
+            ClientProfile::Retail => RETAIL_API_INTERFACE_VERSION,
+            ClientProfile::Ptr => 120107,
+            ClientProfile::Wrath => 30300,
+            ClientProfile::Mists => 50504,
+            ClientProfile::Era | ClientProfile::Anniversary => 11509,
+            ClientProfile::WowForever => 16001,
+        }
+    }
+}
+
+#[cfg(all(
+    not(feature = "client-wrath"),
+    not(feature = "client-mists"),
+    not(feature = "client-era"),
+    not(feature = "client-anniversary"),
+    not(feature = "client-ptr"),
+    feature = "profile-retail",
+    not(feature = "client-wowforever"),
+))]
+pub const ACTIVE: ClientProfile = ClientProfile::Retail;
+
+/// True exactly when the `client-retail` feature gate is on: the
+/// current Retail epoch bundle. Historical Retail builds
+/// (`profile-retail` with e.g. `retail-12-0-0`, no `client-retail`)
+/// keep the base (non-Retail) behavior gated on this predicate.
+pub const fn is_retail_profile() -> bool {
+    cfg!(feature = "client-retail")
+}
+
+#[cfg(all(
+    not(feature = "profile-retail"),
+    not(feature = "client-wrath"),
+    not(feature = "client-mists"),
+    not(feature = "client-era"),
+    not(feature = "client-anniversary"),
+    feature = "client-ptr",
+    not(feature = "client-wowforever"),
+))]
+pub const ACTIVE: ClientProfile = ClientProfile::Ptr;
+
+#[cfg(all(
+    not(feature = "profile-retail"),
+    not(feature = "client-ptr"),
+    not(feature = "client-mists"),
+    not(feature = "client-era"),
+    not(feature = "client-anniversary"),
+    feature = "client-wrath",
+    not(feature = "client-wowforever"),
+))]
+pub const ACTIVE: ClientProfile = ClientProfile::Wrath;
+
+#[cfg(all(
+    not(feature = "profile-retail"),
+    not(feature = "client-ptr"),
+    not(feature = "client-wrath"),
+    not(feature = "client-era"),
+    not(feature = "client-anniversary"),
+    feature = "client-mists",
+    not(feature = "client-wowforever"),
+))]
+pub const ACTIVE: ClientProfile = ClientProfile::Mists;
+
+#[cfg(all(
+    not(feature = "profile-retail"),
+    not(feature = "client-ptr"),
+    not(feature = "client-wrath"),
+    not(feature = "client-mists"),
+    not(feature = "client-anniversary"),
+    feature = "client-era",
+    not(feature = "client-wowforever"),
+))]
+pub const ACTIVE: ClientProfile = ClientProfile::Era;
+
+#[cfg(all(
+    not(feature = "profile-retail"),
+    not(feature = "client-ptr"),
+    not(feature = "client-wrath"),
+    not(feature = "client-mists"),
+    not(feature = "client-era"),
+    feature = "client-anniversary",
+    not(feature = "client-wowforever"),
+))]
+pub const ACTIVE: ClientProfile = ClientProfile::Anniversary;
+
+#[cfg(all(
+    not(feature = "profile-retail"),
+    not(feature = "client-ptr"),
+    not(feature = "client-wrath"),
+    not(feature = "client-mists"),
+    not(feature = "client-era"),
+    not(feature = "client-anniversary"),
+    feature = "client-wowforever",
+))]
+pub const ACTIVE: ClientProfile = ClientProfile::WowForever;
+
+#[cfg(any(
+    all(feature = "profile-retail", feature = "client-wrath"),
+    all(feature = "profile-retail", feature = "client-mists"),
+    all(feature = "profile-retail", feature = "client-era"),
+    all(feature = "profile-retail", feature = "client-anniversary"),
+    all(feature = "profile-retail", feature = "client-ptr"),
+    all(feature = "client-ptr", feature = "client-wrath"),
+    all(feature = "client-ptr", feature = "client-mists"),
+    all(feature = "client-ptr", feature = "client-era"),
+    all(feature = "client-ptr", feature = "client-anniversary"),
+    all(feature = "client-wrath", feature = "client-mists"),
+    all(feature = "client-wrath", feature = "client-era"),
+    all(feature = "client-wrath", feature = "client-anniversary"),
+    all(feature = "client-mists", feature = "client-era"),
+    all(feature = "client-mists", feature = "client-anniversary"),
+    all(feature = "client-era", feature = "client-anniversary"),
+    all(
+        feature = "client-wowforever",
+        any(
+            feature = "profile-retail",
+            feature = "client-ptr",
+            feature = "client-wrath",
+            feature = "client-mists",
+            feature = "client-era",
+            feature = "client-anniversary"
+        )
+    ),
+))]
+compile_error!(
+    "Exactly one profile marker must be enabled: profile-retail (normally via client-retail), client-ptr, client-wrath, client-mists, client-era, client-anniversary, or client-wowforever"
+);
+
+#[cfg(not(any(
+    feature = "profile-retail",
+    feature = "client-ptr",
+    feature = "client-wrath",
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary",
+    feature = "client-wowforever",
+)))]
+compile_error!(
+    "Exactly one profile marker must be enabled: profile-retail (normally via client-retail), client-ptr, client-wrath, client-mists, client-era, client-anniversary, or client-wowforever"
+);
+
+#[cfg(all(feature = "client-ptr", not(feature = "retail-12-1-5")))]
+compile_error!("client-ptr must enable the retail-12-1-5 API epoch");
+
+#[cfg(all(
+    any(
+        feature = "retail-12-0-0",
+        feature = "retail-12-0-5",
+        feature = "retail-12-0-7",
+        feature = "retail-12-1-0",
+        feature = "retail-12-1-5"
+    ),
+    not(any(feature = "profile-retail", feature = "client-ptr"))
+))]
+compile_error!("retail API epoch features require profile-retail or client-ptr");
+
+/// Path to the AddOns directory for the active profile.
+///
+/// Prefer a completed cache-managed Blizzard UI source tree for every client
+/// profile, otherwise return the profile-scoped default cache path so startup
+/// can sync it from the profile's configured source.
+pub fn blizzard_ui_addons_dir() -> PathBuf {
+    blizzard_ui_addons_dir_under_with_cache(
+        &PathBuf::from(env!("WOW_UI_SIM_SOURCE_ROOT")),
+        crate::blizzard_ui_sync::cached_blizzard_ui_addons_path(),
+    )
+}
+
+/// Absolute path to the AddOns directory for the active profile, anchored at `root`.
+///
+/// Tests typically pass `Path::new(env!("WOW_UI_SIM_SOURCE_ROOT"))` so the path resolves
+/// regardless of the test's current working directory.
+pub fn blizzard_ui_addons_dir_under(root: &Path) -> PathBuf {
+    blizzard_ui_addons_dir_under_with_cache(
+        root,
+        crate::blizzard_ui_sync::cached_blizzard_ui_addons_path(),
+    )
+}
+
+fn blizzard_ui_addons_dir_under_with_cache(root: &Path, cache_path: Option<PathBuf>) -> PathBuf {
+    if let Some(cache_path) = cache_path {
+        return cache_path;
+    }
+
+    crate::blizzard_ui_sync::default_cache_addons_path().unwrap_or_else(|_| {
+        root.join(".cache/wow-ui-sim/blizzard-ui")
+            .join(ACTIVE.cache_subdir())
+            .join("AddOns")
+    })
+}
+
+/// Path to the FrameXML.toc under the active profile, if it exists on disk.
+///
+/// Wrath ships its UI as a flat `Interface/FrameXML/` tree alongside `Interface/AddOns/`;
+/// retail and mists collapsed FrameXML into `Blizzard_*` addons and have no top-level
+/// FrameXML directory. Callers use this to load a synthetic "FrameXML" addon before
+/// the regular Blizzard_* discovery pass.
+pub fn blizzard_ui_framexml_toc() -> Option<PathBuf> {
+    let addons_dir = blizzard_ui_addons_dir();
+    [
+        addons_dir.join("FrameXML").join("FrameXML.toc"),
+        addons_dir
+            .parent()
+            .unwrap_or(&addons_dir)
+            .join("FrameXML")
+            .join("FrameXML.toc"),
+    ]
+    .into_iter()
+    .find(|toc| toc.exists())
+}
+
+#[cfg(test)]
+#[cfg_attr(not(feature = "client-mists"), allow(unused_imports))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retail_api_epoch_maps_to_interface_versions() {
+        let expected = [
+            (RetailApiEpoch::Retail12_0_0, 120000),
+            (RetailApiEpoch::Retail12_0_5, 120005),
+            (RetailApiEpoch::Retail12_0_7, 120007),
+            (RetailApiEpoch::Retail12_1_0, 120100),
+            (RetailApiEpoch::Retail12_1_5, 120105),
+        ];
+
+        for (epoch, interface_version) in expected {
+            assert_eq!(epoch.interface_version(), interface_version);
+        }
+    }
+
+    /// The bundled addons ship with the simulator, so their TOCs list every
+    /// interface number it can report; the loader requires an exact match.
+    /// The identity in this module must match the Blizzard UI that is loaded.
+    #[test]
+    fn client_identity_matches_blizzard_ui_cache_provenance() {
+        let addons = crate::blizzard_ui_sync::default_cache_addons_path().unwrap();
+        let provenance =
+            std::fs::read_to_string(addons.join(".wow-ui-sim-blizzard-ui-provenance")).unwrap();
+        let cached = provenance
+            .lines()
+            .find_map(|line| line.strip_prefix("version="));
+        let (version, build) = client_identity().unwrap();
+        if ACTIVE == ClientProfile::Wrath {
+            assert_eq!(cached, None, "Wrath records only a Gethe revision");
+            assert_eq!((version.as_str(), build.as_str()), ("3.3.5", "12340"));
+        } else {
+            assert_eq!(cached, Some(format!("{version}.{build}").as_str()));
+        }
+    }
+
+    #[test]
+    fn each_client_runs_its_own_expansion() {
+        let levels = ClientProfile::ALL.map(ClientProfile::current_expansion_level);
+        assert_eq!(levels, [11, 11, 2, 4, 0, 0, 0]);
+    }
+
+    #[test]
+    fn bundled_addon_tocs_list_every_client_interface_version() {
+        let addons = Path::new(env!("WOW_UI_SIM_SOURCE_ROOT")).join("Interface/AddOns");
+        let profiles = ClientProfile::ALL.map(ClientProfile::interface_version);
+        let epochs = RetailApiEpoch::ALL.map(RetailApiEpoch::interface_version);
+        for name in ["Admin", "SimCommands", "TestFramework"] {
+            let path = addons.join(name).join(format!("{name}.toc"));
+            let toc = crate::toc::TocFile::from_file(&path).expect("read bundled TOC");
+            let listed = toc.interface_versions();
+            let missing: Vec<_> = profiles
+                .iter()
+                .chain(&epochs)
+                .chain([&ACTIVE_INTERFACE_VERSION])
+                .filter(|version| !listed.contains(version))
+                .collect();
+            assert!(missing.is_empty(), "{name}.toc lacks {missing:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(all(
+        feature = "profile-retail",
+        feature = "retail-12-0-0",
+        not(feature = "retail-12-0-5"),
+        not(feature = "retail-12-0-7"),
+        not(feature = "retail-12-1-0"),
+    ))]
+    fn historical_retail_profile_uses_12_0_0_epoch() {
+        assert_eq!(ACTIVE, ClientProfile::Retail);
+        assert_eq!(ACTIVE.cache_subdir(), "retail");
+        assert_eq!(ACTIVE.interface_version(), 120000);
+    }
+
+    #[test]
+    #[cfg(feature = "client-retail")]
+    fn retail_client_points_at_current_retail_api_epoch() {
+        assert_eq!(ACTIVE, ClientProfile::Retail);
+        assert_eq!(ACTIVE_INTERFACE_VERSION, 120105);
+        assert!(cfg!(feature = "retail-12-1-5"));
+    }
+
+    #[test]
+    #[cfg(all(
+        feature = "profile-retail",
+        feature = "retail-12-1-0",
+        not(feature = "retail-12-1-5")
+    ))]
+    fn retail_client_can_point_at_patch_12_1_0_api_epoch() {
+        assert_eq!(ACTIVE, ClientProfile::Retail);
+        assert_eq!(ACTIVE_INTERFACE_VERSION, 120100);
+        assert_eq!(RETAIL_API_INTERFACE_VERSION, 120100);
+    }
+
+    #[test]
+    #[cfg(feature = "client-ptr")]
+    fn ptr_client_points_at_patch_12_1_5_api_epoch() {
+        assert!(cfg!(feature = "retail-12-0-7"));
+        assert!(cfg!(feature = "retail-12-1-0"));
+        assert!(cfg!(feature = "retail-12-1-5"));
+        assert_eq!(RETAIL_API_INTERFACE_VERSION, 120105);
+        assert_eq!(ACTIVE_INTERFACE_VERSION, 120107);
+    }
+
+    #[test]
+    #[cfg(feature = "client-mists")]
+    fn mists_prefers_completed_cache_over_default_cache_path() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let cache_path = root.path().join("cache/blizzard-ui/mists/AddOns");
+        let resolved =
+            blizzard_ui_addons_dir_under_with_cache(root.path(), Some(cache_path.clone()));
+
+        assert_eq!(resolved, cache_path);
+    }
+
+    #[test]
+    fn missing_cache_resolves_to_profile_scoped_cache_path() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let resolved = blizzard_ui_addons_dir_under_with_cache(root.path(), None);
+
+        assert!(
+            resolved.ends_with(Path::new(ACTIVE.cache_subdir()).join("AddOns")),
+            "Blizzard UI fallback path should be profile-scoped cache AddOns root, got {}",
+            resolved.display()
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "client-retail")]
+    fn retail_interface_matches_current_live_build() {
+        assert_eq!(ClientProfile::Retail.interface_version(), 120105);
+    }
+
+    #[test]
+    #[cfg(feature = "client-ptr")]
+    fn ptr_uses_12_1_interface_and_cache_scope() {
+        assert_eq!(ACTIVE, ClientProfile::Ptr);
+        assert_eq!(ACTIVE.interface_version(), 120107);
+        assert_eq!(ACTIVE.cache_subdir(), "ptr");
+    }
+}

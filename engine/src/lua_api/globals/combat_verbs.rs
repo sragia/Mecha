@@ -1,0 +1,838 @@
+//! Combat / cast verbs that mutate `SimState.casting`.
+//!
+//! Migrates action/cast globals off `GLOBAL_NIL_STUBS` onto the existing cast
+//! pipeline so the simulator can exercise spell-in-flight UI:
+//!
+//! - `AttackTarget()`         — starts an "Auto Attack" cast marker
+//! - `StopAttack()`           — clears the Auto Attack marker
+//! - `CastSpell(id [, unit])`         — legacy signature, forwards to CastSpellByID
+//! - `CastSpell(slot, bookType)`      — legacy spellbook signature
+//! - `CastSpellByID(id [, unit])`     — starts/executes the spell
+//! - `CastSpellByName(name [, unit])` — resolves and starts/executes the spell
+//! - `SpellTargetUnit(unit)`  — no-op when no cast pending; consumes the
+//!   pending cast target when one exists
+//! - `SpellIsTargeting()`     — false until the sim models spell targeting
+//! - `SpellStopCasting()`     — clears the active cast marker and reports
+//!   whether anything was interrupted
+//! - `SpellCanTargetItem()`   — false until item-targeting cursor exists
+//! - `SpellCanTargetItemID()` — false until item-targeting cursor exists
+//! - `SpellStopTargeting()`   — cancels Forever's pending pet move-to command;
+//!   spell-targeting cursors remain unmodeled
+//! - `UseAction(slot)`        — cast/execute the spell in an action bar slot
+//! - `ActionButtonDown(id)` / `ActionButtonUp(id)` — main bar key dispatch
+//! - `MultiActionButtonDown(barName, id)` / `MultiActionButtonUp(...)` —
+//!   multi-bar key dispatch into the bar's `actionButtons` table
+//! - `ExtraActionButtonKey(id, isDown)` — extra action bar key dispatch
+//! - `TryUseActionButton(button, checkingFromDown)` — fires the action bound
+//!   to a button during a key down, mirroring SecureActionButton_OnClick
+//!
+//! Registered from `register_tail_globals` in `register.rs` — runs after
+//! `missing_surface` so the real Rust bodies overwrite any pre-existing
+//! stub_nil entries that slipped through the stubs pass.
+
+use crate::lua_api::env::WowLuaAppData;
+use crate::lua_api::game_data::{
+    self, CastTargetSnapshot, CastingState, SpellCooldownState, SpellEffectResult, SpellTargetType,
+};
+use crate::lua_api::globals::spell_api::spell_cast_time;
+use crate::lua_api::globals::spellbook_data;
+use crate::lua_api::methods::{
+    borrow_state, borrow_state_mut, call_function_state, create_string, extract_frame_id, table_get,
+};
+use crate::lua_api::script_helpers::fire_named_event_state;
+use crate::lua_bridge::{FromStack, stack_val};
+use crate::widget::AttributeValue;
+use rilua::vm::state::LuaState;
+use rilua::vm::table::Table;
+use rilua::{LuaApiMut, LuaResult, Val};
+use sim_input::TargetInfo;
+
+const BUTTON_STATE_PUSHED: &str = "PUSHED";
+const BUTTON_STATE_NORMAL: &str = "NORMAL";
+
+const DEFAULT_CAST_DURATION: f64 = 1.5;
+const AUTO_ATTACK_NAME: &str = "Auto Attack";
+const DEFAULT_ICON: &str = "Interface/Icons/INV_Misc_QuestionMark";
+const DEFAULT_GCD_SECONDS: f64 = 1.5;
+
+fn spell_name(spell_id: u32) -> String {
+    crate::spells::get_spell(spell_id)
+        .map(|spell| spell.name.to_string())
+        .unwrap_or_else(|| format!("Spell {spell_id}"))
+}
+
+fn spell_icon(spell_id: u32) -> String {
+    crate::spells::get_spell(spell_id)
+        .and_then(|spell| crate::manifest_interface_data::get_texture_path(spell.icon_file_data_id))
+        .unwrap_or(DEFAULT_ICON)
+        .to_string()
+}
+
+fn start_cast(
+    state: &mut LuaState,
+    spell_id: u32,
+    spell_name: &str,
+    icon_path: &str,
+    duration: f64,
+) -> Option<u32> {
+    publish_cast(
+        state,
+        cast_payload(spell_id, spell_name, icon_path, duration),
+    )
+}
+
+fn cast_payload(spell_id: u32, name: &str, icon: &str, duration: f64) -> CastingState {
+    CastingState {
+        spell_id,
+        spell_name: name.to_owned(),
+        icon_path: icon.to_owned(),
+        start_time: 0.0,
+        duration,
+        cast_id: 0,
+        target: None,
+        empower: None,
+        delay_time: 0.0,
+    }
+}
+
+fn publish_cast(state: &mut LuaState, mut cast: CastingState) -> Option<u32> {
+    let mut st = borrow_state_mut(state).ok()?;
+    let cast_id = st.next_cast_id;
+    st.next_cast_id = st.next_cast_id.wrapping_add(1);
+    #[cfg(feature = "player-cast-durations")]
+    crate::lua_api::spellcast_events::clear_replaced_specialization(&mut st);
+    cast.start_time = st.clock_elapsed().as_secs_f64();
+    cast.cast_id = cast_id;
+    st.casting = Some(cast);
+    drop(st);
+    #[cfg(feature = "player-cast-durations")]
+    if let Err(error) = crate::lua_api::channeling::cancel_for_cast(state) {
+        tracing::error!(%error, "failed to cancel replaced channel");
+        return None;
+    }
+    Some(cast_id)
+}
+
+fn clear_cast_if_named(state: &mut LuaState, expected_name: &str) {
+    let Ok(mut st) = borrow_state_mut(state) else {
+        return;
+    };
+    if st
+        .casting
+        .as_ref()
+        .is_some_and(|c| c.spell_name == expected_name)
+    {
+        st.casting = None;
+    }
+}
+
+/// `AttackTarget()` — engage auto-attack on the current target.
+fn attack_target(state: &mut LuaState) -> LuaResult<u32> {
+    let _ = start_cast(state, 0, AUTO_ATTACK_NAME, DEFAULT_ICON, f64::INFINITY);
+    Ok(0)
+}
+
+/// VERIFIED: StartAttack is declared in Retail PlayerScriptDocumentation.lua:1583
+/// and Forever :1817. INFERRED: resolve a live hostile before engaging the marker.
+fn start_attack(state: &mut LuaState) -> LuaResult<u32> {
+    let target = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
+    let exact = Option::<bool>::from_stack(state, 2)?.unwrap_or(false);
+    let candidate = {
+        let sim = borrow_state(state)?;
+        let token = if target.is_empty() || target == "0" {
+            "target"
+        } else {
+            &target
+        };
+        super::targeting_verbs::resolve_unit_snapshot(&sim, token)
+            .or_else(|| find_enemy_by_attack_name(&sim, &target, exact))
+            .filter(|unit| unit.is_enemy && unit.health > 0)
+    };
+    let Some(candidate) = candidate else {
+        return Ok(0);
+    };
+    start_attack_on(state, candidate)
+}
+
+fn start_attack_on(state: &mut LuaState, candidate: TargetInfo) -> LuaResult<u32> {
+    let cast_id = start_cast(state, 0, AUTO_ATTACK_NAME, DEFAULT_ICON, f64::INFINITY);
+    let mut sim = borrow_state_mut(state)?;
+    if let Some(cast) = sim
+        .casting
+        .as_mut()
+        .filter(|cast| Some(cast.cast_id) == cast_id)
+    {
+        cast.target = Some(crate::lua_api::game_data::CastTargetSnapshot {
+            guid: candidate.guid,
+            name: candidate.name,
+            is_player: candidate.is_player,
+        });
+    }
+    Ok(0)
+}
+
+fn find_enemy_by_attack_name(
+    sim: &crate::lua_api::SimState,
+    name: &str,
+    exact: bool,
+) -> Option<TargetInfo> {
+    if name.is_empty() {
+        return None;
+    }
+    let name = name.to_ascii_lowercase();
+    sim.enemy_pool
+        .iter()
+        .find(|unit| {
+            let candidate = unit.name.to_ascii_lowercase();
+            candidate == name || (!exact && candidate.starts_with(&name))
+        })
+        .cloned()
+}
+
+/// `StopAttack()` — drop the auto-attack marker if present.
+fn stop_attack(state: &mut LuaState) -> LuaResult<u32> {
+    clear_cast_if_named(state, AUTO_ATTACK_NAME);
+    Ok(0)
+}
+
+fn stack_u32(state: &mut LuaState, index: i32) -> Option<u32> {
+    match stack_val(state, index) {
+        Val::Num(n) => Some(n as u32),
+        _ => None,
+    }
+}
+
+pub(super) fn resolve_spell_id_by_name(state: &LuaState, name: &str) -> Option<u32> {
+    #[cfg(feature = "client-wrath")]
+    if let Some(spell_id) = super::real::wrath_spell_slots::spell_id_for_text(state, name) {
+        return Some(spell_id);
+    }
+    spellbook_data::find_catalogue_spell(spellbook_data::catalogue_for_lua(state), name)
+}
+
+fn instant_spell_cooldown_seconds(spell_id: u32) -> f64 {
+    match spell_id {
+        642 => 300.0,
+        _ => 0.0,
+    }
+}
+
+fn spell_can_execute_now(
+    state: &LuaState,
+    spell_id: u32,
+    recipient: Option<&TargetInfo>,
+) -> LuaResult<bool> {
+    let target_type = game_data::spell_target_type(spell_id);
+    if let Some(unit) = recipient {
+        return Ok(unit.health > 0
+            && match target_type {
+                SpellTargetType::Harmful => unit.is_enemy,
+                SpellTargetType::Helpful => !unit.is_enemy,
+                SpellTargetType::SelfOnly => true,
+            });
+    }
+    let st = borrow_state(state)?;
+    Ok(target_type != SpellTargetType::Harmful
+        || st.current_target.as_ref().is_some_and(|unit| unit.is_enemy))
+}
+
+fn start_gcd(state: &mut LuaState, duration: f64) {
+    if duration <= 0.0 {
+        return;
+    }
+    let Ok(mut st) = borrow_state_mut(state) else {
+        return;
+    };
+    let now = st.clock_elapsed().as_secs_f64();
+    st.gcd = Some((now, duration));
+}
+
+fn start_spell_cooldown(state: &mut LuaState, spell_id: u32, duration: f64) {
+    if duration <= 0.0 {
+        return;
+    }
+    let Ok(mut st) = borrow_state_mut(state) else {
+        return;
+    };
+    let now = st.clock_elapsed().as_secs_f64();
+    st.spell_cooldowns.insert(
+        spell_id,
+        SpellCooldownState {
+            start: now,
+            duration,
+        },
+    );
+}
+
+fn start_instant_spell_cooldowns(state: &mut LuaState, spell_id: u32) {
+    match game_data::spell_target_type(spell_id) {
+        SpellTargetType::Harmful | SpellTargetType::Helpful => {
+            start_gcd(state, DEFAULT_GCD_SECONDS)
+        }
+        SpellTargetType::SelfOnly => {}
+    }
+    start_spell_cooldown(state, spell_id, instant_spell_cooldown_seconds(spell_id));
+    fire_named_event_state(state, "SPELL_UPDATE_COOLDOWN", &[]);
+}
+
+pub(crate) fn execute_spell_on_unit(
+    state: &mut LuaState,
+    spell_id: u32,
+    token: &str,
+) -> LuaResult<()> {
+    if crate::spells::get_spell(spell_id).is_none() {
+        return Ok(());
+    }
+    let target = {
+        let sim = borrow_state(state)?;
+        super::targeting_verbs::resolve_unit_snapshot(&sim, token)
+    };
+    if let Some(target) = target {
+        execute_spell(state, spell_id, Some(&target))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn execute_spell_by_id(state: &mut LuaState, spell_id: u32) -> LuaResult<()> {
+    execute_spell(state, spell_id, None)
+}
+
+fn execute_spell(
+    state: &mut LuaState,
+    spell_id: u32,
+    recipient: Option<&TargetInfo>,
+) -> LuaResult<()> {
+    if let Some(skill_line_id) = spellbook_data::profession_skill_line_for_spell(spell_id) {
+        return open_spell_profession(state, spell_id, skill_line_id);
+    }
+
+    if !spell_can_execute_now(state, spell_id, recipient)? {
+        crate::logging::eprintln_elapsed(&format!(
+            "[spellcast] BLOCKED spell_id={spell_id} reason=spell_can_execute_now_false"
+        ));
+        return Ok(());
+    }
+
+    #[cfg(feature = "client-wowforever")]
+    if crate::c_api::c_spell::auto_repeat::start_auto_repeat_if_capable(state, spell_id)? {
+        return Ok(());
+    }
+    if start_timed_spell_cast(state, spell_id, recipient) {
+        return Ok(());
+    }
+
+    crate::logging::eprintln_elapsed(&format!("[spellcast] INSTANT spell_id={spell_id}"));
+    start_instant_spell_cooldowns(state, spell_id);
+    dispatch_instant_spell_effect(state, spell_id, recipient.map(|unit| unit.guid.as_str()))
+}
+
+fn open_spell_profession(state: &mut LuaState, spell_id: u32, skill_line: i32) -> LuaResult<()> {
+    crate::logging::eprintln_elapsed(&format!(
+        "[spellcast] REDIRECT spell_id={spell_id} profession_skill_line={skill_line}"
+    ));
+    super::missing_surface::professions::open_trade_skill_for_skill_line(state, skill_line)?;
+    Ok(())
+}
+
+fn start_timed_spell_cast(
+    state: &mut LuaState,
+    spell_id: u32,
+    recipient: Option<&TargetInfo>,
+) -> bool {
+    let cast_time_ms = cast_time_ms_for_spell(spell_id);
+    if cast_time_ms <= 0 {
+        return false;
+    }
+
+    let spell_name = spell_name(spell_id);
+    let cast = timed_cast_payload(spell_id, &spell_name, cast_time_ms, recipient);
+    start_gcd(state, DEFAULT_GCD_SECONDS);
+    let Some(cast_id) = publish_cast(state, cast) else {
+        return false;
+    };
+    crate::logging::eprintln_elapsed(&format!(
+        "[spellcast] START spell_id={spell_id} name={spell_name} duration_ms={cast_time_ms}"
+    ));
+    crate::lua_api::spellcast_events::fire_player_cast_start(state, cast_id, spell_id);
+    fire_named_event_state(state, "SPELL_UPDATE_COOLDOWN", &[]);
+    true
+}
+
+fn timed_cast_payload(
+    spell_id: u32,
+    name: &str,
+    millis: i32,
+    recipient: Option<&TargetInfo>,
+) -> CastingState {
+    let mut cast = cast_payload(
+        spell_id,
+        name,
+        &spell_icon(spell_id),
+        f64::from(millis) / 1000.0,
+    );
+    cast.target = recipient.map(|unit| CastTargetSnapshot {
+        guid: unit.guid.clone(),
+        name: unit.name.clone(),
+        is_player: unit.is_player,
+    });
+    cast
+}
+
+fn cast_time_ms_for_spell(spell_id: u32) -> i32 {
+    if crate::spells::get_spell(spell_id).is_some() {
+        return spell_cast_time(spell_id as i32);
+    }
+    (DEFAULT_CAST_DURATION * 1000.0) as i32
+}
+
+fn dispatch_instant_spell_effect(
+    state: &mut LuaState,
+    spell_id: u32,
+    recipient: Option<&str>,
+) -> LuaResult<()> {
+    let Some(app_data) = state.app_data::<WowLuaAppData>().cloned() else {
+        return Ok(());
+    };
+    match game_data::apply_spell_to_state(&app_data.sim_state, spell_id, recipient) {
+        Some(SpellEffectResult::UnitHealthChanged(unit_id)) => {
+            let unit = create_string(state, &unit_id);
+            fire_named_event_state(state, "UNIT_HEALTH", &[unit]);
+        }
+        Some(SpellEffectResult::PlayerAurasChanged) => {
+            let update_info = crate::c_api::unit_aura_access::full_update_payload(state, "player")?;
+            let unit = create_string(state, "player");
+            fire_named_event_state(state, "UNIT_AURA", &[unit, update_info]);
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+fn read_action_slot(state: &mut LuaState, button: Val) -> Option<u32> {
+    if let Val::Num(n) = table_get(state, button, "action") {
+        return Some(n as u32);
+    }
+    let id = extract_frame_id(state, button)?;
+    let sim = borrow_state(state).ok()?;
+    match sim.widgets.get(id)?.attributes.get("action")? {
+        AttributeValue::Number(n) => Some(*n as u32),
+        _ => None,
+    }
+}
+
+fn lookup_method(state: &mut LuaState, button: Val, name: &str) -> Val {
+    let key = create_string(state, name);
+    state.gettable(button, key).unwrap_or(Val::Nil)
+}
+
+fn current_button_state(state: &mut LuaState, button: Val) -> Option<String> {
+    let getter = lookup_method(state, button, "GetButtonState");
+    if !matches!(getter, Val::Function(_)) {
+        return None;
+    }
+    let result = call_function_state(state, getter, &[button]).ok()?;
+    let Val::Str(str_ref) = result else {
+        return None;
+    };
+    let bytes = state.gc.string_arena.get(str_ref)?.data().to_vec();
+    String::from_utf8(bytes).ok()
+}
+
+fn set_button_state(state: &mut LuaState, button: Val, target: &str) {
+    let setter = lookup_method(state, button, "SetButtonState");
+    if !matches!(setter, Val::Function(_)) {
+        return;
+    }
+    let target_val = create_string(state, target);
+    let _ = call_function_state(state, setter, &[button, target_val]);
+}
+
+fn dispatch_action_for_button(state: &mut LuaState, button: Val) -> LuaResult<bool> {
+    let Some(slot) = read_action_slot(state, button) else {
+        return Ok(false);
+    };
+    dispatch_action_slot(state, slot)
+}
+
+fn dispatch_action_slot(state: &mut LuaState, slot: u32) -> LuaResult<bool> {
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail
+        && dispatch_placed_macro(state, slot)?
+    {
+        return Ok(true);
+    }
+    dispatch_nonmacro_action_slot(state, slot)
+}
+
+// INFERRED (R88h234): use the existing macro-body executor. The tooltip is independent.
+fn dispatch_placed_macro(state: &mut LuaState, slot: u32) -> LuaResult<bool> {
+    let body = {
+        let sim = borrow_state(state)?;
+        crate::c_api::action_macros::macro_at_action_slot(&sim, slot)
+            .map(|entry| entry.body.clone())
+    };
+    let Some(body) = body else {
+        return Ok(false);
+    };
+    super::spell_macro_verbs::execute_macro_text(state, &body)?;
+    Ok(true)
+}
+
+fn dispatch_nonmacro_action_slot(state: &mut LuaState, slot: u32) -> LuaResult<bool> {
+    use crate::lua_api::state_types::CollectionAction;
+    let (collection, spell_id) = {
+        let sim = borrow_state(state)?;
+        (
+            sim.action_collections.get(&slot).cloned(),
+            sim.action_bars.get(&slot).copied(),
+        )
+    };
+    match collection {
+        #[cfg(feature = "client-retail")]
+        Some(CollectionAction::BattlePet(guid)) => {
+            return crate::c_api::c_pet_journal::activate_owned_pet(state, guid);
+        }
+        Some(CollectionAction::EquipmentSet(id)) => {
+            return crate::c_api::item_spell::use_equipment_set_by_id(state, id);
+        }
+        Some(CollectionAction::Mount { mount_id, .. }) => {
+            // INFERRED R88h226: action identity is the journal mount ID.
+            return crate::lua_api::globals::font_strings_collection::mount_journal::summon_mount_by_id(state, mount_id);
+        }
+        _ => {}
+    }
+    let Some(spell_id) = spell_id else {
+        return Ok(false);
+    };
+    execute_spell_by_id(state, spell_id)?;
+    Ok(true)
+}
+
+fn lookup_bar_button(state: &mut LuaState, bar_name: &str, id: u32) -> Val {
+    let bar = LuaApiMut::get_global_val(state, bar_name);
+    let buttons = table_get(state, bar, "actionButtons");
+    let Val::Table(buttons_ref) = buttons else {
+        return Val::Nil;
+    };
+    integer_table_entry(state, buttons_ref, id as i64)
+}
+
+fn integer_table_entry(
+    state: &LuaState,
+    table_ref: rilua::vm::gc::arena::GcRef<Table>,
+    key: i64,
+) -> Val {
+    state
+        .gc
+        .tables
+        .get(table_ref)
+        .map(|t| t.get_int(key))
+        .unwrap_or(Val::Nil)
+}
+
+/// `CastSpellByID(spellId [, unit])` — set `SimState.casting` to the spell.
+pub(crate) fn cast_spell_by_id(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(spell_id) = stack_u32(state, 1) else {
+        return Ok(0);
+    };
+    let _unit = Option::<String>::from_stack(state, 2)?;
+    execute_spell_by_id(state, spell_id)?;
+    Ok(0)
+}
+
+/// `CastSpell(spellId [, unit])` or `CastSpell(slot, bookType)` — legacy entry.
+fn cast_spell(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "client-wrath")]
+    {
+        let spell = super::real::wrath_spell_slots::spell_id_argument(state, "CastSpell")?;
+        if let Some(spell_id) = spell {
+            execute_spell_by_id(state, spell_id)?;
+        }
+        Ok(0)
+    }
+    #[cfg(not(feature = "client-wrath"))]
+    cast_modern_spell(state)
+}
+
+#[cfg(not(feature = "client-wrath"))]
+fn cast_modern_spell(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(first_arg) = stack_u32(state, 1) else {
+        return Ok(0);
+    };
+
+    if let Some(book_type) = Option::<String>::from_stack(state, 2)?
+        && is_spellbook_book_type(&book_type)
+    {
+        if let Some(spell_id) = spell_id_for_spellbook_slot(state, first_arg) {
+            execute_spell_by_id(state, spell_id)?;
+        }
+        return Ok(0);
+    }
+
+    let _unit = Option::<String>::from_stack(state, 2)?;
+    execute_spell_by_id(state, first_arg)?;
+    Ok(0)
+}
+
+#[cfg(not(feature = "client-wrath"))]
+fn is_spellbook_book_type(book_type: &str) -> bool {
+    matches!(book_type, "spell" | "pet" | "professions")
+}
+
+#[cfg(not(feature = "client-wrath"))]
+fn spell_id_for_spellbook_slot(state: &LuaState, slot: u32) -> Option<u32> {
+    #[cfg(any(feature = "client-era", feature = "client-anniversary"))]
+    return super::real::classic_spellbook::spell_in_slot(state, slot);
+    #[cfg(not(any(feature = "client-era", feature = "client-anniversary")))]
+    catalogue_spell_in_slot(state, slot)
+}
+
+#[cfg(not(any(
+    feature = "client-era",
+    feature = "client-anniversary",
+    feature = "client-wrath"
+)))]
+fn catalogue_spell_in_slot(state: &LuaState, slot: u32) -> Option<u32> {
+    let slot = i32::try_from(slot).ok()?;
+    spellbook_data::player_slot(state, slot).map(|(_, entry, _)| entry.spell_id)
+}
+
+/// `CastSpellByName(name [, unit])` — set `SimState.casting` to the named spell.
+pub(crate) fn cast_spell_by_name(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(name) = Option::<String>::from_stack(state, 1)? else {
+        return Ok(0);
+    };
+    // VERIFIED (R88h174, Forever): CastSpellByName does not use the numeric
+    // existence-query route for the original bare action string.
+    if name.is_empty() || name.trim().parse::<f64>().is_ok() {
+        return Ok(0);
+    }
+    if let Some(spell_id) = resolve_spell_id_by_name(state, &name) {
+        let _unit = Option::<String>::from_stack(state, 2)?;
+        execute_spell_by_id(state, spell_id)?;
+    } else {
+        let _ = start_cast(state, 0, &name, DEFAULT_ICON, DEFAULT_CAST_DURATION);
+    }
+    Ok(0)
+}
+
+/// `SpellTargetUnit(unit)` — consume the pending cast target when a cast
+/// is in flight. Silent no-op otherwise, matching retail behaviour where
+/// `SpellTargetUnit` is only meaningful for a pending spell.
+fn spell_target_unit(state: &mut LuaState) -> LuaResult<u32> {
+    let Ok(st) = borrow_state_mut(state) else {
+        return Ok(0);
+    };
+    if st.casting.is_none() {
+        return Ok(0);
+    }
+    drop(st);
+    let _ = Option::<String>::from_stack(state, 1);
+    Ok(0)
+}
+
+/// `SpellIsTargeting()` — targeting cursor is not modeled yet.
+fn spell_is_targeting(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Bool(false));
+    Ok(1)
+}
+
+/// `SpellStopCasting()` — interrupt the active cast marker when one exists.
+fn spell_stop_casting(state: &mut LuaState) -> LuaResult<u32> {
+    let cast = borrow_state_mut(state)?.casting.take();
+    #[cfg(feature = "player-cast-durations")]
+    if let Some(cast) = &cast {
+        let interrupted_by = {
+            let sim = borrow_state(state)?;
+            super::unit_misc::guid_for_unit(&sim, "player")
+        };
+        crate::lua_api::spellcast_events::fire_player_cast_interrupted(
+            state,
+            cast.cast_id,
+            cast.spell_id,
+            &interrupted_by,
+        );
+    }
+    let stopped = cast.is_some();
+    #[cfg(feature = "player-cast-durations")]
+    let stopped = stopped || crate::lua_api::channeling::stop(state, false)?;
+    state.push(Val::Bool(stopped));
+    Ok(1)
+}
+
+/// `SpellCanTargetItem()` — item-targeting cursor is not modeled yet.
+fn spell_can_target_item(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Bool(false));
+    Ok(1)
+}
+
+/// `SpellCanTargetItemID()` — item-targeting cursor is not modeled yet.
+fn spell_can_target_item_id(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Bool(false));
+    Ok(1)
+}
+
+/// Pet move-to has its own pending state, although Back/Escape use this verb
+/// to cancel targeting. Other profiles preserve their existing empty return.
+fn spell_stop_targeting(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    crate::c_api::target_spell::clear_pending(state)?;
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::WowForever {
+        let stopped = crate::c_api::pet_orders::cancel_move_to(state)?;
+        state.push(Val::Bool(stopped));
+        return Ok(1);
+    }
+    Ok(0)
+}
+
+fn use_action(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(slot) = stack_u32(state, 1) else {
+        crate::logging::eprintln_elapsed("[spellcast] UseAction ignored reason=missing_slot");
+        return Ok(0);
+    };
+    dispatch_action_slot(state, slot)?;
+    Ok(0)
+}
+
+/// `TryUseActionButton(button, checkingFromDown)` — fire the bound action when
+/// `checkingFromDown` is truthy. Returns true if the slot resolved to a known
+/// spell and the cast pipeline was invoked.
+fn try_use_action_button(state: &mut LuaState) -> LuaResult<u32> {
+    let button = stack_val(state, 1);
+    let checking_from_down = matches!(stack_val(state, 2), Val::Bool(true));
+    let used = if checking_from_down {
+        dispatch_action_for_button(state, button)?
+    } else {
+        false
+    };
+    state.push(Val::Bool(used));
+    Ok(1)
+}
+
+fn press_button_and_fire(state: &mut LuaState, button: Val) -> LuaResult<()> {
+    if matches!(button, Val::Nil) {
+        return Ok(());
+    }
+    let was_normal = current_button_state(state, button).as_deref() == Some(BUTTON_STATE_NORMAL);
+    if was_normal {
+        set_button_state(state, button, BUTTON_STATE_PUSHED);
+    }
+    let _ = dispatch_action_for_button(state, button)?;
+    Ok(())
+}
+
+fn release_button_if_pushed(state: &mut LuaState, button: Val) -> LuaResult<()> {
+    if matches!(button, Val::Nil) {
+        return Ok(());
+    }
+    let was_pushed = current_button_state(state, button).as_deref() == Some(BUTTON_STATE_PUSHED);
+    if !was_pushed {
+        return Ok(());
+    }
+    set_button_state(state, button, BUTTON_STATE_NORMAL);
+    Ok(())
+}
+
+fn action_button_down(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(id) = stack_u32(state, 1) else {
+        return Ok(0);
+    };
+    let button = LuaApiMut::get_global_val(state, &format!("ActionButton{id}"));
+    press_button_and_fire(state, button)?;
+    Ok(0)
+}
+
+fn action_button_up(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(id) = stack_u32(state, 1) else {
+        return Ok(0);
+    };
+    let button = LuaApiMut::get_global_val(state, &format!("ActionButton{id}"));
+    release_button_if_pushed(state, button)?;
+    Ok(0)
+}
+
+fn multi_bar_button_from_stack(state: &mut LuaState) -> LuaResult<Option<Val>> {
+    let Some(bar_name) = Option::<String>::from_stack(state, 1)? else {
+        return Ok(None);
+    };
+    let Some(id) = stack_u32(state, 2) else {
+        return Ok(None);
+    };
+    Ok(Some(lookup_bar_button(state, &bar_name, id)))
+}
+
+fn multi_action_button_down(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(button) = multi_bar_button_from_stack(state)? else {
+        return Ok(0);
+    };
+    press_button_and_fire(state, button)?;
+    Ok(0)
+}
+
+fn multi_action_button_up(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(button) = multi_bar_button_from_stack(state)? else {
+        return Ok(0);
+    };
+    release_button_if_pushed(state, button)?;
+    Ok(0)
+}
+
+fn extra_action_button_key(state: &mut LuaState) -> LuaResult<u32> {
+    let Some(id) = stack_u32(state, 1) else {
+        return Ok(0);
+    };
+    let is_down = matches!(stack_val(state, 2), Val::Bool(true));
+    let button = LuaApiMut::get_global_val(state, &format!("ExtraActionButton{id}"));
+    if is_down {
+        press_button_and_fire(state, button)?;
+    } else {
+        release_button_if_pushed(state, button)?;
+    }
+    Ok(0)
+}
+
+pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
+    register_attack_commands(lua)?;
+    LuaApiMut::register_function(lua, "CastSpell", cast_spell)?;
+    LuaApiMut::register_function(lua, "CastSpellByID", cast_spell_by_id)?;
+    LuaApiMut::register_function(lua, "CastSpellByName", cast_spell_by_name)?;
+    LuaApiMut::register_function(lua, "UseAction", use_action)?;
+    LuaApiMut::register_function(lua, "ActionButtonDown", action_button_down)?;
+    LuaApiMut::register_function(lua, "ActionButtonUp", action_button_up)?;
+    LuaApiMut::register_function(lua, "MultiActionButtonDown", multi_action_button_down)?;
+    LuaApiMut::register_function(lua, "MultiActionButtonUp", multi_action_button_up)?;
+    LuaApiMut::register_function(lua, "ExtraActionButtonKey", extra_action_button_key)?;
+    LuaApiMut::register_function(lua, "TryUseActionButton", try_use_action_button)?;
+    LuaApiMut::register_function(lua, "SpellTargetUnit", spell_target_unit)?;
+    LuaApiMut::register_function(lua, "SpellIsTargeting", spell_is_targeting)?;
+    register_spell_target_queries(lua)?;
+    LuaApiMut::register_function(lua, "SpellCanTargetItem", spell_can_target_item)?;
+    LuaApiMut::register_function(lua, "SpellCanTargetItemID", spell_can_target_item_id)?;
+    LuaApiMut::register_function(lua, "SpellStopCasting", spell_stop_casting)?;
+    LuaApiMut::register_function(lua, "SpellStopTargeting", spell_stop_targeting)?;
+    Ok(())
+}
+
+fn register_attack_commands(lua: &mut rilua::Lua) -> crate::Result<()> {
+    LuaApiMut::register_function(lua, "AttackTarget", attack_target)?;
+    LuaApiMut::register_function(lua, "StopAttack", stop_attack)?;
+    if has_mainline_combat_commands() {
+        LuaApiMut::register_function(lua, "StartAttack", start_attack)?;
+    }
+    Ok(())
+}
+
+fn register_spell_target_queries(lua: &mut rilua::Lua) -> crate::Result<()> {
+    if has_mainline_combat_commands() {
+        LuaApiMut::register_function(
+            lua,
+            "SpellCanTargetQuest",
+            crate::lua_api::globals::real::quest_spell_target::can_target_quest,
+        )?;
+    }
+    Ok(())
+}
+
+fn has_mainline_combat_commands() -> bool {
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever)
+}
