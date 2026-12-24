@@ -3,8 +3,11 @@ import path from 'node:path';
 import { ENGINE } from '../../src/paths.mjs';
 import { folder } from '../helpers.mjs';
 
-/** Test options: skipped without an engine. `mecha setup` says what is missing. */
-export const needsEngine = { skip: existsSync(ENGINE) ? false : `no engine at ${ENGINE}`, timeout: 120_000 };
+/**
+ * Test options: skipped without an engine. `mecha setup` says what is missing. The limit only ends a hang: on slow or
+ * busy processor cores one start of the client takes half a minute.
+ */
+export const needsEngine = { skip: existsSync(ENGINE) ? false : `no engine at ${ENGINE}`, timeout: 600_000 };
 
 /** Own session folder, so these tests never find somebody's open `mecha dev` window. */
 export async function isolated(t) {

@@ -28,7 +28,7 @@ function startDev(t, addon, env) {
   }
   const next = (pattern) =>
     new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`no ${pattern} in:\n${output}`)), 30_000);
+      const timer = setTimeout(() => reject(new Error(`no ${pattern} in:\n${output}`)), 180_000);
       check = () => {
         if (pattern.test(output)) resolve(output);
         else if (child.exitCode !== null) reject(new Error(`mecha dev ended:\n${output}`));
