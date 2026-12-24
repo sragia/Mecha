@@ -78,16 +78,16 @@ fn process_timers_invalidates_active_cooldown_widgets() {
 }
 
 #[test]
-fn process_timers_invalidates_slow_mod_rate_cooldowns_after_real_duration() {
+fn process_timers_redraws_a_cooldown_until_its_end_at_any_rate() {
     let mut app = build_test_app(ScreenKind::Game);
     prepare_incremental_tick(&mut app);
 
-    let cooldown_id = create_cooldown(&app, "SlowModRateActiveTick", 11.0, 10.0, 0.5);
+    let cooldown_id = create_cooldown(&app, "FastModRateActiveTick", 9.0, 10.0, 2.0);
 
     let task = app.handle_process_timers(Instant::now());
     let action = pollster::block_on(async {
         iced_runtime::task::into_stream(task)
-            .expect("slow mod-rate cooldown should request a redraw")
+            .expect("a running cooldown should request a redraw")
             .next()
             .await
             .expect("task should emit a redraw action")
@@ -95,29 +95,60 @@ fn process_timers_invalidates_slow_mod_rate_cooldowns_after_real_duration() {
 
     assert!(
         matches!(action, Action::Window(WindowAction::RedrawAll)),
-        "slow mod-rate cooldown progress should still redraw after real duration"
+        "the rate does not end a cooldown early"
     );
     assert_pending_dirty_contains(&app, cooldown_id);
 }
 
 #[test]
-fn process_timers_marks_fast_mod_rate_cooldown_completion_once() {
+fn process_timers_marks_cooldown_completion_once() {
     let mut app = build_test_app(ScreenKind::Game);
     prepare_incremental_tick(&mut app);
 
-    let cooldown_id = create_cooldown(&app, "FastModRateCompletionTick", 4.9, 10.0, 2.0);
-    let _ = app.handle_process_timers(Instant::now());
+    let cooldown_id = create_cooldown(&app, "CompletionTick", 9.0, 10.0, 1.0);
+    tick_a_frame(&mut app);
     clear_tick_dirty(&app);
 
-    set_cooldown(&app, "FastModRateCompletionTick", 5.1, 10.0, 2.0);
+    set_cooldown(&app, "CompletionTick", 10.1, 10.0, 1.0);
     clear_tick_dirty(&app);
 
-    let _ = app.handle_process_timers(Instant::now());
+    tick_a_frame(&mut app);
     assert_pending_dirty_contains(&app, cooldown_id);
 
     clear_tick_dirty(&app);
-    let _ = app.handle_process_timers(Instant::now());
+    tick_a_frame(&mut app);
     assert_pending_dirty_excludes(&app, cooldown_id);
+}
+
+/// A tick that runs the scripts of a frame, however fast the test is.
+fn tick_a_frame(app: &mut App) {
+    app.last_on_update_time = Instant::now() - std::time::Duration::from_millis(20);
+    let _ = app.handle_process_timers(Instant::now());
+}
+
+/// The batch of `mecha shot` once stood at 0 seconds, before every cooldown.
+#[test]
+fn the_headless_picture_shows_the_time_of_the_session() {
+    let app = build_test_app(ScreenKind::Game);
+    create_cooldown(&app, "HalfOver", 5.0, 10.0, 1.0);
+    let code = "HalfOver:SetSwipeColor(1, 0, 1, 1)";
+    app.env.borrow().exec(code).expect(code);
+
+    let (batch, _) = app.build_screenshot_batch(1024, 768, None);
+    let ends = batch
+        .indices
+        .iter()
+        .map(|&index| batch.vertices[index as usize])
+        .filter(|vertex| vertex.color == [1.0, 0.0, 1.0, 1.0])
+        .map(|vertex| vertex.position[0])
+        .fold((f32::MAX, f32::MIN), |(left, right), x| {
+            (left.min(x), right.max(x))
+        });
+    // Only its left half is left. The test itself may take a moment.
+    assert!(
+        (ends.0 - 494.0).abs() < 1.0 && (ends.1 - 512.0).abs() < 2.0,
+        "{ends:?}"
+    );
 }
 
 fn create_active_cooldown(app: &App) -> u64 {

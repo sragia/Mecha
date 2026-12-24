@@ -287,12 +287,14 @@ macro_rules! frame_defaults {
                 // Cooldown
                 cooldown_start: 0.0,
                 cooldown_duration: 0.0,
+                cooldown_active: false,
                 cooldown_reverse: false,
                 cooldown_draw_swipe: true,
                 cooldown_draw_edge: false,
                 cooldown_draw_bling: true,
                 cooldown_hide_countdown: false,
                 cooldown_swipe_texture: None,
+                cooldown_swipe_color: None,
                 cooldown_edge_texture: None,
                 cooldown_bling_texture: None,
                 cooldown_display_duration_ms: 0.0,
@@ -307,8 +309,7 @@ macro_rules! frame_defaults {
                 cooldown_tex_coord_range: None,
                 cooldown_countdown_font_string_id: None,
                 cooldown_has_countdown_formatter: false,
-                cooldown_formatted_countdown_text: None,
-                cooldown_paused: false,
+                cooldown_paused_at: None,
 
                 // Line
                 line_start: None,

@@ -91,6 +91,7 @@ impl App {
                 )
                 .root_name(filter)
                 .has_world_background(state.world_background.is_some())
+                .elapsed_secs(state.clock_elapsed().as_secs_f64())
                 .pressed_frame(self.pressed_frame)
                 .hovered_frame(self.hovered_frame)
                 .text_ctx(Some((&mut fs, &mut glyph_atlas)))

@@ -343,6 +343,8 @@ pub struct RegistryQuadBatchParams<'a, 'font> {
     pub strata_buckets: &'a [Vec<u64>],
     /// A picture stands for the world, so the marble is left out.
     pub has_world_background: bool,
+    /// `GetTime()`, for what moves without a script.
+    pub elapsed_secs: f64,
 }
 
 impl<'a, 'font> RegistryQuadBatchParams<'a, 'font> {
@@ -363,7 +365,13 @@ impl<'a, 'font> RegistryQuadBatchParams<'a, 'font> {
             quest_blobs: None,
             strata_buckets,
             has_world_background: false,
+            elapsed_secs: 0.0,
         }
+    }
+
+    pub fn elapsed_secs(mut self, elapsed_secs: f64) -> Self {
+        self.elapsed_secs = elapsed_secs;
+        self
     }
 
     pub fn has_world_background(mut self, has_world_background: bool) -> Self {
@@ -494,7 +502,7 @@ fn emit_cached_strata(
                 message_frames: params.message_frames,
                 tooltip_data: params.tooltip_data,
                 quest_blobs: params.quest_blobs,
-                elapsed_secs: 0.0,
+                elapsed_secs: params.elapsed_secs,
             },
         );
     }

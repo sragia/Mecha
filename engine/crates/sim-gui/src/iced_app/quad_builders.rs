@@ -33,7 +33,7 @@ mod button;
 
 pub(super) use button::emit_button_highlight;
 pub(super) use clipping::{
-    clip_deformed_texture, clip_deformed_texture_to_cells, clip_recent_quads,
+    clip_deformed_texture, clip_deformed_texture_to_cells, clip_recent_quads, clip_to_sector,
 };
 use textures::{region_on_pixels, stretch_region, texture_is_sliced};
 pub(super) use textures::{
@@ -361,11 +361,15 @@ pub fn emit_frame_quads(
     // widget type that has one.
     if frame.widget.backdrop.enabled {
         backdrop::emit_backdrop_quads(batch, frame.bounds, frame.widget, frame.eff_alpha);
+        snap_native_art_to_pixel_grid(batch, vert_before);
     }
     dispatch_widget_quads(batch, text_ctx, &frame);
-    if frame.widget.widget_type != WidgetType::Texture
-        && frame.widget.widget_type != WidgetType::Line
-    {
+    // These have vertices inside their region, which keep their place.
+    let places_itself = matches!(
+        frame.widget.widget_type,
+        WidgetType::Texture | WidgetType::Line | WidgetType::Cooldown
+    );
+    if !places_itself {
         snap_native_art_to_pixel_grid(batch, vert_before);
     }
 
@@ -374,7 +378,8 @@ pub fn emit_frame_quads(
         // Line widgets emit rotated quads and need a different clip path.
         && frame.widget.widget_type != WidgetType::Line
     {
-        if texture_is_deformed(frame.widget) {
+        let is_cooldown = frame.widget.widget_type == WidgetType::Cooldown;
+        if is_cooldown || texture_is_deformed(frame.widget) {
             clip_deformed_texture(batch, vert_before, clip_bounds);
         } else {
             clip_recent_quads(batch, vert_before, clip_bounds);
@@ -429,7 +434,7 @@ fn dispatch_widget_quads(
             text_ctx,
             frame.eff_alpha,
         ),
-        WidgetType::Cooldown => cooldown::emit_cooldown_quads(batch, text_ctx, frame),
+        WidgetType::Cooldown => cooldown::emit_cooldown_quads(batch, frame),
         WidgetType::Line => super::quad_builders_line::build_line_quads(
             batch,
             frame.widget,

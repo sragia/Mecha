@@ -113,6 +113,22 @@ fn mark_secret_text_aspect(state: &LuaState, id: u64) -> LuaResult<()> {
     Ok(())
 }
 
+/// Text that the client writes into a FontString itself, such as the numbers of a cooldown.
+pub(crate) fn write_native_text(
+    state: &mut LuaState,
+    id: u64,
+    text: String,
+    secret: bool,
+) -> LuaResult<()> {
+    if secret && crate::lua_api::frame::methods::misc::secret::uses_recorded_secret_state() {
+        mark_secret_text_aspect(state, id)?;
+    }
+    if store_fontstring_text(state, id, &Some(text), secret)? {
+        refresh_text_measurements(state, id);
+    }
+    Ok(())
+}
+
 pub(crate) fn set_frame_text_value(
     state: &mut LuaState,
     id: u64,

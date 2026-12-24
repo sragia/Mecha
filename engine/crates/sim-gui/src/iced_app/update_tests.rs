@@ -584,6 +584,7 @@ fn tick_warmup_keeps_draw_pending_when_it_decodes_visible_textures() {
             r#"
             local frame = CreateFrame("Frame", "TickWarmupFrame", UIParent)
             local texture = frame:CreateTexture(nil, "ARTWORK")
+            texture:SetSize(8, 8) -- otherwise the size of the file changes the layout
             texture:SetTexture("{texture_path}")
         "#,
         ))

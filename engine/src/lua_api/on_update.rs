@@ -81,8 +81,7 @@ fn run_tick_body(
     begin_tick(state, elapsed)?;
     let frame_ids = on_update_frame_ids(state)?;
     let mut timings = dispatch_tick_handlers(state, &frame_ids, elapsed)?;
-    #[cfg(feature = "retail-12-0-5")]
-    super::frame::methods::widgets::tick_countdown_formatters(state)?;
+    super::frame::methods::widgets::tick_cooldowns(state)?;
     #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
     crate::c_api::c_encounter_timeline::end_tick(state)?;
     let started = Instant::now();

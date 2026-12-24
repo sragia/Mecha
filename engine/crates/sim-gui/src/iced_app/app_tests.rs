@@ -391,47 +391,27 @@ fn active_cooldown_widget_uses_fast_tick_interval() {
 }
 
 #[test]
-fn slow_mod_rate_cooldown_keeps_fast_tick_after_real_duration() {
+fn a_cooldown_keeps_the_fast_tick_until_it_has_ended() {
     let app = build_test_app(ScreenKind::Game);
-    app.strata_dirty.set(0);
-    app.textures_pending.set(false);
+    let interval_after = |code: &str| {
+        app.env.borrow().exec(code).expect(code);
+        app.strata_dirty.set(0);
+        app.textures_pending.set(false);
+        app.compute_tick_interval()
+    };
+    let fast = Some(std::time::Duration::from_micros(16_667));
+    let idle = Some(std::time::Duration::from_secs(1));
 
-    app.env
-        .borrow()
-        .exec(
-            r#"
-            local cooldown = CreateFrame("Cooldown", "SlowModRateCooldown", UIParent)
-            cooldown:SetCooldown(GetTime() - 11, 10, 0.5)
-        "#,
-        )
-        .expect("slow mod-rate cooldown should be created");
-
-    assert_eq!(
-        app.compute_tick_interval(),
-        Some(std::time::Duration::from_micros(16_667)),
-    );
-}
-
-#[test]
-fn fast_mod_rate_completed_cooldown_returns_to_idle_tick() {
-    let app = build_test_app(ScreenKind::Game);
-    app.strata_dirty.set(0);
-    app.textures_pending.set(false);
-
-    app.env
-        .borrow()
-        .exec(
-            r#"
-            local cooldown = CreateFrame("Cooldown", "FastModRateDoneCooldown", UIParent)
-            cooldown:SetCooldown(GetTime() - 5.1, 10, 2)
-        "#,
-        )
-        .expect("fast mod-rate cooldown should be created");
-
-    assert_eq!(
-        app.compute_tick_interval(),
-        Some(std::time::Duration::from_secs(1)),
-    );
+    // The rate does not move the end.
+    let running = "TickCooldown = CreateFrame('Cooldown', nil, UIParent)
+        TickCooldown:SetCooldown(GetTime() - 9, 10, 2)";
+    assert_eq!(interval_after(running), fast);
+    // One that is over ends in the next frame.
+    let over = "TickCooldown:SetCooldown(GetTime() - 11, 10, 0.5)";
+    assert_eq!(interval_after(over), fast);
+    app.env.borrow().fire_on_update(0.0).expect("a frame");
+    let ended = "assert(not TickCooldown:IsShown())";
+    assert_eq!(interval_after(ended), idle);
 }
 
 #[test]
@@ -499,8 +479,6 @@ fn tick_marks_active_cooldown_dirty_until_it_finishes() {
         .borrow()
         .exec("DirtyTickCooldown:Clear()")
         .expect("cooldown should clear");
-    let _ = take_dirty_ids();
-    app.mark_active_cooldown_widgets_dirty();
     assert!(
         take_dirty_ids().contains(&active_id),
         "just-finished cooldown gets one final redraw"

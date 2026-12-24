@@ -162,56 +162,52 @@ fn cooldown_set_cooldown_stores_timing_and_defaults_rate() {
     );
 }
 
+/// INFERRED: Blizzard's encounter timeline passes the time that is left, so it starts now.
 #[test]
-fn cooldown_set_duration_preserves_start_and_defaults_rate() {
+fn cooldown_set_duration_starts_now_and_defaults_rate() {
     let env = WowLuaEnv::new().unwrap();
+    env.state().borrow_mut().start_session_clock(false);
     env.exec(
         r#"
         DirectDuration = CreateFrame("Cooldown", "DirectDuration")
         DirectDuration:SetCooldown(12.5, 6.25, 2.5)
         DirectDuration:SetCooldownDuration(4.75, 1.5)
         local start, duration = DirectDuration:GetCooldownTimes()
-        assert(start == 12500 and duration == 4750)
+        assert(start == GetTime() * 1000 and duration == 4750)
         assert(DirectDuration:GetCooldownDuration() == 7125)
         assert(DirectDuration:GetCooldownDisplayDuration() == 4750)
         "#,
     )
     .unwrap();
+    let now = env.state().borrow().clock_elapsed().as_secs_f64();
     assert_eq!(
         cooldown_timing(&env, "DirectDuration"),
-        (12.5, 4.75, 4750.0, 1.5)
+        (now, 4.75, 4750.0, 1.5)
     );
     env.exec("DirectDuration:SetCooldownDuration(2.25)")
         .unwrap();
     assert_eq!(
         cooldown_timing(&env, "DirectDuration"),
-        (12.5, 2.25, 2250.0, 1.0)
+        (now, 2.25, 2250.0, 1.0)
     );
 }
 
+/// INFERRED: the widget has one clock, so a start in Unix time is moved to that of `GetTime`.
 #[test]
-fn cooldown_set_unix_stores_literal_start_without_epoch_conversion() {
+fn cooldown_set_unix_converts_the_start_to_the_clock_of_the_widget() {
     let env = WowLuaEnv::new().unwrap();
+    env.state().borrow_mut().start_session_clock(false);
     env.exec(
         r#"
         DirectUnix = CreateFrame("Cooldown", "DirectUnix")
-        DirectUnix:SetCooldownUNIX(1700000000.25, 8.5, 2)
+        DirectUnix:SetCooldownUNIX(GetServerTime() - 3, 8.5, 2)
         local start, duration = DirectUnix:GetCooldownTimes()
-        assert(start == 1700000000250 and duration == 8500)
+        local passed = GetTime() - start / 1000
+        assert(passed >= 2.999 and passed < 4.001 and duration == 8500, passed)
         assert(DirectUnix:GetCooldownDisplayDuration() == 8500)
         "#,
     )
     .unwrap();
-    assert_eq!(
-        cooldown_timing(&env, "DirectUnix"),
-        (1700000000.25, 8.5, 8500.0, 2.0)
-    );
-    env.exec("DirectUnix:SetCooldownUNIX(1700000100.5, 3.25)")
-        .unwrap();
-    assert_eq!(
-        cooldown_timing(&env, "DirectUnix"),
-        (1700000100.5, 3.25, 3250.0, 1.0)
-    );
 }
 
 #[test]
@@ -344,14 +340,15 @@ fn cooldown_set_tex_coord_range_persists_vector_bounds() {
     );
 }
 
+/// The defaults are those of the 12.2 client (wowless).
 #[test]
 fn cooldown_threshold_storage_preserves_fractional_units_and_independence() {
     let env = WowLuaEnv::new().unwrap();
     env.exec(
         r#"
         local cd = CreateFrame('Cooldown')
-        assert(cd:GetMinimumCountdownDuration() == 0)
-        assert(cd:GetCountdownAbbrevThreshold() == 0)
+        assert(cd:GetMinimumCountdownDuration() == 2000)
+        assert(cd:GetCountdownAbbrevThreshold() == 120)
         cd:SetCountdownMillisecondsThreshold(3.25)
         cd:SetMinimumCountdownDuration(91000.5)
         cd:SetCountdownAbbrevThreshold(91.25)
@@ -376,6 +373,7 @@ fn cooldown_threshold_storage_preserves_fractional_units_and_independence() {
     .unwrap();
 }
 
+/// The defaults are those of the 12.2 client (wowless).
 #[test]
 fn cooldown_widget_methods_persist_runtime_state() {
     let env = WowLuaEnv::new().unwrap();
@@ -396,17 +394,17 @@ fn cooldown_widget_methods_persist_runtime_state() {
             if cd:GetDrawBling() ~= true then
                 return "draw_bling_should_default_true"
             end
-            if cd:GetDrawEdge() ~= false then
-                return "draw_edge_should_default_false"
+            if cd:GetDrawEdge() ~= true then
+                return "draw_edge_should_default_true"
             end
             if cd:GetDrawSwipe() ~= true then
                 return "draw_swipe_should_default_true"
             end
-            if cd:GetEdgeScale() ~= 1 then
-                return "edge_scale_should_default_one"
+            if math.abs(cd:GetEdgeScale() - math.sqrt(2)) > 1e-6 then
+                return "edge_scale_should_default_to_the_diagonal"
             end
-            if cd:GetMinimumCountdownDuration() ~= 0 then
-                return "minimum_countdown_should_default_zero"
+            if cd:GetMinimumCountdownDuration() ~= 2000 then
+                return "minimum_countdown_should_default_to_two_seconds"
             end
             if cd:GetUseAuraDisplayTime() ~= false then
                 return "use_aura_display_time_should_default_false"

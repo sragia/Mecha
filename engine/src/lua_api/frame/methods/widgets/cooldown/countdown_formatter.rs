@@ -1,91 +1,69 @@
-//! Trusted configured countdown handoff into renderer-only text, not child Lua fields.
+//! `SetCountdownFormatter`: a formatter object that writes the countdown numbers.
 
-use super::FORMATTER_ROOTS;
 use crate::lua_api::frame::methods::secret_origin::require_readable;
 use crate::lua_api::globals::lua_duration_object::formatting::{format_number, identify_formatter};
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, registry_get, table_get, val_to_string,
+    borrow_state_mut, create_table, frame_id_from_stack, registry_get, registry_set, table_get,
+    table_set, val_to_string,
 };
+use crate::lua_api::script_helpers::call_error_handler_state;
+use crate::lua_bridge::stack_val;
 use rilua::table_security::{unwrap_secret, wrap_host_secret_number};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
-pub(crate) fn tick_countdown_formatters(state: &mut LuaState) -> LuaResult<()> {
-    let attachments = read_attached_frame_ids(state)?;
-    if attachments.is_empty() {
-        return Ok(());
+/// Private roots cannot be replaced through addon frame fields or formatter method overrides.
+const FORMATTER_ROOTS: &str = "__cooldown_countdown_formatter_roots";
+
+pub(super) fn set_countdown_formatter(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    // AllowedWhenUntainted: authenticated secret unwrap enforces caller security.
+    let formatter = unwrap_secret(state, stack_val(state, 2))?;
+    if formatter != Val::Nil {
+        identify_formatter(state, formatter)?;
     }
-    // Same monotonic origin as GetTime and quad emission, not tick-delta accumulation.
-    let now = borrow_state(state)?.clock_elapsed().as_secs_f64();
-    for id in attachments {
-        let text = match format_active_countdown(state, id, now) {
-            Ok(text) => text,
-            Err(error) => {
-                let message = format!("Cooldown {id} countdown formatter: {error}");
-                crate::lua_api::script_helpers::call_error_handler_state(state, &message);
-                None
-            }
-        };
-        write_render_text(state, id, text)?;
+    // Validate before touching either attachment or its GC root.
+    let mut roots = registry_get(state, FORMATTER_ROOTS);
+    if roots == Val::Nil {
+        roots = create_table(state);
+        registry_set(state, FORMATTER_ROOTS, roots);
     }
-    Ok(())
+    table_set(state, roots, &id.to_string(), formatter);
+    if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut_visual(id) {
+        frame.cooldown_has_countdown_formatter = formatter != Val::Nil;
+    }
+    Ok(0)
 }
 
-fn read_attached_frame_ids(state: &mut LuaState) -> LuaResult<Vec<u64>> {
+pub(super) fn get_countdown_formatter(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    let formatter = attached_formatter(state, id);
+    state.push(formatter);
+    Ok(1)
+}
+
+fn attached_formatter(state: &mut LuaState, id: u64) -> Val {
     let roots = registry_get(state, FORMATTER_ROOTS);
-    let Val::Table(reference) = roots else {
-        return if roots == Val::Nil {
-            Ok(Vec::new())
-        } else {
-            Err(runtime_error("Cooldown formatter roots must be a table"))
-        };
-    };
-    let entries = state
-        .gc
-        .tables
-        .get(reference)
-        .ok_or_else(|| runtime_error("Cooldown formatter roots are unavailable"))?
-        .hash_entries();
-    entries
-        .into_iter()
-        .map(|(key, _)| {
-            let id = val_to_string(state, key)
-                .and_then(|key| key.parse::<u64>().ok())
-                .ok_or_else(|| runtime_error("Cooldown formatter root requires a frame ID"))?;
-            Ok(id)
-        })
-        .collect()
+    table_get(state, roots, &id.to_string())
 }
 
-fn read_attached_formatter(state: &mut LuaState, id: u64) -> LuaResult<Val> {
-    let roots = registry_get(state, FORMATTER_ROOTS);
-    let Val::Table(reference) = roots else {
-        return Err(runtime_error("Cooldown formatter roots must be a table"));
-    };
-    if state.gc.tables.get(reference).is_none() {
-        return Err(runtime_error("Cooldown formatter roots are unavailable"));
+/// The time as the formatter of the cooldown writes it. An error in it is reported and leaves
+/// the cooldown without numbers.
+pub(super) fn formatted_countdown(
+    state: &mut LuaState,
+    id: u64,
+    seconds: f64,
+    secret: bool,
+) -> Option<String> {
+    let formatter = attached_formatter(state, id);
+    match format_countdown_text(state, formatter, seconds, secret) {
+        Ok(text) => Some(text),
+        Err(error) => {
+            let message = format!("Cooldown {id} countdown formatter: {error}");
+            call_error_handler_state(state, &message);
+            None
+        }
     }
-    Ok(table_get(state, roots, &id.to_string()))
-}
-
-fn format_active_countdown(state: &mut LuaState, id: u64, now: f64) -> LuaResult<Option<String>> {
-    // Earlier callbacks may replace or clear this attachment and collect its old handle.
-    let formatter = read_attached_formatter(state, id)?;
-    if formatter == Val::Nil {
-        return Ok(None);
-    }
-    let (remaining, secret) = {
-        let sim = borrow_state(state)?;
-        let frame = sim
-            .widgets
-            .get(id)
-            .ok_or_else(|| runtime_error("Cooldown formatter frame is unavailable"))?;
-        let Some(remaining) = frame.cooldown_remaining_seconds(now) else {
-            return Ok(None);
-        };
-        (remaining, frame.secret_timing)
-    };
-    format_countdown_text(state, formatter, remaining, secret).map(Some)
 }
 
 fn format_countdown_text(
@@ -116,16 +94,4 @@ fn format_countdown_text(
     })();
     state.top = previous_top;
     text
-}
-
-fn write_render_text(state: &mut LuaState, id: u64, text: Option<String>) -> LuaResult<()> {
-    let mut sim = borrow_state_mut(state)?;
-    let changed = sim
-        .widgets
-        .get(id)
-        .is_some_and(|frame| frame.cooldown_formatted_countdown_text != text);
-    if changed && let Some(frame) = sim.widgets.get_mut_visual(id) {
-        frame.cooldown_formatted_countdown_text = text;
-    }
-    Ok(())
 }

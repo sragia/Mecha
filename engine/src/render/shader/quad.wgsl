@@ -321,16 +321,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let mask_ddy = dpdy(in.mask_tex_coords);
 
     var color: vec4<f32>;
-    const FLAG_COOLDOWN_SWIPE: u32 = 0x200u;
-
     if in.tex_index < 0 {
         // Solid color or pending texture (-1 = solid, -2 = pending)
         color = in.color;
-    } else if (in.flags & FLAG_COOLDOWN_SWIPE) != 0u {
-        // Cooldown swipes use mask_tex_coords as sample UVs because tex_coords.x
-        // is reserved for the radial progress value.
-        color = in.color
-            * sample_atlas(in.tex_index, in.mask_tex_coords, mask_ddx, mask_ddy, in.flags, 0u);
     } else {
         color = sample_atlas(
             in.tex_index, in.tex_coords, tex_ddx, tex_ddy, in.flags, in.extents.x);
@@ -350,27 +343,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let centered = in.local_uv * 2.0 - 1.0;
         let dist = length(centered);
         color.a *= 1.0 - smoothstep(0.96, 1.0, dist);
-    }
-
-    // Cooldown swipe — radial clock wipe from 12 o'clock clockwise.
-    // tex_coords.x holds progress (0.0 = fully covered, 1.0 = fully revealed).
-    // Pixels where the clock sweep has NOT yet passed are kept; passed pixels discarded.
-    if (in.flags & FLAG_COOLDOWN_SWIPE) != 0u {
-        let progress = in.tex_coords.x;
-        // Convert progress to angle threshold (0 → 0, 1 → 2π)
-        let threshold = progress * 6.2831853;
-        // Compute pixel angle from center, 0 = top, clockwise
-        let centered = in.local_uv * 2.0 - 1.0;
-        let angle = atan2(centered.x, -centered.y);
-        // Remap from [-π, π] to [0, 2π]
-        var pixel_angle = angle;
-        if pixel_angle < 0.0 {
-            pixel_angle += 6.2831853;
-        }
-        // Keep pixels where pixel_angle >= threshold (not yet swept away)
-        if pixel_angle < threshold {
-            color.a = 0.0;
-        }
     }
 
     // Mask coverage comes from alpha; opaque mask pixels may have black RGB.

@@ -11,8 +11,7 @@
 mod browser;
 mod checkout;
 mod cooldown;
-#[cfg(feature = "retail-12-0-5")]
-pub(crate) use cooldown::tick_countdown_formatters;
+pub(crate) use cooldown::tick_cooldowns;
 mod editbox;
 pub(crate) use editbox::{auto_focus_new_editboxes, auto_focus_shown_editbox};
 pub mod message_frame;

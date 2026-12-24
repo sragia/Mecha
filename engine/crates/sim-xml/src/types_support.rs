@@ -414,7 +414,7 @@ pub struct KeyValueXml {
     pub source: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Clone, PartialEq)]
 pub struct ColorXml {
     #[serde(rename = "@r")]
     pub r: Option<f32>,

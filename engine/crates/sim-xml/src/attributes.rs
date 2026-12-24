@@ -1,10 +1,12 @@
-//! Attributes of `UI.xsd` that set one property of a widget.
+//! Attributes of `UI.xsd` that set one property of a widget, and the textures of a Cooldown,
+//! which are no regions of it.
 //!
 //! Every attribute names the setter method that has the same effect. The loader calls
 //! that method, so an attribute cannot behave differently from its method.
 
-use super::types::FrameXml;
+use super::types::{FrameChildElement, FrameXml};
 use super::types_elements::{FontStringXml, TextureXml, xml_bool};
+use super::types_support::ColorXml;
 use serde::{Deserialize, Deserializer};
 
 /// `1` and `true` in any case are true, every other value is false.
@@ -26,6 +28,8 @@ pub enum AttributeArgs {
     Text(String),
     /// A comma-separated list, passed as several arguments.
     List(Vec<String>),
+    /// A file, `""` for a plain colour, and the four values of a colour.
+    Texture(String, Option<ColorXml>),
     None,
 }
 
@@ -139,6 +143,16 @@ impl FrameXml {
             ("SetMinimumCountdownDuration", self.minimum_countdown_duration),
             ("SetRotation", self.rotation.map(f64::to_radians)),
         ]);
+        for child in &self.children {
+            let (method, texture) = match child {
+                FrameChildElement::SwipeTexture(texture) => ("SetSwipeTexture", texture),
+                FrameChildElement::EdgeTexture(texture) => ("SetEdgeTexture", texture),
+                FrameChildElement::BlingTexture(texture) => ("SetBlingTexture", texture),
+                _ => continue,
+            };
+            let file = texture.file.clone().unwrap_or_default();
+            calls.push(method, AttributeArgs::Texture(file, texture.color.clone()));
+        }
     }
 
     fn bar_calls(&self, calls: &mut Calls) {

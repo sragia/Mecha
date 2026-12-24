@@ -562,6 +562,8 @@ pub struct FrameCold {
     pub cooldown_start: f64,
     /// Cooldown duration in seconds.
     pub cooldown_duration: f64,
+    /// Whether the cooldown runs or is paused. False before it starts and after its end.
+    pub cooldown_active: bool,
     /// Whether cooldown is reversed.
     pub cooldown_reverse: bool,
     /// Whether to draw the swipe animation.
@@ -572,8 +574,10 @@ pub struct FrameCold {
     pub cooldown_draw_bling: bool,
     /// Whether to hide countdown numbers.
     pub cooldown_hide_countdown: bool,
-    /// Optional swipe fill texture path.
+    /// Swipe texture; `None` is a plain colour.
     pub cooldown_swipe_texture: Option<String>,
+    /// Colour of the swipe. A cooldown that never got one draws no swipe.
+    pub cooldown_swipe_color: Option<Color>,
     /// Optional edge overlay texture path.
     pub cooldown_edge_texture: Option<String>,
     /// Optional bling overlay texture path.
@@ -602,10 +606,8 @@ pub struct FrameCold {
     pub cooldown_countdown_font_string_id: Option<u64>,
     /// Whether private Lua registry storage holds a live countdown formatter.
     pub cooldown_has_countdown_formatter: bool,
-    /// Trusted renderer-only text; never assigned to Lua-readable child text.
-    pub cooldown_formatted_countdown_text: Option<String>,
-    /// Whether cooldown is paused.
-    pub cooldown_paused: bool,
+    /// `GetTime()` of the moment at which a paused cooldown stands still.
+    pub cooldown_paused_at: Option<f64>,
 
     // --- Line fields ---
     /// Line start anchor (for Line widgets).
@@ -704,29 +706,45 @@ impl Default for Frame {
     }
 }
 
-#[cfg(any(feature = "gui", feature = "retail-12-0-5"))]
 impl Frame {
-    pub fn cooldown_elapsed_since_start(&self, elapsed_secs: f64) -> f64 {
-        let mod_rate = if self.cooldown_mod_rate > 0.0 {
-            self.cooldown_mod_rate
-        } else {
-            1.0
-        };
-        (elapsed_secs - self.cooldown_start) * mod_rate
+    /// Seconds from the start of the cooldown to `now`, or `None` when it is over.
+    ///
+    /// `modRate` does not move the end. Blizzard's code takes `start + duration` for it
+    /// (RuneFrame.lua) and divides only the time that it shows (`timeLeft / timeMod` in
+    /// BuffFrame.lua).
+    fn cooldown_elapsed(&self, now: f64) -> Option<f64> {
+        let now = self.cooldown_paused_at.unwrap_or(now);
+        // The clock counts whole milliseconds. Rounding removes the error of the subtraction.
+        let elapsed = ((now - self.cooldown_start) * 1000.0).round() / 1000.0;
+        (self.cooldown_active && elapsed < self.cooldown_duration).then_some(elapsed)
     }
 
-    pub fn cooldown_remaining_seconds(&self, elapsed_secs: f64) -> Option<f64> {
-        if self.cooldown_hide_countdown || self.cooldown_duration <= 0.0 {
-            return None;
+    /// The share of the cooldown that has passed at `now`, from 0 to just below 1.
+    /// `None` when no cooldown runs or its time is over.
+    pub fn cooldown_progress(&self, now: f64) -> Option<f64> {
+        Some((self.cooldown_elapsed(now)? / self.cooldown_duration).max(0.0))
+    }
+
+    /// The seconds that the countdown numbers show at `now`, if they show at all.
+    pub fn cooldown_countdown_seconds(&self, now: f64) -> Option<f64> {
+        let shows = !self.cooldown_hide_countdown
+            && self.cooldown_display_duration_ms >= self.cooldown_min_countdown_duration_ms;
+        let elapsed = self.cooldown_elapsed(now).filter(|_| shows)?;
+        Some((self.cooldown_duration - elapsed) / self.cooldown_mod_rate)
+    }
+
+    /// Stop the clock of the cooldown at `now` or let it go on from where it stood.
+    pub fn set_cooldown_paused(&mut self, paused: bool, now: f64) {
+        match self.cooldown_paused_at {
+            None if paused => self.cooldown_paused_at = Some(now),
+            Some(since) if !paused => {
+                self.cooldown_paused_at = None;
+                if self.cooldown_active {
+                    self.cooldown_start += now - since;
+                }
+            }
+            _ => {}
         }
-        let remaining =
-            (self.cooldown_duration - self.cooldown_elapsed_since_start(elapsed_secs)).max(0.0);
-        if remaining <= 0.0
-            || self.cooldown_display_duration_ms < self.cooldown_min_countdown_duration_ms
-        {
-            return None;
-        }
-        Some(remaining)
     }
 }
 

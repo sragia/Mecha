@@ -1,9 +1,9 @@
 //! XML attributes that have the effect of one setter method, such as `movable`.
 
 use crate::lua_api::methods::{
-    borrow_state_mut, call_function_state, create_string, frame_ref, native_method,
+    borrow_state_mut, call_function_state, create_string, frame_ref, native_method, table_get,
 };
-use crate::xml::{AttributeArgs, AttributeCall, FrameXml, get_template_chain};
+use crate::xml::{AttributeArgs, AttributeCall, ColorXml, FrameXml, get_template_chain};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
@@ -58,7 +58,30 @@ fn apply_call(state: &mut LuaState, frame_id: u64, call: AttributeCall) -> LuaRe
         AttributeArgs::List(names) => {
             args.extend(names.iter().map(|name| create_string(state, name)));
         }
+        AttributeArgs::Texture(file, color) => {
+            args.push(create_string(state, &file));
+            args.extend(color_values(state, color.as_ref()));
+        }
         AttributeArgs::None => {}
     }
     call_function_state(state, method, &args).map(|_| ())
+}
+
+/// The values of a `<Color>`: its own ones, then those of the colour that it names. A texture
+/// without a colour is white.
+fn color_values(state: &mut LuaState, color: Option<&ColorXml>) -> [Val; 4] {
+    let named = match color.and_then(|color| color.color.as_deref()) {
+        Some(name) => table_get(state, Val::Table(state.global), name),
+        None => Val::Nil,
+    };
+    let own = color.map_or([None; 4], |color| [color.r, color.g, color.b, color.a]);
+    let mut values = ["r", "g", "b", "a"].map(|key| table_get(state, named, key));
+    for (value, own) in values.iter_mut().zip(own) {
+        if let Some(own) = own {
+            *value = Val::Num(f64::from(own));
+        } else if !matches!(value, Val::Num(_)) {
+            *value = Val::Num(1.0);
+        }
+    }
+    values
 }

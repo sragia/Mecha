@@ -381,10 +381,12 @@ pub(super) fn scene_set_paused(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let paused = opt_bool(state, 2).unwrap_or(false);
     let mut sim = borrow_state_mut(state)?;
+    #[cfg(feature = "retail-12-0-0")]
+    let now = sim.clock_elapsed().as_secs_f64();
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         #[cfg(feature = "retail-12-0-0")]
         if frame.widget_type == crate::widget::WidgetType::Cooldown {
-            frame.cooldown_paused = paused;
+            frame.set_cooldown_paused(paused, now);
             return Ok(0);
         }
         frame.model_state_mut().model_scene_state.paused = paused;

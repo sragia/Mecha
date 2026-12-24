@@ -8,10 +8,6 @@ const FLOAT2: wgpu::VertexFormat = wgpu::VertexFormat::Float32x2;
 /// Flag bit: clip to a circle using UV coordinates (for minimap).
 pub const FLAG_CIRCLE_CLIP: u32 = 0x100;
 
-/// Flag bit: cooldown swipe (radial clock wipe). Uses local_uv for position,
-/// tex_coords.x for progress (0.0 = full coverage, 1.0 = empty).
-pub const FLAG_COOLDOWN_SWIPE: u32 = 0x200;
-
 /// `SetDesaturation` as flag bits: 0 keeps the texture's colours, 1 is grey.
 pub fn desaturation_flag(amount: f32) -> u32 {
     ((amount.clamp(0.0, 1.0) * 255.0).round() as u32) << 16
@@ -294,14 +290,6 @@ pub struct FrameQuadSnapshot {
     pub mask_texture_requests: Vec<TextureRequest>,
 }
 
-#[derive(Clone, Copy)]
-struct QuadVertexSet {
-    positions: [[f32; 2]; 4],
-    tex_coords: [[f32; 2]; 4],
-    local_uvs: [[f32; 2]; 4],
-    mask_tex_coords: [[f32; 2]; 4],
-}
-
 /// Batched quad collection for efficient GPU rendering.
 ///
 /// Collects quads during frame traversal, then uploads to GPU in one batch.
@@ -363,14 +351,17 @@ impl QuadBatch {
         blend_mode: BlendMode,
     ) {
         let base_index = self.vertices.len() as u32;
-        let tex_coords = rect_corners(uvs);
-        let vertices = QuadVertexSet {
-            positions: rect_corners(bounds),
-            tex_coords,
-            local_uvs: tex_coords,
-            mask_tex_coords: zero_quad_uvs(),
-        };
-        self.push_quad_vertices(vertices, color, tex_index, blend_mode as u32);
+        for (position, uv) in rect_corners(bounds).into_iter().zip(rect_corners(uvs)) {
+            self.vertices.push(QuadVertex {
+                position,
+                tex_coords: uv,
+                color,
+                tex_index,
+                flags: blend_mode as u32,
+                local_uv: uv,
+                ..QuadVertex::PLAIN
+            });
+        }
         push_quad_indices(&mut self.indices, base_index);
     }
 
@@ -398,78 +389,6 @@ impl QuadBatch {
         }
         self.indices
             .extend_from_slice(&[base_index, base_index + 1, base_index + 2]);
-    }
-
-    /// Push a cooldown swipe quad (radial clock wipe overlay).
-    ///
-    /// `progress` is 0.0 (fully covered) to 1.0 (fully revealed/done).
-    /// `sample_uv_range` remaps the optional texture sample coordinates while
-    /// `local_uv` remains normalized for radial wipe math.
-    fn push_cooldown_swipe_impl(
-        &mut self,
-        bounds: Rectangle,
-        progress: f32,
-        color: [f32; 4],
-        tex_index: i32,
-        sample_uv_range: Option<(f32, f32, f32, f32)>,
-    ) {
-        let base_index = self.vertices.len() as u32;
-        let (low_x, low_y, high_x, high_y) = sample_uv_range.unwrap_or((0.0, 0.0, 1.0, 1.0));
-        let vertices = QuadVertexSet {
-            positions: rect_corners(bounds),
-            tex_coords: [[progress, 0.0]; 4],
-            local_uvs: unit_quad_uvs(),
-            mask_tex_coords: [
-                [low_x, low_y],
-                [high_x, low_y],
-                [high_x, high_y],
-                [low_x, high_y],
-            ],
-        };
-        let flags = BlendMode::Alpha as u32 | FLAG_COOLDOWN_SWIPE;
-        self.push_quad_vertices(vertices, color, tex_index, flags);
-        push_quad_indices(&mut self.indices, base_index);
-    }
-
-    fn push_quad_vertices(
-        &mut self,
-        vertices: QuadVertexSet,
-        color: [f32; 4],
-        tex_index: i32,
-        flags: u32,
-    ) {
-        for i in 0..4 {
-            self.vertices.push(QuadVertex {
-                position: vertices.positions[i],
-                tex_coords: vertices.tex_coords[i],
-                color,
-                tex_index,
-                flags,
-                local_uv: vertices.local_uvs[i],
-                mask_tex_coords: vertices.mask_tex_coords[i],
-                ..QuadVertex::PLAIN
-            });
-        }
-    }
-
-    /// Push a solid-color cooldown swipe quad.
-    pub fn push_cooldown_swipe(&mut self, bounds: Rectangle, progress: f32, color: [f32; 4]) {
-        self.push_cooldown_swipe_impl(bounds, progress, color, -1, None);
-    }
-
-    /// Push a textured cooldown swipe quad by path with optional sample UV range.
-    pub fn push_cooldown_swipe_path(
-        &mut self,
-        bounds: Rectangle,
-        progress: f32,
-        path: &str,
-        color: [f32; 4],
-        sample_uv_range: Option<(f32, f32, f32, f32)>,
-    ) {
-        let vertex_start = self.vertices.len() as u32;
-        self.push_cooldown_swipe_impl(bounds, progress, color, -2, sample_uv_range);
-        self.texture_requests
-            .push(TextureRequest::new(path, vertex_start, 4));
     }
 
     /// Push a solid color quad (no texture).
@@ -617,14 +536,6 @@ fn rect_corners(rect: Rectangle) -> [[f32; 2]; 4] {
         [rect.x + rect.width, rect.y + rect.height],
         [rect.x, rect.y + rect.height],
     ]
-}
-
-fn zero_quad_uvs() -> [[f32; 2]; 4] {
-    [[0.0, 0.0]; 4]
-}
-
-fn unit_quad_uvs() -> [[f32; 2]; 4] {
-    [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
 }
 
 fn push_quad_indices(indices: &mut Vec<u32>, base_index: u32) {

@@ -97,7 +97,6 @@ pub(crate) fn snap_region_to_pixel_grid(
     region: Rectangle,
     f: &Frame,
 ) {
-    const TOLERANCE: f32 = 0.001;
     let snaps = f.snap_to_pixel_grid || f.texel_snapping_bias > 0.0;
     if !snaps {
         return;
@@ -115,10 +114,19 @@ pub(crate) fn snap_region_to_pixel_grid(
         }
         return;
     }
+    snap_edges_to_pixel_grid(&mut batch.vertices[start..], region);
+}
+
+/// Have the shader round the vertices that lie on an edge of `region` to physical pixels.
+pub(super) fn snap_edges_to_pixel_grid(
+    vertices: &mut [wow_ui_sim::render::QuadVertex],
+    region: Rectangle,
+) {
+    const TOLERANCE: f32 = 0.001;
     let on_edge = |value: f32, start: f32, length: f32| {
         (value - start).abs() < TOLERANCE || (value - start - length).abs() < TOLERANCE
     };
-    for vertex in &mut batch.vertices[start..] {
+    for vertex in vertices {
         let [x, y] = vertex.position;
         if on_edge(x, region.x, region.width) {
             vertex.flags |= FLAG_SNAP_X;

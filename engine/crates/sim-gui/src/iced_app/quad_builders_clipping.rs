@@ -19,6 +19,47 @@ pub(in crate::iced_app) fn clip_deformed_texture_to_cells(
     start: usize,
     cells: &[Rectangle],
 ) {
+    let cells = cells.iter().map(|cell| {
+        vec![
+            Edge::at_least(0, cell.x),
+            Edge::at_most(0, cell.x + cell.width),
+            Edge::at_least(1, cell.y),
+            Edge::at_most(1, cell.y + cell.height),
+        ]
+    });
+    clip_to_convex_cells(batch, start, &cells.collect::<Vec<_>>());
+}
+
+/// Keep the part of the quads since `start` that lies between two angles around the centre of
+/// `region`. An angle is a number of turns, clockwise from the top; in a region that is no
+/// square the diagonals still run into the corners.
+pub(in crate::iced_app) fn clip_to_sector(
+    batch: &mut QuadBatch,
+    start: usize,
+    region: Rectangle,
+    [from, to]: [f32; 2],
+) {
+    if to - from >= 1.0 {
+        return;
+    }
+    // A sector of more than half a turn is not convex.
+    let middle = to.min(from + 0.5);
+    let sector = |from: f32, to: f32| {
+        let from = Edge::clockwise_of(from, region);
+        let to = Edge::clockwise_of(to, region).reversed();
+        vec![from, to]
+    };
+    let mut cells = Vec::new();
+    if from < middle {
+        cells.push(sector(from, middle));
+    }
+    if middle < to {
+        cells.push(sector(middle, to));
+    }
+    clip_to_convex_cells(batch, start, &cells);
+}
+
+fn clip_to_convex_cells(batch: &mut QuadBatch, start: usize, cells: &[Vec<Edge>]) {
     let index_start = batch.indices.iter().position(|&i| i as usize >= start);
     let Some(index_start) = index_start else {
         return;
@@ -26,32 +67,26 @@ pub(in crate::iced_app) fn clip_deformed_texture_to_cells(
     let indices = batch.indices.split_off(index_start);
     for triangle in indices.chunks_exact(3) {
         for cell in cells {
-            let edges = [
-                (0, cell.x, true),
-                (0, cell.x + cell.width, false),
-                (1, cell.y, true),
-                (1, cell.y + cell.height, false),
-            ];
-            clip_triangle(batch, triangle, &edges);
+            clip_triangle(batch, triangle, cell);
         }
     }
 }
 
-fn clip_triangle(batch: &mut QuadBatch, triangle: &[u32], edges: &[(usize, f32, bool)]) {
+fn clip_triangle(batch: &mut QuadBatch, triangle: &[u32], edges: &[Edge]) {
     let vertices = triangle
         .iter()
         .map(|&i| batch.vertices[i as usize])
         .collect::<Vec<_>>();
     if vertices
         .iter()
-        .all(|v| edges.iter().all(|&edge| inside(v, edge)))
+        .all(|v| edges.iter().all(|edge| edge.keeps(v)))
     {
         batch.indices.extend_from_slice(triangle);
         return;
     }
     let polygon = edges
         .iter()
-        .fold(vertices, |points, &edge| clip_polygon(&points, edge));
+        .fold(vertices, |points, edge| clip_polygon(&points, edge));
     for i in 1..polygon.len().saturating_sub(1) {
         append_clipped_triangle(batch, triangle[0], [polygon[0], polygon[i], polygon[i + 1]]);
     }
@@ -66,28 +101,64 @@ fn coordinate(v: &QuadVertex, axis: usize) -> f32 {
     }
 }
 
-fn inside(v: &QuadVertex, (axis, limit, greater): (usize, f32, bool)) -> bool {
-    if greater {
-        coordinate(v, axis) >= limit
-    } else {
-        coordinate(v, axis) <= limit
+/// A straight cut through polygons: what has `direction * coordinates >= limit` stays, with the
+/// axes of `coordinate`.
+#[derive(Clone, Copy)]
+struct Edge {
+    direction: [f32; 4],
+    limit: f32,
+}
+
+impl Edge {
+    fn at_least(axis: usize, limit: f32) -> Self {
+        let direction = std::array::from_fn(|other| if other == axis { 1.0 } else { 0.0 });
+        Self { direction, limit }
+    }
+
+    fn at_most(axis: usize, limit: f32) -> Self {
+        Self::at_least(axis, limit).reversed()
+    }
+
+    /// The half plane that follows a ray from the centre of `region`, clockwise.
+    fn clockwise_of(turns: f32, region: Rectangle) -> Self {
+        let (sin, cos) = (turns * std::f32::consts::TAU).sin_cos();
+        let (across, down) = (cos / region.width, sin / region.height);
+        Self {
+            direction: [across, down, 0.0, 0.0],
+            limit: across * region.center_x() + down * region.center_y(),
+        }
+    }
+
+    fn reversed(self) -> Self {
+        Self {
+            direction: self.direction.map(|part| -part),
+            limit: -self.limit,
+        }
+    }
+
+    fn position_of(&self, vertex: &QuadVertex) -> f32 {
+        let part = |axis| self.direction[axis] * coordinate(vertex, axis);
+        (0..4).map(part).sum()
+    }
+
+    fn keeps(&self, vertex: &QuadVertex) -> bool {
+        self.position_of(vertex) >= self.limit
     }
 }
 
-fn clip_polygon(points: &[QuadVertex], edge: (usize, f32, bool)) -> Vec<QuadVertex> {
+fn clip_polygon(points: &[QuadVertex], edge: &Edge) -> Vec<QuadVertex> {
     let mut result = Vec::new();
     let Some(&last) = points.last() else {
         return result;
     };
     let mut previous = last;
     for &current in points {
-        if inside(&previous, edge) != inside(&current, edge) {
-            let (axis, limit, _) = edge;
-            let start = coordinate(&previous, axis);
-            let fraction = (limit - start) / (coordinate(&current, axis) - start);
+        if edge.keeps(&previous) != edge.keeps(&current) {
+            let start = edge.position_of(&previous);
+            let fraction = (edge.limit - start) / (edge.position_of(&current) - start);
             result.push(interpolate_vertex(previous, current, fraction));
         }
-        if inside(&current, edge) {
+        if edge.keeps(&current) {
             result.push(current);
         }
         previous = current;
@@ -284,16 +355,11 @@ fn wrap_upright_quad(
     };
     let columns = pieces(top_right, across);
     let rows = pieces(bottom_left, 1 - across);
-    let place = |x: f32, y: f32| {
-        let top = interpolate_vertex(corners[0], corners[1], x);
-        let bottom = interpolate_vertex(corners[3], corners[2], x);
-        interpolate_vertex(top, bottom, y)
-    };
     for row in &rows {
         for column in &columns {
             let start = batch.vertices.len() as u32;
             for (x, y) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
-                let mut vertex = place(column.at[x], row.at[y]);
+                let mut vertex = vertex_inside(&corners, [column.at[x], row.at[y]]);
                 vertex.tex_coords[across] = column.uv[x];
                 vertex.tex_coords[1 - across] = row.uv[y];
                 batch.vertices.push(vertex);
@@ -352,12 +418,12 @@ fn wrap_triangle(
     for column in &columns {
         for row in &rows {
             let edges = [
-                (2, column.low, true),
-                (2, column.high, false),
-                (3, row.low, true),
-                (3, row.high, false),
+                Edge::at_least(2, column.low),
+                Edge::at_most(2, column.high),
+                Edge::at_least(3, row.low),
+                Edge::at_most(3, row.high),
             ];
-            let mut polygon = edges.iter().fold(vertices.to_vec(), |points, &edge| {
+            let mut polygon = (edges.iter()).fold(vertices.to_vec(), |points, edge| {
                 clip_polygon(&points, edge)
             });
             for vertex in &mut polygon {
@@ -403,10 +469,20 @@ fn clip_axis_aligned_quad(chunk: &mut [QuadVertex], clip: Rectangle) {
     let y0 = inv_lerp(top, bottom, clipped_top);
     let y1 = inv_lerp(top, bottom, clipped_bottom);
 
-    clip_vertex(chunk, &original, 0, clipped_left, clipped_top, x0, y0);
-    clip_vertex(chunk, &original, 1, clipped_right, clipped_top, x1, y0);
-    clip_vertex(chunk, &original, 2, clipped_right, clipped_bottom, x1, y1);
-    clip_vertex(chunk, &original, 3, clipped_left, clipped_bottom, x0, y1);
+    let places = [
+        ([clipped_left, clipped_top], [x0, y0]),
+        ([clipped_right, clipped_top], [x1, y0]),
+        ([clipped_right, clipped_bottom], [x1, y1]),
+        ([clipped_left, clipped_bottom], [x0, y1]),
+    ];
+    for (vertex, (position, inside)) in chunk.iter_mut().zip(places) {
+        // The new edge still snaps to the pixel grid.
+        *vertex = QuadVertex {
+            position,
+            flags: vertex.flags,
+            ..vertex_inside(&original, inside)
+        };
+    }
 }
 
 fn hide_clipped_quad(chunk: &mut [QuadVertex]) {
@@ -422,35 +498,12 @@ fn hide_clipped_quad(chunk: &mut [QuadVertex]) {
     }
 }
 
-fn clip_vertex(
-    chunk: &mut [QuadVertex],
-    original: &[QuadVertex; 4],
-    index: usize,
-    x: f32,
-    y: f32,
-    tx: f32,
-    ty: f32,
-) {
-    const FLAG_COOLDOWN_SWIPE: u32 = 0x200;
-    chunk[index].position = [x, y];
-    if (chunk[index].flags & FLAG_COOLDOWN_SWIPE) == 0 {
-        chunk[index].tex_coords = [
-            lerp(original[0].tex_coords[0], original[1].tex_coords[0], tx),
-            lerp(original[0].tex_coords[1], original[3].tex_coords[1], ty),
-        ];
-        chunk[index].local_uv = [
-            lerp(original[0].local_uv[0], original[1].local_uv[0], tx),
-            lerp(original[0].local_uv[1], original[3].local_uv[1], ty),
-        ];
-        let mask_uv = |uv: fn(&QuadVertex) -> [f32; 2]| {
-            [
-                lerp(uv(&original[0])[0], uv(&original[1])[0], tx),
-                lerp(uv(&original[0])[1], uv(&original[3])[1], ty),
-            ]
-        };
-        chunk[index].mask_tex_coords = mask_uv(|vertex| vertex.mask_tex_coords);
-        chunk[index].second_mask_tex_coords = mask_uv(|vertex| vertex.second_mask_tex_coords);
-    }
+/// The vertex at a place inside a quad, given as shares of its width and height. All that a
+/// vertex carries changes evenly across the quad, as it does on the screen.
+fn vertex_inside(quad: &[QuadVertex; 4], [across, down]: [f32; 2]) -> QuadVertex {
+    let top = interpolate_vertex(quad[0], quad[1], across);
+    let bottom = interpolate_vertex(quad[3], quad[2], across);
+    interpolate_vertex(top, bottom, down)
 }
 
 fn inv_lerp(a: f32, b: f32, v: f32) -> f32 {
@@ -464,4 +517,71 @@ fn inv_lerp(a: f32, b: f32, v: f32) -> f32 {
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clip_recent_quads, clip_to_sector};
+    use iced::{Point, Rectangle, Size};
+    use wow_ui_sim::render::{BlendMode, QuadBatch};
+
+    /// A quad of 40 x 20 with a file that lies on its side, and that gets darker to the right.
+    fn turned_gradient() -> QuadBatch {
+        let mut batch = QuadBatch::new();
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(40.0, 20.0));
+        batch.push_textured_path(bounds, "Interface/File", [1.0; 4], BlendMode::Alpha);
+        let turned = [[0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0]];
+        for (vertex, uv) in batch.vertices.iter_mut().zip(turned) {
+            vertex.tex_coords = uv;
+            let light = 1.0 - vertex.position[0] / 40.0;
+            vertex.color = [light, light, light, 1.0];
+        }
+        batch
+    }
+
+    fn assert_nothing_moved(batch: &QuadBatch) {
+        for vertex in batch.indices.iter().map(|&i| batch.vertices[i as usize]) {
+            let [across, down] = [vertex.position[0] / 40.0, vertex.position[1] / 20.0];
+            let [u, v] = vertex.tex_coords;
+            assert!(
+                (u - down).abs() < 1e-5 && (v - (1.0 - across)).abs() < 1e-5,
+                "{u} {v}"
+            );
+            assert!((vertex.color[0] - (1.0 - across)).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn a_cut_leaves_the_rest_of_a_turned_picture_and_its_gradient_in_place() {
+        let mut batch = turned_gradient();
+        let clip = Rectangle::new(Point::new(10.0, 5.0), Size::new(15.0, 100.0));
+        clip_recent_quads(&mut batch, 0, clip);
+        let corners: Vec<_> = batch
+            .vertices
+            .iter()
+            .map(|vertex| vertex.position)
+            .collect();
+        assert_eq!(
+            corners,
+            [[10.0, 5.0], [25.0, 5.0], [25.0, 20.0], [10.0, 20.0]]
+        );
+        assert_nothing_moved(&batch);
+    }
+
+    #[test]
+    fn a_sector_leaves_the_rest_of_the_picture_in_place() {
+        let mut batch = turned_gradient();
+        let region = Rectangle::new(Point::ORIGIN, Size::new(40.0, 20.0));
+        clip_to_sector(&mut batch, 0, region, [0.125, 0.875]);
+        // The quarter around the top is gone, and nothing else.
+        let area: f32 = (batch.indices.as_chunks::<3>().0.iter())
+            .map(|triangle| {
+                let [[ax, ay], [bx, by], [cx, cy]] =
+                    triangle.map(|index| batch.vertices[index as usize].position);
+                ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2.0
+            })
+            .sum();
+        assert!((area - 600.0).abs() < 0.01, "{area}");
+        assert_nothing_moved(&batch);
+    }
 }

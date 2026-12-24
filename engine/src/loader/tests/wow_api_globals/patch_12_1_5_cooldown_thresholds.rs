@@ -3,11 +3,14 @@ use crate::lua_api::WowLuaEnv;
 #[test]
 fn cooldown_threshold_abbrev_default_and_round_trip() {
     let env = WowLuaEnv::new().unwrap();
+    let is_12_2 = crate::client_profile::is_active_retail_12_2_0();
+    env.exec(&format!("default = {}", if is_12_2 { 120 } else { 0 }))
+        .unwrap();
     env.exec(
         r#"
         local cd = CreateFrame("Cooldown")
         assert(type(cd.GetCountdownAbbrevThreshold) == "function")
-        assert(cd:GetCountdownAbbrevThreshold() == 0)
+        assert(cd:GetCountdownAbbrevThreshold() == default)
         cd:SetCountdownAbbrevThreshold(5.25)
         assert(cd:GetCountdownAbbrevThreshold() == 5.25)
         cd:SetCountdownAbbrevThreshold(0)

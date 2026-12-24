@@ -446,6 +446,7 @@ fn build_screenshot_batch(
             RegistryQuadBatchParams::new(&state.widgets, canvas, &buckets)
                 .root_name(filter)
                 .has_world_background(state.world_background.is_some())
+                .elapsed_secs(state.clock_elapsed().as_secs_f64())
                 .text_ctx(Some((&mut fs, &mut glyph_atlas)))
                 .message_frames(Some(&state.message_frames))
                 .tooltip_data(Some(&tooltip_data))
