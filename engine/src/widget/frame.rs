@@ -679,6 +679,10 @@ pub struct FrameCold {
     /// Index 0..3 correspond to the four corners (TL, BL, TR, BR).
     /// None when no overrides have been set.
     pub vertex_offsets: Option<[(f32, f32); 4]>,
+    /// `SetRadialProgressBar*` of a texture. `None` shows the whole picture.
+    pub radial_progress: Option<RadialProgress>,
+    /// The percent that a running RadialProgress animation shows instead.
+    pub anim_radial_percent: Option<f64>,
 }
 
 impl std::ops::Deref for Frame {

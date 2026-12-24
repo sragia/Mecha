@@ -29,6 +29,29 @@ pub struct Color {
     pub a: f32,
 }
 
+/// `SetRadialProgressBar*`: a texture shows a sector of its picture. The defaults are those of
+/// the client (wowless).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RadialProgress {
+    pub percent: f64,
+    pub start_offset: f64,
+    pub end_offset: f64,
+    pub feather: f64,
+    pub reverse: bool,
+}
+
+impl Default for RadialProgress {
+    fn default() -> Self {
+        Self {
+            percent: 1.0,
+            start_offset: 0.0,
+            end_offset: 0.0,
+            feather: 0.0,
+            reverse: false,
+        }
+    }
+}
+
 impl Color {
     pub fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
         Self { r, g, b, a }

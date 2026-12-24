@@ -5,11 +5,12 @@ use wow_ui_sim::widget::{Color, WidgetType};
 
 /// The part of its file that the texture of a bar shows.
 ///
-/// MEASURED on 12.2.0.71601 (tests/render/reference): as much of the file as of the bar is
-/// filled, always counted from the file's left end (its bottom on a vertical bar), wherever the
-/// fill is.
+/// A radial bar shows its value as a sector of the whole picture. For the others, MEASURED on
+/// 12.2.0.71601 (tests/render/reference): as much of the file as of the bar is filled, always
+/// counted from the file's left end (its bottom on a vertical bar), wherever the fill is.
 pub(super) struct StatusBarFill {
     pub fraction: f32,
+    pub radial: bool,
     pub vertical: bool,
     pub color: Option<Color>,
 }
@@ -31,8 +32,7 @@ pub(super) fn collect_statusbar_fills(
         let Some(frame) = registry.get(id) else {
             continue;
         };
-        // A radial bar shows its whole texture.
-        if frame.widget_type != WidgetType::StatusBar || frame.statusbar_radial {
+        if frame.widget_type != WidgetType::StatusBar {
             continue;
         }
         let Some(bar_id) = frame.statusbar_bar_id else {
@@ -41,7 +41,12 @@ pub(super) fn collect_statusbar_fills(
         fills.insert(
             bar_id,
             StatusBarFill {
-                fraction: wow_ui_sim::layout::status_bar_fill_fraction(frame, rect),
+                fraction: if frame.statusbar_radial {
+                    wow_ui_sim::layout::status_bar_value_fraction(frame)
+                } else {
+                    wow_ui_sim::layout::status_bar_fill_fraction(frame, rect)
+                },
+                radial: frame.statusbar_radial,
                 vertical: frame.is_vertical_bar(),
                 color: frame.statusbar_color,
             },

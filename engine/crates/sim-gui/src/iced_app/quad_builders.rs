@@ -378,8 +378,7 @@ pub fn emit_frame_quads(
         // Line widgets emit rotated quads and need a different clip path.
         && frame.widget.widget_type != WidgetType::Line
     {
-        let is_cooldown = frame.widget.widget_type == WidgetType::Cooldown;
-        if is_cooldown || texture_is_deformed(frame.widget) {
+        if has_inner_vertices(&frame) {
             clip_deformed_texture(batch, vert_before, clip_bounds);
         } else {
             clip_recent_quads(batch, vert_before, clip_bounds);
@@ -565,8 +564,16 @@ fn texture_bounds(frame: &FrameQuadEmit<'_>, pixel_scale: Option<f32>) -> Rectan
     }
 }
 
+/// Whether the widget draws other shapes than rectangles, so that a cut has to go through its
+/// triangles.
+fn has_inner_vertices(frame: &FrameQuadEmit<'_>) -> bool {
+    frame.widget.widget_type == WidgetType::Cooldown
+        || frame.bar_fill.is_some_and(|fill| fill.radial)
+        || texture_is_deformed(frame.widget)
+}
+
 fn apply_frame_masks(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, vert_before: usize) {
-    if texture_is_deformed(frame.widget) {
+    if has_inner_vertices(frame) {
         apply_mask_to_deformed_texture(
             batch,
             vert_before,

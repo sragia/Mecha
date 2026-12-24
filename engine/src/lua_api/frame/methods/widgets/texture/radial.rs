@@ -1,117 +1,115 @@
-//! Compatibility storage for 12.1 TextureBase radial progress APIs.
+//! `SetRadialProgressBar*` and the file of a VectorGraphics region.
 
+use crate::layout::status_bar_value_fraction;
 use crate::lua_api::methods::{
-    create_string, frame_id_from_stack, get_or_create_frame_fields, table_get, table_set,
+    borrow_state, borrow_state_mut, frame_id_from_stack, get_or_create_frame_fields, table_get,
+    table_set,
 };
+use crate::lua_api::secret_boundary::has_secret_bar_value;
+use crate::lua_bridge::stack_val;
+use crate::widget::RadialProgress;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
-
-const CLIENT_12_2: bool = crate::client_profile::is_active_retail_12_2_0();
-const DEFAULT_PERCENT: f64 = if CLIENT_12_2 { 1.0 } else { 0.0 };
-const DEFAULT_END_OFFSET: f64 = if CLIENT_12_2 { 0.0 } else { 1.0 };
 
 fn fields(state: &mut LuaState) -> LuaResult<Val> {
     let id = frame_id_from_stack(state, 1)?;
     Ok(get_or_create_frame_fields(state, id))
 }
 
-fn stack_number(state: &mut LuaState, index: i32) -> f64 {
-    match crate::lua_bridge::stack_val(state, index) {
+fn change(state: &mut LuaState, set: fn(&mut RadialProgress, Val)) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    let value = stack_val(state, 2);
+    if let Some(texture) = borrow_state_mut(state)?.widgets.get_mut_visual(id) {
+        set(texture.radial_progress.get_or_insert_default(), value);
+    }
+    Ok(0)
+}
+
+fn read(state: &mut LuaState, get: fn(RadialProgress) -> Val) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    let radial = borrow_state(state)?
+        .widgets
+        .get(id)
+        .and_then(|texture| texture.radial_progress);
+    state.push(get(radial.unwrap_or_default()));
+    Ok(1)
+}
+
+fn number(value: Val) -> f64 {
+    match value {
         Val::Num(value) => value,
         _ => 0.0,
     }
 }
 
-fn set_number(state: &mut LuaState, key: &'static str) -> LuaResult<u32> {
-    let fields = fields(state)?;
-    let value = stack_number(state, 2);
-    table_set(state, fields, key, Val::Num(value));
-    Ok(0)
-}
-
-fn get_number(state: &mut LuaState, key: &'static str, default: f64) -> LuaResult<u32> {
-    let fields = fields(state)?;
-    match table_get(state, fields, key) {
-        Val::Num(value) => state.push(Val::Num(value)),
-        _ => state.push(Val::Num(default)),
-    }
-    Ok(1)
-}
-
 pub(super) fn clear_radial_progress_bar(state: &mut LuaState) -> LuaResult<u32> {
-    let fields = fields(state)?;
-    for key in [
-        "__radialProgressPercent",
-        "__radialProgressStartOffset",
-        "__radialProgressEndOffset",
-        "__radialProgressFeather",
-        "__radialProgressReverse",
-    ] {
-        table_set(state, fields, key, Val::Nil);
+    let id = frame_id_from_stack(state, 1)?;
+    if let Some(texture) = borrow_state_mut(state)?.widgets.get_mut_visual(id) {
+        texture.radial_progress = None;
     }
     Ok(0)
 }
 
 pub(super) fn set_radial_progress_bar_percent(state: &mut LuaState) -> LuaResult<u32> {
-    set_number(state, "__radialProgressPercent")
+    change(state, |radial, value| radial.percent = number(value))
 }
 
+/// A StatusBar in the radial mode works "by driving the managed texture's radial progress fill
+/// percent" (Blizzard's API documentation).
 pub(super) fn get_radial_progress_bar_percent(state: &mut LuaState) -> LuaResult<u32> {
-    get_number(state, "__radialProgressPercent", DEFAULT_PERCENT)
-}
-
-pub(super) fn set_radial_progress_bar_start_offset(state: &mut LuaState) -> LuaResult<u32> {
-    set_number(state, "__radialProgressStartOffset")
-}
-
-pub(super) fn get_radial_progress_bar_start_offset(state: &mut LuaState) -> LuaResult<u32> {
-    get_number(state, "__radialProgressStartOffset", 0.0)
-}
-
-pub(super) fn set_radial_progress_bar_end_offset(state: &mut LuaState) -> LuaResult<u32> {
-    set_number(state, "__radialProgressEndOffset")
-}
-
-pub(super) fn get_radial_progress_bar_end_offset(state: &mut LuaState) -> LuaResult<u32> {
-    get_number(state, "__radialProgressEndOffset", DEFAULT_END_OFFSET)
-}
-
-pub(super) fn set_radial_progress_bar_feather(state: &mut LuaState) -> LuaResult<u32> {
-    set_number(state, "__radialProgressFeather")
-}
-
-pub(super) fn get_radial_progress_bar_feather(state: &mut LuaState) -> LuaResult<u32> {
-    get_number(state, "__radialProgressFeather", 0.0)
-}
-
-pub(super) fn set_radial_progress_bar_reverse(state: &mut LuaState) -> LuaResult<u32> {
-    let fields = fields(state)?;
-    table_set(
-        state,
-        fields,
-        "__radialProgressReverse",
-        Val::Bool(matches!(
-            crate::lua_bridge::stack_val(state, 2),
-            Val::Bool(true)
-        )),
-    );
-    Ok(0)
-}
-
-pub(super) fn get_radial_progress_bar_reverse(state: &mut LuaState) -> LuaResult<u32> {
-    let fields = fields(state)?;
-    match table_get(state, fields, "__radialProgressReverse") {
-        Val::Bool(value) => state.push(Val::Bool(value)),
-        _ => state.push(Val::Bool(false)),
-    }
+    let id = frame_id_from_stack(state, 1)?;
+    let driven = {
+        let sim = borrow_state(state)?;
+        let parent = sim.widgets.get(id).and_then(|texture| texture.parent_id);
+        parent
+            .and_then(|parent| sim.widgets.get(parent))
+            .filter(|bar| bar.statusbar_radial && bar.statusbar_bar_id == Some(id))
+            .map(|bar| (bar.id, f64::from(status_bar_value_fraction(bar))))
+    };
+    let Some((bar, percent)) = driven else {
+        return read(state, |radial| Val::Num(radial.percent));
+    };
+    let percent = if has_secret_bar_value(state, bar)? {
+        rilua::table_security::wrap_host_secret_number(state, percent)
+    } else {
+        Val::Num(percent)
+    };
+    state.push(percent);
     Ok(1)
 }
 
-pub(super) fn set_visual_radial_progress_bar_mode(state: &mut LuaState) -> LuaResult<u32> {
-    let fields = fields(state)?;
-    let mode = create_string(state, "radialProgressBar");
-    table_set(state, fields, "__visualMode", mode);
-    Ok(0)
+pub(super) fn set_radial_progress_bar_start_offset(state: &mut LuaState) -> LuaResult<u32> {
+    change(state, |radial, value| radial.start_offset = number(value))
+}
+
+pub(super) fn get_radial_progress_bar_start_offset(state: &mut LuaState) -> LuaResult<u32> {
+    read(state, |radial| Val::Num(radial.start_offset))
+}
+
+pub(super) fn set_radial_progress_bar_end_offset(state: &mut LuaState) -> LuaResult<u32> {
+    change(state, |radial, value| radial.end_offset = number(value))
+}
+
+pub(super) fn get_radial_progress_bar_end_offset(state: &mut LuaState) -> LuaResult<u32> {
+    read(state, |radial| Val::Num(radial.end_offset))
+}
+
+pub(super) fn set_radial_progress_bar_feather(state: &mut LuaState) -> LuaResult<u32> {
+    change(state, |radial, value| radial.feather = number(value))
+}
+
+pub(super) fn get_radial_progress_bar_feather(state: &mut LuaState) -> LuaResult<u32> {
+    read(state, |radial| Val::Num(radial.feather))
+}
+
+pub(super) fn set_radial_progress_bar_reverse(state: &mut LuaState) -> LuaResult<u32> {
+    change(state, |radial, value| {
+        radial.reverse = value == Val::Bool(true)
+    })
+}
+
+pub(super) fn get_radial_progress_bar_reverse(state: &mut LuaState) -> LuaResult<u32> {
+    read(state, |radial| Val::Bool(radial.reverse))
 }
 
 pub(super) fn clear_svg(state: &mut LuaState) -> LuaResult<u32> {
@@ -122,7 +120,7 @@ pub(super) fn clear_svg(state: &mut LuaState) -> LuaResult<u32> {
 
 pub(super) fn set_svg(state: &mut LuaState) -> LuaResult<u32> {
     let fields = fields(state)?;
-    let file_id = match crate::lua_bridge::stack_val(state, 2) {
+    let file_id = match stack_val(state, 2) {
         Val::Num(value) => Val::Num(value),
         Val::Str(value) => Val::Str(value),
         _ => Val::Nil,

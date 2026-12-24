@@ -187,6 +187,8 @@ pub struct TextureXml {
     pub texture_slice_mode: Option<TextureSliceModeXml>,
     #[serde(rename = "TextureSliceShrinkMode")]
     pub texture_slice_shrink_mode: Option<TextureSliceModeXml>,
+    #[serde(rename = "RadialProgressBar")]
+    pub radial_progress_bar: Option<RadialProgressBarXml>,
     #[serde(rename = "Animations")]
     pub animations: Option<AnimationsXml>,
     #[serde(rename = "Scripts")]
@@ -222,6 +224,21 @@ pub struct TextureSliceMarginsXml {
 pub struct TextureSliceModeXml {
     #[serde(rename = "@mode")]
     pub mode: Option<String>,
+}
+
+/// `<RadialProgressBar>`: the texture shows a sector of its picture.
+#[derive(Debug, Deserialize, Default, Clone)]
+pub struct RadialProgressBarXml {
+    #[serde(rename = "@barFillPercent")]
+    pub bar_fill_percent: Option<f64>,
+    #[serde(rename = "@startOffset")]
+    pub start_offset: Option<f64>,
+    #[serde(rename = "@endOffset")]
+    pub end_offset: Option<f64>,
+    #[serde(rename = "@reverse", default, deserialize_with = "attributes::boolean")]
+    pub reverse: Option<bool>,
+    #[serde(rename = "@feather")]
+    pub feather: Option<f64>,
 }
 
 fn xml_mode_is(element: Option<&TextureSliceModeXml>, name: &str) -> bool {

@@ -568,6 +568,41 @@ fn xml_region_enum_attributes_use_native_spelling_and_defaults() {
 }
 
 #[test]
+fn xml_radial_progress_bar_reaches_the_texture() {
+    let t = load_test_xml(
+        "radial-progress-bar",
+        r#"
+        <Ui>
+            <Texture name="HalfCircleTemplate" virtual="true">
+                <RadialProgressBar barFillPercent="0.5" startOffset="0.25"/>
+            </Texture>
+            <Frame name="RadialFrame"><Layers><Layer>
+                <Texture parentKey="Inherited" inherits="HalfCircleTemplate"/>
+                <Texture parentKey="Own">
+                    <RadialProgressBar endOffset="0.125" feather="0.5" reverse="true"/>
+                </Texture>
+            </Layer></Layers></Frame>
+        </Ui>
+    "#,
+    );
+    t.env
+        .exec(
+            r#"
+        local function radial(texture)
+            return table.concat({
+                texture:GetRadialProgressBarPercent(), texture:GetRadialProgressBarStartOffset(),
+                texture:GetRadialProgressBarEndOffset(), texture:GetRadialProgressBarFeather(),
+                tostring(texture:GetRadialProgressBarReverse()),
+            }, ' ')
+        end
+        assert(radial(RadialFrame.Inherited) == '0.5 0.25 0 0 false', radial(RadialFrame.Inherited))
+        assert(radial(RadialFrame.Own) == '1 0 0.125 0.5 true', radial(RadialFrame.Own))
+    "#,
+        )
+        .unwrap();
+}
+
+#[test]
 fn xml_frame_keeps_animation_groups_from_every_section() {
     let t = load_test_xml(
         "repeated-animation-sections",

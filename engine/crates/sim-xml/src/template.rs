@@ -782,6 +782,7 @@ fn merge_texture_fields(dst: &mut TextureXml, src: &TextureXml) {
     merge_opt!(texel_snapping_bias);
     merge_opt!(texture_slice_margins);
     merge_opt!(texture_slice_mode);
+    merge_opt!(radial_progress_bar);
     merge_opt!(texture_slice_shrink_mode);
     merge_opt!(thickness);
     merge_opt!(hidden);

@@ -19,7 +19,7 @@ use super::super::slice_render::{
 };
 use super::super::statusbar::StatusBarFill;
 use super::super::tiling::{emit_tiled_texture, has_uv_repeat};
-use super::clipping::{uv_outside_unit, wrap_texture_uvs};
+use super::clipping::{clip_to_sector, uv_outside_unit, wrap_texture_uvs};
 
 const TEXTURE_SLICE_MODE_STRETCHED: i32 = 0;
 const TEXTURE_SLICE_MODE_TILED: i32 = 1;
@@ -49,6 +49,9 @@ pub(crate) fn build_texture_quads(
         vertex.flags = (vertex.flags & !0xff) | blend as u32 | sampling;
         vertex.tex_extent = edges;
     }
+    if let Some(sector) = shown_sector(f, bar_fill) {
+        clip_to_sector(batch, start, bounds, sector);
+    }
     if let Some(offsets) = f.vertex_offsets {
         deform_texture(
             &mut batch.vertices[start..],
@@ -60,6 +63,34 @@ pub(crate) fn build_texture_quads(
     if f.rotation != 0.0 {
         rotate_texture(&mut batch.vertices[start..], bounds, f);
     }
+}
+
+/// The part of its picture that a texture with `SetRadialProgressBar*` shows, in turns clockwise
+/// from the top.
+///
+/// The start is "0 to 1, where 0 is at the bottom", and reverse means "counterclockwise"
+/// (Blizzard's API documentation). Clockwise otherwise: the ring around a held key in
+/// InputIconTexture.xml fills beside a tip that turns clockwise. INFERRED: the start offset
+/// always runs clockwise, and the end offset shortens the whole circle. Not modelled: the feather.
+fn shown_sector(f: &Frame, bar_fill: Option<&StatusBarFill>) -> Option<[f32; 2]> {
+    const BOTTOM: f64 = 0.5;
+    let driven = f.anim_radial_percent.or_else(|| {
+        let fill = bar_fill.filter(|fill| fill.radial)?;
+        Some(f64::from(fill.fraction))
+    });
+    if driven.is_none() && f.radial_progress.is_none() {
+        return None;
+    }
+    let radial = f.radial_progress.unwrap_or_default();
+    let percent = driven.unwrap_or(radial.percent).clamp(0.0, 1.0);
+    let length = percent * (1.0 - radial.end_offset).clamp(0.0, 1.0);
+    let start = BOTTOM + radial.start_offset;
+    let sector = if radial.reverse {
+        [start - length, start]
+    } else {
+        [start, start + length]
+    };
+    Some(sector.map(|turns| turns as f32))
 }
 
 /// Filter mode and texel snapping bias of a texture as vertex flags.
@@ -172,14 +203,15 @@ pub(super) fn stretch_region(
 }
 
 /// Whether a texture can draw triangles that are not axis-aligned rects:
-/// after rotation, vertex offsets or the split at wrapped UVs.
+/// after rotation, vertex offsets, the split at wrapped UVs or as a sector.
 pub(crate) fn texture_is_deformed(frame: &Frame) -> bool {
+    let radial = frame.radial_progress.is_some() || frame.anim_radial_percent.is_some();
     let wrapped = || {
         let uvs = region_uv_quad(frame);
         uvs.into_iter().flatten().any(uv_outside_unit) && !repeats_atlas_entry(frame)
     };
     frame.widget_type == WidgetType::Texture
-        && (frame.rotation != 0.0 || frame.vertex_offsets.is_some() || wrapped())
+        && (radial || frame.rotation != 0.0 || frame.vertex_offsets.is_some() || wrapped())
 }
 
 /// UV repeats on an atlas entry are laid out as tiles of that entry. On a file
@@ -278,7 +310,16 @@ fn emit_texture_geometry(
         return;
     };
     let vertex_start = batch.vertices.len();
-    emit_textured_quad(batch, bounds, f, bar_fill, tex_path.as_ref(), tint, alpha);
+    let linear_fill = bar_fill.filter(|fill| !fill.radial);
+    emit_textured_quad(
+        batch,
+        bounds,
+        f,
+        linear_fill,
+        tex_path.as_ref(),
+        tint,
+        alpha,
+    );
     wrap_texture_uvs(batch, vertex_start, effective_wrap_modes(f));
     apply_texture_effects(batch, vertex_start, bounds, f, alpha);
 }
@@ -1395,6 +1436,7 @@ mod tests {
         let bounds = Rectangle::new(Point::new(10.0, 20.0), Size::new(50.0, 20.0));
         let fill = crate::iced_app::statusbar::StatusBarFill {
             fraction: 0.5,
+            radial: false,
             vertical: false,
             color: None,
         };
@@ -1418,6 +1460,7 @@ mod tests {
         let bounds = Rectangle::new(Point::new(10.0, 20.0), Size::new(50.0, 20.0));
         let fill = crate::iced_app::statusbar::StatusBarFill {
             fraction: 0.5,
+            radial: false,
             vertical: false,
             color: None,
         };
@@ -1444,6 +1487,7 @@ mod tests {
         frame.tex_coords = Some((0.2, 0.8, 0.1, 0.9));
         let fill = crate::iced_app::statusbar::StatusBarFill {
             fraction: 0.25,
+            radial: false,
             vertical: true,
             color: None,
         };
@@ -1475,6 +1519,7 @@ mod tests {
         frame.tex_coords_quad = Some([0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0]);
         let fill = crate::iced_app::statusbar::StatusBarFill {
             fraction: 0.25,
+            radial: false,
             vertical: true,
             color: None,
         };

@@ -56,9 +56,8 @@ pub(super) fn status_bar_fill_rect(
     Some(rect)
 }
 
-/// The filled part of a bar with this rect. MEASURED on 12.2.0.71601 (tests/render/reference):
-/// the fill is a whole number of the bar's own units long.
-pub fn status_bar_fill_fraction(bar: &Frame, bar_rect: LayoutRect) -> f32 {
+/// Where the shown value of a bar lies between its ends, from 0 to 1.
+pub fn status_bar_value_fraction(bar: &Frame) -> f32 {
     let range = bar.statusbar_max - bar.statusbar_min;
     let fraction = if range > 0.0 {
         ((bar.statusbar_interpolated_value - bar.statusbar_min) / range) as f32
@@ -69,7 +68,13 @@ pub fn status_bar_fill_fraction(bar: &Frame, bar_rect: LayoutRect) -> f32 {
     } else {
         0.0
     };
-    let fraction = fraction.clamp(0.0, 1.0);
+    fraction.clamp(0.0, 1.0)
+}
+
+/// The filled part of a bar with this rect. MEASURED on 12.2.0.71601 (tests/render/reference):
+/// the fill is a whole number of the bar's own units long.
+pub fn status_bar_fill_fraction(bar: &Frame, bar_rect: LayoutRect) -> f32 {
+    let fraction = status_bar_value_fraction(bar);
     let length = if bar.is_vertical_bar() {
         bar_rect.height
     } else {

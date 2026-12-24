@@ -338,6 +338,8 @@ macro_rules! frame_defaults {
                 tooltip_owner_id: None,
                 blocking_loads_requested: false,
                 vertex_offsets: None,
+                radial_progress: None,
+                anim_radial_percent: None,
             }),
         }
     };

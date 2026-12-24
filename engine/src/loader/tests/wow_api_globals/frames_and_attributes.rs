@@ -174,15 +174,14 @@ fn test_patch_12_1_texture_radial_progress_surface_and_state() {
                 "GetRadialProgressBarFeather",
                 "SetRadialProgressBarReverse",
                 "GetRadialProgressBarReverse",
-                "SetVisualRadialProgressBarMode",
             }
             for _, method in ipairs(methods) do
                 if type(texture[method]) ~= "function" then return "missing:" .. method end
             end
 
-            if texture:GetRadialProgressBarPercent() ~= 0 then return "default-percent" end
+            if texture:GetRadialProgressBarPercent() ~= 1 then return "default-percent" end
             if texture:GetRadialProgressBarStartOffset() ~= 0 then return "default-start" end
-            if texture:GetRadialProgressBarEndOffset() ~= 1 then return "default-end" end
+            if texture:GetRadialProgressBarEndOffset() ~= 0 then return "default-end" end
             if texture:GetRadialProgressBarFeather() ~= 0 then return "default-feather" end
             if texture:GetRadialProgressBarReverse() ~= false then return "default-reverse" end
 
@@ -191,7 +190,6 @@ fn test_patch_12_1_texture_radial_progress_surface_and_state() {
             texture:SetRadialProgressBarEndOffset(0.875)
             texture:SetRadialProgressBarFeather(0.125)
             texture:SetRadialProgressBarReverse(true)
-            texture:SetVisualRadialProgressBarMode()
 
             if texture:GetRadialProgressBarPercent() ~= 0.75 then return "set-percent" end
             if texture:GetRadialProgressBarStartOffset() ~= 0.25 then return "set-start" end
@@ -200,9 +198,9 @@ fn test_patch_12_1_texture_radial_progress_surface_and_state() {
             if texture:GetRadialProgressBarReverse() ~= true then return "set-reverse" end
 
             texture:ClearRadialProgressBar()
-            if texture:GetRadialProgressBarPercent() ~= 0 then return "clear-percent" end
+            if texture:GetRadialProgressBarPercent() ~= 1 then return "clear-percent" end
             if texture:GetRadialProgressBarStartOffset() ~= 0 then return "clear-start" end
-            if texture:GetRadialProgressBarEndOffset() ~= 1 then return "clear-end" end
+            if texture:GetRadialProgressBarEndOffset() ~= 0 then return "clear-end" end
             if texture:GetRadialProgressBarFeather() ~= 0 then return "clear-feather" end
             if texture:GetRadialProgressBarReverse() ~= false then return "clear-reverse" end
             return "ok"

@@ -246,6 +246,28 @@ impl TextureXml {
         if let Some(degrees) = self.rotation {
             calls.push(format!("{var}:SetRotation({})", degrees.to_radians()));
         }
+        if let Some(radial) = &self.radial_progress_bar {
+            let values = [
+                (
+                    "Percent",
+                    radial.bar_fill_percent.map(|value| value.to_string()),
+                ),
+                (
+                    "StartOffset",
+                    radial.start_offset.map(|value| value.to_string()),
+                ),
+                (
+                    "EndOffset",
+                    radial.end_offset.map(|value| value.to_string()),
+                ),
+                ("Reverse", radial.reverse.map(|value| value.to_string())),
+                ("Feather", radial.feather.map(|value| value.to_string())),
+            ];
+            for (name, value) in values {
+                let call = |value| format!("{var}:SetRadialProgressBar{name}({value})");
+                calls.extend(value.map(call));
+            }
+        }
         calls
     }
 }
