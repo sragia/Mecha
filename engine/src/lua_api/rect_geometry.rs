@@ -27,6 +27,7 @@
 
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack, state_handle};
 use crate::lua_bridge::table_set_rust_fn;
+use crate::widget::clamp_geometry::{COORDINATE_ROOT, uses_retail_clamp_producers};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
@@ -86,6 +87,10 @@ fn anchor_targets(state: &LuaState, id: u64) -> LuaResult<(Vec<(u64, bool)>, boo
 }
 
 fn target_is_usable(state: &LuaState, target_id: u64, was_resolved: bool) -> LuaResult<bool> {
+    // The screen has no widget and is always in place. A window that an addon moves hangs on it.
+    if uses_retail_clamp_producers() && target_id == COORDINATE_ROOT as u64 {
+        return Ok(true);
+    }
     let sim = borrow_state(state)?;
     Ok(sim.widgets.get(target_id).is_some_and(|target| {
         let target_invalidated = was_resolved && target.anchor_invalidated;

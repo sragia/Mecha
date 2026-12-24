@@ -640,6 +640,41 @@ fn test_stop_moving_or_sizing_clears_sizing() {
     );
 }
 
+/// `GetLeft`, `GetWidth` and the like answer for a moved window and for everything that hangs on it.
+#[test]
+fn moved_window_and_its_children_keep_their_place_and_size() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        local window = CreateFrame("Frame", "MovedWindow", UIParent)
+        window:SetSize(400, 300)
+        window:SetPoint("CENTER")
+        window:SetMovable(true)
+        window:SetClampedToScreen(true)
+        local side = CreateFrame("Frame", "MovedWindowSide", window)
+        side:SetWidth(100)
+        side:SetPoint("TOPRIGHT", window, "TOPLEFT")
+        side:SetPoint("BOTTOMRIGHT", window, "BOTTOMLEFT")
+        local list = CreateFrame("Frame", "MovedWindowList", side)
+        list:SetPoint("TOPLEFT", 5, -5)
+        list:SetPoint("BOTTOMRIGHT", -5, 5)
+        function MeasureMovedWindow()
+            return string.format("%.1f %.1f | %.1f | %.1f %.1f", MovedWindow:GetLeft() or -1,
+                MovedWindow:GetWidth(), side:GetHeight(), list:GetWidth(), list:GetHeight())
+        end
+        "#,
+    )
+    .unwrap();
+    let measure = || env.eval::<String>("return MeasureMovedWindow()").unwrap();
+    let before = measure();
+    assert!(before.ends_with("400.0 | 300.0 | 90.0 290.0"), "{before}");
+
+    env.exec("MovedWindow:StartMoving()").unwrap();
+    assert_eq!(measure(), before, "while it is moved");
+    env.exec("MovedWindow:StopMovingOrSizing()").unwrap();
+    assert_eq!(measure(), before, "after it was moved");
+}
+
 #[test]
 fn test_resize_bounds_clamp() {
     let env = WowLuaEnv::new().unwrap();

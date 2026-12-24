@@ -69,3 +69,42 @@ fn scaled_sizing_drag_tracks_mouse_until_frame_unit_bound() {
         assert_eq!(geometry, (100.0, expected_height, initial_top));
     }
 }
+
+#[test]
+fn dragged_window_moves_and_its_children_keep_their_size() {
+    let mut app = build_test_app(ScreenKind::Game);
+    app.env
+        .borrow()
+        .exec(
+            r#"
+        local window = CreateFrame("Frame", "DraggedWindow", UIParent)
+        window:SetSize(200, 200)
+        window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
+        window:SetMovable(true)
+        window:SetClampedToScreen(true)
+        window:EnableMouse(true)
+        window:RegisterForDrag("LeftButton")
+        window:SetScript("OnDragStart", window.StartMoving)
+        window:SetScript("OnDragStop", window.StopMovingOrSizing)
+        local list = CreateFrame("Frame", "DraggedWindowList", window)
+        list:SetPoint("TOPLEFT", 5, -5)
+        list:SetPoint("BOTTOMRIGHT", -5, 5)
+        "#,
+        )
+        .expect("dragged window setup should succeed");
+    let measure = |app: &App| -> (f64, f64, f64) {
+        app.env
+            .borrow()
+            .eval("return DraggedWindow:GetLeft() or -1, DraggedWindow:GetWidth(), DraggedWindowList:GetWidth()")
+            .expect("a dragged window has a place and a size")
+    };
+    assert_eq!(measure(&app), (100.0, 200.0, 190.0));
+
+    rebuild_hittable_cache(&app);
+    app.handle_mouse_move(Point::new(150.0, 150.0));
+    app.handle_mouse_down(Point::new(150.0, 150.0));
+    app.handle_mouse_move(Point::new(190.0, 170.0));
+    assert_eq!(measure(&app), (140.0, 200.0, 190.0), "during the drag");
+    app.handle_mouse_up(Point::new(190.0, 170.0));
+    assert_eq!(measure(&app), (140.0, 200.0, 190.0), "after the drag");
+}
