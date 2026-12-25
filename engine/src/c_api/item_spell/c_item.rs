@@ -68,7 +68,23 @@ pub(crate) fn item_id_by_name(name: &str) -> Option<i32> {
         }
         names
     });
-    names.get(&name.to_lowercase()).copied()
+    let id = names.get(&name.to_lowercase()).copied();
+    #[cfg(feature = "client-retail")]
+    let id = id.or_else(|| {
+        let known = sim_data::client_catalog::known_item_named(name)?;
+        i32::try_from(known).ok()
+    });
+    id
+}
+
+/// What a function returns for a number that is no item: nil, as documented, where the whole
+/// item table of the client is here. Otherwise a placeholder, because the item may exist.
+fn missing_item(placeholder: Val) -> Val {
+    if items::COMPLETE {
+        Val::Nil
+    } else {
+        placeholder
+    }
 }
 
 /// Inventory and generated-data maps use unsigned keys for signed native IDs.
@@ -946,18 +962,7 @@ pub(crate) fn c_item_get_item_id(state: &mut LuaState) -> LuaResult<u32> {
 fn c_item_get_item_icon(state: &mut LuaState) -> LuaResult<u32> {
     let value = stack_val(state, 1);
     match item_id_from_location_or_item_info(state, value) {
-        Some(item_id) => {
-            let icon = items::get_item(item_id)
-                .map(|item| {
-                    if item.icon_file_data_id == 0 {
-                        134400.0
-                    } else {
-                        item.icon_file_data_id as f64
-                    }
-                })
-                .unwrap_or(134400.0);
-            state.push(Val::Num(icon));
-        }
+        Some(item_id) => push_item_icon(state, item_id),
         None => state.push(Val::Nil),
     }
     Ok(1)
@@ -966,13 +971,7 @@ fn c_item_get_item_icon(state: &mut LuaState) -> LuaResult<u32> {
 fn c_item_get_item_name(state: &mut LuaState) -> LuaResult<u32> {
     let value = stack_val(state, 1);
     match item_id_from_location_or_item_info(state, value) {
-        Some(item_id) => {
-            let name = items::get_item(item_id)
-                .map(|item| item.name)
-                .unwrap_or("Unknown");
-            let name = create_string(state, name);
-            state.push(name);
-        }
+        Some(item_id) => push_item_name(state, item_id),
         None => state.push(Val::Nil),
     }
     Ok(1)
@@ -994,7 +993,23 @@ fn item_may_exist(state: &mut LuaState, value: Val) -> LuaResult<bool> {
 }
 
 fn item_id_may_exist(item_id: u32) -> bool {
-    item_id > 0
+    items::may_exist(item_id)
+}
+
+fn push_item_icon(state: &mut LuaState, item_id: u32) {
+    let icon = match items::icon_for_item(item_id) {
+        Some(icon) => Val::Num(f64::from(icon)),
+        None => missing_item(Val::Num(134400.0)),
+    };
+    state.push(icon);
+}
+
+fn push_item_name(state: &mut LuaState, item_id: u32) {
+    let name = match items::get_item(item_id) {
+        Some(item) => create_string(state, item.name),
+        None => missing_item(create_string(state, "Unknown")),
+    };
+    state.push(name);
 }
 
 fn c_item_is_item_data_cached_by_id(state: &mut LuaState) -> LuaResult<u32> {
@@ -1006,35 +1021,34 @@ fn c_item_is_item_data_cached_by_id(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn item_id_has_synthetic_data(item_id: u32) -> bool {
-    item_id_may_exist(item_id)
+    if items::COMPLETE {
+        items::get_item(item_id).is_some()
+    } else {
+        item_id_may_exist(item_id)
+    }
 }
 
 fn c_item_get_item_icon_by_id(state: &mut LuaState) -> LuaResult<u32> {
     let item_id = parse_item_id_key(state, stack_val(state, 1)).unwrap_or(0);
-    let icon = items::icon_for_item(item_id).unwrap_or(134400);
-    state.push(Val::Num(f64::from(icon)));
+    push_item_icon(state, item_id);
     Ok(1)
 }
 
 fn c_item_get_item_name_by_id(state: &mut LuaState) -> LuaResult<u32> {
     let item_id = parse_item_id_key(state, stack_val(state, 1)).unwrap_or(0);
-    let name = items::get_item(item_id)
-        .map(|item| item.name)
-        .unwrap_or("Unknown");
-    let name = create_string(state, name);
-    state.push(name);
+    push_item_name(state, item_id);
     Ok(1)
 }
 
 fn c_item_get_item_quality_by_id(state: &mut LuaState) -> LuaResult<u32> {
     let item_id = parse_item_id_key(state, stack_val(state, 1)).unwrap_or(0);
-    state.push(Val::Num(item_quality_for_id(item_id)));
+    state.push(item_quality_for_id(item_id));
     Ok(1)
 }
 
 fn c_item_get_item_quality(state: &mut LuaState) -> LuaResult<u32> {
     let item_id = item_id_from_location_or_item_info(state, stack_val(state, 1)).unwrap_or(0);
-    state.push(Val::Num(item_quality_for_id(item_id)));
+    state.push(item_quality_for_id(item_id));
     Ok(1)
 }
 
@@ -1055,15 +1069,16 @@ fn c_item_get_delve_preview_item_quality(state: &mut LuaState) -> LuaResult<u32>
     Ok(1)
 }
 
-fn item_quality_for_id(item_id: u32) -> f64 {
-    items::get_item(item_id)
-        .map(|item| item.quality as f64)
-        .unwrap_or_else(|| if item_id == 1 { 1.0 } else { 0.0 })
+fn item_quality_for_id(item_id: u32) -> Val {
+    match items::get_item(item_id) {
+        Some(item) => Val::Num(f64::from(item.quality)),
+        None => missing_item(Val::Num(if item_id == 1 { 1.0 } else { 0.0 })),
+    }
 }
 
 fn c_item_get_item_max_stack_size_by_id(state: &mut LuaState) -> LuaResult<u32> {
     let item_id = parse_item_id_key(state, stack_val(state, 1)).unwrap_or(0);
-    state.push(Val::Num(item_max_stack_size_for_id(item_id)));
+    state.push(item_max_stack_size_for_id(item_id));
     Ok(1)
 }
 
@@ -1071,20 +1086,54 @@ fn c_item_get_item_max_stack_size(state: &mut LuaState) -> LuaResult<u32> {
     let Some(item_id) = item_id_from_location_or_item_info(state, stack_val(state, 1)) else {
         return Ok(0);
     };
-    state.push(Val::Num(item_max_stack_size_for_id(item_id)));
+    state.push(item_max_stack_size_for_id(item_id));
     Ok(1)
 }
 
-fn item_max_stack_size_for_id(item_id: u32) -> f64 {
-    items::get_item(item_id)
-        .map(|item| item.stackable.max(1) as f64)
-        .unwrap_or_else(|| {
-            if item_id_has_synthetic_data(item_id) {
-                1.0
-            } else {
-                0.0
-            }
-        })
+fn item_max_stack_size_for_id(item_id: u32) -> Val {
+    match items::get_item(item_id) {
+        Some(item) => Val::Num(f64::from(item.stackable.max(1))),
+        None => missing_item(Val::Num(if item_id_has_synthetic_data(item_id) {
+            1.0
+        } else {
+            0.0
+        })),
+    }
+}
+
+/// Names and numbers of the class and subclass, and the equipment slot.
+struct ItemType {
+    class: &'static str,
+    subclass: &'static str,
+    equip_location: &'static str,
+    class_id: i32,
+    subclass_id: i32,
+}
+
+fn item_type(item_id: u32) -> Option<ItemType> {
+    if !cfg!(feature = "client-retail") {
+        let slot = items::get_item(item_id)?.inventory_type;
+        return Some(ItemType {
+            class: item_class_from_inv_type(slot),
+            subclass: inv_type_to_subclass(slot),
+            equip_location: inv_type_to_equip_loc(slot),
+            class_id: inv_type_to_class_id(slot),
+            subclass_id: 0,
+        });
+    }
+    let (class, subclass, slot) = items::kind(item_id)?;
+    let (class_id, subclass_id) = (i32::from(class), i32::from(subclass));
+    Some(ItemType {
+        class: item_class_name(class_id),
+        subclass: item_subclass_name(class_id, subclass_id),
+        // Blizzard_PerksProgramElements.lua:949 compares the result with this name.
+        equip_location: match slot {
+            0 => "INVTYPE_NON_EQUIP_IGNORE",
+            _ => inv_type_to_equip_loc(slot),
+        },
+        class_id,
+        subclass_id,
+    })
 }
 
 fn c_item_get_item_info_instant(state: &mut LuaState) -> LuaResult<u32> {
@@ -1092,39 +1141,44 @@ fn c_item_get_item_info_instant(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     };
     let item_id = signed_id as u32;
-    let (class, subclass, class_id) =
-        items::get_item(item_id).map_or(("Miscellaneous", "Junk", 15), |item| {
-            let inv = item.inventory_type;
-            (
-                item_class_from_inv_type(inv),
-                inv_type_to_subclass(inv),
-                inv_type_to_class_id(inv),
-            )
-        });
-    let class_name = create_string(state, class);
-    let subclass_name = create_string(state, subclass);
-    let empty = create_string(state, "");
+    let kind = match item_type(item_id) {
+        Some(kind) => kind,
+        None if items::COMPLETE => return Ok(0),
+        None => ItemType {
+            class: "Miscellaneous",
+            subclass: "Junk",
+            equip_location: "",
+            class_id: 15,
+            subclass_id: 0,
+        },
+    };
+    let class_name = create_string(state, kind.class);
+    let subclass_name = create_string(state, kind.subclass);
+    let equip_location = create_string(state, kind.equip_location);
     state.push(Val::Num(signed_id as f64));
     state.push(class_name);
     state.push(subclass_name);
-    state.push(empty);
+    state.push(equip_location);
     state.push(Val::Num(f64::from(
         items::icon_for_item(item_id).unwrap_or(134400),
     )));
-    state.push(Val::Num(class_id as f64));
-    state.push(Val::Num(0.0));
+    state.push(Val::Num(f64::from(kind.class_id)));
+    state.push(Val::Num(f64::from(kind.subclass_id)));
     Ok(7)
 }
 
 pub(crate) fn push_item_info(state: &mut LuaState, item_id: u32) -> LuaResult<u32> {
-    let Some(item) = items::get_item(item_id) else {
+    let (Some(item), Some(kind)) = (items::get_item(item_id), item_type(item_id)) else {
+        if items::COMPLETE {
+            return Ok(0);
+        }
         return push_unknown_item_info(state, item_id);
     };
     let item_name = create_string(state, item.name);
     let item_link = create_string(state, &item_link_for_id(item_id).unwrap_or_default());
-    let class_name = create_string(state, item_class_from_inv_type(item.inventory_type));
-    let subclass_name = create_string(state, inv_type_to_subclass(item.inventory_type));
-    let equip_loc = create_string(state, inv_type_to_equip_loc(item.inventory_type));
+    let class_name = create_string(state, kind.class);
+    let subclass_name = create_string(state, kind.subclass);
+    let equip_loc = create_string(state, kind.equip_location);
     state.push(item_name);
     state.push(item_link);
     state.push(Val::Num(item.quality as f64));
@@ -1140,12 +1194,22 @@ pub(crate) fn push_item_info(state: &mut LuaState, item_id: u32) -> LuaResult<u3
         item.icon_file_data_id as f64
     }));
     state.push(Val::Num(item.sell_price as f64));
-    state.push(Val::Num(inv_type_to_class_id(item.inventory_type) as f64));
-    state.push(Val::Num(0.0));
+    state.push(Val::Num(f64::from(kind.class_id)));
+    state.push(Val::Num(f64::from(kind.subclass_id)));
     state.push(Val::Num(item.bonding as f64));
     state.push(Val::Num(item.expansion_id as f64));
     state.push(super::item_set::item_set_id(item_id).map_or(Val::Nil, |set| Val::Num(set as f64)));
-    state.push(Val::Bool(false));
+    // INFERRED from known items: this bit is set for exactly the crafting reagents.
+    let is_reagent = item.flags_1.is_some_and(|flags| flags & 0x8000_0000 != 0);
+    state.push(Val::Bool(cfg!(feature = "client-retail") && is_reagent));
+    #[cfg(feature = "retail-12-2-0")]
+    {
+        let description = sim_data::client_catalog::item_description(item_id).unwrap_or_default();
+        let description = create_string(state, description);
+        state.push(description);
+        return Ok(18);
+    }
+    #[cfg(not(feature = "retail-12-2-0"))]
     Ok(17)
 }
 
@@ -1205,12 +1269,28 @@ fn c_item_get_item_info(state: &mut LuaState) -> LuaResult<u32> {
 
 fn c_item_get_detailed_item_level_info(state: &mut LuaState) -> LuaResult<u32> {
     let item_id = parse_item_id_key(state, stack_val(state, 1)).unwrap_or(0);
-    let level = item_level_for_id(item_id);
+    if items::COMPLETE && items::get_item(item_id).is_none() {
+        return Ok(0);
+    }
+    let base = item_level_for_id(item_id);
+    let level = link_item_level(state, stack_val(state, 1)).unwrap_or(base);
     state.push(Val::Num(level));
     // `previewLevel`: whether the tooltip shows a "+" behind the level.
     state.push(Val::Bool(false));
-    state.push(Val::Num(level));
+    state.push(Val::Num(base));
     Ok(3)
+}
+
+/// The level that the bonus IDs of an item link give it.
+fn link_item_level(state: &LuaState, value: Val) -> Option<f64> {
+    if !matches!(value, Val::Str(_)) {
+        return None;
+    }
+    let text = val_to_string(state, value)?;
+    let link = crate::c_api::item_descriptor::parse_bounded_item_link(&text)?;
+    let player_level = borrow_state(state).ok()?.player.level;
+    let item = link.descriptor.resolve(player_level).ok()??;
+    Some(f64::from(item.item_level))
 }
 
 fn c_item_get_current_item_level(state: &mut LuaState) -> LuaResult<u32> {
@@ -1394,12 +1474,12 @@ fn c_item_get_item_inventory_slot_info(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-/// The classic auction house builds its armor slot filters from these names, so
-/// the classic clients answer with their localized `INVTYPE_*` string.
+/// The auction house builds its armor slot filters from these names: the localized
+/// `INVTYPE_*` string.
 fn inventory_slot_label(state: &mut LuaState, inv_type: u8) -> Val {
-    if classic_item_catalog::catalog().is_none() {
-        return create_string(state, inv_type_to_subclass(inv_type));
-    }
     let token = inv_type_to_equip_loc(inv_type);
-    table_get(state, Val::Table(state.global), token)
+    match table_get(state, Val::Table(state.global), token) {
+        Val::Nil => create_string(state, inv_type_to_subclass(inv_type)),
+        label => label,
+    }
 }

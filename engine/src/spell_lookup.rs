@@ -204,6 +204,7 @@ pub fn get_spell_name(id: u32) -> Option<&'static str> {
     if let Some(spell) = get_spell(id) {
         return Some(spell.name);
     }
+    #[cfg(not(feature = "retail-12-2-0"))]
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
         if let Some(name) = sim_data::spell_name_overrides_retail::get_spell_name(id) {
             return Some(name);

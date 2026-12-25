@@ -1,0 +1,76 @@
+{
+  "build": "12.2.0.71601",
+  "generator": "tools/gen_client_catalog.py",
+  "sources": {
+    "Spell.csv": {
+      "url": "https://wago.tools/db2/Spell/csv?build=12.2.0.71601",
+      "sha256": "801be49b8887b1631250f187d036a02a78115fd36b1b08858b785cb0e578f12b"
+    },
+    "SpellMisc.csv": {
+      "url": "https://wago.tools/db2/SpellMisc/csv?build=12.2.0.71601",
+      "sha256": "bbc23edee1c4b74af514b606d2d9b8c809d80a62e05946aa0e53194999451303"
+    },
+    "SpellEffect.csv": {
+      "url": "https://wago.tools/db2/SpellEffect/csv?build=12.2.0.71601",
+      "sha256": "a9bc9c28dc3000bdd1c66d6e5901c9a3b35583dcda59e4c8fae81ffc0c14c2b0"
+    },
+    "SpellCastTimes.csv": {
+      "url": "https://wago.tools/db2/SpellCastTimes/csv?build=12.2.0.71601",
+      "sha256": "5f71725c917598e71dfbd408e8f66e8f370952e516f79de9eec96f4720887405"
+    },
+    "SpellRange.csv": {
+      "url": "https://wago.tools/db2/SpellRange/csv?build=12.2.0.71601",
+      "sha256": "129a006c680d2d6c4425d6dc6f8d78705f813a5ca211b5cb52c1247c3d64ecca"
+    },
+    "SpellCooldowns.csv": {
+      "url": "https://wago.tools/db2/SpellCooldowns/csv?build=12.2.0.71601",
+      "sha256": "8457cbccd3c9463e32967ecc4cccb0f5a9cab54c307f2f3837835b5f539c6636"
+    },
+    "Item.csv": {
+      "url": "https://wago.tools/db2/Item/csv?build=12.2.0.71601",
+      "sha256": "07928008dae0af8bded8354b18a402615522fb00c46b1dccda0a119d52847b6a"
+    },
+    "ItemSparse.csv": {
+      "url": "https://wago.tools/db2/ItemSparse/csv?build=12.2.0.71601",
+      "sha256": "612acf851447d1e6ca6717b01ea0c91e494412b362d77e35026b59453691583a"
+    },
+    "ItemAppearance.csv": {
+      "url": "https://wago.tools/db2/ItemAppearance/csv?build=12.2.0.71601",
+      "sha256": "8c8e59173ad677d69bc995446ebe8f3d599aea317434fbd125c46591ea595716"
+    },
+    "ItemModifiedAppearance.csv": {
+      "url": "https://wago.tools/db2/ItemModifiedAppearance/csv?build=12.2.0.71601",
+      "sha256": "7591465d818ba9a9825d45135f0386836df462c22b3aec7f22468064fb55bb82"
+    },
+    "ItemSquishEra.csv": {
+      "url": "https://wago.tools/db2/ItemSquishEra/csv?build=12.2.0.71601",
+      "sha256": "8ff478e3635e171a85a08c3824297b6a6ca7050df1d1d7369763cb86dd0c54d7"
+    },
+    "CurvePoint.csv": {
+      "url": "https://wago.tools/db2/CurvePoint/csv?build=12.2.0.71601",
+      "sha256": "bda7fb50e6e662bcfdb612d6f9aaf5a1f4e2c4eb90a156f985596931b5638494"
+    },
+    "ItemClass.csv": {
+      "url": "https://wago.tools/db2/ItemClass/csv?build=12.2.0.71601",
+      "sha256": "e78ebff67d433fe1d049ee22400cd074d45cc7d987d0a05e1c664b6ec91e4dfc"
+    },
+    "ItemSubClass.csv": {
+      "url": "https://wago.tools/db2/ItemSubClass/csv?build=12.2.0.71601",
+      "sha256": "05406731224b638b6a964d7e83c5cdbda18c3512f31404fe1e33e577d89f1fdc"
+    }
+  },
+  "outputs": {
+    "client_spells.bin": {
+      "rows": 428738,
+      "sha256": "db658011e2689edf0ac48599b017248bbbb7f3c15707918501212c7294787726"
+    },
+    "client_items.bin": {
+      "rows": 217717,
+      "sha256": "3b4f6c3727f8d0525db93580c4200a119810aa999729e0de19814c1a89be663a"
+    },
+    "item_class_names.rs": {
+      "rows": 199,
+      "sha256": "78a1e0aaf451a78c5496d92fc0027cf572f6773ee862ee3e30f9f9561b8fe136"
+    }
+  }
+}

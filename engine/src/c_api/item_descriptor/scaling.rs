@@ -4,8 +4,9 @@
 //!
 //! Named seams: the player context is the `player` unit with the supplied
 //! effective-level field (WM97c A); the expansion index uses the documented
-//! native fallback; the global squish switch is read from its zero-filled file
-//! image default (WM97c A: its runtime writer is UNKNOWN). The alternate level,
+//! native fallback; the global squish switch is on for 12.2.0, see
+//! `global_squish_enabled`, otherwise it has its zero-filled file image default
+//! (WM97c A: its runtime writer is UNKNOWN). The alternate level,
 //! unsquished companion and owned-instance level policies have no consumer here.
 
 use super::ItemDescriptor;
@@ -256,10 +257,12 @@ fn convert_eras(
 }
 
 /// WM97c A: the global lies in a zero-filled image section, so the image default is
-/// zero (conversion disabled). Its runtime writer is UNKNOWN, so this simulator does
-/// not assume a nonzero live value.
+/// zero (conversion disabled), and its runtime writer is UNKNOWN. The live client
+/// converts: every patch since 12.0.0 shows squished levels, and the levels that
+/// raidbots published for links of 12.0 follow from this pipeline
+/// (https://gist.github.com/seriallos/1b15ddda52ead945ab58e8140af5ca0a).
 fn global_squish_enabled() -> bool {
-    false
+    cfg!(feature = "retail-12-2-0")
 }
 
 fn resolve_prepared_base(base: u16, delta: i16) -> u16 {

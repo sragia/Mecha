@@ -1,12 +1,6 @@
-//! Tests for `C_Item` probe methods backed by the static `ITEM_DB`
-//! (seeded item-db table in `crates/sim-data/data/items.rs`):
-//!
-//! - `C_Item.GetItemIconByID(itemID)` — returns the icon fileDataID
-//!   or the generic-placeholder `134400` when unknown.
-//! - `C_Item.GetItemNameByID(itemID)` — returns the item name or
-//!   `"Unknown"` when unknown.
-//! - `C_Item.GetItemQualityByID(itemID)` — returns the quality index
-//!   (0–7) or `0` (Poor) when unknown.
+//! Tests for `C_Item` probe methods backed by the client's item table
+//! (`crates/sim-data/src/client_catalog.rs`): name, picture and quality of an
+//! item, nil for a number that is no item.
 //!
 //! All three were listed in `NAMESPACE_NIL_STUBS` even though the real
 //! implementations already ran (the stub registrar skips non-nil
@@ -32,12 +26,12 @@ fn get_item_name_by_id_returns_db_name_for_known_item() {
 }
 
 #[test]
-fn get_item_name_by_id_falls_back_to_unknown_for_missing_item() {
+fn get_item_name_by_id_returns_nil_for_missing_item() {
     let env = env();
-    let name: String = env
+    let name: Option<String> = env
         .eval("return C_Item.GetItemNameByID(999999999)")
         .unwrap();
-    assert_eq!(name, "Unknown");
+    assert_eq!(name, None);
 }
 
 #[test]
@@ -46,11 +40,11 @@ fn item_existence_by_id_matches_seeded_item_database() {
     let exists: bool = env
         .eval(&format!("return C_Item.DoesItemExistByID({KNOWN_ITEM_ID})"))
         .unwrap();
-    let positive_id_may_exist: bool = env
+    let missing_exists: bool = env
         .eval("return C_Item.DoesItemExistByID(999999999)")
         .unwrap();
     assert!(exists);
-    assert!(positive_id_may_exist);
+    assert!(!missing_exists);
 }
 
 #[test]
@@ -65,23 +59,16 @@ fn item_data_cached_by_id_matches_seeded_item_database() {
         .eval("return C_Item.IsItemDataCachedByID(999999999)")
         .unwrap();
     assert!(cached);
-    assert!(missing_cached);
+    assert!(!missing_cached);
 }
 
 #[test]
-fn get_item_info_returns_placeholder_for_missing_positive_item_id() {
+fn get_item_info_returns_nothing_for_missing_item() {
     let env = env();
-    let item_info: (String, String, i32) = env
-        .eval(
-            r#"
-            local name, link, quality = C_Item.GetItemInfo(999999999)
-            return name, link, quality
-            "#,
-        )
+    let results: i32 = env
+        .eval("return select('#', C_Item.GetItemInfo(999999999))")
         .unwrap();
-    assert_eq!(item_info.0, "Unknown");
-    assert!(item_info.1.contains("Hitem:999999999"));
-    assert_eq!(item_info.2, 0);
+    assert_eq!(results, 0);
 }
 
 /// Covers the Lua request fallback. Retail and Forever fire the documented
@@ -128,12 +115,12 @@ fn get_item_quality_by_id_returns_db_quality() {
 }
 
 #[test]
-fn get_item_quality_by_id_returns_zero_for_missing_item() {
+fn get_item_quality_by_id_returns_nil_for_missing_item() {
     let env = env();
-    let quality: i32 = env
+    let quality: Option<i32> = env
         .eval("return C_Item.GetItemQualityByID(999999999)")
         .unwrap();
-    assert_eq!(quality, 0, "unknown items default to Poor (0)");
+    assert_eq!(quality, None);
 }
 
 #[test]
@@ -147,12 +134,12 @@ fn get_item_icon_by_id_returns_seeded_icon() {
 }
 
 #[test]
-fn get_item_icon_by_id_returns_placeholder_for_missing_item() {
+fn get_item_icon_by_id_returns_nil_for_missing_item() {
     let env = env();
-    let icon: i32 = env
+    let icon: Option<i32> = env
         .eval("return C_Item.GetItemIconByID(999999999)")
         .unwrap();
-    assert_eq!(icon, 134400);
+    assert_eq!(icon, None);
 }
 
 #[test]

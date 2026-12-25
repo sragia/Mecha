@@ -241,11 +241,16 @@ pub(super) fn apply(
         item.required_level = u16::from(level);
     }
     let scaling = tables::item_scaling(descriptor.item_id);
+    // The item has the level that the client shows; the bonuses start from the table's.
+    #[cfg(feature = "retail-12-2-0")]
+    let catalog_level = sim_data::client_catalog::table_item_level(descriptor.item_id);
+    #[cfg(not(feature = "retail-12-2-0"))]
+    let catalog_level = None;
     let level = scaling::resolve_level(
         &accumulator,
         descriptor,
         &scaling,
-        item.item_level,
+        catalog_level.unwrap_or(item.item_level),
         player_level,
     )?;
     item.item_level = level.clamp(1, 1300) as u16;

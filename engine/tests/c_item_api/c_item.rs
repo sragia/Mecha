@@ -51,10 +51,12 @@ fn test_c_item_surface_registers_expected_methods() {
 }
 
 #[test]
-fn test_c_item_get_item_info_returns_placeholder_for_unknown_positive_id() {
+fn test_c_item_get_item_info_returns_nothing_for_a_number_that_is_no_item() {
     let env = env();
-    let item_name: String = env.eval("return C_Item.GetItemInfo(42)").unwrap();
-    assert_eq!(item_name, "Unknown");
+    let results: i32 = env
+        .eval("return select('#', C_Item.GetItemInfo(42))")
+        .unwrap();
+    assert_eq!(results, 0);
 }
 
 #[test]
@@ -79,33 +81,32 @@ fn test_c_item_get_item_info_returns_data() {
 fn test_c_item_get_item_info_instant_by_id() {
     let env = env();
     let (item_id, item_type, item_sub_type): (i64, String, String) =
-        env.eval("return C_Item.GetItemInfoInstant(12345)").unwrap();
-    assert_eq!(item_id, 12345);
-    assert_eq!(item_type, "Miscellaneous");
-    assert_eq!(item_sub_type, "Junk");
+        env.eval("return C_Item.GetItemInfoInstant(2589)").unwrap();
+    assert_eq!(item_id, 2589);
+    assert_eq!(item_type, "Tradeskill");
+    assert_eq!(item_sub_type, "Cloth");
 }
 
 #[test]
-fn test_c_item_unknown_positive_item_ids_have_synthetic_cached_data() {
+fn test_c_item_every_item_of_the_client_exists_and_no_other() {
     let env = env();
     let (exists, cached): (bool, bool) = env
         .eval("return C_Item.DoesItemExistByID(224116), C_Item.IsItemDataCachedByID(224116)")
         .unwrap();
-
-    assert!(
-        exists,
-        "synthetic item data should make positive item IDs exist"
-    );
-    assert!(cached, "synthetic item data should already be cached");
+    assert!(exists && cached);
+    let (exists, cached): (bool, bool) = env
+        .eval("return C_Item.DoesItemExistByID(999999999), C_Item.IsItemDataCachedByID(999999999)")
+        .unwrap();
+    assert!(!exists && !cached);
 }
 
 #[test]
 fn test_c_item_get_item_info_instant_by_link() {
     let env = env();
     let item_id: i64 = env
-        .eval(r#"return C_Item.GetItemInfoInstant("|cffffffff|Hitem:54321::::::::80:::::|h[Test]|h|r")"#)
+        .eval(r#"return C_Item.GetItemInfoInstant("|cffffffff|Hitem:19019::::::::80:::::|h[Test]|h|r")"#)
         .unwrap();
-    assert_eq!(item_id, 54321);
+    assert_eq!(item_id, 19019);
 }
 
 #[test]
@@ -148,15 +149,15 @@ fn test_c_item_get_item_id_for_item_info_unresolved_name() {
 #[test]
 fn test_c_item_get_item_icon_by_id() {
     let env = env();
-    let icon: i32 = env.eval("return C_Item.GetItemIconByID(1)").unwrap();
-    assert_eq!(icon, 134400);
+    let icon: i32 = env.eval("return C_Item.GetItemIconByID(6948)").unwrap();
+    assert_eq!(icon, 134414);
 }
 
 #[test]
 fn test_c_item_get_item_quality_by_id() {
     let env = env();
-    let quality: i32 = env.eval("return C_Item.GetItemQualityByID(1)").unwrap();
-    assert_eq!(quality, 1);
+    let quality: i32 = env.eval("return C_Item.GetItemQualityByID(19019)").unwrap();
+    assert_eq!(quality, 5);
 }
 
 #[test]
@@ -386,8 +387,30 @@ fn test_c_item_get_item_name_by_id() {
 #[test]
 fn test_c_item_get_item_name_by_id_unknown() {
     let env = env();
-    let name: String = env.eval("return C_Item.GetItemNameByID(42)").unwrap();
-    assert_eq!(name, "Unknown");
+    let name: Option<String> = env.eval("return C_Item.GetItemNameByID(42)").unwrap();
+    assert_eq!(name, None);
+}
+
+/// Levels that raidbots published for links of patch 12.0.
+#[test]
+fn an_item_link_has_the_level_of_its_bonus_ids() {
+    let env = env();
+    for (item, bonuses, level) in [
+        (33820, "", 5),
+        (
+            215135,
+            ":11:10421:9633:8902:10879:10396:9627:12050:10520:8960:8793:12053",
+            160,
+        ),
+        (239664, ":6:12214:8960:12494:12066:13622:12667", 275),
+    ] {
+        let shown: i32 = env
+            .eval(&format!(
+                r#"return (C_Item.GetDetailedItemLevelInfo("|cffffffff|Hitem:{item}::::::::90:::{bonuses}:::::|h[X]|h|r"))"#
+            ))
+            .unwrap();
+        assert_eq!(shown, level, "item {item}");
+    }
 }
 
 #[test]
@@ -566,13 +589,14 @@ fn test_c_item_get_item_class_info_retail_battle_pets() {
     assert_eq!(name, "Battle Pets");
 }
 
+// Every item of the build is known, so 42 is no item and gives no level.
 #[test]
-fn test_c_item_get_detailed_item_level_info() {
+fn test_c_item_get_detailed_item_level_info_of_a_number_that_is_no_item() {
     let env = env();
-    let (a, b, c): (i32, bool, i32) = env
-        .eval("return C_Item.GetDetailedItemLevelInfo(42)")
+    let results: i32 = env
+        .eval("return select('#', C_Item.GetDetailedItemLevelInfo(42))")
         .unwrap();
-    assert_eq!((a, b, c), (0, false, 0));
+    assert_eq!(results, 0);
 }
 
 #[test]

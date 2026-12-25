@@ -10,12 +10,9 @@ pub fn get_spell(id: u32) -> Option<&'static SpellInfo> {
     if let Some(spell) = crate::c_api::classic_class_trainer::spell_info(id) {
         return Some(spell);
     }
-    // Class and talent spells that are newer than the shared catalog.
+    // The client's own table; the shared catalog has only a part of an older one.
     #[cfg(feature = "retail-12-2-0")]
-    if let Some(spell) = sim_data::class_spells::SPELLS
-        .get(&id)
-        .or_else(|| sim_data::trait_rules::SPELLS.get(&id))
-    {
+    if let Some(spell) = sim_data::client_catalog::spell(id) {
         return Some(spell);
     }
     #[cfg(feature = "client-wowforever")]

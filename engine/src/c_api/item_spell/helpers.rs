@@ -133,6 +133,7 @@ const ITEM_SUBCLASS_NAMES: &[(i32, i32, &str)] = &[
     (20, 5, "Service Item"),
 ];
 
+/// Names of `Enum.InventoryType`; the global string of the same name is what the player reads.
 const INV_TYPE_EQUIP_LOCS: &[(u8, &str)] = &[
     (1, "INVTYPE_HEAD"),
     (2, "INVTYPE_NECK"),
@@ -151,10 +152,23 @@ const INV_TYPE_EQUIP_LOCS: &[(u8, &str)] = &[
     (15, "INVTYPE_RANGED"),
     (16, "INVTYPE_CLOAK"),
     (17, "INVTYPE_2HWEAPON"),
+    (18, "INVTYPE_BAG"),
+    (19, "INVTYPE_TABARD"),
     (20, "INVTYPE_ROBE"),
     (21, "INVTYPE_WEAPONMAINHAND"),
     (22, "INVTYPE_WEAPONOFFHAND"),
     (23, "INVTYPE_HOLDABLE"),
+    (24, "INVTYPE_AMMO"),
+    (25, "INVTYPE_THROWN"),
+    (26, "INVTYPE_RANGEDRIGHT"),
+    (27, "INVTYPE_QUIVER"),
+    (28, "INVTYPE_RELIC"),
+    (29, "INVTYPE_PROFESSION_TOOL"),
+    (30, "INVTYPE_PROFESSION_GEAR"),
+    (31, "INVTYPE_EQUIPABLESPELL_OFFENSIVE"),
+    (32, "INVTYPE_EQUIPABLESPELL_UTILITY"),
+    (33, "INVTYPE_EQUIPABLESPELL_DEFENSIVE"),
+    (34, "INVTYPE_EQUIPABLESPELL_WEAPON"),
 ];
 
 /// Model policy: absent item cooldown input projects a ready pair, not native parity.
@@ -185,7 +199,12 @@ pub(crate) fn item_class_name(class_id: i32) -> &'static str {
         return catalog.class_name(class_id).unwrap_or("Unknown");
     }
 
-    ITEM_CLASS_NAMES
+    let names = if cfg!(feature = "client-retail") {
+        sim_data::item_class_names::CLASSES
+    } else {
+        ITEM_CLASS_NAMES
+    };
+    names
         .iter()
         .find_map(|(id, name)| (*id == class_id).then_some(*name))
         .unwrap_or("Unknown")
@@ -202,12 +221,14 @@ pub(crate) fn item_subclass_name(class_id: i32, subclass_id: i32) -> &'static st
         return name;
     }
 
-    if let Some(name) = ITEM_SUBCLASS_NAMES
-        .iter()
-        .find_map(|(class, subclass, name)| {
-            (*class == class_id && *subclass == subclass_id).then_some(*name)
-        })
-    {
+    let names = if cfg!(feature = "client-retail") {
+        sim_data::item_class_names::SUBCLASSES
+    } else {
+        ITEM_SUBCLASS_NAMES
+    };
+    if let Some(name) = names.iter().find_map(|(class, subclass, name)| {
+        (*class == class_id && *subclass == subclass_id).then_some(*name)
+    }) {
         return name;
     }
 
@@ -352,7 +373,9 @@ pub(crate) fn unit_is_reachable(state: &SimState, unit: &str) -> bool {
         "player" | "pet" | "vehicle" => true,
         "target" => state.current_target.is_some(),
         "focus" => state.current_focus.is_some(),
-        other => crate::lua_api::globals::unit_api::active_group_member_index(state, other).is_some(),
+        other => {
+            crate::lua_api::globals::unit_api::active_group_member_index(state, other).is_some()
+        }
     }
 }
 

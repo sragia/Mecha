@@ -674,13 +674,9 @@ fn push_spell_info(state: &mut LuaState, name: &str, icon_id: u32, spell_id: u32
 /// of the spell is not here. INFERRED: the melee range counts as no range.
 fn cast_time_and_range(spell_id: u32) -> [f64; 3] {
     #[cfg(feature = "client-retail")]
-    if let Some(numbers) = sim_data::class_spells::NUMBERS.get(&spell_id) {
-        let (min, max) = if numbers.melee {
-            (0.0, 0.0)
-        } else {
-            numbers.range
-        };
-        return [numbers.cast_ms.into(), min.into(), max.into()];
+    if let Some(times) = sim_data::client_catalog::spell_times(spell_id) {
+        let (min, max) = if times.melee { (0.0, 0.0) } else { times.range };
+        return [times.cast_ms.into(), min.into(), max.into()];
     }
     let _ = spell_id;
     [0.0; 3]
@@ -689,13 +685,13 @@ fn cast_time_and_range(spell_id: u32) -> [f64; 3] {
 /// `GetSpellBaseCooldown(spellID)`: cooldown and global cooldown in milliseconds.
 #[cfg(feature = "client-retail")]
 fn get_spell_base_cooldown(state: &mut LuaState) -> LuaResult<u32> {
-    let numbers = read_modeled_numeric_spell_id(state)?
-        .and_then(|spell_id| sim_data::class_spells::NUMBERS.get(&spell_id));
-    let Some(numbers) = numbers else {
+    let times =
+        read_modeled_numeric_spell_id(state)?.and_then(sim_data::client_catalog::spell_times);
+    let Some(times) = times else {
         return Ok(0);
     };
-    state.push(Val::Num(numbers.cooldown_ms.into()));
-    state.push(Val::Num(numbers.global_cooldown_ms.into()));
+    state.push(Val::Num(times.cooldown_ms.into()));
+    state.push(Val::Num(times.global_cooldown_ms.into()));
     Ok(2)
 }
 
@@ -918,6 +914,10 @@ fn get_spell_cooldown(state: &mut LuaState) -> LuaResult<u32> {
         Some(spell_id) => spell_id,
         None => u32::from_stack(state, 1)?,
     };
+    // SpellDocumentation.lua: MayReturnNothing. warcraft.wiki.gg: nil if the spell is not found.
+    if cfg!(feature = "retail-12-2-0") && spells::get_spell(spell_id).is_none() {
+        return Ok(0);
+    }
     push_spell_cooldown_info(state, spell_id)
 }
 
@@ -1205,7 +1205,12 @@ fn resolve_spell_text(state: &LuaState, text: &str) -> Option<u32> {
 /// `C_Spell.IsSpellDataCached(spellID)` -> `true` for non-zero spell IDs.
 fn is_spell_data_cached(state: &mut LuaState) -> LuaResult<u32> {
     let spell_id = u32::from_stack(state, 1)?;
-    state.push(Val::Bool(spell_id != 0));
+    let cached = if cfg!(feature = "retail-12-2-0") {
+        spells::get_spell(spell_id).is_some()
+    } else {
+        spell_id != 0
+    };
+    state.push(Val::Bool(cached));
     Ok(1)
 }
 
@@ -1316,8 +1321,7 @@ fn parse_retail_spell_number(number: f64, api: &str, usage: &str) -> LuaResult<O
 
 #[cfg(feature = "retail-12-1-5")]
 pub(crate) fn record_ranged_auto_attack_spell(sim: &mut crate::lua_api::SimState, spell_id: u32) {
-    let metadata_selects_ranged_id = SPELL_DB
-        .get(&spell_id)
+    let metadata_selects_ranged_id = spells::get_spell(spell_id)
         .and_then(|spell| spell.attributes_9)
         .is_some_and(|attributes| attributes & RANGED_AUTO_ATTACK_ATTRIBUTE_MASK != 0);
     if metadata_selects_ranged_id {

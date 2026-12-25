@@ -7,6 +7,7 @@
 #[rustfmt::skip]
 #[path = "../data/class_spells.rs"]
 pub mod class_spells;
+pub mod client_catalog;
 #[path = "../data/currencies.rs"]
 pub mod currencies;
 #[path = "../data/currency_containers.rs"]
@@ -34,6 +35,8 @@ pub mod item_classifiers;
 #[rustfmt::skip]
 #[path = "../data/item_children.rs"]
 pub mod item_children;
+#[path = "../data/item_class_names.rs"]
+pub mod item_class_names;
 #[rustfmt::skip]
 #[path = "../data/item_cursor_grid.rs"]
 pub mod item_cursor_grid;

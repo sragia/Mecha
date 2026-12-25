@@ -5,7 +5,33 @@ pub use sim_data::items::{ITEM_DB, ItemInfo};
 #[cfg(feature = "client-retail")]
 mod retail_wardrobe_icons;
 
+/// Whether every item of the client is here. Without that an unknown number may be an item.
+pub const COMPLETE: bool = cfg!(feature = "retail-12-2-0");
+
+pub fn may_exist(id: u32) -> bool {
+    #[cfg(feature = "retail-12-2-0")]
+    return sim_data::client_catalog::item_kind(id).is_some() || get_item(id).is_some();
+    #[cfg(not(feature = "retail-12-2-0"))]
+    {
+        id > 0
+    }
+}
+
+/// Class, subclass and inventory type; the client has them for more items than the rest.
+pub fn kind(id: u32) -> Option<(u8, u8, u8)> {
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(kind) = sim_data::client_catalog::item_kind(id) {
+        return Some((kind.class, kind.subclass, kind.inventory_type));
+    }
+    let item = get_item(id)?;
+    Some((item.item_class?, item.item_subclass?, item.inventory_type))
+}
+
 pub fn icon_for_item(id: u32) -> Option<u32> {
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(kind) = sim_data::client_catalog::item_kind(id) {
+        return Some(kind.icon_file_data_id).filter(|&icon| icon != 0);
+    }
     #[cfg(feature = "client-retail")]
     if let Some(icon) = retail_wardrobe_icons::icon(id) {
         return Some(icon);
@@ -126,6 +152,11 @@ pub(crate) fn catalog_ids() -> impl Iterator<Item = u32> {
 }
 
 pub fn get_item(id: u32) -> Option<&'static ItemInfo> {
+    // The client's own table; the shared catalog has only a part of an older one.
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(item) = sim_data::client_catalog::item(id) {
+        return Some(item);
+    }
     #[cfg(any(
         feature = "client-retail",
         feature = "client-wowforever",
