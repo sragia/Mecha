@@ -73,7 +73,9 @@ use super::admin_equipment::{
 };
 #[cfg(feature = "gui")]
 use super::admin_events::set_world_background;
-use super::admin_events::{fire_event_admin, toggle_debug_anchors, toggle_debug_borders};
+use super::admin_events::{
+    fire_event_admin, toggle_debug_anchors, toggle_debug_borders, write_line,
+};
 use super::admin_interactions::{close_mailbox, open_guild_bank, open_item_upgrade, open_mailbox};
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 use super::admin_interactions::{
@@ -1396,6 +1398,7 @@ fn register_inventory_misc(b: TableBuilder) -> LuaResult<TableBuilder> {
             "ReportUnmodelledCallsAgain",
             crate::lua_api::manifest_api::report_unmodelled_calls_again,
         )?
+        .set_function("WriteLine", write_line)?
         .set_function("ToggleDebugBorders", toggle_debug_borders)?
         .set_function("ToggleDebugAnchors", toggle_debug_anchors)?;
     #[cfg(feature = "interaction-dialogs")]

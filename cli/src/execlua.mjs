@@ -67,7 +67,7 @@ export function execSource({ library = true, scenario, code, taintAs, probe, rep
       emit({ t = "probe", missing = missing, defaults = defaults })`]);
   }
   const capture = repl
-    ? 'out = { write = function(_, ...) __repl_captured[#__repl_captured + 1] = table.concat({ ... }) end, flush = function() end }'
+    ? 'write = function(line) __repl_captured[#__repl_captured + 1] = line end'
     : '';
   const calls = steps.map(([name, body]) => `step("${name}", function() ${body}\nend)`);
   return `${lua('emit.lua')}\n${capture}\n${lua('run.lua')}\nlocal _ = ${calls.join('\nand ') || 'true'}\nemit({ t = "ready" })\n`;

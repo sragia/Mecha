@@ -1,4 +1,4 @@
-//! Rilua A_Admin handlers — Events, Debug toggles.
+//! Rilua A_Admin handlers — Events, Output, Debug toggles.
 //!
 //! Extracted from rilua_admin_world.rs per the 750-line file cap and to keep
 //! each sub-module focused on a single concern. The parent entry
@@ -7,15 +7,14 @@
 
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::borrow_state_mut;
-use crate::lua_bridge::FromStack;
+use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, Val};
+use rilua::{LuaResult, Val, runtime_error};
+use std::io::Write;
 
 // ── Events ────────────────────────────────────────────────────────────────────
 
 pub(super) fn fire_event_admin(state: &mut LuaState) -> LuaResult<u32> {
-    use crate::lua_bridge::stack_val;
-
     let event_name = String::from_stack(state, 1)?;
     let nargs = state.top as i32 - state.base as i32;
     let mut event_args = Vec::new();
@@ -35,6 +34,23 @@ pub(super) fn fire_event_admin(state: &mut LuaState) -> LuaResult<u32> {
         #[cfg(feature = "client-wowforever")]
         super::instance_info::apply_supplied_mirror_event(state, &event_name)?;
     }
+    Ok(0)
+}
+
+// ── Output ────────────────────────────────────────────────────────────────────
+
+/// `A_Admin.WriteLine(text)`: write a line for the program that has started Mecha. Addons have
+/// no `io` library, and the chat takes what `print` writes.
+pub(super) fn write_line(state: &mut LuaState) -> LuaResult<u32> {
+    let Val::Str(text) = stack_val(state, 1) else {
+        return Err(runtime_error("A_Admin.WriteLine(text)"));
+    };
+    let text = state.gc.string_arena.get(text);
+    let mut line = text.map(|text| text.data().to_vec()).unwrap_or_default();
+    line.push(b'\n');
+    let mut output = std::io::stdout().lock();
+    // The program may have stopped listening.
+    let _ = output.write_all(&line).and_then(|()| output.flush());
     Ok(0)
 }
 

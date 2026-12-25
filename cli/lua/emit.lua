@@ -1,6 +1,6 @@
 -- Writes one "@@MECHA {json}" line per event to the engine's stdout. This text is pasted into every
 -- chunk that reports something: sharing it through a global written by an addon would taint the reader.
-local out = io and io.stdout
+local write = A_Admin and A_Admin.WriteLine
 local ESCAPES = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
 local function text(value)
@@ -44,8 +44,7 @@ local function encode(value, depth)
 end
 
 local function emit(event)
-	if out then
-		out:write("@@MECHA ", encode(event, 0), "\n")
-		out:flush()
+	if write then
+		write("@@MECHA " .. encode(event, 0))
 	end
 end

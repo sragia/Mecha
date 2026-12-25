@@ -79,17 +79,17 @@ describe('headless', { ...needsEngine, concurrency: 2 }, () => {
   test('check, test and lua: name the calls that got a default answer', async (t) => {
     const addon = copyFixture(t, 'MechaFixture');
     const main = path.join(addon, 'MechaFixture.lua');
-    writeFileSync(main, `${readFileSync(main, 'utf8').trimEnd()}\nlocal points = C_LegacySystem.GetCurrentLegacyPoints()\nfunction ns.Bosses() return GetNumBossTokens() end\n`);
+    writeFileSync(main, `${readFileSync(main, 'utf8').trimEnd()}\nlocal points = C_LegacySystem.GetCurrentLegacyPoints()\nfunction ns.CanClip() return SupportsClipCursor() end\n`);
     const line = readFileSync(main, 'utf8').trimEnd().split('\n').length;
-    writeFileSync(path.join(addon, 'tests', 'defaults.lua'), "local _, ns = ...\ntest('first', function() ns.Bosses() end)\ntest('second', function() ns.Bosses() end)\ntest('third', function() end)\n");
+    writeFileSync(path.join(addon, 'tests', 'defaults.lua'), "local _, ns = ...\ntest('first', function() ns.CanClip() end)\ntest('second', function() ns.CanClip() end)\ntest('third', function() end)\n");
     const [checked, tested, asked] = (await Promise.all([
       mecha(['check', addon, '--json']), mecha(['test', addon, '--json', '--filter', 'd']), mecha(['lua', '--json', '--headless', 'return C_LegacySystem.GetCurrentLegacyPoints(), UnitName("player")', addon]),
     ])).map(({ stdout }) => JSON.parse(stdout));
     assert.ok(checked.ok);
     assert.deepEqual(checked.unmodelledCalls.map(({ message, file, line }) => [message, file, line]), [['C_LegacySystem.GetCurrentLegacyPoints gave a default answer', main, line - 1]]);
-    assert.deepEqual(checked.unmodelledApi.map(({ name }) => name), ['C_LegacySystem.GetCurrentLegacyPoints', 'GetNumBossTokens']);
+    assert.deepEqual(checked.unmodelledApi.map(({ name }) => name), ['C_LegacySystem.GetCurrentLegacyPoints', 'SupportsClipCursor']);
     const calls = Object.fromEntries(tested.tests.map(({ name, unmodelled }) => [name, unmodelled.map(({ api, line }) => [api, line])]));
-    assert.deepEqual([calls.second, calls.third], [[['GetNumBossTokens', line]], []]);
+    assert.deepEqual([calls.second, calls.third], [[['SupportsClipCursor', line]], []]);
     assert.deepEqual(asked.unmodelledCalls.map(({ api }) => api), ['C_LegacySystem.GetCurrentLegacyPoints']);
   });
 
