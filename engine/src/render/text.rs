@@ -247,6 +247,17 @@ mod tests {
     }
 
     #[test]
+    fn two_pipes_show_one_and_start_no_escape() {
+        assert_eq!(strip_wow_markup("a||b"), "a|b");
+        assert_eq!(
+            strip_wow_markup("||cffff0000red||r |cffff0000red|r"),
+            "|cffff0000red|r red"
+        );
+        assert_eq!(strip_wow_markup("||Hitem:1||h[A]||h"), "|Hitem:1|h[A]|h");
+        assert_eq!(strip_wow_markup("a|||nb"), "a|\nb");
+    }
+
+    #[test]
     fn pipe_at_end_preserved() {
         assert_eq!(strip_wow_markup("text|"), "text|");
     }

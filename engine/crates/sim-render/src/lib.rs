@@ -89,6 +89,12 @@ fn consume_escape(chars: &mut std::iter::Peekable<std::str::Chars>, result: &mut
             result.push('\n');
             true
         }
+        // Two bars show one, and the second one starts no escape.
+        '|' => {
+            chars.next();
+            result.push('|');
+            true
+        }
         // The client's own texts have the color codes also in capitals.
         'c' | 'C' => {
             chars.next();

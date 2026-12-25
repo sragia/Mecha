@@ -126,8 +126,11 @@ fn press_arrow(state: &mut LuaState, edit_box: u64, arrow: &str) -> Result<()> {
 }
 
 /// Insert typed text and run `OnChar`. `OnTextChanged` follows at the end of the key.
+///
+/// A typed bar becomes two, which show one: players can't write color codes and links.
+/// INFERRED: the login screen turns them back (`AccountLogin.lua`).
 fn type_text(state: &mut LuaState, edit_box: u64, text: &str) -> Result<()> {
-    if insert(state, edit_box, text)? {
+    if insert(state, edit_box, &text.replace('|', "||"))? {
         for letter in text.chars() {
             run_script(state, edit_box, "OnChar", Some(&letter.to_string()))?;
         }
@@ -201,10 +204,18 @@ fn deletion_range(frame: &mut Frame, before_cursor: bool) -> Option<Range<usize>
         return Some(range);
     }
     let cursor = frame.editbox_cursor_pos.max(0) as usize;
+    let text = frame.text.as_deref().unwrap_or("");
+    let is_two_bars = |start: usize| text.chars().skip(start).take(2).eq(['|', '|']);
     if before_cursor {
-        return cursor.checked_sub(1).map(|start| start..cursor);
+        let size = if cursor >= 2 && is_two_bars(cursor - 2) {
+            2
+        } else {
+            1
+        };
+        return cursor.checked_sub(size).map(|start| start..cursor);
     }
-    (cursor < letter_count(frame) as usize).then_some(cursor..cursor + 1)
+    let size = if is_two_bars(cursor) { 2 } else { 1 };
+    (cursor < text.chars().count()).then_some(cursor..cursor + size)
 }
 
 fn replace_bytes(frame: &mut Frame, range: Range<usize>, text: &str) {
