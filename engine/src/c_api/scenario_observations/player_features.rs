@@ -5,7 +5,7 @@ use super::{borrow_state_mut, read_input, register_methods};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct PlayerFeatures {
     area_loot_allowed: bool,
@@ -16,6 +16,21 @@ pub(super) struct PlayerFeatures {
     self_found_active: bool,
     viewable_bank_types: Vec<u32>,
     mentor_channel_id: u32,
+}
+
+impl Default for PlayerFeatures {
+    fn default() -> Self {
+        Self {
+            area_loot_allowed: Default::default(),
+            account_inventory_locked: Default::default(),
+            account_bank_enabled: crate::client_profile::LIVE_CHARACTER,
+            character_bank_enabled: crate::client_profile::LIVE_CHARACTER,
+            heroic_world_tier: Default::default(),
+            self_found_active: Default::default(),
+            viewable_bank_types: Default::default(),
+            mentor_channel_id: Default::default(),
+        }
+    }
 }
 
 pub(super) fn supply(state: &mut LuaState) -> LuaResult<u32> {

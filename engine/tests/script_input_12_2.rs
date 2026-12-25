@@ -58,13 +58,14 @@ fn a_script_of_an_xml_frame_switches_on_its_input() {
             "keyboard",
         ),
     ];
-    for (index, (attributes, script, wanted)) in cases.into_iter().enumerate() {
-        load_xml(
-            &env,
-            &format!(
-                r#"<Frame name="Test{index}" {attributes}><Scripts>{script}</Scripts></Frame>"#
-            ),
-        );
+    let frame = |(index, (attributes, script, _)): (usize, &(&str, &str, &str))| {
+        format!(r#"<Frame name="Test{index}" {attributes}><Scripts>{script}</Scripts></Frame>"#)
+    };
+    load_xml(
+        &env,
+        &cases.iter().enumerate().map(frame).collect::<String>(),
+    );
+    for (index, (_, _, wanted)) in cases.iter().enumerate() {
         check(&env, &format!("expect({wanted:?}, input(Test{index}))"));
     }
 }

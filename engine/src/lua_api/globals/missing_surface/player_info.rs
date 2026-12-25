@@ -234,8 +234,7 @@ fn is_player_npe_restricted(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn is_trading_post_available(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = state;
-    state.push(Val::Bool(false));
+    state.push(Val::Bool(crate::client_profile::LIVE_CHARACTER));
     Ok(1)
 }
 

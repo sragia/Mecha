@@ -43,6 +43,7 @@ pub struct PvpTalentInfoRecord {
 
 #[derive(Debug, Clone, Default)]
 pub struct PvpTalentState {
+    /// Also true for every character on a live realm ([`crate::client_profile::LIVE_CHARACTER`]).
     pub can_use: bool,
     pub failure_reason: String,
     pub has_unspent_slot: bool,
@@ -888,7 +889,7 @@ fn can_use_pvp_talent_ui(state: &mut LuaState) -> LuaResult<u32> {
     let (can_use, failure_reason) = {
         let sim = borrow_state(state)?;
         (
-            sim.pvp_talents.can_use,
+            sim.pvp_talents.can_use || crate::client_profile::LIVE_CHARACTER,
             sim.pvp_talents.failure_reason.clone(),
         )
     };

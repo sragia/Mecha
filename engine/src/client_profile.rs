@@ -217,6 +217,10 @@ pub const fn is_active_retail_12_2_0() -> bool {
         && RETAIL_API_INTERFACE_VERSION >= RetailApiEpoch::Retail12_2_0.interface_version()
 }
 
+/// Systems that every maximum-level character on a live realm has are on from the start. The UI
+/// hides what is off, and an addon would then miss parts that it has in the game.
+pub const LIVE_CHARACTER: bool = is_active_retail_12_2_0();
+
 /// The APIs Blizzard published with 12.1.7 (first seen on the PTR and Forever
 /// clients). Retail has them from the 12.2.0 epoch on.
 pub const fn has_ptr_forever_api() -> bool {

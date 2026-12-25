@@ -8,7 +8,7 @@ use super::{borrow_state_mut, read_input, register_methods};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct ContentAvailability {
     club_finder_shown: bool,
@@ -27,6 +27,29 @@ pub(super) struct ContentAvailability {
     club_finder_focus_flags: std::collections::BTreeSet<u32>,
     pvp_allowed: bool,
     pvp_failure_reason: String,
+}
+
+impl Default for ContentAvailability {
+    fn default() -> Self {
+        Self {
+            club_finder_shown: crate::client_profile::LIVE_CHARACTER,
+            reservoir_accessible: Default::default(),
+            anima_deposit_allowed: Default::default(),
+            sanctum_type: Default::default(),
+            invasions_in_player_area: Default::default(),
+            immersive_interaction_active: Default::default(),
+            raid_lock_extension_enabled: crate::client_profile::LIVE_CHARACTER,
+            #[cfg(modern_retail_api)]
+            raid_lock_extension_supported: crate::client_profile::LIVE_CHARACTER,
+            available_campaign_ids: Default::default(),
+            default_order_skill_line_id: Default::default(),
+            delve_season_affix_spell_ids: Default::default(),
+            delve_season_faction_id: Default::default(),
+            club_finder_focus_flags: Default::default(),
+            pvp_allowed: crate::client_profile::LIVE_CHARACTER,
+            pvp_failure_reason: Default::default(),
+        }
+    }
 }
 
 pub(super) fn supply(state: &mut LuaState) -> LuaResult<u32> {

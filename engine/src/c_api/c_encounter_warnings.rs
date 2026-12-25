@@ -11,13 +11,24 @@ use crate::lua_bridge::stack_val;
 use crate::lua_bridge::table_set_rust_fn_static;
 
 /// INFERRED explicit availability and severity sound inputs. Zero means no sound.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct WarningSettings {
     pub available: bool,
-    /// INFERRED: unconfigured visibility and custom-sound settings are false.
     pub warnings_shown: bool,
+    /// INFERRED: false until something sets it.
     pub play_custom_sounds_when_hidden: bool,
     pub sound_kits: [u32; 3],
+}
+
+impl Default for WarningSettings {
+    fn default() -> Self {
+        Self {
+            available: crate::client_profile::LIVE_CHARACTER,
+            warnings_shown: crate::client_profile::LIVE_CHARACTER,
+            play_custom_sounds_when_hidden: false,
+            sound_kits: [0; 3],
+        }
+    }
 }
 
 #[cfg(feature = "encounter-warning-settings")]

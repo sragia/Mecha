@@ -36,8 +36,8 @@ pub struct HonorRewardInfo {
     pub achievement_rewarded_id: u32,
 }
 
-/// INFERRED empty/disabled defaults; no reward records are fabricated.
-#[derive(Debug, Default)]
+/// INFERRED empty defaults; no reward records are fabricated.
+#[derive(Debug)]
 pub struct PvpCatalog {
     /// Host-supplied reward rows keyed by honor level; empty by default.
     pub honor_rewards: BTreeMap<i32, HonorRewardInfo>,
@@ -51,6 +51,24 @@ pub struct PvpCatalog {
     pub random_training_win_today: bool,
     pub match_completed: bool,
     pub(super) rated_season: super::rated_season::RatedSeason,
+}
+
+impl Default for PvpCatalog {
+    fn default() -> Self {
+        Self {
+            honor_rewards: BTreeMap::new(),
+            battlegrounds: Vec::new(),
+            skirmishes: BTreeMap::new(),
+            training_enabled: crate::client_profile::LIVE_CHARACTER,
+            training_eligible: crate::client_profile::LIVE_CHARACTER,
+            training_failure_reason: String::new(),
+            rated_eligible: crate::client_profile::LIVE_CHARACTER,
+            rated_failure_reason: String::new(),
+            random_training_win_today: false,
+            match_completed: false,
+            rated_season: Default::default(),
+        }
+    }
 }
 
 pub(super) fn register(state: &mut LuaState, ns: GcRef<Table>) -> LuaResult<()> {

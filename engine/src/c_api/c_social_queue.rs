@@ -27,8 +27,8 @@ impl Default for SocialQueueState {
         Self {
             groups: Vec::new(),
             config: Value::Object(Map::new()),
-            system_enabled: false,
-            system_supported: false,
+            system_enabled: crate::client_profile::LIVE_CHARACTER,
+            system_supported: crate::client_profile::LIVE_CHARACTER,
         }
     }
 }

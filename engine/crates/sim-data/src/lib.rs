@@ -8,6 +8,9 @@
 #[path = "../data/class_spells.rs"]
 pub mod class_spells;
 pub mod client_catalog;
+#[rustfmt::skip]
+#[path = "../data/cooldown_sets.rs"]
+pub mod cooldown_sets;
 #[path = "../data/currencies.rs"]
 pub mod currencies;
 #[path = "../data/currency_containers.rs"]

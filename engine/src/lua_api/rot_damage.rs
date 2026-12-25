@@ -102,12 +102,7 @@ fn take_due_tick(state: &mut LuaState) -> LuaResult<Option<(f64, Instant)>> {
     Ok(Some((fraction, due)))
 }
 
-fn damage_player(
-    player: &mut PlayerState,
-    recovers: &mut bool,
-    fraction: f64,
-    tick: u64,
-) -> bool {
+fn damage_player(player: &mut PlayerState, recovers: &mut bool, fraction: f64, tick: u64) -> bool {
     if player.health <= 0 || player.health_max <= 0 {
         return false;
     }
@@ -148,7 +143,11 @@ fn damage_members(
         if !member.connected || member.health <= 0 {
             continue;
         }
-        let amount = amount(f64::from(member.health_max) * fraction, tick, index as u64 + 1);
+        let amount = amount(
+            f64::from(member.health_max) * fraction,
+            tick,
+            index as u64 + 1,
+        );
         member.health = (member.health - amount as i32).max(0);
         if member.health == 0 {
             member.dead_since = Some(now);
@@ -161,7 +160,7 @@ fn damage_members(
 }
 
 /// Between half of `most` and `most`, at least one point.
-fn amount(most: f64, tick: u64, unit: u64) -> f64 {
+pub(crate) fn amount(most: f64, tick: u64, unit: u64) -> f64 {
     // SplitMix64: spreads neighbouring ticks and units over the whole range.
     let mut hash = (tick << 8 | unit).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

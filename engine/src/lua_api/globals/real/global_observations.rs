@@ -23,7 +23,7 @@ pub(crate) struct GlobalObservations {
     dual_wield_allowed: bool,
     dual_wield_penalty: bool,
     ignore_dual_wield_weapon: bool,
-    pub(crate) show_reset_instances: bool,
+    show_reset_instances: bool,
     maps_with_difficulty_change: BTreeSet<u32>,
     current_map_difficulty_change_allowed: bool,
     console_active: bool,
@@ -360,9 +360,10 @@ fn show_islands_weekly_poi(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn player_difficulty_change(state: &mut LuaState) -> LuaResult<u32> {
-    let permission = borrow_state(state)?
+    let supplied = borrow_state(state)?
         .global_observations
         .player_difficulty_change;
+    let permission = supplied.or(crate::client_profile::LIVE_CHARACTER.then_some((true, true)));
     let Some((allowed, not_on_cooldown)) = permission else {
         return Ok(0);
     };
@@ -410,13 +411,14 @@ fn ignore_dual_wield_weapon(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn show_reset_instances(state: &mut LuaState) -> LuaResult<u32> {
-    let value = Val::Bool(
-        borrow_state(state)?
-            .global_observations
-            .show_reset_instances,
-    );
-    state.push(value);
+    let shown = can_reset_instances(&*borrow_state(state)?);
+    state.push(Val::Bool(shown));
     Ok(1)
+}
+
+pub(crate) fn can_reset_instances(sim: &crate::lua_api::SimState) -> bool {
+    let live = crate::client_profile::LIVE_CHARACTER && !sim.world.in_instance;
+    sim.global_observations.show_reset_instances || live
 }
 
 fn can_change_map_difficulty(state: &mut LuaState) -> LuaResult<u32> {

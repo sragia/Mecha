@@ -272,7 +272,9 @@ fn register_mount_fanfare_stubs(tb: TableBuilder) -> LuaResult<TableBuilder> {
 }
 
 fn register_mount_filter_stubs(tb: TableBuilder) -> LuaResult<TableBuilder> {
-    let tb = tb.set_function("IsDragonridingUnlocked", |state| false.into_stack(state))?;
+    let tb = tb.set_function("IsDragonridingUnlocked", |state| {
+        crate::client_profile::LIVE_CHARACTER.into_stack(state)
+    })?;
     if modeled_mount_filters() {
         return register_modeled_mount_filters(tb);
     }

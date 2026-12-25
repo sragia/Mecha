@@ -331,6 +331,8 @@ fn addon_code_types_into_the_edit_box() {
         local box = CreateFrame("EditBox", nil, UIParent)
         box:SetScript("OnTextChanged", function(self, userInput) Log(self:GetText(), userInput) end)
         box:SetFocus()
+        A_Admin.AdvanceTime(0.1)
+        TakeLog()
         addon(function()
             for _, key in ipairs({ "H", "I" }) do
                 A_Admin.PressKey(key)

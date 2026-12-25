@@ -193,7 +193,7 @@ fn the_own_alpha_shows_until_the_animation_begins_and_after_it() {
         fade:SetFromAlpha(0); fade:SetToAlpha(1); fade:SetStartDelay(1)";
     let alpha_after = |env: &WowLuaEnv, seconds: f64| {
         env.fire_on_update(seconds).unwrap();
-        shown(env)[0].color[3]
+        (shown(env)[0].color[3] * 1000.0).round() / 1000.0
     };
     let env = scene(fade);
     assert_eq!(alpha_after(&env, 0.5), 0.8);

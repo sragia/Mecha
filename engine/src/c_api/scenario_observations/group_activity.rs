@@ -69,8 +69,19 @@ pub(super) fn register(state: &mut LuaState) -> LuaResult<()> {
     Ok(())
 }
 
+fn player_leads_or_is_alone(sim: &crate::lua_api::SimState) -> bool {
+    let alone = !sim.party_group_active || sim.party_members.is_empty();
+    alone || sim.party_leader_index.is_none() || sim.everyone_assistant
+}
+
 fn invitations_allowed(state: &mut LuaState) -> LuaResult<u32> {
-    project(state, |o| Val::Bool(o.group_activity.invitations_allowed))
+    let allowed = {
+        let sim = super::borrow_state(state)?;
+        let supplied = sim.scenario_observations.group_activity.invitations_allowed;
+        supplied || crate::client_profile::LIVE_CHARACTER && player_leads_or_is_alone(&sim)
+    };
+    state.push(Val::Bool(allowed));
+    Ok(1)
 }
 
 fn delve_complete(state: &mut LuaState) -> LuaResult<u32> {

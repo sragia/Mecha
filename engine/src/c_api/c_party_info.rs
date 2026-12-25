@@ -65,15 +65,27 @@ pub(crate) struct InstanceAbandonVoteState {
     start_requested: bool,
 }
 
-/// Supplied party service policy observations, false until the host supplies them.
+/// Supplied party service policy observations.
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
-#[derive(Default)]
 pub(crate) struct PartyPolicyFlags {
     to_raid: bool,
     to_party: bool,
     in_jailers_tower: bool,
     walk_in: bool,
     can_form_cross_faction: bool,
+}
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+impl Default for PartyPolicyFlags {
+    fn default() -> Self {
+        Self {
+            to_raid: crate::client_profile::LIVE_CHARACTER,
+            to_party: crate::client_profile::LIVE_CHARACTER,
+            in_jailers_tower: false,
+            walk_in: false,
+            can_form_cross_faction: crate::client_profile::LIVE_CHARACTER,
+        }
+    }
 }
 
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]

@@ -57,6 +57,7 @@ impl StartupInputs {
     /// Best guesses for the stock simulator scenario, not native observations.
     pub(crate) fn stock() -> Self {
         let mut inputs = Self::default();
+        inputs.ping_enabled = crate::client_profile::LIVE_CHARACTER;
         if crate::client_profile::has_ptr_forever_api() {
             // PTR false is a user-decided scenario default, not native evidence.
             inputs.ammo_required = Some(false);

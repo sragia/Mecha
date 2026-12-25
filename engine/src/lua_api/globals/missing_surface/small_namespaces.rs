@@ -251,8 +251,9 @@ fn c_assisted_combat_get_rotation_spells(state: &mut LuaState) -> LuaResult<u32>
 }
 
 fn c_assisted_combat_is_available(state: &mut LuaState) -> LuaResult<u32> {
-    state.push(Val::Bool(false));
-    let reason = create_string(state, "Not available");
+    let available = crate::client_profile::LIVE_CHARACTER;
+    state.push(Val::Bool(available));
+    let reason = create_string(state, if available { "" } else { "Not available" });
     state.push(reason);
     Ok(2)
 }
@@ -366,7 +367,9 @@ fn c_event_utils_is_event_valid(state: &mut LuaState) -> LuaResult<u32> {
     let event_name = String::from_stack(state, 1).unwrap_or_default();
     let valid = if crate::client_profile::is_active_retail_12_2_0() {
         // Whether `RegisterEvent` takes it: measured by wowless in 12.2.0.71569.
-        let glue = crate::lua_api::methods::borrow_state(state)?.screen_kind.is_glue();
+        let glue = crate::lua_api::methods::borrow_state(state)?
+            .screen_kind
+            .is_glue();
         crate::event::is_registerable_event(&event_name)
             && (glue || crate::event::is_known_in_game(&event_name))
     } else {

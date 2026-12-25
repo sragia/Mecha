@@ -85,7 +85,7 @@ fn authentication(state: &mut LuaState) -> LuaResult<u32> {
         let policy = &sim.lfg_endgame_policy;
         category
             .and_then(|id| policy.category_authentication.get(&id).copied())
-            .unwrap_or(policy.authenticated)
+            .unwrap_or(policy.authenticated || crate::client_profile::LIVE_CHARACTER)
     };
     state.push(Val::Bool(authenticated));
     Ok(1)

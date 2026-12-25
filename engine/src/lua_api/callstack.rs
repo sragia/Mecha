@@ -38,6 +38,7 @@ const HOST_CHUNKS: &[&str] = &[
     SECURE_HOOK_CHUNK,
     "@shared-bootstrap",
     "@spell-static-defaults",
+    "@src/c_api/c_tts_settings.lua",
     "@store-glue-state",
 ];
 

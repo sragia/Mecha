@@ -33,10 +33,10 @@ pub mod c_lore_text;
 pub(crate) mod c_raid_locks;
 pub mod c_recruit_a_friend;
 pub(crate) mod c_reforge;
-#[cfg(any(feature = "client-wowforever", feature = "retail-12-2-0"))]
-pub mod c_skill_info;
 #[cfg(feature = "retail-12-2-0")]
 pub mod c_script_errors;
+#[cfg(any(feature = "client-wowforever", feature = "retail-12-2-0"))]
+pub mod c_skill_info;
 pub(crate) mod c_tooltip_comparison;
 pub(crate) mod c_tooltip_info_artifact_item;
 pub(crate) mod c_tooltip_info_artifact_power;
@@ -722,6 +722,8 @@ pub mod c_wow_token_ui;
 pub mod c_wowtoken_secure;
 pub mod c_xml_util;
 pub(crate) mod c_zone_ability_icon;
+#[cfg(feature = "retail-12-2-0")]
+mod character_cooldowns;
 #[cfg(feature = "client-retail")]
 pub(crate) mod character_spells;
 pub mod charge_state;
@@ -738,6 +740,8 @@ pub mod item_spell;
 pub(crate) mod item_stats;
 pub mod item_upgrade_eligibility;
 pub(crate) mod item_upgrade_preview;
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) mod live_character;
 pub(crate) mod luaobject;
 #[cfg(any(
     feature = "client-retail",

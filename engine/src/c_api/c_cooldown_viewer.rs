@@ -1,9 +1,10 @@
-//! `C_CooldownViewer` cooldown entries backed by explicit simulator state.
+//! `C_CooldownViewer`: the entries of the cooldown manager.
 //!
-//! Entries are keyed by cooldownID. No DB2 cooldown-set data is loaded, so the
-//! table starts empty; callers (tests, future spec/talent models) populate it.
+//! With the client data of 12.2 they are those of the player's character
+//! (`character_cooldowns`). Entries that a test puts into the simulator state take their place.
 
 use super::helpers::{ensure_namespace, set_table_array};
+use crate::lua_api::SimState;
 use crate::lua_api::methods::{borrow_state, create_table, table_set};
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 use crate::lua_api::methods::{borrow_state_mut, table_get, val_to_string};
@@ -61,9 +62,15 @@ pub struct CooldownViewerAvailability {
 
 impl Default for CooldownViewerAvailability {
     fn default() -> Self {
+        let is_available = crate::client_profile::LIVE_CHARACTER;
+        let failure_reason = if is_available {
+            ""
+        } else {
+            "Availability not supplied"
+        };
         Self {
-            is_available: false,
-            failure_reason: "Availability not supplied".to_owned(),
+            is_available,
+            failure_reason: failure_reason.to_owned(),
         }
     }
 }
@@ -122,7 +129,7 @@ fn register_cooldown_queries(state: &mut LuaState, namespace: GcRef<Table>) -> L
 }
 
 fn get_group_buff_items(state: &mut LuaState) -> LuaResult<u32> {
-    let entries = borrow_state(state)?.cooldown_viewer_group_buffs.clone();
+    let entries = group_buff_items(&*borrow_state(state)?);
     let array = create_table(state);
     for (index, entry) in entries.iter().enumerate() {
         let row = create_table(state);
@@ -302,10 +309,8 @@ fn get_valid_alert_types(state: &mut LuaState) -> LuaResult<u32> {
     if !id.is_finite() || id.fract() != 0.0 || id < i32::MIN as f64 || id > i32::MAX as f64 {
         return Err(runtime_error("cooldownID must be an i32 integer"));
     }
-    let alerts = borrow_state(state)?
-        .cooldown_viewer_cooldowns
-        .get(&(id as i32))
-        .map(|entry| entry.valid_alert_types.clone())
+    let alerts = find_cooldown(&*borrow_state(state)?, id as i32)
+        .map(|entry| entry.valid_alert_types)
         .unwrap_or_default();
     let table = create_table(state);
     state.push(table);
@@ -313,6 +318,35 @@ fn get_valid_alert_types(state: &mut LuaState) -> LuaResult<u32> {
         set_table_array(state, table, index as i64 + 1, Val::Num(f64::from(*alert)));
     }
     Ok(1)
+}
+
+fn category_ids(sim: &SimState, category: i32, only_known: bool) -> Vec<i32> {
+    #[cfg(feature = "retail-12-2-0")]
+    if sim.cooldown_viewer_cooldowns.is_empty() {
+        return super::character_cooldowns::category(sim, category, only_known);
+    }
+    // INFERRED: supplied entries are in the order of their IDs.
+    sim.cooldown_viewer_cooldowns
+        .values()
+        .filter(|entry| entry.category == category && (entry.is_known || !only_known))
+        .map(|entry| entry.cooldown_id)
+        .collect()
+}
+
+fn find_cooldown(sim: &SimState, id: i32) -> Option<CooldownViewerCooldown> {
+    #[cfg(feature = "retail-12-2-0")]
+    if sim.cooldown_viewer_cooldowns.is_empty() {
+        return super::character_cooldowns::cooldown(sim, id);
+    }
+    sim.cooldown_viewer_cooldowns.get(&id).cloned()
+}
+
+fn group_buff_items(sim: &SimState) -> Vec<GroupBuffItem> {
+    #[cfg(feature = "retail-12-2-0")]
+    if sim.cooldown_viewer_group_buffs.is_empty() {
+        return super::character_cooldowns::group_buffs(sim);
+    }
+    sim.cooldown_viewer_group_buffs.clone()
 }
 
 fn required_number(state: &LuaState, index: i32, name: &str) -> LuaResult<i32> {
@@ -325,13 +359,7 @@ fn required_number(state: &LuaState, index: i32, name: &str) -> LuaResult<i32> {
 fn get_category_set(state: &mut LuaState) -> LuaResult<u32> {
     let category = required_number(state, 1, "category")?;
     let allow_unlearned = Option::<bool>::from_stack(state, 2)?.unwrap_or(false);
-    // INFERRED: set order is ascending cooldownID; real order is DB2 set order.
-    let ids: Vec<i32> = borrow_state(state)?
-        .cooldown_viewer_cooldowns
-        .values()
-        .filter(|cd| cd.category == category && (cd.is_known || allow_unlearned))
-        .map(|cd| cd.cooldown_id)
-        .collect();
+    let ids = category_ids(&*borrow_state(state)?, category, !allow_unlearned);
     let table = create_table(state);
     for (index, id) in ids.into_iter().enumerate() {
         set_table_array(state, table, index as i64 + 1, Val::Num(f64::from(id)));
@@ -342,11 +370,7 @@ fn get_category_set(state: &mut LuaState) -> LuaResult<u32> {
 
 fn get_cooldown_info(state: &mut LuaState) -> LuaResult<u32> {
     let cooldown_id = required_number(state, 1, "cooldownID")?;
-    let Some(cooldown) = borrow_state(state)?
-        .cooldown_viewer_cooldowns
-        .get(&cooldown_id)
-        .cloned()
-    else {
+    let Some(cooldown) = find_cooldown(&*borrow_state(state)?, cooldown_id) else {
         return Ok(0);
     };
     let table = publish_cooldown(state, &cooldown);

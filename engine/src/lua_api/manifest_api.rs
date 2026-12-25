@@ -510,6 +510,24 @@ fn is_function(
         .is_some_and(|parent| matches!(table_get(state, parent, member), Val::Function(_)))
 }
 
+/// Functions whose default is the true answer here, because the simulated character has nothing
+/// that they could tell about: no garrison followers, no quest with a time limit, no unit that a
+/// quest names as its boss. Their calls do not count as unmodelled.
+const RIGHT_BY_DEFAULT: &[&str] = &[
+    "C_Garrison.GetFollowerAbilities",
+    "C_Garrison.GetFollowerAbilityInfo",
+    "C_Garrison.GetFollowerInfo",
+    "C_Garrison.IsFollowerCollected",
+    "C_QuestLog.GetQuestTimers",
+    "C_TrainingRoom.IsInTrainingRoom",
+    "FlashClientIcon",
+    "GetEvictionTimeRemaining",
+    "GetRewardSkillLineID",
+    "PlayAutoAcceptQuestSound",
+    "UnitDefenseSkill",
+    "UnitIsQuestBoss",
+];
+
 fn install_stub(
     state: &mut LuaState,
     environment: Val,
@@ -517,7 +535,12 @@ fn install_stub(
     member: &str,
     name: &str,
 ) {
-    let closure = Closure::Rust(RustClosure::new(call_stub, name));
+    let answer = if RIGHT_BY_DEFAULT.contains(&name) {
+        call_right_default
+    } else {
+        call_stub
+    };
+    let closure = Closure::Rust(RustClosure::new(answer, name));
     let function = Val::Function(state.gc.alloc_closure(closure));
     set_function(state, environment, namespace, member, function);
 }
@@ -549,8 +572,17 @@ fn call_stub(state: &mut LuaState) -> LuaResult<u32> {
     push_unmodelled_default(state, &name)
 }
 
+fn call_right_default(state: &mut LuaState) -> LuaResult<u32> {
+    let name = running_native_name(state);
+    push_default(state, &name)
+}
+
 fn push_unmodelled_default(state: &mut LuaState, name: &str) -> LuaResult<u32> {
     record_unmodelled(state, name)?;
+    push_default(state, name)
+}
+
+fn push_default(state: &mut LuaState, name: &str) -> LuaResult<u32> {
     match active().and_then(|manifest| manifest.functions.get(name)) {
         Some(function) => push_default_returns(state, function),
         None => push_undocumented_default(state, split_name(name).1),

@@ -207,8 +207,11 @@ pub fn is_object_type(state: &mut LuaState) -> LuaResult<u32> {
             .get(id)
             .map(|frame| {
                 if matches!(frame.widget_type, crate::widget::WidgetType::WorldFrame) {
+                    // The client says "Frame" for its type.
+                    let as_frame = crate::api_manifest::widget("Frame");
                     return requested.eq_ignore_ascii_case("WorldFrame")
-                        || requested.eq_ignore_ascii_case("Region");
+                        || requested.eq_ignore_ascii_case("Region")
+                        || as_frame.is_some_and(|frame| frame.is_a(&requested));
                 }
                 if let Some(client_type) = frame.client_type() {
                     return client_type.is_a(&requested);

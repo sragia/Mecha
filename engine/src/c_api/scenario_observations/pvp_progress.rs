@@ -5,7 +5,7 @@ use super::{borrow_state_mut, read_input, register_methods};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct PvpProgress {
     arena_skirmish_won_today: bool,
@@ -18,6 +18,23 @@ pub(super) struct PvpProgress {
     last_week_reward_claimed: bool,
     tier_max_from_wins: u32,
     solo_rbg_brawl_min_item_level: u32,
+}
+
+impl Default for PvpProgress {
+    fn default() -> Self {
+        Self {
+            arena_skirmish_won_today: Default::default(),
+            training_arena_won_today: Default::default(),
+            training_bg_won_today: Default::default(),
+            active_match_registered: Default::default(),
+            war_mode_enabled: crate::client_profile::LIVE_CHARACTER,
+            weekly_reward_achieved: Default::default(),
+            last_week_reward_achieved: Default::default(),
+            last_week_reward_claimed: Default::default(),
+            tier_max_from_wins: Default::default(),
+            solo_rbg_brawl_min_item_level: Default::default(),
+        }
+    }
 }
 
 pub(super) fn supply(state: &mut LuaState) -> LuaResult<u32> {

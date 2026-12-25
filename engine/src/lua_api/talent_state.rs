@@ -270,7 +270,7 @@ impl TalentState {
         let config_states = default_loadout_states_for_spec(active_spec_id, level);
         Self {
             forever: crate::c_api::forever_talents::ForeverTalentState::default(),
-            has_earned_talent_point: false,
+            has_earned_talent_point: crate::client_profile::LIVE_CHARACTER,
             spec_selection_enabled: !cfg!(feature = "client-wowforever"),
             active_spec_id,
             level,

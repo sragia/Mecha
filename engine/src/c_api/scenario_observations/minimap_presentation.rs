@@ -5,7 +5,7 @@ use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct MinimapPresentation {
     rotation_ignored: bool,
@@ -14,6 +14,18 @@ pub(super) struct MinimapPresentation {
     quest_poi_world_effect_count: u32,
     /// Supplied native location-to-map result, independent of the hybrid map.
     ui_map_id: Option<u32>,
+}
+
+impl Default for MinimapPresentation {
+    fn default() -> Self {
+        Self {
+            rotation_ignored: Default::default(),
+            tracking_battle_pets: Default::default(),
+            can_track_battle_pets: crate::client_profile::LIVE_CHARACTER,
+            quest_poi_world_effect_count: Default::default(),
+            ui_map_id: Default::default(),
+        }
+    }
 }
 
 pub(super) fn supply(state: &mut LuaState) -> LuaResult<u32> {

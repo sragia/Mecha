@@ -3,6 +3,7 @@
 //! The difficulty mapping is shared with `C_EncounterJournal`. Mapping 233→16
 //! and 250→17 is VERIFIED for Forever (R88gb) and INFERRED for Retail.
 
+use super::global_observations::can_reset_instances;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::methods::borrow_state;
 use rilua::vm::state::LuaState;
@@ -115,7 +116,7 @@ fn queue_forever_raid_difficulty(state: &mut LuaState, id: i32, legacy: bool) ->
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 fn reset_instances(state: &mut LuaState) -> LuaResult<u32> {
     let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
-    if sim.global_observations.show_reset_instances && !sim.world.in_instance {
+    if can_reset_instances(&sim) && !sim.world.in_instance {
         sim.world.instance_reset_requests += 1;
     }
     Ok(0)

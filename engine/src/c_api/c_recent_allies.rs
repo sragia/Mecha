@@ -8,8 +8,8 @@ use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
-/// Disabled and empty by default: inferred simulator policy, not native evidence.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Empty by default.
+#[derive(Clone, Debug, PartialEq)]
 pub struct RecentAlliesInput {
     pub enabled: bool,
     /// Supplied feature state for the independent support predicate.
@@ -20,6 +20,19 @@ pub struct RecentAlliesInput {
     pub data_ready: bool,
     /// Host-provided expirations for future pin requests.
     pub pin_expirations: std::collections::HashMap<String, i64>,
+}
+
+impl Default for RecentAlliesInput {
+    fn default() -> Self {
+        Self {
+            enabled: crate::client_profile::LIVE_CHARACTER,
+            support_feature_enabled: crate::client_profile::LIVE_CHARACTER,
+            support_excluded: false,
+            entries: Vec::new(),
+            data_ready: false,
+            pin_expirations: Default::default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

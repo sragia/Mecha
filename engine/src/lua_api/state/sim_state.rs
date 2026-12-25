@@ -652,8 +652,11 @@ pub struct SimState {
     /// calls (permanent 3D-gap placeholder; see transmog_collection.rs).
     #[cfg(feature = "client-retail")]
     pub transmog_camera_calls: u32,
-    /// Explicit DamageMeter snapshots; combat publication is blocked pending secrecy.
+    /// What the damage meter shows: supplied sessions, in 12.2 also those of `fight_record`.
     pub damage_meter: crate::c_api::c_damage_meter::DamageMeterInput,
+    /// The simulated fight that fills `damage_meter`.
+    #[cfg(feature = "retail-12-2-0")]
+    pub(crate) fight_record: crate::c_api::c_damage_meter::fights::Recorder,
     /// INFERRED host-supplied history; no automatic combat events are invented.
     #[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
     pub combat_log_history: crate::c_api::combat_log_history::CombatLogHistory,
@@ -1136,10 +1139,11 @@ pub struct SimState {
     pub last_sound_name_requested: Option<Vec<u8>>,
     #[cfg(feature = "encounter-warning-settings")]
     pub encounter_warning_settings: crate::c_api::c_encounter_warnings::WarningSettings,
-    /// `C_CooldownViewer` entries keyed by cooldownID; empty until populated.
+    /// Supplied `C_CooldownViewer` entries keyed by cooldownID. Without any, 12.2 answers with
+    /// those of the character (`c_api::character_cooldowns`).
     pub cooldown_viewer_cooldowns:
         std::collections::BTreeMap<i32, crate::c_api::c_cooldown_viewer::CooldownViewerCooldown>,
-    /// EMULATED: no group-buff catalog until supplied by the host.
+    /// Supplied group buffs; without any, 12.2 answers with those of the character.
     pub cooldown_viewer_group_buffs: Vec<crate::c_api::c_cooldown_viewer::GroupBuffItem>,
     pub cooldown_viewer_layout_data: String,
     /// Explicit supplied availability; independent of cooldown catalog and UI settings.

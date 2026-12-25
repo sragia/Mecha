@@ -247,6 +247,7 @@ fn register_runtime_game_services(lua: &mut rilua::Lua) -> crate::Result<()> {
 fn register_12_2_services(lua: &mut rilua::Lua) -> crate::Result<()> {
     super::globals::real::secure_get::register(lua)?;
     crate::c_api::c_script_errors::register(lua.state_mut())?;
+    crate::c_api::live_character::register(lua.state_mut())?;
     Ok(())
 }
 

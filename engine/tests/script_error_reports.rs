@@ -80,11 +80,13 @@ frame:Show()
          [C]: in function 'Show'\n\
          [Interface/AddOns/Probe/probe.lua]:11: in main chunk\n";
     assert_eq!(stack, functions);
-    let variables = "amount=9\n\
-         half=4.500000\n\
-         (*temporary)=nil\n\
-         (*temporary)=\"attempt to index global 'missing' (a nil value)\"\n";
-    assert_eq!(locals, variables);
+    // How many temporary values there are depends on the VM.
+    let last = "(*temporary)=\"attempt to index global 'missing' (a nil value)\"\n";
+    assert!(
+        locals.starts_with("amount=9\nhalf=4.500000\n(*temporary)=nil\n"),
+        "{locals}"
+    );
+    assert!(locals.ends_with(last), "{locals}");
 
     let expected = format!("{message}\nstack traceback:\n\t{}", functions.trim_end());
     let expected = expected.replace("\n[", "\n\t[");
@@ -107,9 +109,9 @@ function ways.hooksecurefunc()
 end
 function ways.OnEvent()
     local frame = CreateFrame("Frame")
-    frame:RegisterEvent("MINIMAP_PING")
+    frame:RegisterEvent("PLAYER_FLAGS_CHANGED")
     frame:SetScript("OnEvent", fail)
-    FireEvent("MINIMAP_PING")
+    FireEvent("PLAYER_FLAGS_CHANGED")
 end
 function ways.OnShow()
     local frame = CreateFrame("Frame")

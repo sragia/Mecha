@@ -677,7 +677,8 @@ fn legacy_handler_params(handler_name: &str) -> &'static str {
         "OnEvent" => "self, event, ...",
         "OnClick" | "OnDoubleClick" => "self, button, down",
         "OnEnter" | "OnLeave" => "self, motion",
-        "OnMouseDown" | "OnMouseUp" => "self, button",
+        "OnMouseDown" => "self, button",
+        "OnMouseUp" => "self, button, upInside",
         // Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:1404 uses userInput.
         "OnValueChanged" => "self, value, userInput",
         // Blizzard_HelpFrame/HelpFrame.xml:32 forwards msg to its parent.
@@ -712,13 +713,28 @@ pub(crate) fn uses_native_xml_wrapper_text() -> bool {
 }
 
 /// Bind XML argument names without consuming the existing vararg payload.
+/// The inline scripts of Blizzard's XML (12.2.0.71601) use `key`, `button`, `link`, `text`,
+/// `offset`, `delta`, `x`, `y`, `w` and `h`. INFERRED: the other names, which are those of
+/// the handlers in Blizzard's Lua code.
 pub(crate) fn inline_argument_locals(handler_name: &str) -> &'static str {
     match handler_name {
         "OnHyperlinkClick" => "local link, text, button = ...;",
+        "OnHyperlinkEnter" | "OnHyperlinkLeave" => "local link, text = ...;",
+        "OnExternalLink" => "local link = ...;",
         "OnCursorChanged" => "local x, y, w, h = ...;",
         "OnHorizontalScroll" | "OnVerticalScroll" => "local offset = ...;",
         "OnScrollRangeChanged" => "local xrange, yrange = ...;",
         "OnMouseWheel" => "local delta = ...;",
+        "OnKeyDown" | "OnKeyUp" | "OnArrowPressed" => "local key = ...;",
+        "OnDragStart" | "OnGamePadButtonDown" | "OnGamePadButtonUp" => "local button = ...;",
+        "OnGamePadStick" => "local stick, x, y, len = ...;",
+        "OnCharComposition" | "OnMovieShowSubtitle" => "local text = ...;",
+        "OnInputLanguageChanged" => "local language = ...;",
+        "OnMinMaxChanged" => "local min, max = ...;",
+        "OnColorSelect" => "local r, g, b = ...;",
+        "OnTooltipAddMoney" => "local cost, maxcost = ...;",
+        "OnFinished" => "local requested = ...;",
+        "OnLoop" => "local loopState = ...;",
         _ => "",
     }
 }

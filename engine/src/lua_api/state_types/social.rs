@@ -182,7 +182,7 @@ impl Default for PlayerBattleNetInfo {
             broadcast_text: String::new(),
             is_afk: false,
             is_dnd: false,
-            is_real_id_enabled: false,
+            is_real_id_enabled: crate::client_profile::LIVE_CHARACTER,
             is_appear_offline: false,
         }
     }

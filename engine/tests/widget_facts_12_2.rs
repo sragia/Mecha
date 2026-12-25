@@ -174,7 +174,8 @@ fn the_simulator_brings_no_frames_of_blizzard_addons() {
 #[test]
 fn children_of_runtime_templates_get_the_mixin_of_their_intrinsic() {
     let env = environment();
-    run(&env, "FactsMixin = { Answer = function() return 42 end }");
+    env.exec("FactsMixin = { Answer = function() return 42 end }")
+        .unwrap();
     load_xml(
         &env,
         r#"<Frame name="FactsIntrinsic" intrinsic="true" mixin="FactsMixin"/>

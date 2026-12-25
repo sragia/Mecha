@@ -5,7 +5,7 @@
 //! Frames from loaded addons are created by the XML loader and should NOT
 //! be duplicated here — doing so creates orphan ghosts in the widget registry.
 
-use crate::widget::{AttributeValue, Frame, FrameStrata, WidgetRegistry, WidgetType};
+use crate::widget::{AnchorPoint, AttributeValue, Frame, FrameStrata, WidgetRegistry, WidgetType};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -164,7 +164,7 @@ fn create_world_frame(
     screen_height: f32,
     owner: u16,
 ) {
-    register_builtin_frame(
+    let id = register_builtin_frame(
         widgets,
         WidgetType::WorldFrame,
         "WorldFrame",
@@ -174,6 +174,14 @@ fn create_world_frame(
         true,
         Some(FrameStrata::World),
     );
+    // It covers the screen before a file of Blizzard's anchors it: nameplates hang on it.
+    if crate::client_profile::is_active_retail_12_2_0()
+        && let Some(frame) = widgets.get_mut(id)
+    {
+        for corner in [AnchorPoint::TopLeft, AnchorPoint::BottomRight] {
+            frame.set_point(corner, None, corner, 0.0, 0.0);
+        }
+    }
 }
 
 fn create_navigation_frame(widgets: &mut WidgetRegistry, owner: u16) {

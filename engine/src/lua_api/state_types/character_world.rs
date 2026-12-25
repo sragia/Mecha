@@ -527,6 +527,7 @@ impl PlayerState {
             next_mail_id: 1,
             xp_max: 180_000,
             alternate_form_is_default: false,
+            travelers_log_available: crate::client_profile::LIVE_CHARACTER,
             ..Self::default()
         }
     }

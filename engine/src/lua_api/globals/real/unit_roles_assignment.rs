@@ -45,6 +45,12 @@ pub(crate) fn read_role(state: &LuaState, unit: &str) -> LuaResult<(&'static str
     Ok((role_name(role), role.map_or(-1.0, UnitRole::number)))
 }
 
+/// "TANK", "HEALER", "DAMAGER" or "NONE" for a member of the group.
+pub(crate) fn member_role(sim: &SimState, index: usize) -> &'static str {
+    let guid = crate::lua_api::globals::unit_misc::party_guid_for_index(index);
+    role_name(current_role(sim, &guid, Some(index)))
+}
+
 /// A role from `UnitSetRole` wins over the automatic one, also when it was cleared.
 fn current_role(sim: &SimState, guid: &str, member: Option<usize>) -> Option<UnitRole> {
     match sim.unit_roles.get(guid) {

@@ -155,7 +155,7 @@ fn scrambled(bits: u64) -> u64 {
 }
 
 /// Bits of the race in race masks. The simulator calls Earthen what the client calls EarthenDwarf.
-fn race_bits(race_index: usize) -> u64 {
+pub(super) fn race_bits(race_index: usize) -> u64 {
     let file = RACE_DATA.get(race_index).map_or("", |race| race.1);
     RACE_BITS
         .iter()

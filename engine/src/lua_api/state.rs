@@ -219,10 +219,10 @@ macro_rules! build_empty_sim_state {
             #[cfg(feature = "client-wrath")]
             legacy_gamma: 0.0,
             guild_roster_selection: 0,
-            guild_events_enabled: false,
+            guild_events_enabled: crate::client_profile::LIVE_CHARACTER,
             guild_news_filters: [true; crate::c_api::c_guild_info::NEWS_FILTER_COUNT],
             guild_encounter_news_enabled: true,
-            guild_reputation_enabled: false,
+            guild_reputation_enabled: crate::client_profile::LIVE_CHARACTER,
             guild_can_change_locale: false,
             guild_can_change_datacenter_locality: false,
             #[cfg(modern_retail_api)]
@@ -245,7 +245,7 @@ macro_rules! build_empty_sim_state {
     ping_world_hits: Default::default(),
             profession_spec_inputs: Default::default(),
             #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
-            guild_trade_skills_enabled: false,
+            guild_trade_skills_enabled: crate::client_profile::LIVE_CHARACTER,
             wrath_glyph_sockets: Default::default(),
             wrath_unspent_talent_points: Default::default(),
             wrath_talent_tabs: Default::default(),
@@ -565,6 +565,8 @@ macro_rules! build_empty_sim_state {
             #[cfg(feature = "client-retail")]
             transmog_camera_calls: 0,
             damage_meter: crate::c_api::c_damage_meter::DamageMeterInput::default(),
+            #[cfg(feature = "retail-12-2-0")]
+            fight_record: Default::default(),
             #[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
             combat_log_history: crate::c_api::combat_log_history::CombatLogHistory::default(),
             item_interaction: None,
@@ -1238,7 +1240,7 @@ macro_rules! build_empty_sim_state {
                 feature = "client-wrath"
             ))]
             merchant_repair_pricing: None,
-            merchant_sell_all_junk_feature_enabled: false,
+            merchant_sell_all_junk_feature_enabled: crate::client_profile::LIVE_CHARACTER,
             tabard_frame_open: false,
             #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
             tabard_vendor: Default::default(),
@@ -1288,9 +1290,9 @@ macro_rules! build_empty_sim_state {
             raf_linked_guids: Default::default(),
             #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
             raf_recruit_accounts: Default::default(),
-            raf_system_enabled: false,
+            raf_system_enabled: crate::client_profile::LIVE_CHARACTER,
             raf_recruitment_refresh_pending: false,
-            raf_system_supported: false,
+            raf_system_supported: crate::client_profile::LIVE_CHARACTER,
             loot_method: LootMethodState::default(),
             loot_history: LootHistoryState::default(),
             gossip: GossipState::default(),

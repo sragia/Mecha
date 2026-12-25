@@ -388,8 +388,12 @@ fn insert_social_ui_cvar(
     ) {
         return;
     }
-    for name in ["socialUIEnabledClient", "legacyFriendSystemEnabledClient"] {
-        defaults.insert(name.to_lowercase(), "0".into());
+    let social_ui = u8::from(crate::client_profile::LIVE_CHARACTER);
+    for (name, default) in [
+        ("socialUIEnabledClient", social_ui),
+        ("legacyFriendSystemEnabledClient", 0),
+    ] {
+        defaults.insert(name.to_lowercase(), default.to_string());
         original_names.insert(name.to_lowercase(), name.into());
     }
 }

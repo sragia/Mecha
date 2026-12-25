@@ -9,12 +9,14 @@ use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) mod fights;
 mod snapshot;
 
 const CURRENT_SESSION_TYPE: i32 = 1;
 
-/// Empty/disabled default and explicit type bindings are simulator inferences.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Explicit type bindings are simulator inferences.
+#[derive(Clone, Debug, PartialEq)]
 pub struct DamageMeterInput {
     pub available: bool,
     pub failure_reason: String,
@@ -96,6 +98,19 @@ pub struct DamageMeterCombatSpellUnitDetails {
     pub is_mob: bool,
     pub amount: f64,
     pub spec_icon_id: i64,
+}
+
+impl Default for DamageMeterInput {
+    fn default() -> Self {
+        Self {
+            available: crate::client_profile::LIVE_CHARACTER,
+            failure_reason: String::new(),
+            available_sessions: Vec::new(),
+            session_ids_by_type: HashMap::new(),
+            sessions: HashMap::new(),
+            source_details: HashMap::new(),
+        }
+    }
 }
 
 impl DamageMeterInput {
@@ -199,6 +214,14 @@ fn duration_seconds(state: &mut LuaState) -> LuaResult<u32> {
     let session_type = i32::from_stack(state, 1)?;
     let duration = {
         let sim = borrow_state(state)?;
+        #[cfg(feature = "retail-12-2-0")]
+        if let Some(running) =
+            (sim.fight_record).duration(session_type, sim.clock_elapsed().as_secs_f64())
+        {
+            drop(sim);
+            state.push(Val::Num(running));
+            return Ok(1);
+        }
         let input = &sim.damage_meter;
         let id = input.bound_session_id(session_type);
         input
@@ -288,6 +311,9 @@ fn push_source(
 }
 
 fn reset_sessions(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-2-0")]
+    fights::reset(state)?;
+    #[cfg(not(feature = "retail-12-2-0"))]
     borrow_state_mut(state)?.damage_meter.clear_sessions();
     Ok(0)
 }

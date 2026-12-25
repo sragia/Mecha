@@ -60,13 +60,10 @@ fn names_ready(state: &mut LuaState) -> LuaResult<u32> {
 fn can_add(state: &mut LuaState) -> LuaResult<u32> {
     let allowed = {
         let host = borrow_state(state)?;
+        let new_event = host.calendar_context_policy.editable.as_ref();
+        let editing = can_edit(&host) && new_event.is_some_and(|event| event.is_new);
         !host.calendar_context_policy.action_pending
-            && can_edit(&host)
-            && host
-                .calendar_context_policy
-                .editable
-                .as_ref()
-                .is_some_and(|event| event.is_new)
+            && (editing || crate::client_profile::LIVE_CHARACTER)
     };
     state.push(Val::Bool(allowed));
     Ok(1)
