@@ -132,5 +132,5 @@ Windows yet**. What differs there:
 
 The engine in `engine/` is a fork of [wow-ui-sim](https://github.com/Osso/wow-ui-sim) merged up to commit 6afb4353 (25 December 2026)
 and is licensed under the GPL-3.0. Its Lua machine in `vendor/rilua/` comes from [Osso's fork](https://github.com/Osso/rilua) of
-[rilua](https://github.com/wowemulation-dev/rilua) 0.1.21, licensed under MIT or Apache-2.0. Blizzard's interface code is not part of this repository; `setup` downloads it to your
-computer, and it remains Blizzard's.
+[rilua](https://github.com/wowemulation-dev/rilua) 0.1.21, licensed under MIT or Apache-2.0. Blizzard's interface code is not part of
+this repository; `setup` downloads it to your computer, and it remains Blizzard's.
