@@ -11,7 +11,6 @@ use cosmic_text::fontdb;
 
 /// WoW font path constants (as they appear in Lua/XML).
 const WOW_FONT_FRIZ: &str = "Fonts\\FRIZQT__.TTF";
-const WOW_FONT_ARIAL_NARROW: &str = "Fonts\\ARIALN.TTF";
 
 /// Default WoW font (Friz Quadrata).
 pub const DEFAULT_WOW_FONT: &str = WOW_FONT_FRIZ;
@@ -19,148 +18,69 @@ pub const DEFAULT_WOW_FONT: &str = WOW_FONT_FRIZ;
 pub use sim_render::font::line_height_for_font_size;
 pub(crate) use sim_render::font::spaced_text_height;
 
-/// Font entry mapping a WoW path to a fontdb family name.
-#[derive(Debug, Clone)]
-struct FontEntry {
-    family: String,
-    /// Weight, style and stretch of the face a path names when it differs
-    /// from a regular face (addon fonts ship bold or condensed files under
-    /// the family of the regular one).
-    face: Option<FaceStyle>,
-}
-
-/// Weight, style and stretch of a font face.
-type FaceStyle = (fontdb::Weight, fontdb::Style, fontdb::Stretch);
-
+/// A font file of the client, `Fonts\\<filename>`.
 struct WowFontFile {
     filename: &'static str,
-    wow_paths: &'static [&'static str],
     #[cfg(feature = "casc")]
-    encoding_key_hex: Option<&'static str>,
+    file_id: u32,
+    #[cfg(feature = "casc")]
+    encoding_key_hex: &'static str,
 }
 
+/// The fonts of the game, the same in every client. The first [`STARTUP_FONTS`] are loaded
+/// at the start, the others when a text uses them.
+#[rustfmt::skip]
 const WOW_FONT_FILES: &[WowFontFile] = &[
-    WowFontFile {
-        filename: "FRIZQT__.TTF",
-        wow_paths: &[WOW_FONT_FRIZ, "Fonts\\frizqt__.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("DB472FF5CA74465BAA066021CD837645"),
-    },
-    WowFontFile {
-        filename: "ARIALN.TTF",
-        wow_paths: &[WOW_FONT_ARIAL_NARROW, "Fonts\\arialn.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("B118D76FD2E2BDA9AAB0118B508D0FB1"),
-    },
-    WowFontFile {
-        filename: "FRIZQT___CYR.TTF",
-        wow_paths: &["Fonts\\FRIZQT___CYR.TTF", "Fonts\\frizqt___cyr.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("78AEBA943ABCFF292438DA989CC1E728"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "MORPHEUS.TTF",
-        wow_paths: &["Fonts\\MORPHEUS.TTF", "Fonts\\MORPHEUS.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("81DFB1A8D2E8E5F88CC52B87184D1888"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "MORPHEUS_CYR.TTF",
-        wow_paths: &["Fonts\\MORPHEUS_CYR.TTF", "Fonts\\MORPHEUS_CYR.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("6F7F97CE27CC21B3CE3FB7DEC042EF6F"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "SKURRI.TTF",
-        wow_paths: &["Fonts\\SKURRI.TTF", "Fonts\\skurri.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("71642D3EFE9972983D3B4C5265402E93"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "SKURRI_CYR.TTF",
-        wow_paths: &["Fonts\\SKURRI_CYR.TTF"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("39512C75D1D6190C4318EB73365190E4"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "K_Pagetext.TTF",
-        wow_paths: &["Fonts\\K_Pagetext.TTF", "Fonts\\K_Pagetext.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("68B4590641A67D22C60A9C764AA8F639"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "K_Damage.TTF",
-        wow_paths: &["Fonts\\K_Damage.TTF", "Fonts\\K_Damage.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("267124985FE8E273FE9954DD59C57E2E"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "2002.TTF",
-        wow_paths: &["Fonts\\2002.TTF", "Fonts\\2002.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("D578A1888E2E5A893FBC6E28439233C6"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "ARHei.ttf",
-        wow_paths: &["Fonts\\ARHei.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("F622A11C55EE13A97DCEDD7D1E4CDBAD"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "ARKai_C.ttf",
-        wow_paths: &["Fonts\\ARKai_C.ttf", "Fonts\\ARKai_C.TTF"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("B06A317EAF8BD5166331CA2796015B73"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "ARKai_T.ttf",
-        wow_paths: &["Fonts\\ARKai_T.ttf", "Fonts\\ARKai_T.TTF"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("E2DFFF92C883E2A321CED396767E79DA"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "bHEI00M.TTF",
-        wow_paths: &["Fonts\\bHEI00M.TTF"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("6AD9B2C4A54D15683700CEB6263DFE05"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "bHEI01B.TTF",
-        wow_paths: &["Fonts\\bHEI01B.TTF"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("AEF77F819D6C1AB29C34B104BAFEC3AA"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "bKAI00M.TTF",
-        wow_paths: &["Fonts\\bKAI00M.TTF", "Fonts\\bKAI00M.ttf"],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("1056AFA8FA4B3589FC2FD6869057D3AC"),
-    },
-    #[cfg(feature = "client-mists")]
-    WowFontFile {
-        filename: "blei00d.ttf",
-        wow_paths: &[
-            "Fonts\\blei00d.ttf",
-            "Fonts\\blei00d.TTF",
-            "Fonts\\BLEI00D.TTF",
-        ],
-        #[cfg(feature = "casc")]
-        encoding_key_hex: Some("C0558AB41E6E62016686CF61AE0EC207"),
-    },
+    client_font("FRIZQT__.TTF", 615960, "DB472FF5CA74465BAA066021CD837645"),
+    client_font("ARIALN.TTF", 615958, "B118D76FD2E2BDA9AAB0118B508D0FB1"),
+    client_font("FRIZQT___CYR.TTF", 615971, "78AEBA943ABCFF292438DA989CC1E728"),
+    client_font("MORPHEUS.TTF", 615962, "81DFB1A8D2E8E5F88CC52B87184D1888"),
+    client_font("MORPHEUS_CYR.TTF", 615976, "6F7F97CE27CC21B3CE3FB7DEC042EF6F"),
+    client_font("SKURRI.TTF", 615961, "71642D3EFE9972983D3B4C5265402E93"),
+    client_font("SKURRI_CYR.TTF", 615973, "39512C75D1D6190C4318EB73365190E4"),
+    client_font("K_Pagetext.TTF", 615972, "68B4590641A67D22C60A9C764AA8F639"),
+    client_font("K_Damage.TTF", 615975, "267124985FE8E273FE9954DD59C57E2E"),
+    client_font("2002.TTF", 615966, "D578A1888E2E5A893FBC6E28439233C6"),
+    client_font("2002B.TTF", 615968, "3483B67B7BD51D228DA40FDA2E54BBA2"),
+    client_font("ARHei.ttf", 615964, "F622A11C55EE13A97DCEDD7D1E4CDBAD"),
+    client_font("ARHeiUHK_BD.TTF", 2888293, "A3E48035D0EFADD3F0A7B3DC8A3AB503"),
+    client_font("ARKai_C.ttf", 615970, "B06A317EAF8BD5166331CA2796015B73"),
+    client_font("ARKai_T.ttf", 615974, "E2DFFF92C883E2A321CED396767E79DA"),
+    client_font("bHEI00M.TTF", 615969, "6AD9B2C4A54D15683700CEB6263DFE05"),
+    client_font("bHEI01B.TTF", 615977, "AEF77F819D6C1AB29C34B104BAFEC3AA"),
+    client_font("bKAI00M.TTF", 615965, "1056AFA8FA4B3589FC2FD6869057D3AC"),
+    client_font("bLEI00D.TTF", 615963, "C0558AB41E6E62016686CF61AE0EC207"),
+    client_font("NIM_____.ttf", 615967, "9121A2106C56B6D2D4864B94C9E45204"),
 ];
+
+const STARTUP_FONTS: usize = 3;
+
+const fn client_font(
+    filename: &'static str,
+    #[cfg_attr(not(feature = "casc"), allow(unused))] file_id: u32,
+    #[cfg_attr(not(feature = "casc"), allow(unused))] encoding_key_hex: &'static str,
+) -> WowFontFile {
+    WowFontFile {
+        filename,
+        #[cfg(feature = "casc")]
+        file_id,
+        #[cfg(feature = "casc")]
+        encoding_key_hex,
+    }
+}
+
+impl WowFontFile {
+    fn wow_path(&self) -> String {
+        format!("Fonts\\{}", self.filename)
+    }
+}
+
+fn client_font_file(wow_path: &str) -> Option<&'static WowFontFile> {
+    let key = normalize_wow_path(wow_path);
+    WOW_FONT_FILES
+        .iter()
+        .find(|file| normalize_wow_path(&file.wow_path()) == key)
+}
 
 /// Manages WoW fonts via cosmic-text.
 ///
@@ -172,9 +92,9 @@ pub struct WowFontSystem {
     pub swash_cache: cosmic_text::SwashCache,
     pub(super) scale_context: swash::scale::ScaleContext,
     /// Map from normalized WoW font path (uppercase) to family name.
-    font_map: HashMap<String, FontEntry>,
-    /// Addon font paths that resolved to no readable font file.
-    missing_addon_fonts: HashSet<String>,
+    font_map: HashMap<String, String>,
+    /// Font paths without a readable font file.
+    missing_fonts: HashSet<String>,
     /// Physical pixels per screen unit.
     raster_scale: f32,
     /// Advance widths and kerning, read once per font.
@@ -268,13 +188,7 @@ static FONT_CASC_RESOLUTION_CACHE: OnceLock<
     Option<asset_resolver::casc_cache::CascResolutionCache>,
 > = OnceLock::new();
 #[cfg(feature = "casc")]
-static FONT_CASC_READER: OnceLock<Option<CascFontReader>> = OnceLock::new();
-
-#[cfg(feature = "casc")]
-struct CascFontReader {
-    install: cascette_client_storage::Installation,
-    resolver: cascette_client_storage::resolver::ContentResolver,
-}
+static FONT_CASC_READER: OnceLock<Option<cascette_client_storage::Installation>> = OnceLock::new();
 
 #[cfg(feature = "casc")]
 fn casc_enabled() -> bool {
@@ -296,26 +210,12 @@ fn try_casc_font_bytes(font_file: &WowFontFile) -> Option<Vec<u8>> {
     if let Some(bytes) = read_cached_font_bytes(font_file.filename) {
         return Some(bytes);
     }
-    if let Some(encoding_key_hex) = font_file.encoding_key_hex {
-        if let Some(bytes) = try_casc_font_bytes_by_encoding_key(encoding_key_hex) {
-            write_cached_font_bytes(font_file.filename, &bytes);
-            return Some(bytes);
-        }
-    }
-
-    let path = format!("Fonts/{}", font_file.filename);
-    if let Some(bytes) = try_casc_font_bytes_by_path(&path) {
-        write_cached_font_bytes(font_file.filename, &bytes);
-        return Some(bytes);
-    }
-
-    let resolver = crate::asset_resolver_config::resolver();
-    let fdid =
-        crate::limited_listfile::lookup_path(&path).or_else(|| resolver.lookup_path(&path))?;
-    if !casc_resolution_contains_fdid(fdid) {
-        return None;
-    }
-    let bytes = resolver.resolve_bytes(fdid)?;
+    let by_file_id = || {
+        casc_resolution_contains_fdid(font_file.file_id)
+            .then(|| crate::asset_resolver_config::resolver().resolve_bytes(font_file.file_id))?
+    };
+    let bytes =
+        by_file_id().or_else(|| try_casc_font_bytes_by_encoding_key(font_file.encoding_key_hex))?;
     write_cached_font_bytes(font_file.filename, &bytes);
     Some(bytes)
 }
@@ -349,38 +249,12 @@ fn try_casc_font_bytes_by_encoding_key(encoding_key_hex: &str) -> Option<Vec<u8>
         .get_or_init(init_casc_font_reader)
         .as_ref()?;
     let encoding_key = encoding_key_from_hex(encoding_key_hex)?;
-    run_font_casc_async(reader.install.read_file_by_encoding_key(&encoding_key)).ok()
+    run_font_casc_async(reader.read_file_by_encoding_key(&encoding_key)).ok()
 }
 
 #[cfg(feature = "casc")]
-fn try_casc_font_bytes_by_path(path: &str) -> Option<Vec<u8>> {
-    let reader = FONT_CASC_READER
-        .get_or_init(init_casc_font_reader)
-        .as_ref()?;
-    reader.read_path(path)
-}
-
-#[cfg(feature = "casc")]
-fn init_casc_font_reader() -> Option<CascFontReader> {
-    crate::logging::eprintln_elapsed("[Startup] font CASC reader init begin");
-    let total_start = std::time::Instant::now();
-    let install_root = asset_resolver::wow_install_path()?;
+fn init_casc_font_reader() -> Option<cascette_client_storage::Installation> {
     let data_path = asset_resolver::wow_data_path()?;
-    let casc_dir = asset_resolver::casc_resolver::casc_cache_dir_for_install(install_root).ok()?;
-
-    let root_data = timed_font_phase("font CASC root.bin read", || {
-        std::fs::read(casc_dir.join("root.bin"))
-    })
-    .ok()?;
-    let encoding_data = timed_font_phase("font CASC encoding.bin read", || {
-        std::fs::read(casc_dir.join("encoding.bin"))
-    })
-    .ok()?;
-
-    let resolver = timed_font_phase("font CASC resolver built", || {
-        build_font_casc_resolver(&root_data, &encoding_data)
-    })?;
-
     let install = timed_font_phase("font CASC installation opened", || {
         cascette_client_storage::Installation::open(data_path)
     })
@@ -389,42 +263,7 @@ fn init_casc_font_reader() -> Option<CascFontReader> {
         run_font_casc_async(install.initialize())
     })
     .ok()?;
-
-    crate::logging::eprintln_elapsed(&format!(
-        "[Startup] font CASC reader init complete in {:.2?}",
-        total_start.elapsed()
-    ));
-    Some(CascFontReader { install, resolver })
-}
-
-#[cfg(feature = "casc")]
-fn build_font_casc_resolver(
-    root_data: &[u8],
-    encoding_data: &[u8],
-) -> Option<cascette_client_storage::resolver::ContentResolver> {
-    let resolver = cascette_client_storage::resolver::ContentResolver::new();
-    resolver.load_root_file(root_data).ok()?;
-    resolver.load_encoding_file(encoding_data).ok()?;
-    Some(resolver)
-}
-
-#[cfg(feature = "casc")]
-impl CascFontReader {
-    fn read_path(&self, path: &str) -> Option<Vec<u8>> {
-        font_path_candidates(path).find_map(|candidate| self.read_exact_path(&candidate))
-    }
-
-    fn read_exact_path(&self, path: &str) -> Option<Vec<u8>> {
-        let encoding_key = self.resolver.resolve_path_to_encoding(path)?;
-        run_font_casc_async(self.install.read_file_by_encoding_key(&encoding_key)).ok()
-    }
-}
-
-#[cfg(feature = "casc")]
-fn font_path_candidates(path: &str) -> impl Iterator<Item = String> + '_ {
-    let slash_path = path.replace('\\', "/");
-    let backslash_path = slash_path.replace('/', "\\");
-    [slash_path, backslash_path].into_iter()
+    Some(install)
 }
 
 #[cfg(feature = "casc")]
@@ -495,7 +334,7 @@ impl WowFontSystem {
         let mut font_map = HashMap::new();
 
         if load_casc_fonts {
-            load_wow_fonts(&mut db, &mut font_map);
+            load_startup_fonts(&mut db, &mut font_map);
         }
         if font_map.is_empty() {
             timed_font_phase("font system fallback loaded", || {
@@ -518,7 +357,7 @@ impl WowFontSystem {
             swash_cache,
             scale_context: swash::scale::ScaleContext::new(),
             font_map,
-            missing_addon_fonts: HashSet::new(),
+            missing_fonts: HashSet::new(),
             raster_scale: 1.0,
             advances: HashMap::new(),
         };
@@ -674,13 +513,10 @@ impl WowFontSystem {
     /// Falls back to the default WoW font (Friz Quadrata) if the path is
     /// unknown. Returns None only if no fonts were loaded at all.
     pub fn family_name(&self, wow_path: Option<&str>) -> Option<&str> {
-        let key = normalize_wow_path(wow_path.unwrap_or(DEFAULT_WOW_FONT));
-        if let Some(entry) = self.font_map.get(&key) {
-            return Some(&entry.family);
-        }
-        // Fall back to default WoW font
-        let default_key = normalize_wow_path(DEFAULT_WOW_FONT);
-        self.font_map.get(&default_key).map(|e| e.family.as_str())
+        let family = |path| self.font_map.get(&normalize_wow_path(path));
+        (wow_path.and_then(family))
+            .or_else(|| family(DEFAULT_WOW_FONT))
+            .map(String::as_str)
     }
 
     /// Create cosmic-text `Attrs` for a WoW font path.
@@ -689,17 +525,10 @@ impl WowFontSystem {
     /// be held across a `&mut self` call. For use with `Buffer::set_text`,
     /// prefer `attrs_owned()` which returns an `AttrsOwned`.
     pub fn attrs(&self, wow_path: Option<&str>) -> cosmic_text::Attrs<'_> {
-        let face = wow_path
-            .and_then(|path| self.font_map.get(&normalize_wow_path(path)))
-            .and_then(|entry| entry.face);
-        match (self.family_name(wow_path), face) {
-            (Some(name), Some((weight, style, stretch))) => cosmic_text::Attrs::new()
-                .family(cosmic_text::Family::Name(name))
-                .weight(weight)
-                .style(style)
-                .stretch(stretch),
-            (Some(name), None) => cosmic_text::Attrs::new().family(cosmic_text::Family::Name(name)),
-            (None, _) => cosmic_text::Attrs::new(),
+        let attrs = cosmic_text::Attrs::new();
+        match self.family_name(wow_path) {
+            Some(name) => attrs.family(cosmic_text::Family::Name(name)),
+            None => attrs,
         }
     }
 
@@ -708,48 +537,39 @@ impl WowFontSystem {
     /// Use this when you need to pass attrs to functions that also take
     /// `&mut font_system`, since `AttrsOwned` doesn't borrow from self.
     ///
-    /// A font file shipped by an addon (`Interface\\AddOns\\...`) is loaded on
-    /// first use, as the client does for `FontString:SetFont`.
+    /// The font file is loaded on first use: one of the client that is not loaded at the
+    /// start, or one that an addon ships (`Interface\\AddOns\\...`).
     pub fn attrs_owned(&mut self, wow_path: Option<&str>) -> cosmic_text::AttrsOwned {
         if let Some(path) = wow_path {
-            self.ensure_addon_font(path);
+            self.ensure_font_in(addon_font_roots(), path);
         }
         cosmic_text::AttrsOwned::new(&self.attrs(wow_path))
     }
 
-    /// Load the font file an addon path names into the font database.
-    fn ensure_addon_font(&mut self, wow_path: &str) {
-        self.ensure_addon_font_in(addon_font_roots(), wow_path);
-    }
-
-    /// `ensure_addon_font` with the AddOns directories to search.
-    fn ensure_addon_font_in(&mut self, roots: &[PathBuf], wow_path: &str) {
+    /// Load the font file that a path names; `roots` are the AddOns directories to search.
+    fn ensure_font_in(&mut self, roots: &[PathBuf], wow_path: &str) {
         let key = normalize_wow_path(wow_path);
-        if self.font_map.contains_key(&key) || self.missing_addon_fonts.contains(&key) {
+        if self.font_map.contains_key(&key) || self.missing_fonts.contains(&key) {
             return;
         }
-        let Some(relative) = addon_relative_font_path(wow_path) else {
-            return;
+        let data = match client_font_file(wow_path) {
+            Some(file) => try_casc_font_bytes(file),
+            None => addon_font_file_in(roots, wow_path).and_then(|file| std::fs::read(file).ok()),
         };
-        let data = roots
-            .iter()
-            .find_map(|root| resolve_case_insensitive(root, &relative))
-            .and_then(|file| std::fs::read(file).ok());
         if !data.is_some_and(|data| self.register_font(wow_path, data)) {
-            tracing::warn!("Addon font {wow_path} not found, using the default font");
-            self.missing_addon_fonts.insert(key);
+            tracing::warn!("Font {wow_path} not found, using the default font");
+            self.missing_fonts.insert(key);
         }
     }
 
     /// Use font file bytes for a WoW font path. Returns false for unreadable data.
     pub fn register_font(&mut self, wow_path: &str, data: Vec<u8>) -> bool {
-        let Some((family, face)) = font_face_identity(&data) else {
-            return false;
-        };
-        self.font_system.db_mut().load_font_data(data);
-        self.font_map
-            .insert(normalize_wow_path(wow_path), FontEntry { family, face });
-        true
+        add_font_file(
+            self.font_system.db_mut(),
+            &mut self.font_map,
+            wow_path,
+            data,
+        )
     }
 
     /// Natural width of the first line, as `GetStringWidth` reports it: the
@@ -993,33 +813,52 @@ impl Default for WowFontSystem {
     }
 }
 
-fn load_wow_font(
-    font_file: &WowFontFile,
-    db: &mut fontdb::Database,
-    font_map: &mut HashMap<String, FontEntry>,
-) {
-    let Some(data) = try_casc_font_bytes(font_file) else {
-        tracing::warn!("Font {} not found in CASC, skipping", font_file.filename);
-        return;
-    };
-
-    let family_name = fontdb_family_name(&data).unwrap_or_else(|| font_file.filename.to_string());
-    db.load_font_data(data);
-    register_font_aliases(font_file.wow_paths, &family_name, font_map);
-
-    tracing::debug!(
-        "Registered font {} from CASC -> family '{}'",
-        font_file.filename,
-        family_name
-    );
-}
-
-fn load_wow_fonts(db: &mut fontdb::Database, font_map: &mut HashMap<String, FontEntry>) {
-    for font_file in WOW_FONT_FILES {
+fn load_startup_fonts(db: &mut fontdb::Database, font_map: &mut HashMap<String, String>) {
+    for font_file in &WOW_FONT_FILES[..STARTUP_FONTS] {
         timed_font_phase(&format!("font {} loaded", font_file.filename), || {
-            load_wow_font(font_file, db, font_map)
+            match try_casc_font_bytes(font_file) {
+                Some(data) => {
+                    add_font_file(db, font_map, &font_file.wow_path(), data);
+                }
+                None => tracing::warn!("Font {} not found in CASC, skipping", font_file.filename),
+            }
         });
     }
+}
+
+/// Add the font of a file to the database. Returns false for unreadable data.
+///
+/// The text library finds a font by its family and style. Files of different addons, or two
+/// weights of one font, often share these, so each file is a family of its own here.
+fn add_font_file(
+    db: &mut fontdb::Database,
+    font_map: &mut HashMap<String, String>,
+    wow_path: &str,
+    data: Vec<u8>,
+) -> bool {
+    let family = normalize_wow_path(wow_path);
+    if !add_font_family(db, &family, data) {
+        return false;
+    }
+    font_map.insert(family.clone(), family);
+    true
+}
+
+fn add_font_family(db: &mut fontdb::Database, family: &str, data: Vec<u8>) -> bool {
+    let ids = db.load_font_source(fontdb::Source::Binary(std::sync::Arc::new(data)));
+    let first = ids.first().and_then(|id| db.face(*id)).cloned();
+    for id in ids {
+        db.remove_face(id);
+    }
+    let Some(mut face) = first else {
+        return false;
+    };
+    face.families = vec![(family.to_owned(), fontdb::Language::English_UnitedStates)];
+    face.weight = fontdb::Weight::NORMAL;
+    face.style = fontdb::Style::Normal;
+    face.stretch = fontdb::Stretch::Normal;
+    db.push_face_info(face);
+    true
 }
 
 fn timed_font_phase<T>(label: &str, action: impl FnOnce() -> T) -> T {
@@ -1038,7 +877,7 @@ fn timed_font_phase<T>(label: &str, action: impl FnOnce() -> T) -> T {
 /// used, which differs between operating systems.
 fn load_system_font_fallback(
     db: &mut fontdb::Database,
-    font_map: &mut HashMap<String, FontEntry>,
+    font_map: &mut HashMap<String, String>,
     pinned: Option<&Path>,
 ) {
     let pinned = pinned.and_then(|path| load_pinned_fallback_font(db, path));
@@ -1051,7 +890,10 @@ fn load_system_font_fallback(
     };
 
     for font_file in WOW_FONT_FILES {
-        register_font_aliases(font_file.wow_paths, &family_name, font_map);
+        font_map.insert(
+            normalize_wow_path(&font_file.wow_path()),
+            family_name.clone(),
+        );
     }
 
     let source = if pinned.is_some() { "pinned" } else { "system" };
@@ -1060,18 +902,15 @@ fn load_system_font_fallback(
 
 /// Load the font file WOW_SIM_FALLBACK_FONT names and return its family.
 fn load_pinned_fallback_font(db: &mut fontdb::Database, path: &Path) -> Option<String> {
-    let identity = std::fs::read(path)
-        .ok()
-        .and_then(|data| fontdb_family_name(&data).map(|family| (family, data)));
-    let Some((family, data)) = identity else {
+    const FAMILY: &str = "WOW_SIM_FALLBACK_FONT";
+    let loaded = std::fs::read(path).is_ok_and(|data| add_font_family(db, FAMILY, data));
+    if !loaded {
         tracing::warn!(
             "WOW_SIM_FALLBACK_FONT {} is not a readable font, using system fonts",
             path.display()
         );
-        return None;
-    };
-    db.load_font_data(data);
-    Some(family)
+    }
+    loaded.then(|| FAMILY.to_owned())
 }
 
 fn first_system_family_name(db: &fontdb::Database) -> Option<String> {
@@ -1081,25 +920,13 @@ fn first_system_family_name(db: &fontdb::Database) -> Option<String> {
         .map(|family| family.0.clone())
 }
 
-fn register_font_aliases(
-    wow_paths: &[&str],
-    family_name: &str,
-    font_map: &mut HashMap<String, FontEntry>,
-) {
-    let entry = FontEntry {
-        family: family_name.to_string(),
-        face: None,
-    };
-
-    for wow_path in wow_paths {
-        let key = normalize_wow_path(wow_path);
-        font_map.insert(key, entry.clone());
-    }
-}
-
-/// Normalize a WoW font path to uppercase with forward slashes for map lookup.
+/// One spelling for every way to write a WoW font path: uppercase, single backslashes.
 fn normalize_wow_path(path: &str) -> String {
-    path.replace('/', "\\").to_uppercase()
+    let parts: Vec<&str> = path
+        .split(['\\', '/'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    parts.join("\\").to_uppercase()
 }
 
 /// `Interface\\AddOns\\<Addon>\\...` as a path below the AddOns directory.
@@ -1121,20 +948,23 @@ fn addon_relative_font_path(wow_path: &str) -> Option<PathBuf> {
     Some(rest.iter().collect())
 }
 
-/// Whether `wow_path` names a font file below `Interface\\AddOns` that no
-/// AddOns directory holds. The client's `SetFont` rejects such a path with a
-/// Lua error; Blizzard's own font paths are never checked here, as they come
-/// from a WoW install the simulator may lack.
-pub fn addon_font_file_missing(wow_path: &str) -> bool {
-    addon_font_file_missing_in(addon_font_roots(), wow_path)
+/// Whether neither the client nor an addon has the font file of this path. The client's
+/// `SetFont` refuses such a path. The client's own files are known by name, because the
+/// simulator may lack a WoW install.
+pub fn font_file_missing(wow_path: &str) -> bool {
+    font_file_missing_in(addon_font_roots(), wow_path)
 }
 
-fn addon_font_file_missing_in(roots: &[PathBuf], wow_path: &str) -> bool {
-    addon_relative_font_path(wow_path).is_some_and(|relative| {
-        !roots
-            .iter()
-            .any(|root| resolve_case_insensitive(root, &relative).is_some())
-    })
+fn font_file_missing_in(roots: &[PathBuf], wow_path: &str) -> bool {
+    client_font_file(wow_path).is_none() && addon_font_file_in(roots, wow_path).is_none()
+}
+
+/// The font file that a path below `Interface\\AddOns` names.
+fn addon_font_file_in(roots: &[PathBuf], wow_path: &str) -> Option<PathBuf> {
+    let relative = addon_relative_font_path(wow_path)?;
+    roots
+        .iter()
+        .find_map(|root| resolve_case_insensitive(root, &relative))
 }
 
 static ADDON_FONT_ROOTS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
@@ -1169,23 +999,6 @@ fn resolve_case_insensitive(root: &Path, relative: &Path) -> Option<PathBuf> {
     }
     let path = path.canonicalize().ok()?;
     (path.starts_with(addon?) && path.is_file()).then_some(path)
-}
-
-/// Family name plus weight, style and stretch of the first face in a font file.
-fn font_face_identity(data: &[u8]) -> Option<(String, Option<FaceStyle>)> {
-    let mut tmp_db = fontdb::Database::new();
-    tmp_db.load_font_data(data.to_vec());
-    let face = tmp_db.faces().next()?;
-    let family = face.families.first()?.0.clone();
-    Some((family, Some((face.weight, face.style, face.stretch))))
-}
-
-/// Extract the font family name from raw TTF data using fontdb.
-fn fontdb_family_name(data: &[u8]) -> Option<String> {
-    // Parse the font to get its family name
-    let mut tmp_db = fontdb::Database::new();
-    tmp_db.load_font_data(data.to_vec());
-    tmp_db.faces().next().map(|face| face.families[0].0.clone())
 }
 
 #[cfg(test)]
@@ -1227,6 +1040,14 @@ mod tests {
         }
     }
 
+    /// The name that a font file gives itself.
+    fn face_name(data: Vec<u8>) -> Option<String> {
+        let mut db = fontdb::Database::new();
+        db.load_font_data(data);
+        let face = db.faces().next()?;
+        Some(face.families.first()?.0.clone())
+    }
+
     #[cfg(feature = "casc")]
     #[test]
     fn loads_real_wow_fonts_from_casc() {
@@ -1235,23 +1056,23 @@ mod tests {
         }
 
         for font_file in WOW_FONT_FILES {
-            let data = try_casc_font_bytes(font_file)
-                .unwrap_or_else(|| panic!("{} CASC bytes", font_file.filename));
-            let family = fontdb_family_name(&data)
-                .unwrap_or_else(|| panic!("{} family name", font_file.filename));
-
+            let by_key = try_casc_font_bytes_by_encoding_key(font_file.encoding_key_hex);
+            let data = try_casc_font_bytes(font_file);
             assert!(
-                !family.is_empty(),
-                "expected {} to load a real family name",
+                data.is_some() && data == by_key,
+                "{} has other bytes by its file ID than by its key",
                 font_file.filename
             );
+            let name = face_name(data.unwrap());
+            println!("{} is {name:?}", font_file.filename);
+            assert!(name.is_some(), "{} is no font", font_file.filename);
         }
 
         let friz_data = try_casc_font_bytes(&WOW_FONT_FILES[0]).expect("FRIZQT__.TTF CASC bytes");
-        let friz_family = fontdb_family_name(&friz_data).expect("FRIZQT__.TTF family name");
+        let friz_name = face_name(friz_data).expect("FRIZQT__.TTF family name");
         assert!(
-            friz_family.to_ascii_lowercase().contains("friz"),
-            "expected Friz Quadrata family, got {friz_family}"
+            friz_name.to_ascii_lowercase().contains("friz"),
+            "expected Friz Quadrata family, got {friz_name}"
         );
     }
 
@@ -1280,79 +1101,68 @@ mod tests {
         assert_eq!(name, default_name);
     }
 
-    #[cfg(feature = "client-mists")]
     #[test]
-    fn mists_specialty_fonts_resolve_without_default_fallback() {
+    fn a_font_of_the_client_is_loaded_when_a_text_uses_it() {
         if !asset_resolver_available() {
             return;
         }
 
-        let fs = WowFontSystem::new();
-        let default_name = fs.family_name(Some(DEFAULT_WOW_FONT)).unwrap();
-
-        for path in [
-            "Fonts\\MORPHEUS.ttf",
-            "Fonts\\skurri.ttf",
-            "Fonts\\K_Pagetext.ttf",
-            "Fonts\\K_Damage.ttf",
-        ] {
-            let family = fs.family_name(Some(path)).unwrap();
-            assert_ne!(
-                family, default_name,
-                "{path} should resolve to its own loaded WoW font family, not the default font"
+        let mut fs = WowFontSystem::new();
+        let default = fs.family_name(None).map(str::to_string);
+        for path in ["Fonts\\MORPHEUS.ttf", "fonts/skurri.ttf", "Fonts\\2002.TTF"] {
+            assert_eq!(fs.family_name(Some(path)).map(str::to_string), default);
+            fs.attrs_owned(Some(path));
+            assert_eq!(
+                fs.family_name(Some(path)),
+                Some(normalize_wow_path(path).as_str()),
+                "{path} should have its own font"
             );
         }
     }
 
-    #[cfg(feature = "client-mists")]
+    /// Every font file that the interface of 12.2.0.71601 names.
     #[test]
-    fn mists_font_paths_are_registered() {
-        if !asset_resolver_available() {
-            return;
-        }
-
-        let fs = WowFontSystem::new();
-
-        for path in [
-            "Fonts\\2002.TTF",
-            "Fonts\\ARHei.ttf",
-            "Fonts\\ARIALN.TTF",
-            "Fonts\\ARKai_C.ttf",
-            "Fonts\\ARKai_T.ttf",
-            "Fonts\\bHEI00M.TTF",
-            "Fonts\\bHEI01B.TTF",
-            "Fonts\\bKAI00M.TTF",
-            "Fonts\\blei00d.ttf",
-            "Fonts\\FRIZQT___CYR.TTF",
-            "Fonts\\FRIZQT__.TTF",
-            "Fonts\\K_Damage.ttf",
-            "Fonts\\K_Pagetext.ttf",
-            "Fonts\\MORPHEUS_CYR.TTF",
-            "Fonts\\MORPHEUS.ttf",
-            "Fonts\\SKURRI_CYR.TTF",
-            "Fonts\\skurri.ttf",
+    fn the_client_has_the_fonts_of_its_interface() {
+        for name in [
+            "2002.TTF",
+            "2002B.ttf",
+            "ARHei.ttf",
+            "ARHeiUHK_BD.TTF",
+            "ARIALN.TTF",
+            "ARKai_C.ttf",
+            "ARKai_T.ttf",
+            "bHEI00M.TTF",
+            "bHEI01B.TTF",
+            "bKAI00M.TTF",
+            "blei00d.ttf",
+            "FRIZQT___CYR.TTF",
+            "FRIZQT__.TTF",
+            "K_Damage.ttf",
+            "K_Pagetext.ttf",
+            "MORPHEUS_CYR.TTF",
+            "MORPHEUS.ttf",
+            "SKURRI_CYR.TTF",
+            "skurri.ttf",
         ] {
-            let key = normalize_wow_path(path);
             assert!(
-                fs.font_map.contains_key(&key),
-                "{path} should be registered for Mists font XML"
+                !font_file_missing_in(&[], &format!("Fonts\\{name}")),
+                "{name}"
             );
         }
+        assert!(font_file_missing_in(&[], "Fonts\\nope.ttf"));
+        assert!(font_file_missing_in(&[], "FRIZQT__.TTF"));
+        assert!(font_file_missing_in(&[], ""));
     }
 
+    #[cfg(feature = "casc")]
     #[test]
-    fn friz_font_bytes_resolve_when_font_fdid_cache_entry_is_missing() {
+    fn a_font_has_a_key_for_clients_whose_file_list_lacks_it() {
         if !asset_resolver_available() {
             return;
         }
 
-        let bytes = try_casc_font_bytes(&WOW_FONT_FILES[0])
-            .expect("FRIZQT__.TTF should resolve through path or known encoding key");
-
-        assert!(
-            fontdb_family_name(&bytes).is_some(),
-            "FRIZQT__.TTF bytes should parse as a real font"
-        );
+        let bytes = try_casc_font_bytes_by_encoding_key(WOW_FONT_FILES[0].encoding_key_hex);
+        assert!(bytes.is_some_and(|bytes| face_name(bytes).is_some()));
     }
 
     #[test]
@@ -1379,16 +1189,15 @@ mod tests {
         let font =
             pinned_system_font_file().expect("font tests require an installed system font file");
         let pinned_data = std::fs::read(&font).unwrap();
-        let family = fontdb_family_name(&pinned_data).unwrap();
         let mut db = fontdb::Database::new();
         let mut font_map = HashMap::new();
 
         load_system_font_fallback(&mut db, &mut font_map, Some(&font));
 
+        let families: HashSet<_> = db.faces().map(|face| face.families[0].0.clone()).collect();
         for font_file in WOW_FONT_FILES {
-            for wow_path in font_file.wow_paths {
-                assert_eq!(font_map[&normalize_wow_path(wow_path)].family, family);
-            }
+            let family = &font_map[&normalize_wow_path(&font_file.wow_path())];
+            assert!(families.contains(family), "{}", font_file.filename);
         }
         assert!(
             db.faces().all(|face| matches!(&face.source,
@@ -1478,44 +1287,49 @@ mod tests {
         assert_eq!(std::fs::read(inside).unwrap(), b"inside");
     }
 
-    /// A font file of the system, standing in for one an addon
-    /// ships (the repository holds no font file of its own): path, family and
-    /// weight. Skips `avoid_family` and prefers a face that is not regular
-    /// weight, so a test can tell the file's face from the default font.
-    fn system_font_file(avoid_family: Option<&str>) -> Option<(PathBuf, String, fontdb::Weight)> {
+    /// Two font files of the system, standing in for those of addons (the repository holds no
+    /// font file of its own).
+    fn system_font_files() -> [PathBuf; 2] {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
         let mut files: Vec<_> = db
             .faces()
             .filter_map(|face| match &face.source {
-                fontdb::Source::File(path) if face.index == 0 => {
-                    let family = face.families.first()?.0.clone();
-                    (Some(family.as_str()) != avoid_family)
-                        .then(|| (path.clone(), family, face.weight))
-                }
+                fontdb::Source::File(path) if face.index == 0 => Some(path.clone()),
                 _ => None,
             })
             .collect();
-        files.sort_by_key(|(path, _, weight)| (*weight == fontdb::Weight::NORMAL, path.clone()));
-        files.into_iter().next()
+        files.sort();
+        files.dedup();
+        let last = files.pop().expect("an installed font");
+        let first = files.into_iter().next().expect("a second installed font");
+        [first, last]
     }
 
     #[test]
-    fn set_font_with_an_addon_font_file_uses_its_face() {
+    fn each_addon_font_file_is_a_font_of_its_own() {
         let mut fs = WowFontSystem::new_without_casc();
-        let default_family = fs.family_name(None).map(str::to_string);
-        let (font, family, weight) = system_font_file(default_family.as_deref())
-            .expect("addon font tests require an installed font from a second family");
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("MyAddon/Media")).unwrap();
-        std::fs::copy(&font, root.path().join("MyAddon/Media/Font.ttf")).unwrap();
         let roots = [root.path().to_path_buf()];
-        let path = "Interface\\AddOns\\MyAddon\\media\\FONT.TTF";
+        for (index, file) in system_font_files().iter().enumerate() {
+            let copy = root.path().join(format!("MyAddon/Media/Font{index}.ttf"));
+            std::fs::copy(file, copy).unwrap();
+            let path = format!("Interface\\AddOns\\MyAddon\\media\\FONT{index}.TTF");
 
-        fs.ensure_addon_font_in(&roots, path);
+            fs.ensure_font_in(&roots, &path);
 
-        assert_eq!(fs.family_name(Some(path)), Some(family.as_str()));
-        assert_eq!(fs.attrs(Some(path)).weight, weight);
+            let family = fs.family_name(Some(&path)).unwrap().to_owned();
+            let data = std::fs::read(file).unwrap();
+            let faces: Vec<_> = (fs.font_system.db().faces())
+                .filter(|face| face.families[0].0 == family)
+                .collect();
+            assert!(
+                matches!(faces.as_slice(), [face] if matches!(&face.source,
+                    fontdb::Source::Binary(bytes) if bytes.as_ref().as_ref() == data.as_slice())),
+                "{family} is the font of the file"
+            );
+        }
     }
 
     #[test]
@@ -1524,15 +1338,16 @@ mod tests {
         std::fs::create_dir_all(root.path().join("MyAddon/Media")).unwrap();
         std::fs::write(root.path().join("MyAddon/Media/Font.TTF"), b"x").unwrap();
         let roots = [root.path().to_path_buf()];
-        assert!(!addon_font_file_missing_in(
-            &roots,
-            "Interface\\AddOns\\MyAddon\\media\\font.ttf"
-        ));
-        assert!(addon_font_file_missing_in(
+        for path in [
+            "Interface\\AddOns\\MyAddon\\media\\font.ttf",
+            "Interface\\\\AddOns\\\\MyAddon/media/font.ttf",
+        ] {
+            assert!(!font_file_missing_in(&roots, path), "{path}");
+        }
+        assert!(font_file_missing_in(
             &roots,
             "Interface\\AddOns\\MyAddon\\none.ttf"
         ));
-        assert!(!addon_font_file_missing_in(&roots, "Fonts\\FRIZQT__.TTF"));
     }
 
     #[test]
@@ -1542,7 +1357,7 @@ mod tests {
         let path = "Interface\\AddOns\\MyAddon\\none.ttf";
 
         let mut fs = WowFontSystem::new_without_casc();
-        fs.ensure_addon_font_in(&roots, path);
+        fs.ensure_font_in(&roots, path);
 
         assert_eq!(
             fs.family_name(Some(path)),

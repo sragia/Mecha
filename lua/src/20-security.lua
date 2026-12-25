@@ -218,9 +218,15 @@ local function runScript(frame, script, ...)
 	end
 end
 
+-- An unnamed frame without a parent has no debug name.
+local function nameOf(frame)
+	local name = frame:GetDebugName()
+	return name ~= "" and name or "an unnamed " .. frame:GetObjectType()
+end
+
 local function interactive(frame, verb)
 	if not frame:IsVisible() then
-		error(("cannot %s %s: it is not visible"):format(verb, frame:GetDebugName() or "frame"), 0)
+		error(("cannot %s %s: it is not visible"):format(verb, nameOf(frame)), 0)
 	end
 end
 
@@ -248,7 +254,7 @@ Mecha.Click = I.entry(function(frame, button)
 		return true
 	end
 	if nameplate == false or not frame:IsMouseEnabled() then
-		error("cannot click " .. (frame:GetDebugName() or "frame") .. ": it ignores the mouse", 0)
+		error("cannot click " .. nameOf(frame) .. ": it ignores the mouse", 0)
 	end
 	if frame.IsEnabled and not frame:IsEnabled() then
 		return false

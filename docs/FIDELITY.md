@@ -28,6 +28,23 @@ it (`string.format`, taint, secret values) follow the measured cases and public 
 Names, icons, item levels and flags of all spells and items, costs and descriptions of the spells, the talent trees and spell books
 of every class, the entries of the cooldown manager and the files behind the sounds come from the tables of the build.
 
+## Errors for wrong calls
+
+Code that calls a function wrongly gets the error of the game, word for word where players or tests have seen it. The sources are
+error reports of 2024 to 2026, public wikis and the tests that wowless ran on the client.
+
+| Mistake | What happens |
+| --- | --- |
+| No value, or one of the wrong kind | `bad argument #1 to 'SetText' (Usage: self:SetText(text [, color, alpha, wrap]))` |
+| A number out of range | `... (outside of expected range 0 to 3 - Usage: ...)` |
+| An unknown option such as `"MIDLE"` | the usage of the function; `SetPoint` says which point it does not know |
+| A template, frame type, event or font file that does not exist | `CreateFrame(): Couldn't find inherited node 'X'` and the like, without file and line, as in the game |
+| A frame anchored to itself or to one that depends on it, a secure frame anchored to a text or texture | `Action[SetPoint] failed because[...]` |
+| A text without a font | `FontString:SetText(): Font not set` |
+| `SetPoint` with the name of a region that does not exist | a warning among the script errors, and the parent takes its place |
+
+Assumed: the ranges of most enumerations, that a list of templates is named as a whole, and the form of the text for a missing font.
+
 ## Assumed
 
 - **All other functions** follow Blizzard's documentation of the API and the way Blizzard's own code uses them.

@@ -1,5 +1,7 @@
 //! Anchor methods: SetPoint, GetPoint, ClearAllPoints, line endpoints, etc.
 
+use crate::lua_api::callstack::is_called_by_host;
+use crate::lua_api::frame::methods::core_state::identity::{name_and_path, object_label};
 #[cfg(feature = "forbidden-aspects")]
 use crate::lua_api::frame::methods::forbidden_aspects;
 use crate::lua_api::frame::methods::methods_helpers::{
@@ -7,19 +9,21 @@ use crate::lua_api::frame::methods::methods_helpers::{
 };
 use crate::lua_api::frame::methods::text_attribute_event::refresh_auto_text_height_after_width_change;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, frame_id_from_stack,
-    val_to_string,
+    borrow_state, borrow_state_mut, create_string, frame_id_from_stack, val_to_string,
 };
+use crate::lua_api::warnings::queue_operation_warning_state;
 use crate::lua_bridge::{FromStack, IntoStack, stack_val};
 use crate::widget::clamp_geometry::{COORDINATE_ROOT, uses_retail_clamp_producers};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
 use super::shared::{
-    frame_global_or_ref, opt_f32, parse_anchor_point_with_compat_warning, resolve_anchor_target_id,
+    frame_global_or_ref, opt_f32, point_error, resolve_anchor_target_id,
     resolve_relative_point_from_val, unresolved_anchor_key_expr,
 };
 use crate::lua_api::frame::methods::methods_helpers::numeric_f32;
+use crate::lua_api::secret_boundary::usage_error;
+use crate::widget::AnchorPoint;
 
 // ── Line anchor helpers ───────────────────────────────────────────────────────
 
@@ -28,17 +32,20 @@ fn line_parent(state: &LuaState, line_id: u64) -> LuaResult<Option<u64>> {
     Ok(sim.widgets.get(line_id).and_then(|line| line.parent_id))
 }
 
+/// INFERRED from SetPoint: the text for an unknown name.
+fn line_point(state: &LuaState, line_id: u64, method: &str) -> LuaResult<AnchorPoint> {
+    let Some(name) = point_name(state, stack_val(state, 2)) else {
+        return Err(usage_error(state, 2));
+    };
+    let unknown = format!("Invalid region point {name}");
+    AnchorPoint::from_str(&name).ok_or_else(|| point_error(state, line_id, method, &unknown))
+}
+
 fn parse_line_anchor_args(
     state: &mut LuaState,
     frame_id: u64,
-) -> LuaResult<(crate::widget::AnchorPoint, Option<u64>, f32, f32)> {
-    let point_name = String::from_stack(state, 2)?;
-    let point = parse_anchor_point_with_compat_warning(state, &point_name).ok_or_else(|| {
-        runtime_error(format!(
-            "Line anchor point must be a valid region point, got {point_name}"
-        ))
-    })?;
-
+    point: AnchorPoint,
+) -> LuaResult<(AnchorPoint, Option<u64>, f32, f32)> {
     let arg3 = stack_val(state, 3);
     let arg4 = stack_val(state, 4);
     let arg5 = stack_val(state, 5);
@@ -61,7 +68,16 @@ fn parse_line_anchor_args(
 
 fn set_line_endpoint(state: &mut LuaState, is_start: bool) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let args = parse_line_anchor_args(state, id)?;
+    let method = if is_start {
+        "SetStartPoint"
+    } else {
+        "SetEndPoint"
+    };
+    let point = line_point(state, id, method)?;
+    if names_unknown_region(state, id, stack_val(state, 3), method)? {
+        return Ok(0);
+    }
+    let args = parse_line_anchor_args(state, id, point)?;
     let mut sim = borrow_state_mut(state)?;
     let old_targets = line_endpoint_targets(&sim.widgets, id);
     if update_line_endpoint(&mut sim.widgets, id, is_start, args) {
@@ -179,12 +195,16 @@ fn parse_set_point_values(
     [arg3, arg4, arg5, arg6]: [Val; 4],
 ) -> LuaResult<ParsedSetPointArgs> {
     if arg3 == Val::Nil {
-        return parse_nil_target_offsets(state, point, [arg4, arg5, arg6]);
+        return parse_nil_target_offsets(state, frame_id, point, [arg4, arg5, arg6]);
     }
     if let (Some(x_offset), Some(y_offset)) = (numeric_f32(state, arg3), numeric_f32(state, arg4)) {
         return Ok((None, None, point, x_offset, y_offset));
     }
     let relative_to = resolve_anchor_target_id(state, frame_id, arg3);
+    // INFERRED: the client's usage error for a table that is no region.
+    if relative_to.is_none() && matches!(arg3, Val::Table(_)) {
+        return Err(usage_error(state, 3));
+    }
     // A $parent-style key that fails eager resolution is kept for lazy
     // resolution: the XML loader creates <Layers> regions before child
     // <Frames>, so the referenced sibling may not exist yet.
@@ -193,11 +213,13 @@ fn parse_set_point_values(
     } else {
         None
     };
-    parse_relative_target(state, point, [arg4, arg5, arg6], relative_to, pending_key)
+    let target = (relative_to, pending_key);
+    parse_relative_target(state, frame_id, point, [arg4, arg5, arg6], target)
 }
 
 fn parse_nil_target_offsets(
     state: &mut LuaState,
+    frame_id: u64,
     point: crate::widget::AnchorPoint,
     [arg4, arg5, arg6]: [Val; 3],
 ) -> LuaResult<ParsedSetPointArgs> {
@@ -213,7 +235,7 @@ fn parse_nil_target_offsets(
     if let Some(x_offset) = numeric_f32(state, arg4) {
         return Ok((None, None, point, x_offset, num_opt(state, arg5)));
     }
-    let relative_point = resolve_relative_point_from_val(state, arg4, point)?;
+    let relative_point = resolve_relative_point_from_val(state, frame_id, arg4, point)?;
     Ok((
         None,
         None,
@@ -225,10 +247,10 @@ fn parse_nil_target_offsets(
 
 fn parse_relative_target(
     state: &mut LuaState,
+    frame_id: u64,
     point: crate::widget::AnchorPoint,
     [arg4, arg5, arg6]: [Val; 3],
-    relative_to: Option<usize>,
-    pending_key: Option<String>,
+    (relative_to, pending_key): (Option<usize>, Option<String>),
 ) -> LuaResult<ParsedSetPointArgs> {
     if let Some(x_offset) = numeric_f32(state, arg4) {
         return Ok((
@@ -239,7 +261,7 @@ fn parse_relative_target(
             num_opt(state, arg5),
         ));
     }
-    let relative_point = resolve_relative_point_from_val(state, arg4, point)?;
+    let relative_point = resolve_relative_point_from_val(state, frame_id, arg4, point)?;
     Ok((
         relative_to,
         pending_key,
@@ -530,9 +552,13 @@ struct SetPointRequest {
 pub(super) fn set_point(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let (arguments, secret) = decode_set_point_arguments(state)?;
-    let point = set_point_anchor_from_value(state, arguments[0])?;
+    let point = set_point_anchor_from_value(state, id, arguments[0])?;
     if !can_change_protected_state_for(state, id) {
         emit_addon_action_blocked(state, id, "SetPoint");
+        return Ok(0);
+    }
+
+    if names_unknown_region(state, id, arguments[1], "SetPoint")? {
         return Ok(0);
     }
 
@@ -543,7 +569,7 @@ pub(super) fn set_point(state: &mut LuaState) -> LuaResult<u32> {
         [arguments[1], arguments[2], arguments[3], arguments[4]],
     )?;
     if protected_anchor_reaches_region(state, id, request.relative_to)? {
-        return Ok(0);
+        return refuse_protected_anchor(state, id, "SetPoint");
     }
     if is_set_point_unchanged(state, id, &request)? {
         update_point_secret_origin(state, id, point, secret)?;
@@ -553,6 +579,30 @@ pub(super) fn set_point(state: &mut LuaState) -> LuaResult<u32> {
     apply_validated_set_point(state, id, request)?;
     update_point_secret_origin(state, id, point, secret)?;
     Ok(0)
+}
+
+/// Whether the value is the name of a region that does not exist. The client then queues a
+/// warning (an error report of 2 December 2026, 12.1.7): `LossOfControlFrame:SetPoint(): Couldn't
+/// find region named 'PersonalGrowingResourceDisplay'`. INFERRED: the method changes nothing. XML
+/// files name regions that are made later.
+fn names_unknown_region(
+    state: &mut LuaState,
+    id: u64,
+    value: Val,
+    method: &str,
+) -> LuaResult<bool> {
+    let unknown = matches!(value, Val::Str(_))
+        && numeric_f32(state, value).is_none()
+        && resolve_anchor_target_id(state, id, value).is_none()
+        && unresolved_anchor_key_expr(state, value).is_none()
+        && !is_called_by_host(state);
+    if unknown {
+        let label = object_label(&*borrow_state(state)?, id);
+        let name = val_to_string(state, value).unwrap_or_default();
+        let warning = format!("{label}:{method}(): Couldn't find region named '{name}'");
+        queue_operation_warning_state(state, warning);
+    }
+    Ok(unknown)
 }
 
 fn protected_anchor_reaches_region(
@@ -566,6 +616,26 @@ fn protected_anchor_reaches_region(
     let sim = borrow_state(state)?;
     Ok(sim.widgets.get(id).is_some_and(|frame| frame.is_protected)
         && sim.widgets.anchor_chain_reaches_region(target as u64))
+}
+
+/// VERIFIED (error reports of September to November 2026, for `SetPoint` and `SetAllPoints`). An
+/// anchor of an XML file is left out.
+fn refuse_protected_anchor(state: &LuaState, id: u64, method: &str) -> LuaResult<u32> {
+    if is_called_by_host(state) {
+        return Ok(0);
+    }
+    let reason = "Cannot anchor protected frames to regions";
+    Err(runtime_error(anchor_failure(state, id, method, reason)?))
+}
+
+/// The client's words for an anchor that it refuses, such as `Action[SetPoint] failed
+/// because[Cannot anchor to itself]: attempted from: MiniMapTracking:SetPoint.` VERIFIED by many
+/// error reports: it names the object or else its type, and Lua adds the file and line.
+fn anchor_failure(state: &LuaState, id: u64, method: &str, reason: &str) -> LuaResult<String> {
+    let label = object_label(&*borrow_state(state)?, id);
+    Ok(format!(
+        "Action[SetPoint] failed because[{reason}]: attempted from: {label}:{method}."
+    ))
 }
 
 fn apply_validated_set_point(
@@ -627,29 +697,22 @@ fn update_point_secret_origin(
     Ok(())
 }
 
-fn set_point_anchor_from_value(
-    state: &mut LuaState,
-    value: Val,
-) -> LuaResult<crate::widget::AnchorPoint> {
-    let point_name = if value == stack_val(state, 2) {
-        String::from_stack(state, 2)?
-    } else {
-        val_to_string(state, value).ok_or_else(|| rilua::stdlib::type_error(state, 1, "string"))?
+/// What the client prints when the point is missing, without the last parenthesis.
+const SET_POINT_USAGE: &str =
+    r#"Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]"#;
+
+fn set_point_anchor_from_value(state: &LuaState, id: u64, value: Val) -> LuaResult<AnchorPoint> {
+    let Some(name) = point_name(state, value) else {
+        return Err(point_error(state, id, "SetPoint", SET_POINT_USAGE));
     };
-    let normalized = normalize_anchor_point_name(&point_name);
-    let Some(point) = parse_anchor_point_with_compat_warning(state, normalized) else {
-        return Err(runtime_error(format!(
-            "Frame:SetPoint(): Invalid region point {point_name}"
-        )));
-    };
-    Ok(point)
+    let unknown = format!("Invalid region point {name}");
+    AnchorPoint::from_str(&name).ok_or_else(|| point_error(state, id, "SetPoint", &unknown))
 }
 
-fn normalize_anchor_point_name(point_name: &str) -> &str {
-    point_name
-        .split(['"', ',', ' '])
-        .next()
-        .unwrap_or(point_name)
+fn point_name(state: &LuaState, value: Val) -> Option<String> {
+    matches!(value, Val::Str(_) | Val::Num(_))
+        .then(|| val_to_string(state, value))
+        .flatten()
 }
 
 fn set_point_request(
@@ -806,12 +869,18 @@ pub(super) fn set_all_points(state: &mut LuaState) -> LuaResult<u32> {
     if !wrath && arg == Val::Bool(false) {
         return Ok(0);
     }
+    if !wrath && names_unknown_region(state, id, arg, "SetAllPoints")? {
+        return Ok(0);
+    }
     let has_target_arg = state.top.saturating_sub(state.base) >= 2;
     let relative_to_id = if wrath {
         resolve_wrath_all_points_target(state, id, arg, has_target_arg)?
     } else {
         resolve_set_all_points_target(state, id, arg, has_target_arg)?
     };
+    if !wrath && protected_anchor_reaches_region(state, id, relative_to_id)? {
+        return refuse_protected_anchor(state, id, "SetAllPoints");
+    }
     ensure_no_anchor_cycle(state, id, relative_to_id, "SetAllPoints")?;
     let mut sim = borrow_state_mut(state)?;
     apply_set_all_points(&mut sim, id, relative_to_id);
@@ -882,12 +951,11 @@ fn resolve_set_all_points_target(
     arg: Val,
     has_target_arg: bool,
 ) -> LuaResult<Option<usize>> {
-    use crate::lua_api::methods::extract_frame_id;
     if has_target_arg && matches!(arg, Val::Nil) {
         return Ok(None);
     }
-    if let Some(rid) = extract_frame_id(state, arg) {
-        return Ok(Some(rid as usize));
+    if let Some(target) = resolve_anchor_target_id(state, id, arg) {
+        return Ok(Some(target));
     }
     let sim = borrow_state(state)?;
     Ok(sim
@@ -914,43 +982,25 @@ fn format_anchor_cycle_error(
     cycle: &crate::widget::AnchorCyclePath,
 ) -> LuaResult<String> {
     if cycle.relative_to_id == frame_id {
-        return Ok(format!(
-            "Action[SetPoint] failed because[Cannot anchor to itself]: attempted from: Frame:{method_name}."
-        ));
+        return anchor_failure(state, frame_id, method_name, "Cannot anchor to itself");
     }
 
-    let relative = frame_cycle_hex_id(state, cycle.relative_to_id)?;
-    let dependent = frame_cycle_hex_id(state, cycle.dependent_id)?;
-    let mut message = format!(
-        "Action[SetPoint] failed because[Cannot anchor to a region dependent on it]: attempted from: Frame:{method_name}.\nRelative: [{relative}]\nDependent: [{dependent}]",
-    );
+    let relative = name_and_path(state, cycle.relative_to_id)?;
+    let dependent = name_and_path(state, cycle.dependent_id)?;
+    let reason = "Cannot anchor to a region dependent on it";
+    let mut message = anchor_failure(state, frame_id, method_name, reason)?;
+    message.push_str(&format!(
+        "\nRelative: [{relative}]\nDependent: [{dependent}]"
+    ));
 
     if !cycle.dependent_ancestors.is_empty() {
         message.push_str("\nDependent ancestors:");
         for ancestor_id in &cycle.dependent_ancestors {
             message.push_str("\n[");
-            message.push_str(&frame_cycle_hex_id(state, *ancestor_id)?);
+            message.push_str(&name_and_path(state, *ancestor_id)?);
             message.push(']');
         }
     }
 
     Ok(message)
-}
-
-fn frame_cycle_hex_id(state: &mut LuaState, frame_id: u64) -> LuaResult<String> {
-    let tostring_key = state.gc.intern_string(b"tostring");
-    let tostring_fn = state
-        .gc
-        .tables
-        .get(state.global)
-        .map(|globals| globals.get_str(tostring_key, &state.gc.string_arena))
-        .unwrap_or(Val::Nil);
-    let frame = frame_global_or_ref(state, frame_id)?;
-    let rendered = call_function_state(state, tostring_fn, &[frame])?;
-    let text = val_to_string(state, rendered).unwrap_or_default();
-    Ok(text
-        .rsplit("0x")
-        .next()
-        .unwrap_or(text.as_str())
-        .to_string())
 }

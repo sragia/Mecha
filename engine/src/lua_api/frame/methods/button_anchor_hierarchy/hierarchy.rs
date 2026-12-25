@@ -322,7 +322,7 @@ pub(super) fn get_parent_key(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-fn find_live_parent_key(state: &mut LuaState, child_id: u64) -> LuaResult<Val> {
+pub(crate) fn find_live_parent_key(state: &mut LuaState, child_id: u64) -> LuaResult<Val> {
     let parent_id = borrow_state(state)?
         .widgets
         .get(child_id)

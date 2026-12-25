@@ -1623,7 +1623,7 @@ const STARTUP_TIME_STRING_HELPERS_PROBE: &str = r#"
     return time({ year = "2024", month = "6", day = "3", hour = "0", min = "41", sec = "7" }),
         ("Requires a reload"):SetColorOrange(),
         ("Hello {name}"):K_ReplaceVars({ name = "Palaky" }),
-        UnmuteSoundFile(123)
+        select('#', UnmuteSoundFile(123))
 "#;
 
 type StartupTableHelpers = (String, i64, String, i64, String, i64, String, i64);
@@ -1642,13 +1642,13 @@ fn test_addon_startup_table_time_and_string_helpers_exist() {
     assert_eq!(table_view, (expected.0, expected.1, expected.2, expected.3));
     let tail = (table.4.as_str(), table.5, table.6.as_str(), table.7);
     assert_eq!(tail, (expected.4, expected.5, expected.6, expected.7));
-    let (parsed_time, colored, replaced, unmute): (i64, String, String, bool) =
+    let (parsed_time, colored, replaced, unmute): (i64, String, String, i64) =
         env.eval(STARTUP_TIME_STRING_HELPERS_PROBE).unwrap();
     assert!(parsed_time > 0);
     assert!(colored.starts_with("|c"));
     assert!(colored.ends_with("|r"));
     assert_eq!(replaced, "Hello Palaky");
-    assert!(unmute);
+    assert_eq!(unmute, 0, "UnmuteSoundFile returns nothing");
 }
 
 #[cfg(all(feature = "retail-12-0-5", not(feature = "retail-12-0-7")))]

@@ -14,7 +14,8 @@ local function show(value)
 		return type(value) == "string" and not (issecretvalue and issecretvalue(value)) and value or text(value)
 	end
 	if type(rawget(value, 0)) == "userdata" and value.GetObjectType then
-		return ("<%s %s>"):format(text(value:GetObjectType()), text(value:GetDebugName()))
+		-- An unnamed frame without a parent has no debug name.
+		return ("<%s>"):format(strtrim(text(value:GetObjectType()) .. " " .. text(value:GetDebugName())))
 	end
 	local parts = {}
 	for key, item in next, value do

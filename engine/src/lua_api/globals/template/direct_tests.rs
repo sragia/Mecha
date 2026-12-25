@@ -1,7 +1,8 @@
 use super::*;
 
 #[test]
-fn anchor_points_default_relative_point_and_reject_invalid_values() {
+fn a_wrong_point_name_in_xml_counts_as_left_out() {
+    use crate::loader::helpers::anchor_points;
     let default_relative = AnchorXml {
         point: Some("BOTTOM".to_string()),
         relative_point: None,
@@ -13,25 +14,25 @@ fn anchor_points_default_relative_point_and_reject_invalid_values() {
     };
     assert_eq!(
         anchor_points(&default_relative),
-        Some((AnchorPoint::Bottom, AnchorPoint::Bottom))
+        (AnchorPoint::Bottom, AnchorPoint::Bottom)
     );
 
     let invalid_point = AnchorXml {
         point: Some("NOPE".to_string()),
         ..default_relative.clone()
     };
-    assert!(
-        anchor_points(&invalid_point).is_none(),
-        "invalid primary point should reject the anchor"
+    assert_eq!(
+        anchor_points(&invalid_point),
+        (AnchorPoint::TopLeft, AnchorPoint::TopLeft)
     );
 
     let invalid_relative = AnchorXml {
         relative_point: Some("NOPE".to_string()),
         ..default_relative
     };
-    assert!(
-        anchor_points(&invalid_relative).is_none(),
-        "invalid relative point should reject the anchor"
+    assert_eq!(
+        anchor_points(&invalid_relative),
+        (AnchorPoint::Bottom, AnchorPoint::Bottom)
     );
 }
 

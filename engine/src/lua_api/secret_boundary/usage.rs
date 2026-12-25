@@ -1,5 +1,6 @@
 //! The client's usage text, e.g. `local info = C_Spell.GetSpellInfo(spellIdentifier)`.
 
+use super::arguments::{color_start, is_optional};
 use crate::api_manifest::{FunctionDoc, ValueDoc};
 
 pub(super) fn usage(call: &str, doc: &FunctionDoc) -> String {
@@ -16,29 +17,19 @@ pub(super) fn usage(call: &str, doc: &FunctionDoc) -> String {
     format!("{results}{call}({})", parameters(&doc.args))
 }
 
-/// The client counts three color components as one parameter: `SetVertexColor(color [, a])`
-/// for the documented `colorR`, `colorG`, `colorB`.
-fn parameter_name<'a>(args: &'a [ValueDoc], index: usize) -> Option<&'a str> {
-    let part = |index: usize, suffix: char| args.get(index)?.name.strip_suffix(suffix);
-    let color = |first: usize| {
-        let name = part(first, 'R').filter(|name| !name.is_empty())?;
-        (part(first + 1, 'G') == Some(name) && part(first + 2, 'B') == Some(name)).then_some(name)
-    };
-    if (1..=2).any(|back| index >= back && color(index - back).is_some()) {
-        return None;
-    }
-    color(index).or(Some(args[index].name.as_str()))
-}
-
-/// Each run of optional parameters is one bracket: `a [, b, c]`, `[a, b], c`.
+/// Each run of optional parameters is one bracket: `a [, b, c]`, `[a, b], c`. The client counts
+/// the components of a color as one parameter: `SetVertexColor(color [, a])` for the documented
+/// `colorR`, `colorG`, `colorB`.
 fn parameters(args: &[ValueDoc]) -> String {
     let mut text = String::new();
     let mut open = false;
     for (index, arg) in args.iter().enumerate() {
-        let Some(name) = parameter_name(args, index) else {
-            continue;
+        let name = match color_start(args, index) {
+            Some(first) if first < index => continue,
+            Some(_) => &arg.name[..arg.name.len() - 1],
+            None => arg.name.as_str(),
         };
-        let optional = arg.nilable || arg.default.is_some();
+        let optional = is_optional(args, index);
         if open && !optional {
             text.push(']');
             open = false;

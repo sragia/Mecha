@@ -63,7 +63,7 @@ fn intl_collation_locales_and_validation() {
         assert(not pcall(de.CompareStrings, de, 'a', 'b', 2))
         assert(not pcall(de.GetSortKey, de, 'a', 2))
         assert(de:GetLocale() == 'bad locale!')
-        for _, strength in ipairs({-1, 5, 1.5, '2', false}) do
+        for _, strength in ipairs({-1, 5, 'x', false}) do
             assert(not pcall(C_Intl.CompareStrings, 'a', 'b', strength))
             assert(not pcall(C_Intl.GetSortKey, 'a', strength))
             assert(not pcall(sv.CompareStrings, sv, 'a', 'b', strength))

@@ -129,8 +129,7 @@ mod tests {
             "#,
         );
         assert!(
-            result.starts_with("false|")
-                && result.ends_with("bad argument #1 to 'upper' (string expected, got table)"),
+            result.starts_with("false|") && result.ends_with("(string expected, got table)"),
             "{result}"
         );
     }

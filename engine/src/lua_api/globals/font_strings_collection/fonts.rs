@@ -12,6 +12,7 @@ use crate::lua_api::methods::{
     registry_set, registry_table_or_create, table_get, table_get_static, table_set,
     table_set_static, val_to_string,
 };
+use crate::lua_api::taint::method_error;
 use crate::lua_bridge::table_set_rust_fn_static;
 use crate::lua_bridge::{FromStack, IntoStack, stack_val};
 use crate::widget::FontProperties;
@@ -130,7 +131,7 @@ fn add_font_field_methods(state: &mut LuaState, font_ref: FontTableRef) -> LuaRe
 fn font_set_alpha(state: &mut LuaState) -> LuaResult<u32> {
     let alpha = f64::from_stack(state, 2)?;
     if !(0.0..=1.0).contains(&alpha) {
-        return Err(runtime_error("SetAlpha alpha must be between 0.0 and 1.0"));
+        return Err(crate::lua_api::secret_boundary::usage_error(state, 2));
     }
     let font = stack_val(state, 1);
     table_set_static(state, font, "__textColorA", Val::Num(alpha));
@@ -157,6 +158,32 @@ fn font_get_font_height(state: &mut LuaState) -> LuaResult<u32> {
     font_f64_static(state, font, "__fontHeight").into_stack(state)
 }
 
+/// How the client calls a Font in its error texts: by its name, or its type.
+fn font_label(state: &mut LuaState, font: Val) -> String {
+    let name = table_get_static(state, font, "__name");
+    val_to_string(state, name).unwrap_or_else(|| "Font".to_owned())
+}
+
+/// The client's `SetFont` refuses a size that is not positive and a file that it does not
+/// find. VERIFIED texts: an error report of 17 November 2026 (size), 12.1.5.70688 (file).
+/// INFERRED: which of the two it looks at first.
+pub(crate) fn check_font(
+    state: &LuaState,
+    label: &str,
+    path: &str,
+    height: Option<f64>,
+) -> LuaResult<()> {
+    let wrong_height = height.filter(|height| height.is_nan() || *height <= 0.0);
+    let reason = if let Some(height) = wrong_height {
+        format!("Invalid font height ({height:.6}): height must be > 0")
+    } else if crate::render::font::font_file_missing(path) {
+        format!("Invalid font asset ({path}): file not found")
+    } else {
+        return Ok(());
+    };
+    Err(method_error(state, label, "SetFont", &reason))
+}
+
 fn font_set_font(state: &mut LuaState) -> LuaResult<u32> {
     crate::lua_api::frame::methods::secret_origin::authenticate_retail_arguments(state)?;
     let font = stack_val(state, 1);
@@ -170,6 +197,8 @@ fn font_set_font(state: &mut LuaState) -> LuaResult<u32> {
         state.push(Val::Nil);
         return Ok(1);
     }
+    let label = font_label(state, font);
+    check_font(state, &label, &path, height)?;
     let path_val = create_string(state, &path);
     table_set_static(state, font, "__fontPath", path_val);
     if let Some(h) = height {

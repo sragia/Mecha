@@ -464,7 +464,11 @@ fn boundary_exit_decides_how_many_results_there_are() -> LuaResult<()> {
         panic!("Read is not a function");
     };
     let state = lua.state_mut();
-    state.api_boundary = Some(ApiBoundary { enter, exit });
+    state.api_boundary = Some(ApiBoundary {
+        enter,
+        exit,
+        fail: |_, _, error| error,
+    });
     if let Some(Closure::Rust(closure)) = state.gc.closures.get_mut(reference) {
         closure.boundary = 1 | BOUNDARY_ALWAYS_ENTER;
     }
@@ -517,7 +521,11 @@ fn boundary_rejects_before_the_call_and_grants_only_that_frame() -> LuaResult<()
         panic!("Read is not a function");
     };
     let state = lua.state_mut();
-    state.api_boundary = Some(ApiBoundary { enter, exit });
+    state.api_boundary = Some(ApiBoundary {
+        enter,
+        exit,
+        fail: |_, _, error| error,
+    });
     if let Some(Closure::Rust(closure)) = state.gc.closures.get_mut(reference) {
         closure.boundary = 1 | BOUNDARY_SECRET_RESULTS;
     }

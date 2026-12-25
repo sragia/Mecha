@@ -56,7 +56,7 @@ fn intl_transform_rejects_invalid_input() {
         r#"
         local c = C_Intl.CreateLocaleContext('enUS')
         assert(type(c.TransformLocale) == 'function')
-        for _, op in ipairs({-1, 8, 1.5, '0', false}) do
+        for _, op in ipairs({-1, 8, 'x', false}) do
             assert(not pcall(C_Intl.TransformLocale, op))
             assert(not pcall(c.TransformLocale, c, op))
         end

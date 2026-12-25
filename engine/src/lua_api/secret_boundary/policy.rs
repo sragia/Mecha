@@ -8,6 +8,7 @@ use crate::api_manifest::{ApiManifest, FunctionDoc, ValueDoc, active};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
+use super::arguments::{TypeRule, table_fields, type_rules};
 use super::usage;
 use crate::c_api::secrecy::Predicate;
 use crate::lua_api::globals::{lua_duration_object, real::heal_prediction};
@@ -79,37 +80,6 @@ pub(super) enum Arguments {
     NotAllowed,
     Untainted,
     Tainted,
-}
-
-/// The Lua types that a parameter accepts. Numbers and strings convert into each other
-/// like in Lua's own library.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Accepts {
-    /// Every value; also for types that this table does not know.
-    Any,
-    Number,
-    Text,
-    Table,
-}
-
-/// How the client's function reads a parameter. The engine's function gets the value that way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Reads {
-    AsGiven,
-    /// `lua_tonumber`: text that is a number counts.
-    Number,
-    /// `lua_toboolean`: 1 is true.
-    Truth,
-    /// `lua_tostring`: 5 is "5".
-    Text,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct TypeRule {
-    pub accepts: Accepts,
-    /// Neither `Nilable` nor with a default.
-    pub required: bool,
-    pub reads: Reads,
 }
 
 #[derive(Debug)]
@@ -338,12 +308,6 @@ impl Policies {
             .into_iter()
             .map(|value| self.return_rule(manifest, value, 0))
             .collect();
-        let types: Vec<_> = (doc.args.iter().enumerate())
-            .map(|(index, value)| type_rule(manifest, object, name, index, value))
-            .collect();
-        let checks = |rule: &TypeRule| {
-            rule.required || rule.accepts != Accepts::Any || rule.reads != Reads::AsGiven
-        };
         let position = |kinds: &[&str]| {
             doc.args
                 .iter()
@@ -365,11 +329,7 @@ impl Policies {
                 Some("AllowedWhenTainted") => Arguments::Tainted,
                 _ => Arguments::Undocumented,
             },
-            types: if types.iter().any(checks) {
-                types
-            } else {
-                Vec::new()
-            },
+            types: type_rules(manifest, object, full_name, &doc.args),
             // The documentation names only the format string of this variadic method.
             arg_stride: (name == "SetFormattedText")
                 .then_some(0)
@@ -727,88 +687,6 @@ fn duration_predicate(name: &str, doc: &FunctionDoc) -> Option<Predicate> {
         Some(Predicate::TotemSlot)
     } else {
         None
-    }
-}
-
-/// What a client accepts for a parameter. The documentation of widget methods names their
-/// longest form only (`cooldown:SetSwipeTexture(texture)`, `GameTooltip:SetText(text)` and
-/// `region:SetPoint("TOP")` work too), so of these just the first parameter is checked, and
-/// not where Blizzard's own interface (12.2.0.71601) or the client tests of wowless
-/// (12.2.0.71569) leave it out or where the method has an error text of its own.
-fn type_rule(
-    manifest: &ApiManifest,
-    object: &str,
-    name: &str,
-    index: usize,
-    value: &ValueDoc,
-) -> TypeRule {
-    let widget = object.starts_with("Simple") || object.contains("FrameAPI");
-    let own_rules = matches!(
-        name,
-        "CreateActor"
-            | "GetAttribute"
-            | "SetAllPoints"
-            | "SetAtlas"
-            | "SetAttribute"
-            | "SetAttributeNoHandler"
-            | "SetParent"
-            | "SetPoint"
-    );
-    let kind = accepts(manifest, &value.kind);
-    // Several methods take other lists of arguments than the documented one, such as
-    // `SetPoint(point, x, y)`. Text at the place of a number is a number in all of them.
-    let reads = match kind {
-        _ if own_rules => Reads::AsGiven,
-        Accepts::Number => Reads::Number,
-        _ if value.kind == "bool" && !(widget && index > 0) => Reads::Truth,
-        _ if value.kind.starts_with("UnitToken") => Reads::Text,
-        _ => Reads::AsGiven,
-    };
-    if widget && (index > 0 || own_rules) {
-        return TypeRule {
-            accepts: Accepts::Any,
-            required: false,
-            reads,
-        };
-    }
-    let optional = value.nilable
-        || value.default.is_some()
-        || value.stride_index.is_some()
-        || matches!(
-            value.kind.as_str(),
-            "any" | "LuaValueReference" | "LuaValueVariant"
-        );
-    TypeRule {
-        accepts: kind,
-        required: !optional,
-        reads,
-    }
-}
-
-fn accepts(manifest: &ApiManifest, kind: &str) -> Accepts {
-    match kind {
-        "number" | "luaIndex" | "uiUnit" | "SingleColorValue" | "normalizedValue" | "Seconds"
-        | "Milliseconds" | "FrameTime" | "WOWMONEY" | "uiFontHeight" | "fileID" => Accepts::Number,
-        "string" | "cstring" | "stringView" | "WOWGUID" | "textureAtlas" | "FramePoint"
-        | "DrawLayer" | "BlendMode" | "FrameStrata" | "JustifyHorizontal" | "JustifyVertical"
-        | "Orientation" | "ScriptTypeName" | "TBFFlags" | "HTMLTextType" => Accepts::Text,
-        _ if kind.starts_with("UnitToken") => Accepts::Text,
-        "table" | "ItemLocation" => Accepts::Table,
-        _ if !table_fields(kind).is_empty() || manifest.structures.contains_key(kind) => {
-            Accepts::Table
-        }
-        _ if manifest.enums.contains_key(kind) => Accepts::Number,
-        _ => Accepts::Any,
-    }
-}
-
-pub(super) fn table_fields(kind: &str) -> &'static [&'static str] {
-    match kind {
-        "colorRGB" => &["r", "g", "b"],
-        "colorRGBA" => &["r", "g", "b", "a"],
-        "vector2" => &["x", "y"],
-        "vector3" => &["x", "y", "z"],
-        _ => &[],
     }
 }
 

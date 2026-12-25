@@ -65,17 +65,13 @@ pub(super) fn measure_document_height(state: &LuaState, id: u64) -> f32 {
     crate::lua_api::simple_html::layout::layout_document(frame, width, &mut fonts).height
 }
 
-fn simple_html_style<'a>(data: &'a mut SimpleHtmlData, text_type: &str) -> &'a mut TextStyle {
-    data.text_styles.entry(text_type.to_string()).or_default()
-}
-
 pub(super) fn get_simple_html_font(
     state: &mut LuaState,
     id: u64,
     text_type: String,
 ) -> Option<(String, f32, String)> {
     with_simple_html_data_mut(state, id, |data| {
-        let style = simple_html_style(data, &text_type);
+        let style = data.style_mut(&text_type);
         let font = style
             .font
             .clone()
@@ -94,7 +90,7 @@ pub(super) fn set_simple_html_font(
     flags: Option<String>,
 ) {
     let _ = with_simple_html_data_mut(state, id, |data| {
-        let style = simple_html_style(data, &text_type);
+        let style = data.style_mut(&text_type);
         if let Some(font) = font {
             style.font = Some(font);
         }
@@ -112,9 +108,7 @@ pub(super) fn get_simple_html_text_color(
     id: u64,
     text_type: String,
 ) -> Option<(f32, f32, f32, f32)> {
-    with_simple_html_data_mut(state, id, |data| {
-        simple_html_style(data, &text_type).text_color
-    })
+    with_simple_html_data_mut(state, id, |data| data.style_mut(&text_type).text_color)
 }
 
 pub(super) fn set_simple_html_text_color(
@@ -124,7 +118,7 @@ pub(super) fn set_simple_html_text_color(
     color: (f32, f32, f32, f32),
 ) {
     let _ = with_simple_html_data_mut(state, id, |data| {
-        simple_html_style(data, &text_type).text_color = color;
+        data.style_mut(&text_type).text_color = color;
     });
 }
 

@@ -155,7 +155,7 @@ fn test_c_tooltip_info_get_item_by_id_includes_stat_lines_for_gear() {
     // R80 Q2: ordinary stat amounts are supplied, not derived from ItemSparse percentages.
     use crate::c_api::item_tooltip::{ItemTooltipInput, ItemTooltipStat};
     env.state().borrow_mut().item_tooltip_inputs.insert(
-        (211995, 571),
+        (211995, 80),
         ItemTooltipInput {
             stats: vec![
                 ItemTooltipStat {
@@ -249,7 +249,7 @@ fn test_c_tooltip_info_get_owned_item_by_id_returns_owned_bag_item_tooltip() {
         .eval(
             r#"
             local tooltip = C_TooltipInfo.GetOwnedItemByID(6948)
-            local missing = C_TooltipInfo.GetOwnedItemByID(25)
+            local missing = C_TooltipInfo.GetOwnedItemByID(999999999)
             if not tooltip or tooltip.type ~= Enum.TooltipDataType.Item or not tooltip.lines then
                 return false
             end
@@ -273,7 +273,7 @@ fn test_c_tooltip_info_get_owned_item_by_id_returns_owned_bag_item_tooltip() {
         .unwrap();
     assert!(
         has_real_tooltip,
-        "C_TooltipInfo.GetOwnedItemByID should return tooltip data for owned bag items and stay empty for unowned items",
+        "C_TooltipInfo.GetOwnedItemByID should return tooltip data for owned bag items and stay empty for unknown items",
     );
 }
 
@@ -554,6 +554,13 @@ fn test_c_tooltip_info_get_unit_buff_returns_aura_tooltip_lines() {
         .or_default()
         .remaining_text = Some("1 hr".into());
     seed_c_tooltip_info_test_state(&env);
+    {
+        // Only a spell whose aura has a text of its own shows a description.
+        let mut state = env.state().borrow_mut();
+        let aura = &mut state.player.buffs[0];
+        aura.name = "Devotion Aura".into();
+        aura.spell_id = 465;
+    }
 
     let has_real_tooltip: bool = env
         .eval(
@@ -573,7 +580,7 @@ fn test_c_tooltip_info_get_unit_buff_returns_aura_tooltip_lines() {
 
             return nameLine
                 and nameLine.type == Enum.TooltipDataLineType.SpellName
-                and nameLine.leftText == "Flash of Light"
+                and nameLine.leftText == "Devotion Aura"
                 and durationLine
                 and durationLine.leftText == "1 hr"
                 and descriptionLine
@@ -583,7 +590,7 @@ fn test_c_tooltip_info_get_unit_buff_returns_aura_tooltip_lines() {
                 and descriptionLine.wrapText == true
                 and auraTooltip.type == Enum.TooltipDataType.UnitAura
                 and auraNameLine
-                and auraNameLine.leftText == "Flash of Light"
+                and auraNameLine.leftText == "Devotion Aura"
                 and auraDurationLine
                 and auraDurationLine.leftText == "1 hr"
                 and auraDescriptionLine
@@ -640,9 +647,9 @@ fn test_c_tooltip_info_get_unit_aura_instance_getters_return_expected_tooltips()
             local debuffTooltip = C_TooltipInfo.GetUnitDebuffByAuraInstanceID("player", 1, "HARMFUL")
 
             local buffNameLine = buffTooltip and buffTooltip.lines and buffTooltip.lines[1]
-            local buffDurationLine = buffTooltip and buffTooltip.lines and buffTooltip.lines[3]
+            local buffDurationLine = buffTooltip and buffTooltip.lines and buffTooltip.lines[2]
             local auraNameLine = auraTooltip and auraTooltip.lines and auraTooltip.lines[1]
-            local auraDurationLine = auraTooltip and auraTooltip.lines and auraTooltip.lines[3]
+            local auraDurationLine = auraTooltip and auraTooltip.lines and auraTooltip.lines[2]
             local debuffIsEmpty = debuffTooltip
                 and debuffTooltip.type == Enum.TooltipDataType.UnitAura
                 and debuffTooltip.lines
@@ -691,7 +698,7 @@ fn test_c_tooltip_info_get_unit_aura_returns_helpful_and_harmful_tooltips() {
             local harmfulTooltip = C_TooltipInfo.GetUnitAura("player", 1, "HARMFUL")
 
             local helpfulNameLine = helpfulTooltip and helpfulTooltip.lines and helpfulTooltip.lines[1]
-            local helpfulDurationLine = helpfulTooltip and helpfulTooltip.lines and helpfulTooltip.lines[3]
+            local helpfulDurationLine = helpfulTooltip and helpfulTooltip.lines and helpfulTooltip.lines[2]
             local harmfulIsEmpty = harmfulTooltip
                 and harmfulTooltip.type == Enum.TooltipDataType.UnitAura
                 and harmfulTooltip.lines

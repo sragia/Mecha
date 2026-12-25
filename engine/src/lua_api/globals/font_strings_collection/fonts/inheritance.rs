@@ -7,11 +7,12 @@
 use super::shared_font_metatable;
 use crate::lua_api::frame::methods::button_anchor_hierarchy::update_font_dependents;
 use crate::lua_api::methods::{
-    create_table, table_get, table_get_static, table_set, table_set_static, val_to_string,
+    create_table, table_get, table_get_static, table_set, table_set_static,
 };
+use crate::lua_api::taint::method_error;
 use crate::widget::FontProperties;
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, Val, runtime_error};
+use rilua::{LuaResult, Val};
 
 use std::collections::HashSet;
 
@@ -42,11 +43,9 @@ pub(super) fn font_was_reset(state: &mut LuaState, font: Val) -> LuaResult<()> {
 /// Let `font` follow `source`.
 pub(crate) fn link_font_source(state: &mut LuaState, font: Val, source: Val) -> LuaResult<()> {
     if contains_cycle(state, font, source) {
-        let name = table_get_static(state, font, "__name");
-        let name = val_to_string(state, name).unwrap_or_default();
-        return Err(runtime_error(format!(
-            "{name}:SetFontObject(): Can't create a font object loop"
-        )));
+        let label = super::font_label(state, font);
+        let reason = "Can't create a font object loop";
+        return Err(method_error(state, &label, "SetFontObject", reason));
     }
     set_source(state, font, source);
     let inherited = own_properties(state, font).complement();

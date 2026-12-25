@@ -37,14 +37,16 @@ enum RuntimeTemplateOverrides<'a> {
 // ---------------------------------------------------------------------------
 
 /// The error of a method that creates something from a template that nobody declared. VERIFIED
-/// for `CreateAnimation` (docs/specs/animation-factory.md), INFERRED for the other methods.
+/// for `CreateAnimation` (docs/specs/animation-factory.md), `CreateTexture` and
+/// `CreateFontString` (error reports up to November 2026), INFERRED for the other methods.
 pub(crate) fn unknown_child_template(state: &LuaState, name: &str) -> rilua::LuaError {
     let method = crate::lua_api::methods::running_native_name(state);
     let owner = match object_of_call(state) {
         Ok(owner) => owner,
         Err(error) => return error,
     };
-    missing_template_error(state, &format!("{owner}:{method}()"), name)
+    let reason = format!("Couldn't find inherited node \"{name}\"");
+    crate::lua_api::taint::method_error(state, &owner, &method, &reason)
 }
 
 fn object_of_call(state: &LuaState) -> LuaResult<String> {
@@ -53,15 +55,16 @@ fn object_of_call(state: &LuaState) -> LuaResult<String> {
     Ok(object_label(&*borrow_state(state)?, id))
 }
 
-fn missing_template_error(state: &LuaState, call: &str, name: &str) -> rilua::LuaError {
+/// An error of `CreateFrame` itself. VERIFIED by many error reports since October 2026: they have
+/// no file and line, single quotes, unlike those of a frame's methods, and then the addon:
+/// `CreateFrame(): Couldn't find inherited node 'CharacterFrameTabButtonTemplate'`.
+pub(super) fn create_frame_error(state: &LuaState, reason: &str) -> rilua::LuaError {
     let taint = if crate::xml::runtime().create_frame_taint {
         crate::lua_api::taint::taint_line(state)
     } else {
         String::new()
     };
-    rilua::runtime_error(format!(
-        "{call}: Couldn't find inherited node \"{name}\"{taint}"
-    ))
+    rilua::error_without_position(format!("CreateFrame(): {reason}{taint}"))
 }
 
 pub(crate) fn validate_optional_child_template<'a>(
@@ -82,19 +85,18 @@ pub(crate) fn has_child_template(state: &mut LuaState, name: &str) -> bool {
     crate::xml::has_child_object_template(name) || has_named_font_global(state, name)
 }
 
-/// A template that `CreateFrame` itself names must exist, or there is no frame.
-/// https://wowinterface.com/forums/showthread.php?p=342436
+/// A template that `CreateFrame` itself names must exist, or there is no frame. The error quotes
+/// all of the names, not only the missing one. VERIFIED for 12.0 (PitBull4's issue 95:
+/// `"ClickCastUnitTemplate,PitBull4_UnitTemplate"`), INFERRED for 12.2.
 ///
 /// One that another template inherits only leaves a message. VERIFIED for animations
 /// (docs/wiki/systems/xml-template-system.md, item 43b), INFERRED for frames.
 pub(super) fn check_templates(state: &mut LuaState, inherits: Option<&str>) -> LuaResult<()> {
     for missing in undeclared_templates(state, inherits) {
         if missing.direct {
-            return Err(missing_template_error(
-                state,
-                "CreateFrame()",
-                &missing.name,
-            ));
+            let names = inherits.unwrap_or(&missing.name);
+            let reason = format!("Couldn't find inherited node '{names}'");
+            return Err(create_frame_error(state, &reason));
         }
         queue_missing_template(state, &missing.name, None)?;
     }

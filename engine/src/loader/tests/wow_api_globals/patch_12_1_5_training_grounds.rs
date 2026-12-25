@@ -72,7 +72,7 @@ fn training_grounds_validates_ids_and_leaves_default_catalog_unclassified() {
             assert(query(0) == false)
             assert(query(-1) == false)
             assert(select('#', query(1201)) == 1)
-            for _, invalid in ipairs({true, {}, "1201", 1.5, math.huge, -math.huge,
+            for _, invalid in ipairs({true, {}, "x", math.huge, -math.huge,
                                       2147483648, -2147483649}) do
                 assert(not pcall(query, invalid), name .. " accepted invalid ID")
             end

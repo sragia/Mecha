@@ -9,6 +9,7 @@
 //!
 //! See `docs/SECRETS.md` in the Mecha root for evidence, inferences and gaps.
 
+mod arguments;
 mod policy;
 mod usage;
 
@@ -21,8 +22,7 @@ use crate::lua_api::methods::{
 };
 use crate::widget::{Frame, WidgetType};
 use policy::{
-    Accepts, ArgRule, Arguments, CapsPolicy, Contents, Entry, Policies, Policy, Reads, ReturnRule,
-    Shape, TypeRule, policies,
+    ArgRule, Arguments, CapsPolicy, Contents, Entry, Policies, Policy, ReturnRule, Shape, policies,
 };
 use rilua::stdlib::arg_error;
 use rilua::table_security::{
@@ -34,7 +34,7 @@ use rilua::vm::closure::{BOUNDARY_ALWAYS_ENTER, BOUNDARY_SECRET_RESULTS, Closure
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
-use rilua::{LuaResult, Val, runtime_error};
+use rilua::{LuaError, LuaResult, Val, runtime_error};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Print documented functions without a guarded native closure.
@@ -73,7 +73,7 @@ pub(crate) fn install(state: &mut LuaState) -> LuaResult<()> {
     if policies.entries.is_empty() {
         return Ok(());
     }
-    state.api_boundary = Some(ApiBoundary { enter, exit });
+    state.api_boundary = Some(ApiBoundary { enter, exit, fail });
     state.strict_taint = true;
     state.host_source = Some(crate::lua_api::callstack::stands_in_for_native);
     state.quote_line_break_as_n = true;
@@ -305,10 +305,17 @@ fn resolve(state: &LuaState, boundary: u32) -> Option<(usize, &'static Policy)> 
         Entry::One(policy) => *policy,
         Entry::ByObject(objects) => match objects.as_slice() {
             [(_, policy)] => *policy,
+            [(_, first), ..] if !has_receiver(state) => *first,
             _ => receiver_policy(state, objects)?,
         },
     };
     Some((id, policies.policies.get(id)?))
+}
+
+/// Whether the first argument can be an object with methods.
+fn has_receiver(state: &LuaState) -> bool {
+    let first = state.stack[state.base..state.top].first();
+    matches!(first, Some(Val::Table(_) | Val::Userdata(_)))
 }
 
 /// The policy of the receiver's most derived type. A receiver without a widget is a
@@ -488,6 +495,9 @@ fn enter(state: &mut LuaState, boundary: u32) -> LuaResult<BoundaryCall> {
     let Some((id, policy)) = resolve(state, boundary) else {
         return Ok(BoundaryCall::default());
     };
+    if policy.is_method() && !has_receiver(state) {
+        return Err(usage_error(state, 1));
+    }
     check_types(state, policy)?;
     if !tainted && skips_secure_call(state, boundary) {
         find_named_spell(state, policy)?;
@@ -547,15 +557,6 @@ fn check_types(state: &mut LuaState, policy: &Policy) -> LuaResult<()> {
         return Ok(());
     }
     let first = state.base + usize::from(policy.is_method());
-    // A function without its object fails by itself.
-    if policy.is_method()
-        && !matches!(
-            state.stack_get(state.base),
-            Val::Table(_) | Val::Userdata(_)
-        )
-    {
-        return Ok(());
-    }
     for (index, rule) in policy.types.iter().enumerate() {
         let slot = first + index;
         let value = if slot < state.top {
@@ -563,51 +564,65 @@ fn check_types(state: &mut LuaState, policy: &Policy) -> LuaResult<()> {
         } else {
             Val::Nil
         };
-        if !accepted(state, *rule, value) {
-            let usage = format!("Usage: {}", policy.usage());
-            let error = arg_error(state, slot - state.base + 1, &usage);
-            if std::env::var_os("WOW_SIM_TRACE_ARGUMENTS").is_some() {
-                eprintln!(
-                    "[argument] {} {:?} got {} | {error}",
-                    policy.object,
-                    rule,
-                    value.type_name()
-                );
-                return Ok(());
-            }
-            return Err(error);
-        }
-        let read = match (rule.reads, value) {
-            (Reads::Number, Val::Str(_)) => rilua::stdlib::to_number(state, value).map(Val::Num),
-            (Reads::Truth, Val::Num(_) | Val::Str(_)) => Some(Val::Bool(true)),
-            (Reads::Text, Val::Num(_)) => {
-                let text = value.to_string();
-                Some(Val::Str(state.gc.intern_string(text.as_bytes())))
-            }
-            _ => None,
-        };
-        if let Some(read) = read {
-            state.stack_set(slot, read);
+        match rule.read(state, value) {
+            Ok(read) if read == value => {}
+            Ok(read) => state.stack_set(slot, read),
+            Err(reason) => return refuse(state, policy, slot, &reason),
         }
     }
     Ok(())
 }
 
-fn accepted(state: &LuaState, rule: TypeRule, value: Val) -> bool {
-    let value = host_secret_payload(state, value);
-    match (rule.accepts, value) {
-        (_, Val::Nil) => !rule.required,
-        (Accepts::Any, _) => true,
-        (Accepts::Number, Val::Num(_)) => true,
-        (Accepts::Number, Val::Str(text)) => state
-            .gc
-            .string_arena
-            .get(text)
-            .is_some_and(|text| crate::c_api::parse_numeric_string(text.data()).is_some()),
-        (Accepts::Text, _) => matches!(value, Val::Str(_) | Val::Num(_)),
-        (Accepts::Table, _) => matches!(value, Val::Table(_) | Val::Userdata(_)),
-        (Accepts::Number, _) => false,
+/// The client's error for the argument at `slot`, with the usage of the function.
+fn refuse(state: &LuaState, policy: &Policy, slot: usize, reason: &str) -> LuaResult<()> {
+    let reason = format!("{reason}Usage: {}", policy.usage());
+    let error = arg_error(state, slot - state.base + 1, &reason);
+    if std::env::var_os("WOW_SIM_TRACE_ARGUMENTS").is_none() {
+        return Err(error);
     }
+    let value = state.stack[state.base..state.top].get(slot - state.base);
+    let kind = value.map_or("no value", |value| value.type_name());
+    eprintln!("[argument] {} got {kind} | {error}", policy.object);
+    Ok(())
+}
+
+/// The policy of the running function.
+fn running_policy(state: &LuaState) -> Option<&'static Policy> {
+    let Val::Function(function) = state.stack_get(state.call_stack[state.ci].func) else {
+        return None;
+    };
+    let Some(Closure::Rust(closure)) = state.gc.closures.get(function) else {
+        return None;
+    };
+    resolve(state, closure.boundary).map(|(_, policy)| policy)
+}
+
+/// The client's error for a wrong argument of the running function, whose own code found it.
+/// Arguments count from 1, with the object of a method.
+pub(crate) fn usage_error(state: &LuaState, argument: usize) -> LuaError {
+    let usage = running_policy(state).map(Policy::usage);
+    arg_error(
+        state,
+        argument,
+        &format!("Usage: {}", usage.unwrap_or_default()),
+    )
+}
+
+/// The range errors of the engine's readers have no usage, those of the client do:
+/// `(outside of expected range 0 to 3 - Usage: …)`.
+fn fail(state: &LuaState, boundary: u32, error: LuaError) -> LuaError {
+    let LuaError::Runtime(mut error) = error else {
+        return error;
+    };
+    if error.message.contains("(outside of expected range ")
+        && !error.message.contains("Usage: ")
+        && let Some((_, policy)) = resolve(state, boundary)
+        && let Some(end) = error.message.rfind(')')
+    {
+        let usage = format!(" - Usage: {}", policy.usage());
+        error.message.insert_str(end, &usage);
+    }
+    LuaError::Runtime(error)
 }
 
 const NUMERIC: &str = "perform numeric conversion on";

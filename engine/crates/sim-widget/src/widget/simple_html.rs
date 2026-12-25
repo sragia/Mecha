@@ -40,7 +40,20 @@ pub struct SimpleHtmlData {
     pub hyperlink_format: String,
     pub hyperlinks_enabled: bool,
     pub resize_to_fit_contents: bool,
+    /// By text type, in lower case.
     pub text_styles: HashMap<String, TextStyle>,
+}
+
+impl SimpleHtmlData {
+    /// The style of a text type: `h1` to `h3` or `p`, in upper or lower case.
+    pub fn style(&self, text_type: &str) -> Option<&TextStyle> {
+        self.text_styles.get(&text_type.to_ascii_lowercase())
+    }
+
+    pub fn style_mut(&mut self, text_type: &str) -> &mut TextStyle {
+        let text_type = text_type.to_ascii_lowercase();
+        self.text_styles.entry(text_type).or_default()
+    }
 }
 
 impl Default for SimpleHtmlData {

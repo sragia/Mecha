@@ -27,9 +27,7 @@ pub(super) fn set_single_anchor(
     anchor: &AnchorXml,
     frame_name: &str,
 ) {
-    let Some((point, relative_point)) = anchor_points(anchor) else {
-        return;
-    };
+    let (point, relative_point) = crate::loader::helpers::anchor_points(anchor);
     let (relative_to_id, unresolved_relative) =
         match anchor_binding(state, frame_id, anchor, frame_name) {
             Ok(binding) => binding,
@@ -146,14 +144,6 @@ fn set_frame_anchor(
         }
     }
     state.widgets.mark_rect_dirty(frame_id);
-}
-
-fn anchor_points(anchor: &AnchorXml) -> Option<(AnchorPoint, AnchorPoint)> {
-    let point_str = anchor.point.as_deref().unwrap_or("TOPLEFT");
-    let relative_point_str = anchor.relative_point.as_deref().unwrap_or(point_str);
-    let point = AnchorPoint::from_str(point_str)?;
-    let relative_point = AnchorPoint::from_str(relative_point_str)?;
-    Some((point, relative_point))
 }
 
 /// Remove old and add new anchor dependents for a point.

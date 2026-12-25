@@ -125,6 +125,14 @@ pub fn runtime_error(message: impl Into<String>) -> LuaError {
     LuaError::Runtime(RuntimeError::new(message))
 }
 
+/// `runtime_error` for a message that stays without the position of the Lua code that made
+/// the call.
+pub fn error_without_position(message: impl Into<String>) -> LuaError {
+    let mut error = RuntimeError::new(message);
+    error.located = true;
+    LuaError::Runtime(error)
+}
+
 /// A single entry in a stack traceback.
 #[derive(Debug, Clone)]
 pub struct TraceEntry {

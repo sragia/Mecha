@@ -1,14 +1,15 @@
 use super::simple_html::{get_simple_html_font, is_simple_html_frame, set_simple_html_font};
 use super::{
-    MeasurementInputChange, frame_text_value, get_string_width, measure_text_height,
+    MeasurementInputChange, ensure_font, frame_text_value, get_string_width, measure_text_height,
     measure_text_width, refresh_after_measurement_input_change, set_text,
 };
 use crate::lua_api::frame::methods::button_anchor_hierarchy::{
     apply_font_source_to_frame, is_font_string, read_font_object_fields,
     store_font_object_for_frame,
 };
+use crate::lua_api::frame::methods::core_state::identity::object_label;
 use crate::lua_api::globals::font_strings_collection::fonts::{
-    create_font_object, link_font_source,
+    check_font, create_font_object, link_font_source,
 };
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, call_function_state, create_string, create_table,
@@ -99,6 +100,7 @@ fn check_vertical_overflow(state: &LuaState, id: u64, p: &TruncationProps) -> bo
 
 pub(crate) fn set_formatted_text(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    ensure_font(state, id, "SetFormattedText")?;
     let formatter = table_get(state, Val::Table(state.global), "format");
     #[cfg(feature = "retail-12-2-0")]
     if (state.base + 1..state.top)
@@ -373,6 +375,9 @@ pub(crate) fn set_font(state: &mut LuaState) -> LuaResult<u32> {
             _ => None,
         };
         let flags = val_to_string(state, stack_val(state, 5));
+        if let Some(font) = &font {
+            check_frame_font(state, id, font, size)?;
+        }
         set_simple_html_font(state, id, text_type, font, size, flags);
         return Ok(0);
     }
@@ -389,13 +394,11 @@ fn set_frame_font(state: &mut LuaState, id: u64) -> LuaResult<u32> {
         state.push(Val::Bool(false));
         return Ok(1);
     };
-    if crate::render::font::addon_font_file_missing(&font) {
-        return Err(missing_font_asset_error(state, id, &font));
-    }
     let size = match stack_val(state, 3) {
         Val::Num(n) => Some(n as f32),
         _ => None,
     };
+    check_frame_font(state, id, &font, size)?;
     let flags = val_to_string(state, stack_val(state, 4));
     let changed = borrow_state_mut(state)?
         .widgets
@@ -411,23 +414,9 @@ fn set_frame_font(state: &mut LuaState, id: u64) -> LuaResult<u32> {
     Ok(1)
 }
 
-/// The client's error for a font file it cannot find, e.g.
-/// `FontString:SetFont(): Invalid font asset (Interface\\AddOns\\X\\x.ttf): file not found`.
-fn missing_font_asset_error(state: &mut LuaState, id: u64, path: &str) -> rilua::LuaError {
-    let object_type = borrow_state(state)
-        .ok()
-        .and_then(|sim| {
-            sim.widgets.get(id).map(|frame| {
-                frame
-                    .object_type_name
-                    .clone()
-                    .unwrap_or_else(|| frame.widget_type.as_str().to_string())
-            })
-        })
-        .unwrap_or_else(|| "FontString".to_string());
-    runtime_error(format!(
-        "{object_type}:SetFont(): Invalid font asset ({path}): file not found"
-    ))
+fn check_frame_font(state: &LuaState, id: u64, path: &str, size: Option<f32>) -> LuaResult<()> {
+    let label = object_label(&*borrow_state(state)?, id);
+    check_font(state, &label, path, size.map(f64::from))
 }
 
 /// Generation acceptance is separate; this path validates only known arguments.
@@ -686,6 +675,7 @@ fn read_active_wrap_width(state: &LuaState, id: u64) -> Option<f64> {
 
 pub(crate) fn set_text_to_fit(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    ensure_font(state, id, "SetTextToFit")?;
     set_text(state)?;
     let measured_width = measure_text_width(state, id) as f32;
     if apply_text_to_fit_size(state, id, measured_width) {

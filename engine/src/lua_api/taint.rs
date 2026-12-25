@@ -49,6 +49,19 @@ pub(crate) fn taint_line(state: &LuaState) -> String {
         .unwrap_or_default()
 }
 
+/// An error of an object's method in the client's words, such as
+/// `FontString:SetFont(): Invalid font height (0.000000): height must be > 0`, and then the
+/// addon that made the call. Error reports of 2026 show such texts without file and line.
+pub(crate) fn method_error(
+    state: &LuaState,
+    label: &str,
+    method: &str,
+    reason: &str,
+) -> rilua::LuaError {
+    let taint = taint_line(state);
+    rilua::error_without_position(format!("{label}:{method}(): {reason}{taint}"))
+}
+
 pub(crate) fn runtime_error_with_taint(state: &LuaState, message: &str) -> rilua::LuaError {
     let taint = rilua::api::stack_taint_origin(state)
         .map(|origin| format!("Lua Taint: {origin}"))

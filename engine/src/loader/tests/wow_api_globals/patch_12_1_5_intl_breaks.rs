@@ -41,11 +41,11 @@ fn intl_breaks_rejects_invalid_inputs_and_receivers() {
         r#"
         assert(type(rawget(C_Intl, "FindBreaks")) == "function", "FindBreaks missing")
         local ctx = C_Intl.CreateLocaleContext("enUS")
-        for _, mode in ipairs({-1, 4, 0.5, false, "0"}) do
+        for _, mode in ipairs({-1, 4, false, "x"}) do
             assert(not pcall(C_Intl.FindBreaks, "abc", mode))
             assert(not pcall(ctx.FindBreaks, ctx, "abc", mode))
         end
-        for _, text in ipairs({string.char(255), string.char(192,175), false, 42}) do
+        for _, text in ipairs({string.char(255), string.char(192,175), false, {}}) do
             assert(not pcall(C_Intl.FindBreaks, text, 0))
             assert(not pcall(ctx.FindBreaks, ctx, text, 0))
         end

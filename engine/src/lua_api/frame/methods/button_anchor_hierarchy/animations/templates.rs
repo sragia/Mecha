@@ -45,10 +45,8 @@ fn factory_entry_error(
     name: &str,
 ) -> LuaError {
     let group = group.unwrap_or("AnimationGroup");
-    let taint = crate::lua_api::taint::taint_line(state);
-    runtime_error(format!(
-        "{group}:CreateAnimation(): {reason} inherited node \"{name}\"{taint}"
-    ))
+    let reason = format!("{reason} inherited node \"{name}\"");
+    crate::lua_api::taint::method_error(state, group, "CreateAnimation", &reason)
 }
 
 pub(super) fn apply_factory_template(

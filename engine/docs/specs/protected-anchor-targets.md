@@ -5,7 +5,7 @@ Shared clean-room simulator policy for `SetPoint`, including Wrath and Retail. D
 ## What it must do
 
 - [ ] A protected recipient rejects a resolved Texture or FontString target, including an ordinary Frame whose active anchor dependencies reach either region kind. Target protection is not the criterion.
-- [ ] Decline before mutation: preserve every existing `GetPoint` tuple, point count and resolved geometry. No new error, return-value or event contract is required.
+- [x] Decline before mutation: preserve every existing `GetPoint` tuple, point count and resolved geometry, and raise `Action[SetPoint] failed because[Cannot anchor protected frames to regions]: attempted from: <name or type>:<method>.` with file and line (error reports of September to November 2026). `SetAllPoints` raises the same text.
 - [ ] Allow unprotected recipients to use region targets, and protected recipients to use eligible ordinary Frames regardless of those targets' own protection flags.
 - [ ] Evaluate current active anchor chains on each proposed write; clearing/replacing/restoring a target's anchors changes its eligibility. Preserve existing caller-security, cycle and forbidden-aspect checks.
 
@@ -33,4 +33,4 @@ Saved Wrath `39d38`: L1 protected targets **5 PASS**. [Shared Wrath receipt](edi
 
 ## Out of scope
 
-`SetAllPoints`, unresolved/deferred target-name policy, retroactive mutation of existing anchors, new combat/security rules, protection propagation, arbitrary native graph/profile parity and rendered pixels.
+Unresolved/deferred target-name policy, retroactive mutation of existing anchors, new combat/security rules, protection propagation, arbitrary native graph/profile parity and rendered pixels.

@@ -116,11 +116,10 @@ fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaA
 }
 
 fn intrinsic_texture_axes(anchors: &crate::xml::AnchorsXml) -> (bool, bool) {
-    use crate::widget::AnchorPoint;
     let mut points = anchors
         .anchors
         .iter()
-        .filter_map(|anchor| AnchorPoint::from_str(anchor.point.as_deref().unwrap_or("TOPLEFT")));
+        .map(|anchor| super::helpers::anchor_points(anchor).0);
     let Some(first) = points.next() else {
         return (true, true);
     };

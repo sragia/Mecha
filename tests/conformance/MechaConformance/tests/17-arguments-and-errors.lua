@@ -93,14 +93,12 @@ C.documented("errors.missing-hook-target", "wiki:API_hooksecurefunc; error repor
 	C.eq(pcall(hooksecurefunc, "MechaConfNoFunction"), false, "without a function to call")
 end)
 
-C.documented("errors.missing-template", "wiki:API_CreateFrame; error reports quote the text", function()
+-- These name the object or the function, but neither a file nor a line.
+C.documented("errors.missing-template", "client:error reports since October 2026, such as github.com/Jaliborc/Bagnonium/issues/217", function()
 	local own = "\nLua Taint: MechaConformance"
 	errors({
-		{ '@ CreateFrame(): Couldn\'t find inherited node "NoSuchTemplate"' .. own, function()
+		{ "CreateFrame(): Couldn't find inherited node 'NoSuchTemplate'" .. own, function()
 			CreateFrame("Frame", "MechaConfNoTemplate", UIParent, "NoSuchTemplate")
-		end },
-		{ '@ CreateFrame(): Couldn\'t find inherited node "NoSuchTemplate"' .. own, function()
-			CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate, NoSuchTemplate")
 		end },
 	})
 	C.eq(MechaConfNoTemplate, nil, "no frame was made")
@@ -108,14 +106,21 @@ C.documented("errors.missing-template", "wiki:API_CreateFrame; error reports quo
 	C.eq(CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate, ").Left ~= nil, true, "a list with an empty name")
 end)
 
-C.inferred("errors.missing-template-of-a-region", "wiki:API_Frame_CreateTexture; as CreateFrame and CreateAnimation", function()
+C.inferred("errors.missing-template-in-a-list", "client:PitBull4's issue 95 quotes it for 12.0, with double quotes", function()
+	errors({
+		{ "CreateFrame(): Couldn't find inherited node 'UIPanelButtonTemplate, NoSuchTemplate'\nLua Taint: MechaConformance", function()
+			CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate, NoSuchTemplate")
+		end },
+	})
+end)
+
+C.documented("errors.missing-template-of-a-region", "client:error reports up to November 2026, such as github.com/Mortalknight/GW2_UI/issues/289", function()
 	local own = '(): Couldn\'t find inherited node "NoSuchTemplate"\nLua Taint: MechaConformance'
 	local frame = CreateFrame("Frame", "MechaConfRegions", UIParent)
 	errors({
-		{ "@ MechaConfRegions:CreateTexture" .. own, function() frame:CreateTexture(nil, "ARTWORK", "NoSuchTemplate") end },
-		{ "@ MechaConfRegions:CreateFontString" .. own, function() frame:CreateFontString(nil, "ARTWORK", "NoSuchTemplate") end },
-		{ "@ MechaConfRegions:CreateAnimationGroup" .. own, function() frame:CreateAnimationGroup(nil, "NoSuchTemplate") end },
-		{ "@ AnimationGroup:CreateAnimation" .. own, function() frame:CreateAnimationGroup():CreateAnimation("Alpha", nil, "NoSuchTemplate") end },
+		{ "MechaConfRegions:CreateTexture" .. own, function() frame:CreateTexture(nil, "ARTWORK", "NoSuchTemplate") end },
+		{ "MechaConfRegions:CreateFontString" .. own, function() frame:CreateFontString(nil, "ARTWORK", "NoSuchTemplate") end },
+		{ "AnimationGroup:CreateAnimation" .. own, function() frame:CreateAnimationGroup():CreateAnimation("Alpha", nil, "NoSuchTemplate") end },
 	})
 end)
 
@@ -123,9 +128,124 @@ C.documented("errors.scale", "client:SetScale(0) and SetScale(-1), saved by an a
 	local own = "\nLua Taint: MechaConformance"
 	local frame = CreateFrame("Frame", nil, UIParent)
 	errors({
-		{ "@ Frame:SetScale(): Scale must be > 0" .. own, function() frame:SetScale(0) end },
-		{ "@ Frame:SetScale(): Scale must be > 0" .. own, function() frame:SetScale(-1) end },
+		{ "Frame:SetScale(): Scale must be > 0" .. own, function() frame:SetScale(0) end },
+		{ "Frame:SetScale(): Scale must be > 0" .. own, function() frame:SetScale(-1) end },
 	})
+end)
+
+C.documented("errors.fonts", "client:error reports of 12.0 to 12.2, such as github.com/korallis/KstyleUI/issues/444; wowinterface.com thread 'Font not set'", function()
+	local own = "\nLua Taint: MechaConformance"
+	local text = UIParent:CreateFontString()
+	errors({
+		{ "FontString:SetText(): Font not set" .. own, function() text:SetText("x") end },
+		{ "FontString:SetFormattedText(): Font not set" .. own, function() text:SetFormattedText("%d", 1) end },
+		{ "FontString:SetFont(): Invalid font asset (Fonts\\nope.ttf): file not found" .. own, function() text:SetFont("Fonts\\nope.ttf", 12, "") end },
+		{ "FontString:SetFont(): Invalid font height (0.000000): height must be > 0" .. own, function() text:SetFont("Fonts\\FRIZQT__.TTF", 0, "") end },
+	})
+	C.eq(text:SetFont("Fonts\\MORPHEUS.TTF", 12, ""), true, "a font of the client")
+	text:SetText("x")
+	C.eq(text:GetText(), "x", "the text with a font")
+end)
+
+C.documented("errors.unknown-event", "client:github.com/Xuerian/XLoot/issues/87", function()
+	local frame = CreateFrame("Frame", "MechaConfEvents", UIParent)
+	errors({
+		{ 'MechaConfEvents:RegisterEvent(): MechaConfEvents:RegisterEvent(): Attempt to register unknown event "MECHA_NO_SUCH_EVENT"', function()
+			frame:RegisterEvent("MECHA_NO_SUCH_EVENT")
+		end },
+	})
+end)
+
+C.documented("errors.point-names", "client:wowless checks these texts there (addon/Wowless/uiobjects.lua)", function()
+	local frame = CreateFrame("Frame", nil, UIParent)
+	errors({
+		{ "Frame:SetPoint(): Invalid region point nonsense", function() frame:SetPoint("nonsense") end },
+		{ "Frame:SetPoint(): Unknown region point nonsense", function() frame:SetPoint("CENTER", UIParent, "nonsense") end },
+		{ 'Frame:SetPoint(): Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]', function() frame:SetPoint() end },
+	})
+	C.eq(frame:GetNumPoints(), 0, "nothing was set")
+	frame:SetPoint("center", UIParent, "TopLeft", 1, 2)
+	C.eq((frame:GetPoint()), "CENTER", "upper and lower case")
+end)
+
+local ANCHOR_FAILED = "@ Action[SetPoint] failed because[%s]: attempted from: %s."
+
+C.documented("errors.anchor-to-itself", "client:error reports of 2024 to 2026", function()
+	local itself = CreateFrame("Frame", "MechaConfAnchor", UIParent)
+	local first, second = CreateFrame("Button", nil, UIParent), CreateFrame("Button", "MechaConfSecond", UIParent)
+	second:SetPoint("LEFT", first, "RIGHT")
+	local names = "[MechaConfSecond UIParent, MechaConfSecond]"
+	local dependent = "\nRelative: " .. names .. "\nDependent: " .. names
+	errors({
+		{ ANCHOR_FAILED:format("Cannot anchor to itself", "MechaConfAnchor:SetPoint"), function() itself:SetPoint("LEFT", itself) end },
+		{ ANCHOR_FAILED:format("Cannot anchor to a region dependent on it", "Button:SetPoint") .. dependent, function() first:SetPoint("LEFT", second) end },
+		{ ANCHOR_FAILED:format("Cannot anchor to a region dependent on it", "Button:SetAllPoints") .. dependent, function() first:SetAllPoints(second) end },
+	})
+end)
+
+C.documented("errors.names-of-dependent-frames", "client:about thirty error reports of 2025 and 2026", function()
+	local window = CreateFrame("Frame", "MechaConfWindow", UIParent)
+	window.List = CreateFrame("Frame", nil, window)
+	local row = CreateFrame("Frame", nil, window.List)
+	row.Icon = row:CreateTexture()
+	local named = CreateFrame("Frame", "MechaConfNamedChild", window.List)
+	local address = row:GetDebugName():match("^MechaConfWindow%.List%.(%x+)$")
+	C.eq(address ~= nil, true, "the debug name of an unnamed frame: " .. row:GetDebugName())
+	local function dependent(region, name)
+		window:ClearAllPoints()
+		region:ClearAllPoints()
+		region:SetPoint("LEFT", window)
+		local _, message = pcall(function() window:SetPoint("LEFT", region) end)
+		C.eq(message:match("\n(Relative: [^\n]*)"), "Relative: [" .. name .. "]", name)
+		region:ClearAllPoints()
+	end
+	dependent(window.List, "MechaConfWindow.List UIParent, MechaConfWindow.List")
+	dependent(row, ("MechaConfWindow.List.%s UIParent, MechaConfWindow.List.%s"):format(address, address))
+	dependent(row.Icon, ("MechaConfWindow.List.%s.Icon UIParent, MechaConfWindow.List.%s.Icon"):format(address, address))
+	dependent(named, "MechaConfNamedChild UIParent, MechaConfWindow.List, MechaConfNamedChild")
+	window.List.Named = named
+	dependent(named, "MechaConfNamedChild UIParent, MechaConfWindow.List.Named")
+end)
+
+C.documented("frames.debug-name", "wiki:Object:GetDebugName", function()
+	local parent = CreateFrame("Frame", "MechaConfDebug", UIParent)
+	parent.Title = parent:CreateTexture("$parentTitleText")
+	parent.Back = parent:CreateTexture()
+	C.eq(parent.Title:GetDebugName(), "MechaConfDebugTitleText", "the global name")
+	C.eq(parent.Back:GetDebugName(), "MechaConfDebug.Back", "the parent's key")
+	C.eq(parent:CreateTexture():GetDebugName():match("^MechaConfDebug%.%x+$") ~= nil, true, "an address")
+	local alone = CreateFrame("Frame")
+	C.eq(alone:GetDebugName(), "", "an unnamed frame without a parent")
+	alone:SetParent(parent)
+	C.eq(alone:GetDebugName():match("^MechaConfDebug%.%x+$") ~= nil, true, "with a parent")
+	C.eq(parent.Title:GetDebugName(true), "MechaConfDebug.Title", "the key in front of the name (inferred)")
+end)
+
+C.documented("errors.secure-frame-at-a-text", "client:error reports of September to November 2026", function()
+	local reason = "Cannot anchor protected frames to regions"
+	local button = CreateFrame("Button", "MechaConfAtText", UIParent, "SecureActionButtonTemplate")
+	local holder = CreateFrame("Frame", nil, UIParent)
+	holder:SetPoint("CENTER")
+	local text = holder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	text:SetPoint("CENTER")
+	errors({
+		{ ANCHOR_FAILED:format(reason, "MechaConfAtText:SetPoint"), function() button:SetPoint("LEFT", text, "RIGHT") end },
+		{ ANCHOR_FAILED:format(reason, "MechaConfAtText:SetAllPoints"), function() button:SetAllPoints(text) end },
+	})
+	button:SetPoint("LEFT", holder, "RIGHT")
+	C.eq(button:GetNumPoints(), 1, "at a frame")
+end)
+
+C.documented("warnings.unknown-region", "client:forum reports of 12.0 and 12.1.7: Couldn't find region named", function()
+	local seen = {}
+	local watcher = CreateFrame("Frame")
+	watcher:RegisterEvent("SCRIPT_ERROR")
+	watcher:SetScript("OnEvent", function(_, _, kind, text) seen[#seen + 1] = kind .. " " .. text end)
+	local frame = CreateFrame("Frame", "MechaConfLost", UIParent)
+	frame:SetPoint("CENTER", "MechaConfNoRegion")
+	Mecha.AdvanceTime(0.1)
+	C.eq(frame:GetNumPoints(), 0, "nothing was set")
+	C.eq(seen[1], Enum.ScriptErrorType.Runtime .. " MechaConfLost:SetPoint(): Couldn't find region named 'MechaConfNoRegion'", "the warning")
 end)
 
 C.documented("frames.no-parent-without-the-argument", "wiki:API_CreateFrame", function()
@@ -192,6 +312,41 @@ C.documented("arguments.one-is-true", MANUAL .. "lapi.c lua_toboolean; " .. WIDG
 	C.eq(edit:IsAutoFocus(), true, "SetAutoFocus")
 	frame:SetShown(nil)
 	C.eq(frame:IsShown(), false, "SetShown(nil)")
+end)
+
+C.documented("arguments.wrong-type", WIDGETS .. "and error reports of 12.0 to 12.2, which quote the texts", function()
+	local frame = CreateFrame("Frame", nil, UIParent)
+	local texture = frame:CreateTexture()
+	local text = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	local scroll = CreateFrame("ScrollFrame", nil, frame)
+	local usage = "@ bad argument #%d to '%s' (Usage: %s)"
+	errors({
+		{ usage:format(1, "SetText", "self:SetText(text [, color, alpha, wrap])"), function() GameTooltip:SetText(nil) end },
+		{ usage:format(1, "SetFrameStrata", "self:SetFrameStrata(strata)"), function() frame:SetFrameStrata("TOP") end },
+		{ usage:format(1, "SetDrawLayer", "self:SetDrawLayer(layer [, sublevel])"), function() texture:SetDrawLayer("FRONT") end },
+		{ usage:format(1, "SetBlendMode", "self:SetBlendMode(blendMode)"), function() texture:SetBlendMode("SHINE") end },
+		{ usage:format(1, "SetJustifyV", "self:SetJustifyV(justifyV)"), function() text:SetJustifyV("CENTER") end },
+		{ usage:format(1, "SetScrollChild", "self:SetScrollChild(scrollChild)"), function() scroll:SetScrollChild(texture) end },
+		{ usage:format(1, "SetParent", "self:SetParent([parent])"), function() frame:SetParent("UIParent") end },
+		{ usage:format(2, "SetSize", "self:SetSize(x, y)"), function() frame:SetSize(10) end },
+		{ usage:format(1, "SetAlpha", "self:SetAlpha(alpha)"), function() frame:SetAlpha(1.5) end },
+		{ usage:format(2, "After", "C_Timer.After(seconds, callback)"), function() C_Timer.After(1) end },
+	})
+	frame:SetFrameStrata("high")
+	C.eq(frame:GetFrameStrata(), "HIGH", "upper and lower case")
+end)
+
+C.documented("arguments.out-of-range", "client:error reports of 12.0 to 12.2, such as eu.forums.blizzard.com thread 609505", function()
+	local frame = CreateFrame("Frame", nil, UIParent)
+	local whole = "outside of expected range -2147483648 to 2147483647 - Usage: "
+	local float = "outside of expected range -3.402823e+38 to 3.402823e+38 - Usage: "
+	local usage = "self:SetText(text [, color, alpha, wrap])"
+	errors({
+		{ "@ bad argument #1 to 'SetFrameLevel' (" .. whole .. "self:SetFrameLevel(frameLevel))", function() frame:SetFrameLevel(1e12) end },
+		{ "@ bad argument #1 to 'SetFrameLevel' (" .. whole .. "self:SetFrameLevel(frameLevel))", function() frame:SetFrameLevel("top") end },
+		{ "@ bad argument #1 to 'SetWidth' (must be a finite number - Usage: self:SetWidth(width))", function() frame:SetWidth(math.huge) end },
+		{ "@ bad argument #5 to 'SetText' (" .. float .. usage .. ")", function() GameTooltip:SetText("text", 1, 1, 1, true) end },
+	})
 end)
 
 -- ── What public addons rely on ─────────────────────────────────────────────

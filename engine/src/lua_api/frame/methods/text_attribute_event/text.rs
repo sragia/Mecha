@@ -30,6 +30,7 @@ pub(super) use style::{
 pub(crate) use style::{get_max_lines, set_max_lines};
 
 use super::helpers::val_to_f32;
+use crate::lua_api::callstack::is_called_by_host;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_table, frame_id_from_stack, frame_ref,
     get_or_create_frame_fields, table_set,
@@ -73,8 +74,29 @@ struct LineCountProps {
     smooth_scaling: bool,
 }
 
+/// A FontString without a font takes no text: `<unnamed>:SetFormattedText(): Font not set` in
+/// an error report of 2021. INFERRED: the form of today's texts. The stand-ins that Mecha makes
+/// for frames of Blizzard have no fonts.
+fn ensure_font(state: &LuaState, id: u64, method: &str) -> LuaResult<()> {
+    let sim = borrow_state(state)?;
+    let without_font = |frame: &crate::widget::Frame| {
+        frame.widget_type == WidgetType::FontString && frame.font.is_none()
+    };
+    if !sim.widgets.get(id).is_some_and(without_font) || is_called_by_host(state) {
+        return Ok(());
+    }
+    let label = crate::lua_api::frame::methods::core_state::identity::object_label(&sim, id);
+    Err(crate::lua_api::taint::method_error(
+        state,
+        &label,
+        method,
+        "Font not set",
+    ))
+}
+
 pub(super) fn set_text(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    ensure_font(state, id, "SetText")?;
     let (value, secret) =
         crate::lua_api::frame::methods::secret_origin::unwrap_input(state, stack_val(state, 2))?;
     if cfg!(feature = "client-wowforever") && matches!(value, Val::Userdata(_)) {

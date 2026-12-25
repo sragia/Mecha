@@ -385,12 +385,12 @@ fn font_template_supports_simple_font_alphabet_lookup() {
     let lua_code = build_font_lua_code(
         "XmlFontAlphabetProbe",
         &crate::xml::FontXml {
-            font: Some("Fonts\\Alphabet.TTF".to_string()),
+            font: Some("Fonts\\ARIALN.TTF".to_string()),
             height: Some(18.0),
             outline: Some("THICKOUTLINE".to_string()),
             ..Default::default()
         },
-        "Fonts/Alphabet.TTF",
+        "Fonts/ARIALN.TTF",
     );
     env.exec(&lua_code).expect("font template should load");
 
@@ -405,7 +405,7 @@ fn font_template_supports_simple_font_alphabet_lookup() {
         .expect("font alphabet lookup should return a usable font object");
 
     assert!(same_object);
-    assert_eq!(path, "Fonts/Alphabet.TTF");
+    assert_eq!(path, "Fonts/ARIALN.TTF");
     assert_eq!(height, 18.0);
     assert_eq!(flags, "THICKOUTLINE");
 }

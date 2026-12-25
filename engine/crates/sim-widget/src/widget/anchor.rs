@@ -27,7 +27,7 @@ impl AnchorPoint {
             Self::Left
         } else if s.eq_ignore_ascii_case("RIGHT") {
             Self::Right
-        } else if s.eq_ignore_ascii_case("TOPLEFT") || s.eq_ignore_ascii_case("TOPELFT") {
+        } else if s.eq_ignore_ascii_case("TOPLEFT") {
             Self::TopLeft
         } else if s.eq_ignore_ascii_case("TOPRIGHT") {
             Self::TopRight
@@ -139,7 +139,10 @@ mod tests {
     use super::AnchorPoint;
 
     #[test]
-    fn anchor_point_accepts_plumber_topelft_typo() {
-        assert_eq!(AnchorPoint::from_str("TOPELFT"), Some(AnchorPoint::TopLeft));
+    fn anchor_point_names_ignore_case_and_must_be_exact() {
+        assert_eq!(AnchorPoint::from_str("TopLeft"), Some(AnchorPoint::TopLeft));
+        for wrong in ["TOPELFT", "TOPLEFT ", "MIDDLE", ""] {
+            assert_eq!(AnchorPoint::from_str(wrong), None, "{wrong:?}");
+        }
     }
 }

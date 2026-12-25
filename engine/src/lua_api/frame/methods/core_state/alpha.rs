@@ -10,13 +10,19 @@ use rilua::{LuaResult, Val};
 
 pub fn set_alpha(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
-    let mut sim = borrow_state_mut(state)?;
-    let Some(frame) = sim.widgets.get(id) else {
-        return Ok(0);
+    let (is_texture, has_gradient) = {
+        let sim = borrow_state(state)?;
+        let Some(frame) = sim.widgets.get(id) else {
+            return Ok(0);
+        };
+        (
+            frame.widget_type == WidgetType::Texture,
+            frame.gradient.is_some(),
+        )
     };
     let input = opt_f32(state, 2);
-    let alpha = if frame.widget_type == WidgetType::Texture {
-        if frame.gradient.is_some() {
+    let alpha = if is_texture {
+        if has_gradient {
             return Ok(0);
         }
         texture_alpha_from_byte(texture_alpha_byte(input))
@@ -24,7 +30,7 @@ pub fn set_alpha(state: &mut LuaState) -> LuaResult<u32> {
         validate_numeric_alpha(state)?;
         input.clamp(0.0, 1.0)
     };
-    store_region_alpha(&mut sim, id, alpha);
+    store_region_alpha(&mut *borrow_state_mut(state)?, id, alpha);
     Ok(0)
 }
 
@@ -49,9 +55,8 @@ fn validate_numeric_alpha(state: &LuaState) -> LuaResult<()> {
     if let Some(alpha) = numeric_f64(state, crate::lua_bridge::stack_val(state, 2))
         && !(0.0..=1.0).contains(&alpha)
     {
-        return Err(rilua::runtime_error(
-            "SetAlpha alpha must be between 0.0 and 1.0",
-        ));
+        // VERIFIED text: an error report for 10.0.0.
+        return Err(crate::lua_api::secret_boundary::usage_error(state, 2));
     }
     Ok(())
 }

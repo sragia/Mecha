@@ -10,7 +10,7 @@ use crate::lua_api::methods::{borrow_state, borrow_state_mut};
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, Val, runtime_error};
+use rilua::{LuaResult, Val};
 
 pub fn get_scale(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
@@ -95,10 +95,10 @@ fn handle_non_positive_scale(state: &mut LuaState, id: u64) -> LuaResult<u32> {
     }
     // VERIFIED: docs/wow-client-diff/WowBehaviorTest.lua.
     let label = super::identity::object_label(&sim, id);
-    let taint = crate::lua_api::taint::taint_line(state);
-    Err(runtime_error(format!(
-        "{label}:SetScale(): Scale must be > 0{taint}"
-    )))
+    let reason = "Scale must be > 0";
+    Err(crate::lua_api::taint::method_error(
+        state, &label, "SetScale", reason,
+    ))
 }
 
 fn is_map_canvas_scroll_child(sim: &SimState, id: u64) -> bool {

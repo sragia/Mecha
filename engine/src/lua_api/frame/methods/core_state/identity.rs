@@ -2,11 +2,14 @@
 //! GetName, GetDebugName, GetObjectType, IsObjectType.
 
 use super::helpers::frame_id;
+use crate::lua_api::frame::methods::button_anchor_hierarchy::find_live_parent_key;
 use crate::lua_api::frame::methods::methods_helpers::{
     can_change_protected_state_for, emit_addon_action_blocked,
 };
-use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
-use crate::lua_bridge::FromStack;
+use crate::lua_api::methods::{
+    borrow_state, borrow_state_mut, create_string, frame_ref, val_to_string,
+};
+use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
@@ -145,21 +148,95 @@ pub fn get_name(state: &mut LuaState) -> LuaResult<u32> {
 
 pub fn get_debug_name(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
-    let debug_name = {
-        let sim = borrow_state(state)?;
-        sim.widgets
-            .get(id)
-            .map(|frame| {
-                frame
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| format!("{}:{id}", frame.widget_type.as_str()))
-            })
-            .unwrap_or_else(|| format!("Frame:{id}"))
-    };
-    let debug_name_val = create_string(state, &debug_name);
-    state.push(debug_name_val);
+    let prefers_key = !matches!(stack_val(state, 2), Val::Nil | Val::Bool(false));
+    let name = debug_name(state, id, prefers_key)?;
+    let name = create_string(state, &name);
+    state.push(name);
     Ok(1)
+}
+
+/// What an object can be called.
+struct Names {
+    name: Option<String>,
+    /// The key that its parent has for it.
+    key: Option<String>,
+    parent: Option<u64>,
+    address: u32,
+}
+
+fn names(state: &mut LuaState, id: u64) -> LuaResult<Names> {
+    let (name, parent) = {
+        let sim = borrow_state(state)?;
+        let frame = sim.widgets.get(id);
+        let name = frame.and_then(visible_name).map(str::to_owned);
+        (name, frame.and_then(|frame| frame.parent_id))
+    };
+    let key = find_live_parent_key(state, id)?;
+    let address = match frame_ref(state, id)? {
+        Val::Table(frame) => frame.index(),
+        _ => 0,
+    };
+    Ok(Names {
+        name,
+        key: val_to_string(state, key),
+        parent,
+        address,
+    })
+}
+
+/// VERIFIED (wiki, Object:GetDebugName): the global name; else the parent's debug name with its
+/// key for the object, or with the object's address; nothing for an unnamed frame without a
+/// parent. INFERRED: the names above an object follow `prefers_key` too, and an unnamed frame
+/// without a parent stays empty in front of its children.
+fn debug_name(state: &mut LuaState, id: u64, prefers_key: bool) -> LuaResult<String> {
+    let mut path = String::new();
+    let mut next = Some(id);
+    while let Some(id) = next {
+        let own = names(state, id)?;
+        let text = match (own.name, own.key) {
+            (Some(name), None) => return Ok(name + &path),
+            (Some(name), _) if !prefers_key => return Ok(name + &path),
+            (_, Some(key)) => key,
+            (None, None) if own.parent.is_none() => return Ok(path),
+            (None, None) => format!("{:x}", own.address),
+        };
+        path = format!(".{text}{path}");
+        next = own.parent;
+    }
+    Ok(path)
+}
+
+/// The objects above an object and itself, from the outside in, by the parent's key, the global
+/// name or the address: `UIParent, PVEFrame, LFGListFrame.SearchPanel.SearchBox`.
+fn path_from_the_top(state: &mut LuaState, id: u64) -> LuaResult<String> {
+    let mut path = String::new();
+    let mut next = Some(id);
+    while let Some(id) = next {
+        let own = names(state, id)?;
+        path = match (own.key, own.name, own.parent) {
+            (Some(key), ..) => format!(".{key}{path}"),
+            (None, Some(name), Some(_)) => format!(", {name}{path}"),
+            (None, Some(name), None) => format!("{name}{path}"),
+            (None, None, Some(_)) => format!(".{:x}{path}", own.address),
+            (None, None, None) => format!("{:08x}{path}", own.address),
+        };
+        next = own.parent;
+    }
+    Ok(path)
+}
+
+/// How the client's errors about anchors name a region: its debug name and the objects above it.
+/// VERIFIED by about thirty error reports of 2025 and 2026, e.g.
+/// `[SecondaryStatusTrackingBarContainer UIParent, BT4BarStatus.content,
+/// StatusTrackingBarManager.SecondaryStatusTrackingBarContainer]`, and by wowless for unnamed
+/// frames without a parent.
+pub(crate) fn name_and_path(state: &mut LuaState, id: u64) -> LuaResult<String> {
+    let name = debug_name(state, id, false)?;
+    let path = path_from_the_top(state, id)?;
+    if name.is_empty() || name == path {
+        return Ok(path);
+    }
+    Ok(format!("{name} {path}"))
 }
 
 /// The name of an object as `GetName` tells it.

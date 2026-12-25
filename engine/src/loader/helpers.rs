@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 pub use crate::paths::find_case_insensitive;
+use crate::widget::AnchorPoint;
 use sim_addon_source::{SET_SCRIPT_BINDING_GLOBAL, normalize_virtual_path};
 
 /// Local name under which host chunks receive the evaluate helper.
@@ -448,6 +449,17 @@ pub fn generate_set_point_code(
     )
 }
 
+/// Both points of an XML anchor. INFERRED: a name that the client does not know counts as left out,
+/// so `relativePoint` is the same as `point`, and `point` is the first one of the schema.
+pub(crate) fn anchor_points(anchor: &crate::xml::AnchorXml) -> (AnchorPoint, AnchorPoint) {
+    let named = |name: &Option<String>| {
+        name.as_deref()
+            .and_then(|name| AnchorPoint::from_str(name.trim()))
+    };
+    let point = named(&anchor.point).unwrap_or(AnchorPoint::TopLeft);
+    (point, named(&anchor.relative_point).unwrap_or(point))
+}
+
 pub(super) fn generate_set_point_code_with_refs(
     anchors: &crate::xml::AnchorsXml,
     target_var: &str,
@@ -458,8 +470,8 @@ pub(super) fn generate_set_point_code_with_refs(
 ) -> String {
     let mut code = String::new();
     for anchor in &anchors.anchors {
-        let point = anchor.point.as_deref().unwrap_or("TOPLEFT");
-        let relative_point = anchor.relative_point.as_deref().unwrap_or(point);
+        let (point, relative_point) = anchor_points(anchor);
+        let (point, relative_point) = (point.as_str(), relative_point.as_str());
         let (x, y) = resolve_anchor_offset(anchor);
         let rel = resolve_anchor_relative(
             anchor,

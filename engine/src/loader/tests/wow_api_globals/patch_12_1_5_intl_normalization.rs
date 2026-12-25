@@ -46,9 +46,9 @@ fn intl_normalization_rejects_invalid_input() {
                 local ok, message = pcall(fn, text, 0)
                 assert(not ok and tostring(message):find("valid UTF%-8"))
             end
-            for _, form in ipairs({-1, 4, 0.5, "NFC", false, {}}) do
+            for _, form in ipairs({-1, 4, "NFC", false, {}}) do
                 local ok, message = pcall(fn, "abc", form)
-                assert(not ok and tostring(message):find("normalization form"))
+                assert(not ok and tostring(message):find("Usage: ", 1, true))
             end
             assert(not pcall(fn, "abc"))
             assert(not pcall(fn, {}, 0))

@@ -371,7 +371,8 @@ fn test_preexisting_global_frames() {
 #[test]
 fn test_world_frame_object_type() {
     let env = WowLuaEnv::new().unwrap();
-    // WorldFrame reports its type as "Frame" (WoW quirk), but IsObjectType("Frame") is false
+    // WorldFrame reports its type as "Frame" and has the methods of a Frame (wowless checks both
+    // in the real client).
     assert!(
         env.eval::<bool>("return WorldFrame:GetObjectType() == 'Frame'")
             .unwrap(),
@@ -383,11 +384,10 @@ fn test_world_frame_object_type() {
             .unwrap(),
         "WorldFrame:IsObjectType('WorldFrame') should return true",
     );
-    // WorldFrame:IsObjectType("Frame") should return false (special case, unlike other frames)
     assert!(
-        !env.eval::<bool>("return WorldFrame:IsObjectType('Frame')")
+        env.eval::<bool>("return WorldFrame:IsObjectType('Frame')")
             .unwrap(),
-        "WorldFrame:IsObjectType('Frame') should return false",
+        "WorldFrame:IsObjectType('Frame') should return true",
     );
     // WorldFrame:IsObjectType("Region") should return true (it is a Region)
     assert!(

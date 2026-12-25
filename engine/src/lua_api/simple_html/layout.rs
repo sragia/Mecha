@@ -35,11 +35,7 @@ pub struct DocumentLayout {
 }
 
 pub fn block_style(frame: &Frame, role: &str) -> TextStyle {
-    if let Some(style) = frame
-        .simple_html
-        .as_ref()
-        .and_then(|data| data.text_styles.get(role))
-    {
+    if let Some(style) = frame.simple_html.as_ref().and_then(|data| data.style(role)) {
         return style.clone();
     }
     TextStyle {

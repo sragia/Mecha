@@ -18,7 +18,7 @@ use implied_input::enable_input_of_script;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
-use rilua::{LuaResult, Val, runtime_error};
+use rilua::{LuaResult, Val, error_without_position, runtime_error};
 use script_binding_args as binding_args;
 
 pub(super) fn register_event(state: &mut LuaState) -> LuaResult<u32> {
@@ -117,7 +117,7 @@ fn ensure_unregisterable_event(state: &mut LuaState, id: u64, event: &str) -> Lu
     }
     let sim = borrow_state(state)?;
     let frame_name = object_label(&sim, id);
-    Err(runtime_error(format!(
+    Err(error_without_position(format!(
         "{}:UnregisterEvent(): {}:UnregisterEvent(): Attempt to unregister unknown event \"{}\"",
         frame_name, frame_name, event
     )))
@@ -140,7 +140,8 @@ fn ensure_registerable_event(state: &mut LuaState, id: u64, event: &str) -> LuaR
         }
     }
     let frame_name = object_label(&sim, id);
-    Err(runtime_error(format!(
+    // Error reports of 2026 show this text without file and line.
+    Err(error_without_position(format!(
         "{}:RegisterEvent(): {}:RegisterEvent(): Attempt to register unknown event \"{}\"",
         frame_name, frame_name, event
     )))
@@ -212,7 +213,7 @@ fn callback_name(state: &LuaState, unit: bool) -> LuaResult<Option<String>> {
     } else {
         "RegisterEventCallback"
     };
-    Err(runtime_error(format!(
+    Err(error_without_position(format!(
         "Frame:{method}(): Attempt to register unknown event \"{original}\""
     )))
 }

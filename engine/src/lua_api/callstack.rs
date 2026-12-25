@@ -68,6 +68,15 @@ pub(crate) fn stands_in_for_native(name: &str) -> bool {
     is_host_chunk(name) || name.starts_with(FORWARDER_NAME_PREFIX)
 }
 
+/// Whether Lua code of Mecha calls the running native function.
+pub(crate) fn is_called_by_host(state: &LuaState) -> bool {
+    let stack = ThreadStack::running(state);
+    let caller = stack.current.checked_sub(1);
+    let caller = caller.and_then(|frame| stack.closure(frame));
+    let caller = caller.and_then(Closure::as_lua);
+    caller.is_some_and(|caller| is_host_chunk(&caller.proto.source))
+}
+
 /// Code that Mecha makes for the elements of XML files. On the older clients it also holds the
 /// scripts of these files.
 fn is_generated_xml_code(source: &str) -> bool {

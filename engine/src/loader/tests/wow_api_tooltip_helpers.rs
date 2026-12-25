@@ -90,7 +90,7 @@ pub(super) fn assert_item_tooltip_has_name_level_and_slot(
                 and nameLine.leftText == "{expected_name}"
                 and itemLevelLine
                 and itemLevelLine.type == Enum.TooltipDataLineType.ItemLevel
-                and itemLevelLine.leftText == "Item Level 571"
+                and itemLevelLine.leftText == "Item Level 80"
                 and equipSlotLine
                 and equipSlotLine.type == Enum.TooltipDataLineType.EquipSlot
                 and equipSlotLine.leftText == "{expected_slot}"

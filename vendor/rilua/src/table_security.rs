@@ -14,7 +14,7 @@ use crate::vm::proto::Proto;
 use crate::vm::state::LuaState;
 use crate::vm::table::Table;
 use crate::vm::value::Userdata;
-use crate::{Lua, LuaResult, Val, runtime_error};
+use crate::{Lua, LuaError, LuaResult, Val, runtime_error};
 
 #[cfg(test)]
 #[path = "table_security_tests.rs"]
@@ -57,6 +57,8 @@ pub struct ApiBoundary {
     /// the stack. It may replace results in place, and returns how many of the
     /// values on top of the stack are the results.
     pub exit: fn(&mut LuaState, u32, BoundaryCall, u32) -> LuaResult<u32>,
+    /// Turns an error of the function into the one that its caller gets.
+    pub fail: fn(&LuaState, u32, LuaError) -> LuaError,
 }
 
 /// What the entry hook decided for one call.
@@ -110,7 +112,7 @@ fn call_with_boundary_hooks(
     let previous = std::mem::replace(&mut state.secret_grant, grant);
     let outcome = func(state);
     state.secret_grant = previous;
-    let count = outcome?;
+    let count = outcome.map_err(|error| (hooks.fail)(state, boundary, error))?;
     if call.inspect_results
         || (boundary & crate::vm::closure::BOUNDARY_SECRET_RESULTS != 0
             && has_secret(state, state.top - count as usize, state.top))

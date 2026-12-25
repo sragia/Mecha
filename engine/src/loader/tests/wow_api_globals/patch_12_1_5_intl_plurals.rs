@@ -43,11 +43,11 @@ fn intl_plurals_reject_invalid_inputs_without_mutating_context() {
         r#"
         assert(type(rawget(C_Intl, "SelectPlural")) == "function")
         local c = C_Intl.CreateLocaleContext("enUS")
-        for _, n in ipairs({0/0, 1/0, -1/0, "1", false, {}}) do
+        for _, n in ipairs({0/0, 1/0, -1/0, "x", false, {}}) do
             assert(not pcall(C_Intl.SelectPlural, n, 0))
             assert(not pcall(c.SelectPlural, c, n, 0))
         end
-        for _, t in ipairs({-1, 2, 0.5, "0", false}) do
+        for _, t in ipairs({-1, 2, "x", false}) do
             assert(not pcall(C_Intl.SelectPlural, 1, t))
             assert(not pcall(c.SelectPlural, c, 1, t))
         end

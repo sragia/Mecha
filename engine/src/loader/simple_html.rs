@@ -68,7 +68,7 @@ fn apply_role_style(
         return Ok(());
     };
     let data = frame.simple_html.get_or_insert_with(Default::default);
-    let style = data.text_styles.entry(role.to_string()).or_default();
+    let style = data.style_mut(role);
     set_font_style(style, font);
     Ok(())
 }

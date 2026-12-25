@@ -375,15 +375,8 @@ fn parse_template_initializer(state: &LuaState, value: Val) -> LuaResult<Val> {
 
 fn resolve_runtime_widget_type(state: &LuaState, frame_type: &str) -> LuaResult<WidgetType> {
     resolve_runtime_widget_type_for_name(frame_type).map_err(|_| {
-        let runtime = crate::xml::runtime();
-        if runtime.create_frame_taint {
-            let taint = crate::lua_api::taint::taint_line(state);
-            rilua::runtime_error(format!(
-                "CreateFrame(): Unknown frame type '{frame_type}'{taint}"
-            ))
-        } else {
-            rilua::runtime_error(format!("CreateFrame: Unknown frame type '{frame_type}'"))
-        }
+        let reason = format!("Unknown frame type '{frame_type}'");
+        template_chain::create_frame_error(state, &reason)
     })
 }
 

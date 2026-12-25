@@ -313,16 +313,16 @@ fn append_fontstring_key_values_code(code: &mut String, fontstring: &crate::xml:
 }
 
 fn append_fontstring_scripts_code(code: &mut String, fontstring: &crate::xml::FontStringXml) {
-    let mut fires_on_load = false;
+    let mut has_on_load = false;
     for scripts in fontstring
         .inherited_scripts
         .iter()
         .chain(&fontstring.scripts)
     {
         code.push_str(&generate_scripts_code_for_target("fs", scripts));
-        fires_on_load |= fontstring_onload_should_fire_immediately(scripts);
+        has_on_load |= !scripts.on_load.is_empty();
     }
-    if fires_on_load {
+    if has_on_load {
         code.push_str(IMMEDIATE_FONTSTRING_ONLOAD_LUA);
     }
 }
@@ -346,22 +346,6 @@ fn append_fontstring_alpha_visibility_code(
     if fontstring.hidden == Some(true) {
         code.push_str("\n        fs:Hide()\n        ");
     }
-}
-
-fn fontstring_onload_should_fire_immediately(scripts: &crate::xml::ScriptsXml) -> bool {
-    let Some(script) = scripts.on_load.last() else {
-        return false;
-    };
-
-    let has_function = script
-        .function
-        .as_ref()
-        .is_some_and(|name| !name.is_empty());
-    let has_inline_body = script
-        .body
-        .as_ref()
-        .is_some_and(|body| !body.trim().is_empty());
-    has_function || has_inline_body
 }
 
 /// Build the Lua code string that creates and configures a fontstring.
