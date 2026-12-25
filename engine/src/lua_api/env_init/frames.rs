@@ -128,6 +128,7 @@ fn assign_frame_table_field(
         let _ = table.raw_set(key_val, value, &state.gc.string_arena);
     }
     state.gc.barrier_back(table_ref);
+    rilua::stdlib::taint::record_slot_write(state, table_ref, key_val);
 }
 
 #[cfg_attr(feature = "rehash-stats", track_caller)]

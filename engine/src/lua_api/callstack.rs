@@ -9,6 +9,7 @@
 //! local, field or method call reaches it, but no name when it is an upvalue of the caller. Each
 //! `hooksecurefunc` and each `HookScript` on a script that exists adds one C function.
 
+use crate::lua_api::env_init::FORWARDER_NAME_PREFIX;
 use crate::lua_api::script_helpers::{SCRIPT_RUNNER_NAME, SECURE_DELEGATE_TARGET_NAME};
 use rilua::Val;
 use rilua::vm::callinfo::CallInfo;
@@ -49,9 +50,6 @@ const JOINING_CLOSURES: &[&str] = &[SCRIPT_RUNNER_NAME, SECURE_DELEGATE_TARGET_N
 /// Lua error handler on top of the failing code.
 pub(crate) const ERROR_HANDLER_FRAME_NAME: &str = "C++ error handler";
 
-/// The width of a chunk name in `in function <name:line>`.
-const SHORT_SOURCE_WIDTH: usize = 60;
-
 /// Levels that a text shows at the start and at the end of a long stack.
 pub(crate) const FIRST_LEVELS: usize = 12;
 pub(crate) const LAST_LEVELS: usize = 10;
@@ -62,6 +60,12 @@ pub(crate) fn is_host_chunk(source: &str) -> bool {
         return false;
     }
     HOST_CHUNKS.contains(&source) || is_generated_xml_code(source)
+}
+
+/// Whether a function takes the place of a native one: Lua code of Mecha, by its source, or the
+/// native closure in front of such code, by its name.
+pub(crate) fn stands_in_for_native(name: &str) -> bool {
+    is_host_chunk(name) || name.starts_with(FORWARDER_NAME_PREFIX)
 }
 
 /// Code that Mecha makes for the elements of XML files. On the older clients it also holds the
@@ -264,8 +268,10 @@ impl<'a> ThreadStack<'a> {
         } else if proto.line_defined == 0 {
             "in main chunk".to_owned()
         } else {
-            let source = crate::lua_errors::wow_chunkid(&proto.source, SHORT_SOURCE_WIDTH);
-            format!("in function <{source}:{}>", proto.line_defined)
+            format!(
+                "in function <{}:{}>",
+                proto.short_source, proto.line_defined
+            )
         };
         format!("[{source}]:{line} {function}")
     }

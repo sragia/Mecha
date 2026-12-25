@@ -85,6 +85,7 @@ fn tab_usage_error() -> LuaError {
         message: "Usage: GetSpellTabInfo(index)".into(),
         level: 1,
         traceback: vec![],
+        located: false,
     })
 }
 

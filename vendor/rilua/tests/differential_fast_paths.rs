@@ -90,7 +90,11 @@ fn substring_leaf_matches_native_values_and_errors() {
                 assert(fast == slow)
                 assert(({ [slow] = true })[fast])
             else
-                assert(fast:match('bad argument.*') == slow:match('bad argument.*'))
+                -- The name comes from the call: 'leafsub', and '?' below pcall.
+                local function text(message)
+                    return message:match('bad argument.*'):gsub("'[^']*'", "'NAME'", 1)
+                end
+                assert(text(fast) == text(slow))
             end
         end
         for _, case in ipairs(cases) do compare(case) end

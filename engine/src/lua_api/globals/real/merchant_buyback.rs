@@ -34,6 +34,7 @@ fn unknown_item(item_id: u32) -> LuaError {
         message: format!("unknown buyback item {item_id}: item metadata is not modeled"),
         level: 1,
         traceback: vec![],
+        located: false,
     })
 }
 

@@ -1324,6 +1324,7 @@ mod tests {
                 message: "reader failed".to_string(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             }))
         };
         let mut lexer = Lexer::from_reader(Vec::new(), reader, "test");

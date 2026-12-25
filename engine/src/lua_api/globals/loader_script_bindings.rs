@@ -185,7 +185,7 @@ fn compile_xml_wrapper(
     env: &rilua::Table,
 ) -> Result<rilua::Function, String> {
     let loader = LuaApiMut::load_bytes(state, source.as_bytes(), chunk_name)
-        .map_err(crate::lua_errors::format_lua_error)?;
+        .map_err(|error| error.to_string())?;
     rilua::api::state_set_fenv(state, &loader, env).map_err(|error| error.to_string())?;
     Ok(loader)
 }

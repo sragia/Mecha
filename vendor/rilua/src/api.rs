@@ -93,6 +93,7 @@ pub trait LuaApiMut: LuaApi {
                 message: "global table not found".into(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         table.raw_set(key, val, &state.gc.string_arena)

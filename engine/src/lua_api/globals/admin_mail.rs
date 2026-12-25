@@ -18,6 +18,7 @@ fn invalid_stationery(message: &str) -> LuaError {
         message: format!("SetStationeryCatalog: {message}"),
         level: 1,
         traceback: vec![],
+        located: false,
     })
 }
 

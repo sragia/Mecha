@@ -255,6 +255,7 @@ fn table_collected_error() -> LuaError {
         message: "table has been collected".into(),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
@@ -360,5 +361,6 @@ fn table_builder_value_error(count: u32) -> LuaError {
         message: format!("table builder values must push exactly 0 or 1 Lua values, got {count}"),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }

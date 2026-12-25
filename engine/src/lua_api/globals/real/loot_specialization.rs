@@ -45,6 +45,7 @@ fn set_retail(state: &mut LuaState) -> LuaResult<u32> {
             message: "Usage: SetLootSpecialization(specializationID)".into(),
             level: 1,
             traceback: vec![],
+            located: false,
         }));
     }
     Ok(0)
@@ -58,6 +59,7 @@ fn set_simulator(state: &mut LuaState) -> LuaResult<u32> {
                 message: "Usage: SetLootSpecialization(specializationID)".into(),
                 level: 1,
                 traceback: vec![],
+                located: false,
             }));
         }
     };

@@ -192,7 +192,7 @@ fn read_error(state: &mut LuaState, error: &LuaError) -> (Val, String) {
             UNKNOWN_ERROR.to_owned(),
         );
     };
-    let message = name_star_source(state, crate::lua_errors::normalize_short_chunk_ids(&text));
+    let message = name_star_source(state, text.clone());
     let is_secret = payload != value;
     if is_secret || (matches!(value, Val::Str(_)) && message == text) {
         return (value, message);
@@ -285,16 +285,15 @@ fn dispatch_error(
     origin: Origin,
     describe: impl FnOnce(String) -> String,
 ) {
-    let text = crate::lua_errors::normalize_short_chunk_ids(text);
-    let message = text.split(STACK_HEADER).next().unwrap_or(&text);
+    let message = text.split(STACK_HEADER).next().unwrap_or(text);
     let height = match origin {
         Origin::RunningCode => callstack::error_height(state),
         Origin::File => 0,
     };
     let logged = if height == 0 || message.len() < text.len() {
-        text.clone()
+        text.to_owned()
     } else {
-        with_stack(state, &text)
+        with_stack(state, text)
     };
     log_error(state, &describe(logged));
     let value = create_string(state, message);

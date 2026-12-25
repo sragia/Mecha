@@ -335,6 +335,7 @@ fn demo_error_handling(lua: &mut Lua) -> LuaResult<()> {
         message: "detailed error".into(),
         level: 1,
         traceback: vec![],
+        located: false,
     });
     println!("  detailed error: {detailed_err}");
 

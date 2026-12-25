@@ -231,17 +231,30 @@ fn test_bridge_from_stack_reports_type_errors() {
     let state = lua.state_mut();
 
     state.push(Val::Bool(true));
-    state.push(Val::Num(1.5));
     state.push(Val::Num(-1.0));
 
     let string_err = String::from_stack(state, 1).unwrap_err().to_string();
-    assert!(string_err.contains("expected string, got boolean at argument 1"));
+    assert!(string_err.contains("bad argument #1 to '?' (string expected, got boolean)"));
 
-    let int_err = i32::from_stack(state, 2).unwrap_err().to_string();
-    assert!(int_err.contains("expected integer, got non-integer number at argument 2"));
+    let uint_err = u32::from_stack(state, 2).unwrap_err().to_string();
+    assert!(uint_err.contains("(outside of expected range 0 to 4294967295)"));
 
-    let uint_err = u32::from_stack(state, 3).unwrap_err().to_string();
-    assert!(uint_err.contains("expected u32, value -1 out of range at argument 3"));
+    let missing_err = f64::from_stack(state, 3).unwrap_err().to_string();
+    assert!(missing_err.contains("bad argument #3 to '?' (number expected, got no value)"));
+}
+
+#[test]
+fn test_bridge_from_stack_converts_as_lua_does() {
+    let mut lua = Lua::new().unwrap();
+    let state = lua.state_mut();
+    let text = state.gc.intern_string(b" 7.9 ");
+    state.push(Val::Str(text));
+    state.push(Val::Num(-1.5));
+
+    assert_eq!(f64::from_stack(state, 1).unwrap(), 7.9);
+    assert_eq!(i32::from_stack(state, 1).unwrap(), 7);
+    assert_eq!(i32::from_stack(state, 2).unwrap(), -1);
+    assert_eq!(String::from_stack(state, 2).unwrap(), "-1.5");
 }
 
 #[test]
@@ -330,7 +343,7 @@ fn test_bridge_from_stack_rejects_plain_tables_for_frame_refs() {
     let err = BridgeFrameRef::<TestFrameArena>::from_stack(state, 1)
         .unwrap_err()
         .to_string();
-    assert!(err.contains("expected frame-backed table, got table at argument 1"));
+    assert!(err.contains("object of the client expected"));
 }
 
 #[test]

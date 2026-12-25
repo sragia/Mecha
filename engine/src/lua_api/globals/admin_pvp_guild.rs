@@ -160,6 +160,7 @@ pub(super) fn set_guild_perks(state: &mut LuaState) -> LuaResult<u32> {
             message: "A_Admin.SetGuildPerks expects spellID, level pairs".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         }));
     }
     let perks = (1..=argument_count)

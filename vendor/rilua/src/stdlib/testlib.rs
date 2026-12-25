@@ -53,6 +53,7 @@ fn rt_error(msg: &str) -> LuaError {
         message: msg.into(),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 

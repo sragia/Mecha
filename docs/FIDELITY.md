@@ -22,8 +22,11 @@ The conformance tests compare Mecha with them.
 
 Situations that were measured: open world, combat, party, follower dungeon, Mythic dungeon, Mythic+ with a boss, delve.
 
-Names, icons, item levels and flags of all spells and items, the talent trees and spell books of every class, the entries of the
-cooldown manager and the files behind the sounds come from the tables of the build.
+Lua's own library is compared with the original Lua 5.1.5 in about 11,000 calls, with its error texts. The changes that Blizzard made to
+it (`string.format`, taint, secret values) follow the measured cases and public documentation.
+
+Names, icons, item levels and flags of all spells and items, costs and descriptions of the spells, the talent trees and spell books
+of every class, the entries of the cooldown manager and the files behind the sounds come from the tables of the build.
 
 ## Assumed
 
@@ -31,6 +34,9 @@ cooldown manager and the files behind the sounds come from the tables of the bui
 - **Raids.** An encounter restricts as much as the measured Mythic+ boss, the rest of the raid as much as a dungeon.
 - **Arena and battleground.** The restrictions follow Blizzard's documentation. Nobody measured them.
 - **Nameplates, cooldown and animation details** follow the documentation and Blizzard's own code.
+- **Spell tooltips.** The client builds the lines for cost, range, cast time, cooldown and remaining time itself, so their order and
+  colours are assumed. The numbers in a description follow the formulas in the client's tables with the stats of the simulated
+  character, and a condition that Mecha does not know counts as not met.
 - **The numbers of a fight.** Enemies cast and lose health, and the damage meter fills, but the amounts are made up.
 
 The source files mark each such rule with the word INFERRED.

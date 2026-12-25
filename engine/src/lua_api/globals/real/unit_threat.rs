@@ -239,6 +239,7 @@ fn set_threat(state: &mut LuaState) -> LuaResult<u32> {
             message: "threat status must be between 0 and 3".into(),
             level: 1,
             traceback: vec![],
+            located: false,
         }));
     }
     borrow_state_mut(state)?.unit_threats.insert(

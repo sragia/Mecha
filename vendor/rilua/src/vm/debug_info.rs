@@ -244,9 +244,17 @@ pub fn getfuncname(
     if ci.tail_calls > 0 {
         return None;
     }
+    called_name(state, ci_idx - 1, string_arena)
+}
 
-    // Check that the caller (ci_idx - 1) is a Lua function.
-    let caller_ci = &state.call_stack[ci_idx - 1];
+/// Returns the kind and name of the function that the frame `caller_idx` is calling.
+pub fn called_name(
+    state: &LuaState,
+    caller_idx: usize,
+    string_arena: &Arena<LuaString>,
+) -> Option<(&'static str, String)> {
+    // Check that the caller is a Lua function.
+    let caller_ci = &state.call_stack[caller_idx];
     let caller_func = state.stack_get(caller_ci.func);
     let caller_proto = match caller_func {
         Val::Function(r) => {

@@ -22,31 +22,51 @@ use super::{
 ///
 /// Matches PUC-Rio's `luaL_where`.
 pub(crate) fn get_where(state: &LuaState, level: u32) -> String {
-    let level = level as usize;
-    if state.ci < level {
+    state
+        .ci
+        .checked_sub(level as usize)
+        .map_or_else(String::new, |frame| get_where_in_frame(state, frame))
+}
+
+/// Whether the frame belongs to code of the host that stands in for a native function: Lua code,
+/// or a native closure that hands its call on to such code.
+pub(crate) fn is_host_frame(state: &LuaState, frame: usize) -> bool {
+    let Some(is_host) = state.host_source else {
+        return false;
+    };
+    let Val::Function(function) = state.stack_get(state.call_stack[frame].func) else {
+        return false;
+    };
+    match state.gc.closures.get(function) {
+        Some(Closure::Lua(closure)) => is_host(&closure.proto.source),
+        Some(Closure::Rust(closure)) => is_host(&closure.name),
+        None => false,
+    }
+}
+
+/// `get_where` for a frame by its place in the call stack. Code of the host stands in for
+/// native functions: the code that called it counts.
+pub(super) fn get_where_in_frame(state: &LuaState, mut frame: usize) -> String {
+    while frame > 0 && is_host_frame(state, frame) {
+        frame -= 1;
+    }
+    let ci = &state.call_stack[frame];
+    let Val::Function(r) = state.stack_get(ci.func) else {
         return String::new();
-    }
-
-    let target_ci = state.ci - level;
-    let ci = &state.call_stack[target_ci];
-    let func_val = state.stack_get(ci.func);
-
-    if let Val::Function(r) = func_val
-        && let Some(Closure::Lua(lcl)) = state.gc.closures.get(r)
-    {
-        let proto = &lcl.proto;
-        let pc = ci.saved_pc;
-        let line = if pc > 0 && pc <= proto.line_info.len() {
-            proto.line_info[pc - 1]
-        } else if !proto.line_info.is_empty() {
-            proto.line_info[0]
-        } else {
-            return String::new();
-        };
-        return format!("{}:{line}: ", proto.short_source);
-    }
-
-    String::new()
+    };
+    let Some(Closure::Lua(lcl)) = state.gc.closures.get(r) else {
+        return String::new();
+    };
+    let proto = &lcl.proto;
+    let pc = ci.saved_pc;
+    let line = if pc > 0 && pc <= proto.line_info.len() {
+        proto.line_info[pc - 1]
+    } else if !proto.line_info.is_empty() {
+        proto.line_info[0]
+    } else {
+        return String::new();
+    };
+    format!("{}:{line}: ", proto.short_source)
 }
 
 /// Looks up a metamethod for the given value.
@@ -485,10 +505,42 @@ fn write_slot_taint(gc: &mut Gc, table_ref: GcRef<Table>, key: Val, taint: &str)
     let Some(table) = gc.tables.get_mut(table_ref) else {
         return;
     };
+    let tracked = table.tracks_slot_taint();
     match resolve_taint_key(&gc.string_arena, key) {
         ResolvedKey::Str(bytes) => table.set_slot_taint_str(bytes, taint),
         ResolvedKey::Int(k) => table.set_slot_taint_int(k, taint),
         ResolvedKey::Other => {}
+    }
+    if !tracked && table.tracks_slot_taint() && table.get(key, &gc.string_arena).is_nil() {
+        // Before its first taint a table makes no slot for a nil. The nil that brings the
+        // taint needs one, or no rehash would ever find it.
+        let _ = table.raw_set(key, Val::Nil, &gc.string_arena);
+    }
+    table.limit_slot_taint(&gc.string_arena);
+}
+
+/// As `propagate_slot_taint`, for the slots that a table constructor fills with a list.
+/// They are new, so there is no older taint to clear.
+pub(crate) fn propagate_list_taint(
+    state: &mut LuaState,
+    table_ref: GcRef<Table>,
+    slots: std::ops::RangeInclusive<usize>,
+) {
+    if !state.taint_mode || !state.strict_taint {
+        return;
+    }
+    let taint = match &state.call_stack[state.ci].taint {
+        Some(taint) => taint.clone(),
+        None if runs_interface_file(state) => match crate::api::stack_taint_origin(state) {
+            Some(taint) => taint.to_owned(),
+            None => return,
+        },
+        None => return,
+    };
+    if let Some(table) = state.gc.tables.get_mut(table_ref) {
+        for slot in slots {
+            table.set_slot_taint_int(slot as i64, &taint);
+        }
     }
 }
 
@@ -498,7 +550,29 @@ fn write_slot_taint(gc: &mut Gc, table_ref: GcRef<Table>, key: Val, taint: &str)
 /// global becomes insecure along that execution path. This is the read-side
 /// counterpart to `propagate_slot_taint`.
 pub(crate) fn propagate_slot_read_taint(state: &mut LuaState, table_ref: GcRef<Table>, key: Val) {
-    if !state.taint_mode || state.call_stack[state.ci].taint.is_some() {
+    taint_frame_by_slot(state, state.ci, table_ref, key);
+}
+
+/// Propagate a table slot's taint to the caller of the running native function, which gets
+/// the slot's value from it.
+///
+/// INFERRED: Blizzard's code wraps `next`, `ipairs`, `unpack` and `tremove` in
+/// `securecallfunction` wherever a table may hold values of addons (`SecureTypes.lua`,
+/// `CallbackRegistry.lua`), so a plain call has to taint.
+pub(crate) fn propagate_native_read_taint(state: &mut LuaState, table_ref: GcRef<Table>, key: Val) {
+    if !state.strict_taint {
+        return;
+    }
+    let caller = if state.in_leaf_call() {
+        state.ci
+    } else {
+        state.ci.saturating_sub(1)
+    };
+    taint_frame_by_slot(state, caller, table_ref, key);
+}
+
+fn taint_frame_by_slot(state: &mut LuaState, frame: usize, table_ref: GcRef<Table>, key: Val) {
+    if !state.taint_mode || state.call_stack[frame].taint.is_some() {
         return;
     }
     let Some(table) = state.gc.tables.get(table_ref) else {
@@ -513,7 +587,7 @@ pub(crate) fn propagate_slot_read_taint(state: &mut LuaState, table_ref: GcRef<T
         ResolvedKey::Other => None,
     };
     if let Some(taint) = taint {
-        state.call_stack[state.ci].taint = Some(taint.to_string());
+        state.call_stack[frame].taint = Some(taint.to_string());
     }
 }
 
@@ -725,6 +799,11 @@ fn handle_table_gettable(
     };
     match tm {
         None => {
+            if has_taint {
+                // A nil that an addon assigned taints like any other value of it.
+                let slot_key = crate::table_security::secure_secret_payload(state, key);
+                propagate_slot_read_taint(state, table_ref, slot_key);
+            }
             state.stack_set(result_reg, Val::Nil);
             Ok(GettableStep::Done)
         }

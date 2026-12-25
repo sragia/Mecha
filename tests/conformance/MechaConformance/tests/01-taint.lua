@@ -80,6 +80,46 @@ C.inferred("taint.table-insert", WIKI .. "#What can be tainted", function()
 	C.eq(C.secure("local t = ...; local _ = t[1]; return issecure()", t), false, "after reading the inserted value")
 end)
 
+C.documented("taint.field-of-a-frame", WIKI .. "#What can be tainted", function()
+	local frame = C.secure("local f = CreateFrame('Frame'); f.theirs = 1; return f")
+	frame.mine = 1
+	C.eq(issecurevariable(frame, "theirs"), true, "field of secure code")
+	local secure, source = issecurevariable(frame, "mine")
+	C.eq(secure, false, "new field written by the addon")
+	C.eq(source, "MechaConformance", "taint source")
+	C.eq(C.secure("local f = ...; local _ = f.theirs; return issecure()", frame), true, "after reading the clean field")
+	C.eq(C.secure("local f = ...; local _ = f.mine; return issecure()", frame), false, "after reading the addon's field")
+end)
+
+-- Blizzard's code calls these through securecallfunction wherever a table may hold values of addons.
+C.inferred("taint.reads-through-functions", "ui:Blizzard_SharedXMLBase/SecureTypes.lua (securecallfunction(next, ...), securecallfunction(tremove, ...)); CallbackRegistry.lua", function()
+	for name, source in pairs({
+		rawget = "rawget(t, 1)", next = "next(t)", unpack = "unpack(t)", tremove = "tremove(t)", concat = "table.concat(t)",
+		pairs = "(function() for _ in pairs(t) do end end)()", ipairs = "(function() for _ in ipairs(t) do end end)()",
+	}) do
+		local code = "local t = ...; local _ = " .. source .. "; return issecure()"
+		C.eq(C.secure(code, C.secure("return { 1, 2 }")), true, name .. " of a table of secure code")
+		C.eq(C.secure(code, { 1, 2 }), false, name .. " of a table of the addon")
+	end
+	C.eq(C.secure("securecallfunction(next, ...); return issecure()", { 1 }), true, "after securecallfunction(next, ...)")
+end)
+
+-- Addons clean a table of secure code this way: they assign nil to new keys until the table is built anew.
+C.inferred("taint.emptied-field-until-a-rehash", "github:Nevcairiel/Bartender4/ActionBars.lua PurgeKey; townlong-yak.com/addons/taintless", function()
+	local t = C.secure("return { kept = 1 }")
+	t.gone = nil
+	C.eq(C.secure("local t = ...; local _ = t.never; return issecure()", t), true, "after reading a field nobody wrote")
+	C.eq(C.secure("local t = ...; local _ = t.gone; return issecure()", t), false, "after reading the emptied field")
+	local key, rounds = 42, 0
+	repeat
+		if t[key] == nil then t[key] = nil end
+		key, rounds = key + 1, rounds + 1
+	until issecurevariable(t, "gone") or rounds == 10000
+	C.eq(rounds < 10000, true, "the field is clean at last")
+	C.eq(C.secure("local t = ...; local _ = t.gone; return issecure()", t), true, "after reading it then")
+	C.eq(issecurevariable(t, "kept"), true, "the other field")
+end)
+
 C.documented("taint.issecurevariable-follows-metatable", "wiki:API issecurevariable#Details", function()
 	local base = C.secure("return { clean = 1 }")
 	base.dirty = 1

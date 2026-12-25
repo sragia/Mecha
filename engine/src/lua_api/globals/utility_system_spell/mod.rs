@@ -21,6 +21,7 @@ use crate::lua_api::script_helpers::{
 };
 use crate::lua_bridge::stack_val;
 use rilua::LuaApiMut;
+use rilua::stdlib::taint::{record_slot_read, record_slot_write};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
@@ -61,10 +62,13 @@ fn wipe_table(
         }
     }
 
-    if let Some(table) = state.gc.tables.get_mut(table_ref) {
-        for key in keys {
+    for key in keys {
+        // As a loop over `next` does it: the read taints, and so does the write after it.
+        record_slot_read(state, table_ref, key);
+        if let Some(table) = state.gc.tables.get_mut(table_ref) {
             let _ = table.raw_set(key, Val::Nil, &state.gc.string_arena);
         }
+        record_slot_write(state, table_ref, key);
     }
     state.gc.barrier_back(table_ref);
     state.push(Val::Table(table_ref));
@@ -208,6 +212,7 @@ pub fn getglobal(state: &mut LuaState) -> LuaResult<u32> {
         .get(global)
         .map(|t| t.get_str(key_ref, &state.gc.string_arena))
         .unwrap_or(Val::Nil);
+    record_slot_read(state, global, Val::Str(key_ref));
     state.push(val);
     Ok(1)
 }
@@ -236,6 +241,7 @@ pub fn setglobal(state: &mut LuaState) -> LuaResult<u32> {
         let _ = t.raw_set(Val::Str(key_ref), value, &state.gc.string_arena);
     }
     state.gc.barrier_back(global);
+    record_slot_write(state, global, Val::Str(key_ref));
     Ok(0)
 }
 

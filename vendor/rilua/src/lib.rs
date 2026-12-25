@@ -201,6 +201,7 @@ impl Lua {
                 message: format!("cannot open {path}: {e}"),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         let name = format!("@{path}");
@@ -327,6 +328,7 @@ impl Lua {
 
                 Err(LuaError::Runtime(RuntimeError {
                     message: traceback,
+                    located: false,
                     level: 0,
                     traceback: vec![],
                 }))
@@ -351,6 +353,7 @@ impl Lua {
                     message: format!("cannot open {p}: {e}"),
                     level: 0,
                     traceback: vec![],
+                    located: false,
                 })
             })?;
             let name = format!("@{p}");
@@ -363,6 +366,7 @@ impl Lua {
                     message: format!("cannot read stdin: {e}"),
                     level: 0,
                     traceback: vec![],
+                    located: false,
                 })
             })?;
             (bytes, "=stdin".to_string())
@@ -386,6 +390,7 @@ impl Lua {
                 message: "table has been collected".into(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         t.next(key, &self.state.gc.string_arena)
@@ -470,6 +475,7 @@ impl Lua {
                 message: "global table not found".into(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         table.raw_set(key, val, &self.state.gc.string_arena)
@@ -1012,6 +1018,7 @@ mod tests {
                 message: "rust callback failed".to_string(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             }))
         })
         .expect("register rust callback");

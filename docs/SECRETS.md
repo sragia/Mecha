@@ -140,6 +140,10 @@ secret that Combat makes secret.
 - A slot belongs to the code that last assigned it: an assignment on a stack without taint makes it secure again, also with
   `nil` or `rawset`. A value read from a tainted slot taints the reader, so what it writes afterwards is tainted, also a copy
   (both inferred; the measured cases are in the line above).
+- `next`, `pairs`, `ipairs`, `unpack`, `rawget`, `table.concat`, `table.remove` and other native functions that read a tainted
+  slot taint their caller as well (inferred: Blizzard's `SecureTypes.lua` calls them through `securecallfunction` for that reason).
+- A field that an addon emptied stays tainted until the table is built anew. Bartender4 and others clean a table of Blizzard's
+  that way: they assign `nil` to new keys until `issecurevariable` answers true.
 - An upvalue keeps the taint of the code that last assigned it through a closure.
 - Execution stays tainted after an addon function returns to secure Lua (inferred). `wow-sim` turns this on. A
   `WowLuaEnv` made by a Rust test does not; it can call `keep_taint_after_addon_calls()`.

@@ -341,6 +341,7 @@ impl LuaState {
             ),
             level: 0,
             traceback: vec![],
+            located: false,
         })
     }
 
@@ -398,6 +399,7 @@ fn invalid_table_reference() -> LuaError {
         message: "invalid table reference".into(),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
@@ -406,6 +408,7 @@ fn loop_error(operation: &str) -> LuaError {
         message: format!("loop in {operation}"),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
@@ -414,6 +417,7 @@ fn index_error(value: Val) -> LuaError {
         message: format!("attempt to index a {} value", value.type_name()),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
@@ -427,5 +431,6 @@ fn concat_error(lhs: Val, rhs: Val, state: &LuaState) -> LuaError {
         message: format!("attempt to concatenate a {type_name} value"),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }

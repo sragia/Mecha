@@ -413,6 +413,7 @@ fn conversion_error(expected: &str, got: &str) -> LuaError {
         message: format!("{expected} expected, got {got}"),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 

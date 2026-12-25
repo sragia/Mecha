@@ -2,7 +2,11 @@
 //!
 //! Reference: `lstrlib.c` in PUC-Rio Lua 5.1.1.
 
-use crate::error::{LuaError, LuaResult, RuntimeError};
+use super::{
+    arg, arg_error, check_int, check_number, check_string, library_error, nargs, opt_int,
+    type_error,
+};
+use crate::error::LuaResult;
 use crate::table_security::{BOOLEAN_TEST, checked_truthiness, is_secret_value};
 use crate::vm::gc::arena::GcRef;
 use crate::vm::state::LuaState;
@@ -10,94 +14,8 @@ use crate::vm::string::LuaString;
 use crate::vm::value::{Userdata, Val};
 
 // ---------------------------------------------------------------------------
-// Argument helpers (same pattern as base.rs)
+// Argument helpers
 // ---------------------------------------------------------------------------
-
-#[inline]
-fn nargs(state: &LuaState) -> usize {
-    state.top.saturating_sub(state.base)
-}
-
-#[inline]
-fn arg(state: &LuaState, n: usize) -> Val {
-    let idx = state.base + n;
-    if idx < state.top {
-        state.stack_get(idx)
-    } else {
-        Val::Nil
-    }
-}
-
-fn bad_argument(name: &str, n: usize, msg: &str) -> LuaError {
-    LuaError::Runtime(RuntimeError {
-        message: format!("bad argument #{n} to '{name}' ({msg})"),
-        level: 0,
-        traceback: vec![],
-    })
-}
-
-fn check_args(name: &str, state: &LuaState, min: usize) -> LuaResult<()> {
-    if nargs(state) < min {
-        Err(bad_argument(name, min, "value expected"))
-    } else {
-        Ok(())
-    }
-}
-
-/// Extracts a string argument as bytes. Returns the byte slice data as a Vec.
-fn check_string(state: &LuaState, name: &str, n: usize) -> LuaResult<Vec<u8>> {
-    let val = arg(state, n);
-    match val {
-        Val::Str(r) => state
-            .gc
-            .string_arena
-            .get(r)
-            .map(|s| s.data().to_vec())
-            .ok_or_else(|| bad_argument(name, n + 1, "string expected")),
-        Val::Num(_) => {
-            // Lua coerces numbers to strings for string functions.
-            Ok(format!("{val}").into_bytes())
-        }
-        _ => Err(bad_argument(name, n + 1, "string expected")),
-    }
-}
-
-/// Extracts a numeric argument, coercing strings to numbers.
-/// Matches PUC-Rio's `luaL_checknumber` behavior.
-fn check_number(state: &LuaState, name: &str, n: usize) -> LuaResult<f64> {
-    let val = arg(state, n);
-    match val {
-        Val::Num(v) => Ok(v),
-        Val::Str(r) => {
-            let data = state
-                .gc
-                .string_arena
-                .get(r)
-                .map(|s| s.data().to_vec())
-                .unwrap_or_default();
-            let text = String::from_utf8_lossy(&data);
-            crate::vm::execute::str_to_number(&data)
-                .ok_or_else(|| bad_argument(name, n + 1, &format!("number expected, got '{text}'")))
-        }
-        _ => Err(bad_argument(name, n + 1, "number expected")),
-    }
-}
-
-/// Extracts an integer argument (truncates float), coercing strings.
-/// Matches PUC-Rio's `luaL_checkinteger`.
-#[allow(clippy::cast_possible_truncation)]
-fn check_int(state: &LuaState, name: &str, n: usize) -> LuaResult<i64> {
-    Ok(check_number(state, name, n)? as i64)
-}
-
-/// Extracts an optional integer argument, defaulting to `default` if nil/absent.
-#[allow(clippy::cast_possible_truncation)]
-fn opt_int(state: &LuaState, name: &str, n: usize, default: i64) -> LuaResult<i64> {
-    if nargs(state) <= n || matches!(arg(state, n), Val::Nil) {
-        return Ok(default);
-    }
-    check_int(state, name, n)
-}
 
 /// Relative string position: negative means back from end.
 /// PUC-Rio's `posrelat`.
@@ -111,8 +29,7 @@ fn posrelat(pos: i64, len: usize) -> i64 {
 
 /// `string.len(s)` -- Returns the length of a string.
 pub fn str_len(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.len", state, 1)?;
-    let s = check_string(state, "string.len", 0)?;
+    let s = check_string(state, 0)?;
     #[allow(clippy::cast_precision_loss)]
     let len = s.len() as f64;
     state.push(Val::Num(len));
@@ -125,12 +42,11 @@ pub fn str_len(state: &mut LuaState) -> LuaResult<u32> {
 
 /// `string.byte(s [, i [, j]])` -- Returns byte values of characters.
 pub fn str_byte(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.byte", state, 1)?;
-    let s = check_string(state, "string.byte", 0)?;
+    let s = check_string(state, 0)?;
     let len = s.len();
 
-    let posi = opt_int(state, "string.byte", 1, 1).map(|i| posrelat(i, len))?;
-    let pose = opt_int(state, "string.byte", 2, posi).map(|j| posrelat(j, len))?;
+    let posi = opt_int(state, 1, 1).map(|i| posrelat(i, len))?;
+    let pose = opt_int(state, 2, posi).map(|j| posrelat(j, len))?;
 
     let posi = posi.max(1) as usize;
     let pose = pose.min(len as i64).max(0) as usize;
@@ -159,13 +75,13 @@ pub fn str_char(state: &mut LuaState) -> LuaResult<u32> {
     let mut buf = Vec::with_capacity(n);
 
     for i in 0..n {
-        let c = check_number(state, "string.char", i)?;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let byte = c as u32;
-        if byte > 255 {
-            return Err(bad_argument("string.char", i + 1, "invalid value"));
-        }
+        let c = check_number(state, i)?;
         #[allow(clippy::cast_possible_truncation)]
+        let byte = c as i64;
+        if !(0..=255).contains(&byte) {
+            return Err(arg_error(state, i + 1, "invalid value"));
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         buf.push(byte as u8);
     }
 
@@ -180,13 +96,12 @@ pub fn str_char(state: &mut LuaState) -> LuaResult<u32> {
 
 /// `string.sub(s, i [, j])` -- Returns a substring.
 pub fn str_sub(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.sub", state, 2)?;
-    let s = check_string(state, "string.sub", 0)?;
+    let s = check_string(state, 0)?;
     let len = s.len();
 
-    let start = posrelat(check_int(state, "string.sub", 1)?, len);
+    let start = posrelat(check_int(state, 1)?, len);
     #[allow(clippy::cast_possible_truncation)]
-    let end = opt_int(state, "string.sub", 2, len as i64).map(|j| posrelat(j, len))?;
+    let end = opt_int(state, 2, len as i64).map(|j| posrelat(j, len))?;
 
     let start = start.max(1) as usize;
     let end = end.min(len as i64).max(0) as usize;
@@ -254,9 +169,8 @@ const MAX_STRING_SIZE: usize = (u32::MAX - 2) as usize;
 
 /// `string.rep(s, n)` -- Returns a string repeated n times.
 pub fn str_rep(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.rep", state, 2)?;
-    let s = check_string(state, "string.rep", 0)?;
-    let n = check_int(state, "string.rep", 1)?;
+    let s = check_string(state, 0)?;
+    let n = check_int(state, 1)?;
 
     if n <= 0 {
         let r = state.gc.intern_string_static(b"");
@@ -264,11 +178,7 @@ pub fn str_rep(state: &mut LuaState) -> LuaResult<u32> {
     } else {
         let total = s.len().saturating_mul(n as usize);
         if total > MAX_STRING_SIZE {
-            return Err(LuaError::Runtime(crate::RuntimeError {
-                message: "string length overflow".to_string(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("string length overflow"));
         }
         let mut buf = Vec::with_capacity(total);
         for _ in 0..n {
@@ -286,8 +196,7 @@ pub fn str_rep(state: &mut LuaState) -> LuaResult<u32> {
 
 /// `string.reverse(s)` -- Returns the string reversed.
 pub fn str_reverse(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.reverse", state, 1)?;
-    let s = check_string(state, "string.reverse", 0)?;
+    let s = check_string(state, 0)?;
     let mut reversed = s;
     reversed.reverse();
     let r = state.gc.intern_string(&reversed);
@@ -303,8 +212,7 @@ pub fn str_reverse(state: &mut LuaState) -> LuaResult<u32> {
 /// Uses libc `tolower` for locale-aware conversion (matching PUC-Rio).
 #[allow(unsafe_code)]
 pub fn str_lower(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.lower", state, 1)?;
-    let s = check_string(state, "string.lower", 0)?;
+    let s = check_string(state, 0)?;
     let lowered: Vec<u8> = s
         .iter()
         .map(|&c| unsafe { tolower(i32::from(c)) as u8 })
@@ -322,8 +230,7 @@ pub fn str_lower(state: &mut LuaState) -> LuaResult<u32> {
 /// Uses libc `toupper` for locale-aware conversion (matching PUC-Rio).
 #[allow(unsafe_code)]
 pub fn str_upper(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.upper", state, 1)?;
-    let s = check_string(state, "string.upper", 0)?;
+    let s = check_string(state, 0)?;
     let uppered: Vec<u8> = s
         .iter()
         .map(|&c| unsafe { toupper(i32::from(c)) as u8 })
@@ -347,8 +254,7 @@ const LUA_MAXCAPTURES: usize = 32;
 ///
 /// Reference: `str_format` in `lstrlib.c`.
 pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.format", state, 1)?;
-    let fmt = check_string(state, "string.format", 0)?;
+    let fmt = check_string(state, 0)?;
     let secret_result = (0..nargs(state)).any(|index| is_secret_value(state, arg(state, index)));
     let mut result = Vec::new();
     let mut arg_idx = 1usize; // Next argument index (0 = format string itself).
@@ -362,11 +268,7 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
         }
         i += 1; // Skip '%'.
         if i >= fmt.len() {
-            return Err(bad_argument(
-                "string.format",
-                1,
-                "invalid format string (ends with '%')",
-            ));
+            return Err(arg_error(state, 1, "invalid format string (ends with '%')"));
         }
 
         // %% escape.
@@ -396,7 +298,7 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
         }
 
         if i >= fmt.len() {
-            return Err(bad_argument("string.format", 1, "invalid format string"));
+            return Err(arg_error(state, 1, "invalid format string"));
         }
 
         let spec_char = fmt[i];
@@ -407,7 +309,7 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
             b'd' | b'i' => {
                 let val = arg(state, arg_idx);
                 arg_idx += 1;
-                let n = coerce_to_number_err(state, val, "string.format", arg_idx)?;
+                let n = coerce_to_number_err(state, val, arg_idx)?;
                 #[allow(clippy::cast_possible_truncation)]
                 let int_val = n as i64;
                 let formatted = format_with_spec(spec, &FormatArg::Int(int_val));
@@ -416,7 +318,7 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
             b'u' => {
                 let val = arg(state, arg_idx);
                 arg_idx += 1;
-                let n = coerce_to_number_err(state, val, "string.format", arg_idx)?;
+                let n = coerce_to_number_err(state, val, arg_idx)?;
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let uint_val = n as u64;
                 let formatted = format_with_spec(spec, &FormatArg::Uint(uint_val));
@@ -425,7 +327,7 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
             b'o' => {
                 let val = arg(state, arg_idx);
                 arg_idx += 1;
-                let n = coerce_to_number_err(state, val, "string.format", arg_idx)?;
+                let n = coerce_to_number_err(state, val, arg_idx)?;
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let uint_val = n as u64;
                 let formatted = format_with_spec(spec, &FormatArg::Oct(uint_val));
@@ -434,7 +336,7 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
             b'x' | b'X' => {
                 let val = arg(state, arg_idx);
                 arg_idx += 1;
-                let n = coerce_to_number_err(state, val, "string.format", arg_idx)?;
+                let n = coerce_to_number_err(state, val, arg_idx)?;
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let uint_val = n as u64;
                 let formatted = if spec_char == b'x' {
@@ -447,14 +349,14 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
             b'f' | b'e' | b'E' | b'g' | b'G' => {
                 let val = arg(state, arg_idx);
                 arg_idx += 1;
-                let n = coerce_to_number_err(state, val, "string.format", arg_idx)?;
+                let n = coerce_to_number_err(state, val, arg_idx)?;
                 let formatted = format_with_spec(spec, &FormatArg::Float(n));
                 result.extend_from_slice(formatted.as_bytes());
             }
             b'c' => {
                 let val = arg(state, arg_idx);
                 arg_idx += 1;
-                let n = coerce_to_number_err(state, val, "string.format", arg_idx)?;
+                let n = coerce_to_number_err(state, val, arg_idx)?;
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let ch = (n as u32 & 0xFF) as u8;
                 result.push(ch);
@@ -493,7 +395,7 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
                 let val = arg(state, arg_idx);
                 arg_idx += 1;
                 let Val::Str(r) = val else {
-                    return Err(bad_argument("string.format", arg_idx, "string expected"));
+                    return Err(type_error(state, arg_idx - 1, "string"));
                 };
                 let s = state
                     .gc
@@ -521,11 +423,10 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
                 result.push(b'"');
             }
             _ => {
-                return Err(bad_argument(
-                    "string.format",
-                    1,
-                    &format!("invalid option '%{}'", char::from(spec_char)),
-                ));
+                return Err(library_error(format!(
+                    "invalid option '%{}' to 'format'",
+                    char::from(spec_char)
+                )));
             }
         }
     }
@@ -567,20 +468,14 @@ fn append_secret_format_string(
             return Ok(true);
         }
         _ => {
-            return Err(bad_argument(
-                "string.format",
-                arg_index,
-                "secret string expected",
-            ));
+            return Err(arg_error(state, arg_index, "secret string expected"));
         }
     };
-    let string = state.gc.string_arena.get(reference).ok_or_else(|| {
-        bad_argument(
-            "string.format",
-            arg_index,
-            "secret string has been collected",
-        )
-    })?;
+    let string = state
+        .gc
+        .string_arena
+        .get(reference)
+        .ok_or_else(|| arg_error(state, arg_index, "secret string has been collected"))?;
     output.extend_from_slice(string.data());
     Ok(true)
 }
@@ -589,7 +484,7 @@ fn append_secret_format_string(
 ///
 /// Only `string.format` calls this; its result is secret when an input is, so
 /// secret numbers are readable here (warcraft.wiki.gg "Secret Values").
-fn coerce_to_number_err(state: &LuaState, val: Val, name: &str, arg_n: usize) -> LuaResult<f64> {
+fn coerce_to_number_err(state: &LuaState, val: Val, arg_n: usize) -> LuaResult<f64> {
     match crate::table_security::host_secret_payload(state, val) {
         Val::Num(n) => Ok(n),
         Val::Str(r) => {
@@ -601,9 +496,9 @@ fn coerce_to_number_err(state: &LuaState, val: Val, name: &str, arg_n: usize) ->
                 .unwrap_or_default();
             s.trim()
                 .parse::<f64>()
-                .map_err(|_| bad_argument(name, arg_n, "number expected"))
+                .map_err(|_| type_error(state, arg_n - 1, "number"))
         }
-        _ => Err(bad_argument(name, arg_n, "number expected")),
+        _ => Err(type_error(state, arg_n - 1, "number")),
     }
 }
 
@@ -1052,8 +947,8 @@ enum CaptureLen {
     Position,
 }
 
-/// Maximum recursion depth for pattern matching.
-const MAXCCALLS: u32 = 200;
+/// Lua 5.1 has no limit for the recursion of a pattern. This one only protects the stack.
+const MAXCCALLS: u32 = 2_000;
 
 enum Quantifier {
     Greedy,   // *
@@ -1120,11 +1015,7 @@ impl<'a> MatchState<'a> {
     fn match_(&mut self, src_pos: usize, pat_pos: usize) -> LuaResult<Option<usize>> {
         self.depth += 1;
         if self.depth > MAXCCALLS {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "pattern too complex".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("pattern too complex"));
         }
         let result = self.match_inner(src_pos, pat_pos);
         self.depth -= 1;
@@ -1156,11 +1047,19 @@ impl<'a> MatchState<'a> {
                         None
                     });
                 }
+                b'%' => match self.pat.get(pat_pos + 1) {
+                    Some(b'b') => return self.match_balance(src_pos, pat_pos),
+                    Some(b'f') => return self.match_frontier(src_pos, pat_pos),
+                    Some(digit) if digit.is_ascii_digit() => {
+                        return self.match_backref(src_pos, pat_pos);
+                    }
+                    _ => {}
+                },
                 _ => {}
             }
 
             // Check for class followed by quantifier.
-            let (class_end, quantifier) = self.get_quantifier(pat_pos);
+            let (class_end, quantifier) = self.get_quantifier(pat_pos)?;
 
             match quantifier {
                 Quantifier::Greedy => {
@@ -1190,24 +1089,6 @@ impl<'a> MatchState<'a> {
                 }
                 Quantifier::None => {
                     // No quantifier. Single match.
-                    if pat_pos < self.pat.len()
-                        && self.pat[pat_pos] == b'%'
-                        && pat_pos + 1 < self.pat.len()
-                    {
-                        match self.pat[pat_pos + 1] {
-                            b'b' => {
-                                return self.match_balance(src_pos, pat_pos);
-                            }
-                            b'f' => {
-                                return self.match_frontier(src_pos, pat_pos);
-                            }
-                            c if c.is_ascii_digit() => {
-                                return self.match_backref(src_pos, pat_pos);
-                            }
-                            _ => {}
-                        }
-                    }
-
                     if src_pos < self.src.len() && self.singlematch(src_pos, pat_pos) {
                         src_pos += 1;
                         pat_pos = class_end;
@@ -1294,8 +1175,9 @@ impl<'a> MatchState<'a> {
     /// Match a character against a bracket class `[set]`.
     /// PUC-Rio: `matchbracketclass(c, p, ec)` where p points to `[` and ec to `]`.
     fn matchbracketclass(&self, ch: u8, pat_pos: usize) -> (bool, usize) {
-        // Find the closing ']' first (class_end handles ] after [^ correctly).
-        let class_end_pos = self.class_end(pat_pos);
+        // Find the closing ']' first (class_end handles ] after [^ correctly). A class
+        // without an end has raised its error by now.
+        let class_end_pos = self.class_end(pat_pos).unwrap_or(self.pat.len());
         // ec is the position of ']', class_end returns one past it.
         let ec = class_end_pos - 1;
 
@@ -1333,69 +1215,53 @@ impl<'a> MatchState<'a> {
     }
 
     /// Returns the end position of the pattern class and what quantifier follows.
-    fn get_quantifier(&self, pat_pos: usize) -> (usize, Quantifier) {
-        let class_end = self.class_end(pat_pos);
-        if class_end < self.pat.len() {
-            match self.pat[class_end] {
-                b'*' => (class_end, Quantifier::Greedy),
-                b'+' => (class_end, Quantifier::Plus),
-                b'-' => (class_end, Quantifier::Lazy),
-                b'?' => (class_end, Quantifier::Optional),
-                _ => (class_end, Quantifier::None),
-            }
-        } else {
-            (class_end, Quantifier::None)
-        }
+    fn get_quantifier(&self, pat_pos: usize) -> LuaResult<(usize, Quantifier)> {
+        let class_end = self.class_end(pat_pos)?;
+        let quantifier = match self.pat.get(class_end) {
+            Some(b'*') => Quantifier::Greedy,
+            Some(b'+') => Quantifier::Plus,
+            Some(b'-') => Quantifier::Lazy,
+            Some(b'?') => Quantifier::Optional,
+            _ => Quantifier::None,
+        };
+        Ok((class_end, quantifier))
     }
 
-    /// Returns the position past the class pattern at `pat_pos`.
-    fn class_end(&self, pat_pos: usize) -> usize {
-        if pat_pos >= self.pat.len() {
-            return pat_pos;
-        }
-        match self.pat[pat_pos] {
-            b'%' => {
-                if pat_pos + 1 < self.pat.len() {
-                    pat_pos + 2
-                } else {
-                    pat_pos + 1
-                }
+    /// Returns the position past the class pattern at `pat_pos`. PUC-Rio's `classend`.
+    fn class_end(&self, pat_pos: usize) -> LuaResult<usize> {
+        let mut pos = pat_pos + 1;
+        match self.pat.get(pat_pos) {
+            Some(b'%') if pos >= self.pat.len() => {
+                Err(library_error("malformed pattern (ends with '%')"))
             }
-            b'[' => {
-                let mut pos = pat_pos + 1;
-                // Handle ^.
-                if pos < self.pat.len() && self.pat[pos] == b'^' {
+            Some(b'%') => Ok(pos + 1),
+            Some(b'[') => {
+                if self.pat.get(pos) == Some(&b'^') {
                     pos += 1;
                 }
-                // PUC-Rio uses do { ... } while (*p != ']') which processes
-                // at least one character before checking for ']'. This handles
-                // `]` immediately after `[` or `[^` as a literal.
+                // At least one character comes before the closing ']': "[]]" and "[^]]"
+                // contain it.
                 loop {
-                    if pos >= self.pat.len() {
-                        return pos;
-                    }
-                    if self.pat[pos] == b'%' && pos + 1 < self.pat.len() {
+                    let Some(&byte) = self.pat.get(pos) else {
+                        return Err(library_error("malformed pattern (missing ']')"));
+                    };
+                    pos += 1;
+                    if byte == b'%' && pos < self.pat.len() {
                         pos += 1; // Skip escaped char in bracket.
                     }
-                    pos += 1;
-                    // Check for closing ']' AFTER processing the character.
-                    if pos < self.pat.len() && self.pat[pos] == b']' {
-                        return pos + 1;
+                    if self.pat.get(pos) == Some(&b']') {
+                        return Ok(pos + 1);
                     }
                 }
             }
-            _ => pat_pos + 1,
+            _ => Ok(pos),
         }
     }
 
     /// Opens a new capture group.
     fn match_open_capture(&mut self, src_pos: usize, pat_pos: usize) -> LuaResult<Option<usize>> {
         if self.captures.len() >= LUA_MAXCAPTURES {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "too many captures".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("too many captures"));
         }
         let cap_idx = self.captures.len();
         self.captures.push(Capture {
@@ -1420,11 +1286,7 @@ impl<'a> MatchState<'a> {
         pat_pos: usize,
     ) -> LuaResult<Option<usize>> {
         if self.captures.len() >= LUA_MAXCAPTURES {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "too many captures".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("too many captures"));
         }
         let cap_idx = self.captures.len();
         self.captures.push(Capture {
@@ -1465,21 +1327,13 @@ impl<'a> MatchState<'a> {
                 return Ok(i);
             }
         }
-        Err(LuaError::Runtime(RuntimeError {
-            message: "invalid pattern capture".into(),
-            level: 0,
-            traceback: vec![],
-        }))
+        Err(library_error("invalid pattern capture"))
     }
 
     /// Match `%bxy`: balanced match for delimiters x and y.
     fn match_balance(&mut self, src_pos: usize, pat_pos: usize) -> LuaResult<Option<usize>> {
         if pat_pos + 3 >= self.pat.len() {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "unbalanced pattern".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("unbalanced pattern"));
         }
         let open = self.pat[pat_pos + 2];
         let close = self.pat[pat_pos + 3];
@@ -1509,13 +1363,10 @@ impl<'a> MatchState<'a> {
     /// Match `%f[set]`: frontier pattern.
     fn match_frontier(&mut self, src_pos: usize, pat_pos: usize) -> LuaResult<Option<usize>> {
         if pat_pos + 2 >= self.pat.len() || self.pat[pat_pos + 2] != b'[' {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "missing '[' after '%f' in pattern".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("missing '[' after '%f' in pattern"));
         }
 
+        self.class_end(pat_pos + 2)?;
         let prev = if src_pos > 0 {
             self.src[src_pos - 1]
         } else {
@@ -1542,19 +1393,14 @@ impl<'a> MatchState<'a> {
         // PUC-Rio's check_capture: l = digit - '1'; error if l < 0 || l >= level || unfinished
         let n = (self.pat[pat_pos + 1] - b'0') as usize;
         if n == 0 || n > self.captures.len() {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "invalid capture index".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("invalid capture index"));
         }
         let cap = self.captures[n - 1];
-        let CaptureLen::Finished(len) = cap.len else {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "invalid capture index".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+        let len = match cap.len {
+            CaptureLen::Finished(len) => len,
+            CaptureLen::Unfinished => return Err(library_error("invalid capture index")),
+            // PUC-Rio takes the mark of a position capture for a length that never fits.
+            CaptureLen::Position => return Ok(None),
         };
 
         if src_pos + len > self.src.len() {
@@ -1569,65 +1415,146 @@ impl<'a> MatchState<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// string.find
+// string.find / string.match
 // ---------------------------------------------------------------------------
+
+/// `luaL_checkstring` that leaves the converted string in the argument's slot, where the
+/// garbage collector finds it.
+fn check_string_ref(state: &mut LuaState, n: usize) -> LuaResult<GcRef<LuaString>> {
+    if let Val::Str(string) = arg(state, n) {
+        return Ok(string);
+    }
+    let text = check_string(state, n)?;
+    let string = state.gc.intern_string(&text);
+    state.stack_set(state.base + n, Val::Str(string));
+    Ok(string)
+}
+
+fn bytes_of(state: &LuaState, string: GcRef<LuaString>) -> &[u8] {
+    state
+        .gc
+        .string_arena
+        .get(string)
+        .map_or(b"".as_slice(), LuaString::data)
+}
+
+/// A part of the source string and the captures in it.
+struct Match {
+    start: usize,
+    end: usize,
+    captures: Vec<Capture>,
+}
+
+impl Match {
+    /// PUC-Rio's `push_onecapture`: a capture, or the whole match if there is none.
+    fn capture(
+        &self,
+        state: &mut LuaState,
+        source: GcRef<LuaString>,
+        index: usize,
+    ) -> LuaResult<Val> {
+        let (start, end) = match self.captures.get(index) {
+            None if index == 0 => (self.start, self.end),
+            None => return Err(library_error("invalid capture index")),
+            Some(capture) => match capture.len {
+                CaptureLen::Finished(len) => (capture.start, capture.start + len),
+                CaptureLen::Unfinished => return Err(library_error("unfinished capture")),
+                #[allow(clippy::cast_precision_loss)]
+                CaptureLen::Position => return Ok(Val::Num((capture.start + 1) as f64)),
+            },
+        };
+        let text = state
+            .gc
+            .intern_string_subslice(source, start, end)
+            .ok_or_else(|| library_error("invalid capture index"))?;
+        Ok(Val::Str(text))
+    }
+
+    /// Pushes all captures, or the whole match if there are none.
+    fn push(&self, state: &mut LuaState, source: GcRef<LuaString>) -> LuaResult<u32> {
+        let count = self.captures.len().max(1);
+        state.ensure_stack(state.top + count);
+        for index in 0..count {
+            let value = self.capture(state, source, index)?;
+            state.push(value);
+        }
+        Ok(count as u32)
+    }
+}
+
+/// Matches `pattern` at `start` or, unless `anchored`, at the first place after it.
+fn first_match(
+    source: &[u8],
+    pattern: &[u8],
+    start: usize,
+    anchored: bool,
+) -> LuaResult<Option<Match>> {
+    let mut start = start;
+    while start <= source.len() {
+        let mut matcher = MatchState::new(source, pattern);
+        if let Some(end) = matcher.match_(start, 0)? {
+            return Ok(Some(Match {
+                start,
+                end,
+                captures: matcher.captures,
+            }));
+        }
+        if anchored {
+            break;
+        }
+        start += 1;
+    }
+    Ok(None)
+}
+
+/// The pattern without the anchor at its start, and whether it has one.
+fn split_anchor(pattern: &[u8]) -> (&[u8], bool) {
+    match pattern.strip_prefix(b"^") {
+        Some(rest) => (rest, true),
+        None => (pattern, false),
+    }
+}
+
+/// The start of a search from the argument `n`, from 0 and inside the string.
+#[allow(clippy::cast_sign_loss)]
+fn search_start(state: &LuaState, n: usize, length: usize) -> LuaResult<usize> {
+    let start = posrelat(opt_int(state, n, 1)?, length).max(1) as usize - 1;
+    Ok(start.min(length))
+}
 
 /// `string.find(s, pattern [, init [, plain]])` -- Find first match.
 ///
 /// Returns start and end indices (1-based) plus captures, or nil.
 pub fn str_find(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.find", state, 2)?;
-    let s = check_string(state, "string.find", 0)?;
-    let pat = check_string(state, "string.find", 1)?;
+    let source = check_string_ref(state, 0)?;
+    let pattern = check_string_ref(state, 1)?;
+    let start = search_start(state, 2, bytes_of(state, source).len())?;
+    let plain = checked_truthiness(state, arg(state, 3), BOOLEAN_TEST, None)?;
 
-    let plain_val = arg(state, 3);
-
-    let init = opt_int(state, "string.find", 2, 1).map(|i| posrelat(i, s.len()))?;
-    let init = (init.max(1) as usize).saturating_sub(1); // Convert to 0-based.
-    let plain = checked_truthiness(state, plain_val, BOOLEAN_TEST, None)?;
-
-    if plain {
-        // Plain string search.
-        if let Some(pos) = find_plain(&s[init..], &pat) {
-            let start = init + pos + 1; // 1-based.
-            let end = start + pat.len() - 1;
-            #[allow(clippy::cast_precision_loss)]
-            {
-                state.push(Val::Num(start as f64));
-                state.push(Val::Num(end as f64));
-            }
-            Ok(2)
-        } else {
-            state.push(Val::Nil);
-            Ok(1)
-        }
+    let (text, wanted) = (bytes_of(state, source), bytes_of(state, pattern));
+    let found = if plain || !wanted.iter().any(|byte| b"^$*+?.([%-".contains(byte)) {
+        find_plain(&text[start..], wanted).map(|offset| Match {
+            start: start + offset,
+            end: start + offset + wanted.len(),
+            captures: Vec::new(),
+        })
     } else {
-        // Pattern search.
-        let anchor = !pat.is_empty() && pat[0] == b'^';
-        let pat_start = usize::from(anchor);
-        let pattern = &pat[pat_start..];
-
-        let mut pos = init;
-        loop {
-            let mut ms = MatchState::new(&s, pattern);
-            if let Some(end_pos) = ms.match_(pos, 0)? {
-                #[allow(clippy::cast_precision_loss)]
-                {
-                    state.push(Val::Num((pos + 1) as f64));
-                    state.push(Val::Num(end_pos as f64));
-                }
-                // Push captures.
-                let n_caps = push_captures(state, &ms, &s)?;
-                return Ok(2 + n_caps);
-            }
-            pos += 1;
-            if anchor || pos > s.len() {
-                break;
-            }
-        }
+        let (wanted, anchored) = split_anchor(wanted);
+        first_match(text, wanted, start, anchored)?
+    };
+    let Some(found) = found else {
         state.push(Val::Nil);
-        Ok(1)
+        return Ok(1);
+    };
+    #[allow(clippy::cast_precision_loss)]
+    {
+        state.push(Val::Num((found.start + 1) as f64));
+        state.push(Val::Num(found.end as f64));
     }
+    if found.captures.is_empty() {
+        return Ok(2);
+    }
+    Ok(2 + found.push(state, source)?)
 }
 
 /// Plain substring search.
@@ -1638,73 +1565,18 @@ fn find_plain(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// Push captures from a match state onto the Lua stack.
-fn push_captures(state: &mut LuaState, ms: &MatchState<'_>, src: &[u8]) -> LuaResult<u32> {
-    let n = ms.captures.len();
-    if n == 0 {
-        return Ok(0);
-    }
-
-    state.ensure_stack(state.top + n);
-    for cap in &ms.captures {
-        match cap.len {
-            CaptureLen::Position => {
-                #[allow(clippy::cast_precision_loss)]
-                state.push(Val::Num((cap.start + 1) as f64));
-            }
-            CaptureLen::Finished(len) => {
-                let r = state.gc.intern_string(&src[cap.start..cap.start + len]);
-                state.push(Val::Str(r));
-            }
-            CaptureLen::Unfinished => {
-                return Err(LuaError::Runtime(RuntimeError {
-                    message: "unfinished capture".into(),
-                    level: 0,
-                    traceback: vec![],
-                }));
-            }
-        }
-    }
-    Ok(n as u32)
-}
-
-// ---------------------------------------------------------------------------
-// string.match
-// ---------------------------------------------------------------------------
-
 /// `string.match(s, pattern [, init])` -- Extract captures from first match.
 pub fn str_match(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.match", state, 2)?;
-    let s = check_string(state, "string.match", 0)?;
-    let pat = check_string(state, "string.match", 1)?;
+    let source = check_string_ref(state, 0)?;
+    let pattern = check_string_ref(state, 1)?;
+    let start = search_start(state, 2, bytes_of(state, source).len())?;
 
-    let init_raw = opt_int(state, "string.match", 2, 1)?;
-    let init = posrelat(init_raw, s.len());
-    let init = (init.max(1) as usize).saturating_sub(1);
-
-    let anchor = !pat.is_empty() && pat[0] == b'^';
-    let pat_start = usize::from(anchor);
-    let pattern = &pat[pat_start..];
-
-    let mut pos = init;
-    loop {
-        let mut ms = MatchState::new(&s, pattern);
-        if let Some(end_pos) = ms.match_(pos, 0)? {
-            if ms.captures.is_empty() {
-                // No captures: return the whole match.
-                let r = state.gc.intern_string(&s[pos..end_pos]);
-                state.push(Val::Str(r));
-                return Ok(1);
-            }
-            return push_captures(state, &ms, &s).map(|n| if n == 0 { 1 } else { n });
-        }
-        pos += 1;
-        if anchor || pos > s.len() {
-            break;
-        }
-    }
-    state.push(Val::Nil);
-    Ok(1)
+    let (wanted, anchored) = split_anchor(bytes_of(state, pattern));
+    let Some(found) = first_match(bytes_of(state, source), wanted, start, anchored)? else {
+        state.push(Val::Nil);
+        return Ok(1);
+    };
+    found.push(state, source)
 }
 
 // ---------------------------------------------------------------------------
@@ -1715,14 +1587,13 @@ pub fn str_match(state: &mut LuaState) -> LuaResult<u32> {
 ///
 /// We implement this by creating a Rust closure that holds state.
 pub fn str_gmatch(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.gmatch", state, 2)?;
-    let s_val = arg(state, 0);
-    let pat_val = arg(state, 1);
+    let source = check_string_ref(state, 0)?;
+    let pattern = check_string_ref(state, 1)?;
 
     // Store the source string and pattern as upvalues, plus the current position.
     let closure = crate::vm::closure::Closure::Rust(crate::vm::closure::RustClosure {
         func: gmatch_aux,
-        upvalues: vec![s_val, pat_val, Val::Num(0.0)],
+        upvalues: vec![Val::Str(source), Val::Str(pattern), Val::Num(0.0)],
         name: "gmatch_aux".to_string(),
         env: None,
         leaf: false,
@@ -1734,92 +1605,36 @@ pub fn str_gmatch(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 /// Iterator function for gmatch. Upvalues: [source_string, pattern, position].
+///
+/// Lua 5.1 has no anchor here: a "^" at the start of the pattern is a plain character.
 fn gmatch_aux(state: &mut LuaState) -> LuaResult<u32> {
-    // Read upvalues from the closure.
-    let func_idx = state.call_stack[state.ci].func;
-    let func_val = state.stack_get(func_idx);
-    let Val::Function(closure_ref) = func_val else {
+    let Val::Function(closure_ref) = state.stack_get(state.call_stack[state.ci].func) else {
         return Ok(0);
     };
-
-    let (s_val, pat_val, pos_val) = {
-        let cl = state.gc.closures.get(closure_ref).ok_or_else(|| {
-            LuaError::Runtime(RuntimeError {
-                message: "gmatch: invalid closure".into(),
-                level: 0,
-                traceback: vec![],
-            })
-        })?;
-        let upvalues = match cl {
-            crate::vm::closure::Closure::Rust(rc) => &rc.upvalues,
-            crate::vm::closure::Closure::Lua(_) => {
-                return Ok(0);
-            }
-        };
-        if upvalues.len() < 3 {
-            return Ok(0);
-        }
-        (upvalues[0], upvalues[1], upvalues[2])
+    let Some(crate::vm::closure::Closure::Rust(closure)) = state.gc.closures.get(closure_ref)
+    else {
+        return Ok(0);
     };
-
-    let s = match s_val {
-        Val::Str(r) => state
-            .gc
-            .string_arena
-            .get(r)
-            .map(|s| s.data().to_vec())
-            .unwrap_or_default(),
-        _ => return Ok(0),
-    };
-    let pat = match pat_val {
-        Val::Str(r) => state
-            .gc
-            .string_arena
-            .get(r)
-            .map(|s| s.data().to_vec())
-            .unwrap_or_default(),
-        _ => return Ok(0),
-    };
-    let Val::Num(pos_f) = pos_val else {
+    let [Val::Str(source), Val::Str(pattern), Val::Num(position)] = closure.upvalues[..] else {
         return Ok(0);
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let mut pos = pos_f as usize;
+    let position = position as usize;
 
-    let anchor = !pat.is_empty() && pat[0] == b'^';
-    let pat_start = usize::from(anchor);
-    let pattern = &pat[pat_start..];
-
-    while pos <= s.len() {
-        let mut ms = MatchState::new(&s, pattern);
-        if let Some(end_pos) = ms.match_(pos, 0)? {
-            // Update position upvalue. Ensure we advance at least 1 char
-            // for empty matches to avoid infinite loops.
-            let new_pos = if end_pos == pos { end_pos + 1 } else { end_pos };
-
-            // Update the upvalue in the closure.
-            if let Some(cl) = state.gc.closures.get_mut(closure_ref)
-                && let crate::vm::closure::Closure::Rust(rc) = cl
-            {
-                #[allow(clippy::cast_precision_loss)]
-                {
-                    rc.upvalues[2] = Val::Num(new_pos as f64);
-                }
-            }
-
-            if ms.captures.is_empty() {
-                let r = state.gc.intern_string(&s[pos..end_pos]);
-                state.push(Val::Str(r));
-                return Ok(1);
-            }
-            return push_captures(state, &ms, &s);
-        }
-        pos += 1;
-        if anchor {
-            break;
+    let (text, wanted) = (bytes_of(state, source), bytes_of(state, pattern));
+    let Some(found) = first_match(text, wanted, position, false)? else {
+        return Ok(0);
+    };
+    // Go on by at least one character after an empty match.
+    let next = found.end + usize::from(found.end == found.start);
+    if let Some(crate::vm::closure::Closure::Rust(closure)) = state.gc.closures.get_mut(closure_ref)
+    {
+        #[allow(clippy::cast_precision_loss)]
+        {
+            closure.upvalues[2] = Val::Num(next as f64);
         }
     }
-    Ok(0)
+    found.push(state, source)
 }
 
 // ---------------------------------------------------------------------------
@@ -1830,234 +1645,125 @@ fn gmatch_aux(state: &mut LuaState) -> LuaResult<u32> {
 ///
 /// `repl` can be a string, table, or function.
 pub fn str_gsub(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.gsub", state, 3)?;
-    let s = check_string(state, "string.gsub", 0)?;
-    let pat = check_string(state, "string.gsub", 1)?;
-    let repl_val = arg(state, 2);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let max_replacements = opt_int(state, "string.gsub", 3, i64::MAX)?.max(0) as usize;
-
-    let anchor = !pat.is_empty() && pat[0] == b'^';
-    let pat_start = usize::from(anchor);
-    let pattern = &pat[pat_start..];
+    let source = check_string_ref(state, 0)?;
+    let pattern = check_string_ref(state, 1)?;
+    let length = bytes_of(state, source).len();
+    #[allow(clippy::cast_possible_wrap)]
+    let limit = opt_int(state, 3, length as i64 + 1)?;
+    let replacement = match arg(state, 2) {
+        Val::Num(_) => Val::Str(check_string_ref(state, 2)?),
+        value @ (Val::Str(_) | Val::Function(_) | Val::Table(_)) => value,
+        _ => return Err(arg_error(state, 3, "string/function/table expected")),
+    };
 
     let mut result = Vec::new();
-    let mut pos = 0usize;
-    let mut count = 0usize;
-
-    while count < max_replacements && pos <= s.len() {
-        let mut ms = MatchState::new(&s, pattern);
-        let match_result = ms.match_(pos, 0)?;
-
-        if let Some(end_pos) = match_result {
+    let mut position = 0usize;
+    let mut count = 0_i64;
+    while count < limit {
+        let (wanted, anchored) = split_anchor(bytes_of(state, pattern));
+        // One place at a time: the characters between the matches stay.
+        let found = first_match(bytes_of(state, source), wanted, position, true)?;
+        let end = found.as_ref().map(|found| found.end);
+        if let Some(found) = found {
             count += 1;
-
-            // Get the replacement.
-            let replacement = get_gsub_replacement(state, &ms, &s, pos, end_pos, repl_val)?;
-            result.extend_from_slice(&replacement);
-
-            // Advance past the match. For empty matches, advance by 1 char.
-            if end_pos == pos {
-                if pos < s.len() {
-                    result.push(s[pos]);
-                }
-                pos += 1;
-            } else {
-                pos = end_pos;
-            }
-        } else {
-            if pos < s.len() {
-                result.push(s[pos]);
-            }
-            pos += 1;
+            append_replacement(state, source, &found, replacement, &mut result)?;
         }
-
-        if anchor {
+        match end {
+            Some(end) if end > position => position = end,
+            _ if position < length => {
+                result.push(bytes_of(state, source)[position]);
+                position += 1;
+            }
+            _ => break,
+        }
+        if anchored {
             break;
         }
     }
+    result.extend_from_slice(&bytes_of(state, source)[position..]);
 
-    // Append remaining unmatched portion.
-    if pos <= s.len() {
-        result.extend_from_slice(&s[pos..]);
-    }
-
-    let r = state.gc.intern_string(&result);
-    state.push(Val::Str(r));
+    let text = state.gc.intern_string(&result);
+    state.push(Val::Str(text));
     #[allow(clippy::cast_precision_loss)]
     state.push(Val::Num(count as f64));
     Ok(2)
 }
 
-/// Gets the replacement string for a gsub match.
-fn get_gsub_replacement(
+/// Appends what `string.gsub` puts in the place of a match. PUC-Rio's `add_value`.
+fn append_replacement(
     state: &mut LuaState,
-    ms: &MatchState<'_>,
-    src: &[u8],
-    match_start: usize,
-    match_end: usize,
-    repl: Val,
-) -> LuaResult<Vec<u8>> {
-    match repl {
-        Val::Str(r) => {
-            // String replacement with capture references (%0-%9).
-            let repl_bytes = state
-                .gc
-                .string_arena
-                .get(r)
-                .map(|s| s.data().to_vec())
-                .unwrap_or_default();
-
-            let mut result = Vec::new();
-            let mut i = 0;
-            while i < repl_bytes.len() {
-                if repl_bytes[i] == b'%' && i + 1 < repl_bytes.len() {
-                    let next = repl_bytes[i + 1];
-                    if next.is_ascii_digit() {
-                        let n = (next - b'0') as usize;
-                        if n == 0 {
-                            // %0 = whole match.
-                            result.extend_from_slice(&src[match_start..match_end]);
-                        } else {
-                            // PUC-Rio push_onecapture: index = n-1
-                            let cap_idx = n - 1;
-                            if cap_idx >= ms.captures.len() {
-                                // i >= level: if i == 0 (cap_idx == 0 && no captures),
-                                // return whole match; otherwise error.
-                                if cap_idx == 0 && ms.captures.is_empty() {
-                                    result.extend_from_slice(&src[match_start..match_end]);
-                                } else {
-                                    return Err(LuaError::Runtime(RuntimeError {
-                                        message: format!("invalid capture index %{n}"),
-                                        level: 0,
-                                        traceback: vec![],
-                                    }));
-                                }
-                            } else {
-                                let cap = ms.captures[cap_idx];
-                                match cap.len {
-                                    CaptureLen::Finished(len) => {
-                                        result.extend_from_slice(&src[cap.start..cap.start + len]);
-                                    }
-                                    CaptureLen::Position => {
-                                        let pos_str = format!("{}", cap.start + 1);
-                                        result.extend_from_slice(pos_str.as_bytes());
-                                    }
-                                    CaptureLen::Unfinished => {
-                                        return Err(LuaError::Runtime(RuntimeError {
-                                            message: "unfinished capture".into(),
-                                            level: 0,
-                                            traceback: vec![],
-                                        }));
-                                    }
-                                }
-                            }
-                        }
-                        i += 2;
-                        continue;
-                    } else if next == b'%' {
-                        result.push(b'%');
-                        i += 2;
-                        continue;
-                    }
-                }
-                result.push(repl_bytes[i]);
-                i += 1;
-            }
-            Ok(result)
+    source: GcRef<LuaString>,
+    found: &Match,
+    replacement: Val,
+    result: &mut Vec<u8>,
+) -> LuaResult<()> {
+    let value = match replacement {
+        Val::Str(text) => {
+            let text = bytes_of(state, text).to_vec();
+            return append_text(state, source, found, &text, result);
         }
         Val::Table(_) => {
-            // Table replacement: look up first capture (or whole match) as key.
             // Uses gettable for __index metamethod support.
-            let key = if ms.captures.is_empty() {
-                let r = state.gc.intern_string(&src[match_start..match_end]);
-                Val::Str(r)
-            } else {
-                get_capture_val(state, &ms.captures[0], src)?
-            };
-            let val = state.gettable(repl, key)?;
-            Ok(val_to_replacement(state, val, src, match_start, match_end))
-        }
-        Val::Function(_) => {
-            // Function replacement: call with captures (or whole match).
-            let call_base = state.top;
-            state.ensure_stack(call_base + LUA_MAXCAPTURES + 2);
-            state.stack_set(call_base, repl);
-
-            if ms.captures.is_empty() {
-                let r = state.gc.intern_string(&src[match_start..match_end]);
-                state.stack_set(call_base + 1, Val::Str(r));
-                state.top = call_base + 2;
-            } else {
-                let mut n = 0;
-                for cap in &ms.captures {
-                    let val = get_capture_val(state, cap, src)?;
-                    state.stack_set(call_base + 1 + n, val);
-                    n += 1;
-                }
-                state.top = call_base + 1 + n;
-            }
-
-            state.call_function(call_base, 1)?;
-
-            let result_val = state.stack_get(call_base);
-            state.top = call_base;
-
-            Ok(val_to_replacement(
-                state,
-                result_val,
-                src,
-                match_start,
-                match_end,
-            ))
+            let key = found.capture(state, source, 0)?;
+            state.gettable(replacement, key)?
         }
         _ => {
-            // Non-string, non-table, non-function: use as-is.
-            Ok(src[match_start..match_end].to_vec())
+            let call_base = state.top;
+            state.ensure_stack(call_base + LUA_MAXCAPTURES + 2);
+            state.stack_set(call_base, replacement);
+            state.top = call_base + 1;
+            found.push(state, source)?;
+            state.call_function(call_base, 1)?;
+            state.top = call_base;
+            state.stack_get(call_base)
+        }
+    };
+    match value {
+        Val::Nil | Val::Bool(false) => {
+            result.extend_from_slice(&bytes_of(state, source)[found.start..found.end]);
+        }
+        Val::Str(text) => result.extend_from_slice(bytes_of(state, text)),
+        Val::Num(_) => result.extend_from_slice(format!("{value}").as_bytes()),
+        _ => {
+            return Err(library_error(format!(
+                "invalid replacement value (a {})",
+                value.type_name()
+            )));
         }
     }
+    Ok(())
 }
 
-/// Convert a capture to a Val.
-fn get_capture_val(state: &mut LuaState, cap: &Capture, src: &[u8]) -> LuaResult<Val> {
-    match cap.len {
-        CaptureLen::Position =>
-        {
-            #[allow(clippy::cast_precision_loss)]
-            Ok(Val::Num((cap.start + 1) as f64))
+/// A replacement text with its captures "%0" to "%9". PUC-Rio's `add_s`.
+fn append_text(
+    state: &mut LuaState,
+    source: GcRef<LuaString>,
+    found: &Match,
+    text: &[u8],
+    result: &mut Vec<u8>,
+) -> LuaResult<()> {
+    let mut bytes = text.iter();
+    while let Some(&byte) = bytes.next() {
+        if byte != b'%' {
+            result.push(byte);
+            continue;
         }
-        CaptureLen::Finished(len) => {
-            let r = state.gc.intern_string(&src[cap.start..cap.start + len]);
-            Ok(Val::Str(r))
+        match bytes.next() {
+            // The end of the C string.
+            None => result.push(0),
+            Some(b'0') => {
+                result.extend_from_slice(&bytes_of(state, source)[found.start..found.end]);
+            }
+            Some(digit) if digit.is_ascii_digit() => {
+                match found.capture(state, source, usize::from(digit - b'1'))? {
+                    Val::Str(text) => result.extend_from_slice(bytes_of(state, text)),
+                    value => result.extend_from_slice(format!("{value}").as_bytes()),
+                }
+            }
+            Some(&other) => result.push(other),
         }
-        CaptureLen::Unfinished => Err(LuaError::Runtime(RuntimeError {
-            message: "unfinished capture".into(),
-            level: 0,
-            traceback: vec![],
-        })),
     }
-}
-
-/// Convert a replacement value to bytes. If nil/false, use the original match.
-fn val_to_replacement(
-    state: &LuaState,
-    val: Val,
-    src: &[u8],
-    match_start: usize,
-    match_end: usize,
-) -> Vec<u8> {
-    if val.is_nil() || val == Val::Bool(false) {
-        return src[match_start..match_end].to_vec();
-    }
-    match val {
-        Val::Str(r) => state
-            .gc
-            .string_arena
-            .get(r)
-            .map(|s| s.data().to_vec())
-            .unwrap_or_default(),
-        _ => format!("{val}").into_bytes(),
-    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -2068,32 +1774,22 @@ fn val_to_replacement(
 ///
 /// Stub: not yet implemented (requires bytecode serialization).
 pub fn str_dump(state: &mut LuaState) -> LuaResult<u32> {
-    check_args("string.dump", state, 1)?;
-
     let func_val = arg(state, 0);
     let Val::Function(closure_ref) = func_val else {
-        return Err(bad_argument("string.dump", 1, "function expected"));
+        return Err(type_error(state, 0, "function"));
     };
 
     // Get the Proto from the closure (must be a Lua closure).
     let proto = {
         let Some(closure) = state.gc.closures.get(closure_ref) else {
-            return Err(LuaError::Runtime(RuntimeError {
-                message: "unable to dump given function".into(),
-                level: 0,
-                traceback: vec![],
-            }));
+            return Err(library_error("unable to dump given function"));
         };
         match closure {
             crate::vm::closure::Closure::Lua(lua_cl) => {
                 crate::vm::proto::ProtoRef::clone(&lua_cl.proto)
             }
             crate::vm::closure::Closure::Rust(_) => {
-                return Err(LuaError::Runtime(RuntimeError {
-                    message: "unable to dump given function".into(),
-                    level: 0,
-                    traceback: vec![],
-                }));
+                return Err(library_error("unable to dump given function"));
             }
         }
     };
@@ -2111,6 +1807,7 @@ pub fn str_dump(state: &mut LuaState) -> LuaResult<u32> {
 mod tests {
     use super::*;
 
+    use crate::error::LuaError;
     use crate::vm::table::Table;
 
     fn string_val(state: &mut LuaState, value: &str) -> Val {
@@ -2303,6 +2000,6 @@ mod tests {
         let args = [source, pattern, replacement];
         set_args(&mut state, &args);
         let err = str_gsub(&mut state).expect_err("string.gsub should reject %2");
-        assert_eq!(runtime_message(err), "invalid capture index %2");
+        assert_eq!(runtime_message(err), "invalid capture index");
     }
 }

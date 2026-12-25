@@ -20,6 +20,7 @@
 //! equivalent) determines the yield boundary: yield is only allowed when
 //! `n_ccalls == 0`, preventing yield across C-call boundaries.
 
+use super::{arg_error, error_of_vm};
 use crate::error::{LuaError, LuaResult, RuntimeError};
 use crate::vm::callinfo::LUA_MULTRET;
 use crate::vm::closure::{Closure, RustClosure, Upvalue};
@@ -54,6 +55,7 @@ fn simple_error(msg: String) -> LuaError {
         message: msg,
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
@@ -87,15 +89,11 @@ pub fn co_create(state: &mut LuaState) -> LuaResult<u32> {
                 .get(r)
                 .ok_or_else(|| simple_error("invalid function reference".into()))?;
             if matches!(cl, Closure::Rust(_)) {
-                return Err(simple_error(
-                    "bad argument #1 to 'create' (Lua function expected)".into(),
-                ));
+                return Err(arg_error(state, 1, "Lua function expected"));
             }
         }
         _ => {
-            return Err(simple_error(
-                "bad argument #1 to 'create' (Lua function expected)".into(),
-            ));
+            return Err(arg_error(state, 1, "Lua function expected"));
         }
     }
 
@@ -119,9 +117,7 @@ pub fn co_create(state: &mut LuaState) -> LuaResult<u32> {
 pub fn co_resume(state: &mut LuaState) -> LuaResult<u32> {
     let co_val = arg(state, 0);
     let Val::Thread(co_ref) = co_val else {
-        return Err(simple_error(
-            "bad argument #1 to 'resume' (coroutine expected)".into(),
-        ));
+        return Err(arg_error(state, 1, "coroutine expected"));
     };
 
     // Collect arguments to pass to the coroutine.
@@ -420,9 +416,9 @@ pub fn co_yield(state: &mut LuaState) -> LuaResult<u32> {
     // thread's initial call always increments nCcalls in PUC-Rio, making
     // yield impossible there).
     if state.current_thread.is_none() || state.n_ccalls > 0 {
-        return Err(simple_error(
+        return Err(error_of_vm(simple_error(
             "attempt to yield across metamethod/C-call boundary".into(),
-        ));
+        )));
     }
 
     // The yielded values are the arguments to yield (already on the stack).
@@ -455,15 +451,11 @@ pub fn co_wrap(state: &mut LuaState) -> LuaResult<u32> {
                 .get(r)
                 .ok_or_else(|| simple_error("invalid function reference".into()))?;
             if matches!(cl, Closure::Rust(_)) {
-                return Err(simple_error(
-                    "bad argument #1 to 'wrap' (Lua function expected)".into(),
-                ));
+                return Err(arg_error(state, 1, "Lua function expected"));
             }
         }
         _ => {
-            return Err(simple_error(
-                "bad argument #1 to 'wrap' (Lua function expected)".into(),
-            ));
+            return Err(arg_error(state, 1, "Lua function expected"));
         }
     }
 
@@ -563,6 +555,7 @@ fn wrap_aux(state: &mut LuaState) -> LuaResult<u32> {
                 message: display,
                 level: 0,
                 traceback: vec![],
+                located: true,
             }))
         }
     }
@@ -579,9 +572,7 @@ fn wrap_aux(state: &mut LuaState) -> LuaResult<u32> {
 pub fn co_status(state: &mut LuaState) -> LuaResult<u32> {
     let co_val = arg(state, 0);
     let Val::Thread(co_ref) = co_val else {
-        return Err(simple_error(
-            "bad argument #1 to 'status' (coroutine expected)".into(),
-        ));
+        return Err(arg_error(state, 1, "coroutine expected"));
     };
 
     // Check if this coroutine is the currently running one.

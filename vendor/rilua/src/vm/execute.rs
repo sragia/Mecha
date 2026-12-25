@@ -15,11 +15,12 @@ use crate::error::{LuaError, LuaResult, RuntimeError};
 
 use self::runtime_ops::{
     call_bin_tm, call_tm_res, check_table_access_at, ensure_table_not_frozen, get_tm_for_val,
-    propagate_slot_read_taint, val_equal, val_less_equal, val_less_than, vm_concat, vm_gettable,
-    vm_settable,
+    get_where_in_frame, propagate_list_taint, propagate_slot_read_taint, val_equal, val_less_equal,
+    val_less_than, vm_concat, vm_gettable, vm_settable,
 };
 pub(crate) use self::runtime_ops::{
-    get_tm_for_table, get_where, l_strcmp, propagate_caller_slot_taint,
+    get_tm_for_table, get_where, is_host_frame, l_strcmp, propagate_caller_slot_taint,
+    propagate_native_read_taint,
 };
 use super::callinfo::{CallInfo, LUA_MULTRET};
 use super::closure::{Closure, LuaClosure, Upvalue};
@@ -226,7 +227,8 @@ fn try_plain_table_get_ref(
     if result.is_nil() && has_metatable {
         return false;
     }
-    if !result.is_nil() && has_taint {
+    // Also for a nil: an emptied slot still belongs to the addon that emptied it.
+    if has_taint {
         propagate_slot_read_taint(state, table_ref, key);
     }
     state.stack_set(result_reg, result);
@@ -440,6 +442,7 @@ pub(crate) fn runtime_error(proto: &Proto, pc: usize, message: &str) -> LuaError
         message: format!("{}:{line}: {message}", proto.short_source),
         level: 0,
         traceback: vec![],
+        located: true,
     })
 }
 
@@ -619,6 +622,7 @@ impl LuaState {
                     message: format!("{where_prefix}stack overflow"),
                     level: 0,
                     traceback: vec![],
+                    located: true,
                 }));
             }
         }
@@ -775,7 +779,7 @@ impl LuaState {
             Ok(n) => n,
             Err(error) => {
                 self.push_leaf_error_frame(func_idx, num_results);
-                return Err(error);
+                return Err(locate_error(self, error, self.ci - 1, false));
             }
         };
         self.base = saved_base;
@@ -840,7 +844,7 @@ impl LuaState {
                 self.setup_tfor_arguments(ra, cb);
                 self.top = cb + 3;
                 self.push_leaf_error_frame(cb, num_results);
-                return Err(error);
+                return Err(locate_error(self, error, self.ci - 1, false));
             }
         };
         if n_results == crate::vm::closure::LEAF_FALLBACK_RESULT {
@@ -896,11 +900,16 @@ impl LuaState {
         let mut ci = CallInfo::new(func_idx, func_idx + 1, ci_top, num_results);
         ci.taint = closure_taint;
         self.push_ci(ci);
+        let caller = self.ci - 1;
         self.base = func_idx + 1;
-        let n_results = if boundary == 0 {
-            func(self)?
+        let result = if boundary == 0 {
+            func(self)
         } else {
-            crate::table_security::call_at_boundary(self, func, boundary)?
+            crate::table_security::call_at_boundary(self, func, boundary)
+        };
+        let n_results = match result {
+            Ok(n_results) => n_results,
+            Err(error) => return Err(locate_error(self, error, caller, false)),
         };
         let first_result = self.top - n_results as usize;
         if self.hook.hook_mask & MASK_RET == 0 {
@@ -958,6 +967,7 @@ impl LuaState {
                 message: format!("{where_prefix}stack overflow"),
                 level: 0,
                 traceback: vec![],
+                located: true,
             }));
         }
 
@@ -1007,6 +1017,7 @@ impl LuaState {
                                 ),
                                 level: 0,
                                 traceback: vec![],
+                                located: false,
                             })
                         }
                     } else {
@@ -1014,6 +1025,7 @@ impl LuaState {
                             message: format!("attempt to call a {} value", func_val.type_name()),
                             level: 0,
                             traceback: vec![],
+                            located: false,
                         })
                     };
                     return Err(err);
@@ -1104,6 +1116,7 @@ impl LuaState {
                 let mut ci = CallInfo::new(func_idx, func_idx + 1, ci_top, num_results);
                 ci.taint = closure_taint;
                 self.push_ci(ci);
+                let caller = self.ci - 1;
                 self.base = func_idx + 1;
 
                 // Note: n_ccalls is NOT incremented here. The C-call boundary
@@ -1116,10 +1129,14 @@ impl LuaState {
                 }
 
                 // Execute the Rust function.
-                let n_results = if boundary == 0 {
-                    func(self)?
+                let result = if boundary == 0 {
+                    func(self)
                 } else {
-                    crate::table_security::call_at_boundary(self, func, boundary)?
+                    crate::table_security::call_at_boundary(self, func, boundary)
+                };
+                let n_results = match result {
+                    Ok(n_results) => n_results,
+                    Err(error) => return Err(locate_error(self, error, caller, false)),
                 };
 
                 // Move results into place.
@@ -1402,6 +1419,7 @@ fn runtime_error_simple(message: &str) -> LuaError {
         message: message.to_string(),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
@@ -1444,11 +1462,41 @@ fn call_tfor_once(state: &mut LuaState, ra: usize, cb: usize, c: i32) -> LuaResu
 ///
 /// Returns when the outermost Lua call returns.
 pub fn execute(state: &mut LuaState) -> LuaResult<()> {
-    if state.has_execution_watchdog() {
+    let result = if state.has_execution_watchdog() {
         execute_inner::<true>(state)
     } else {
         execute_inner::<false>(state)
+    };
+    // An error of the VM itself happened in the running function.
+    result.map_err(|error| locate_error(state, error, state.ci, true))
+}
+
+/// Puts the position of the Lua code in `frame` in front of an error that has none.
+///
+/// `last` says that no other caller can supply it: the text stays as it is from here on.
+#[cold]
+fn locate_error(state: &LuaState, error: LuaError, frame: usize, last: bool) -> LuaError {
+    let LuaError::Runtime(mut error) = error else {
+        return error;
+    };
+    if !error.located && state.error_object.is_none() && !starts_with_position(&error.message) {
+        let position = get_where_in_frame(state, frame);
+        error.message.insert_str(0, &position);
+        error.located = !position.is_empty();
     }
+    error.located |= last;
+    LuaError::Runtime(error)
+}
+
+/// "File.lua:12: text", as in the error of Lua code that a native function hands on in an
+/// error of its own.
+fn starts_with_position(message: &str) -> bool {
+    let line = message.lines().next().unwrap_or_default();
+    let Some((source, rest)) = line.split_once(':') else {
+        return false;
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    !source.is_empty() && digits > 0 && rest[digits..].starts_with(": ")
 }
 
 // Host watchdog scopes change only around synchronous nested execution.
@@ -2721,6 +2769,7 @@ fn execute_inner<const METERED: bool>(state: &mut LuaState) -> LuaResult<()> {
                     }
 
                     write_setlist_array_values(state, table_ref, ra, offset, n)?;
+                    propagate_list_taint(state, table_ref, offset + 1..=last);
                 }
             }
         }

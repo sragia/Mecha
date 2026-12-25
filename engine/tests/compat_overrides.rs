@@ -21,22 +21,22 @@ fn compat_override_registration_is_idempotent() {
         wow_ui_sim::lua_api::globals::compat_overrides::register_all(&mut lua)
             .expect("second compat registration should succeed");
     }
-    let (sum, child_count): (i64, i64) = env
+    let (sum, letters): (i64, i64) = env
         .eval(
             r#"
             local total = 0
             for _, v in pairs({ a = 1, b = 2, c = 3 }) do total = total + v end
             local parent = CreateFrame("Frame", nil, UIParent)
             CreateFrame("Frame", nil, parent)
-            CreateFrame("Frame", nil, parent)
+            parent[1], parent[2] = "one", "two"
             local n = 0
-            for _, child in ipairs(parent) do n = n + 1 end
+            for _, entry in ipairs(parent) do n = n + #entry end
             return total, n
             "#,
         )
         .unwrap();
     assert_eq!(sum, 6);
-    assert_eq!(child_count, 2);
+    assert_eq!(letters, 6);
 }
 
 #[test]
@@ -165,27 +165,25 @@ fn next_on_plain_table_still_works() {
     assert_eq!(sum, 6);
 }
 
+/// A frame is a table: `ipairs` reads its numbered entries, as Lua's own library does.
 #[test]
-fn ipairs_on_frame_yields_children_in_order() {
+fn ipairs_on_frame_yields_its_numbered_entries() {
     let env = env();
-    let (c1_name, c2_name, c3_name): (String, String, String) = env
+    let found: String = env
         .eval(
             r#"
             local parent = CreateFrame("Frame", "IpairsParent", UIParent)
-            local c1 = CreateFrame("Frame", "Child1", parent)
-            local c2 = CreateFrame("Frame", "Child2", parent)
-            local c3 = CreateFrame("Frame", "Child3", parent)
-            local names = {}
-            for i, child in ipairs(parent) do
-                names[i] = child:GetName()
+            CreateFrame("Frame", "Child1", parent)
+            parent[1], parent[2], parent[4] = "a", "b", "d"
+            local found = ""
+            for i, entry in ipairs(parent) do
+                found = found .. i .. entry
             end
-            return names[1] or "", names[2] or "", names[3] or ""
+            return found
             "#,
         )
         .unwrap();
-    assert_eq!(c1_name, "Child1");
-    assert_eq!(c2_name, "Child2");
-    assert_eq!(c3_name, "Child3");
+    assert_eq!(found, "1a2b");
 }
 
 #[test]

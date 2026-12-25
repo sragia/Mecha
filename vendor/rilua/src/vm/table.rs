@@ -129,6 +129,7 @@ fn runtime_error(msg: &str) -> LuaError {
         message: msg.into(),
         level: 0,
         traceback: Vec::new(),
+        located: false,
     })
 }
 
@@ -195,6 +196,64 @@ pub struct Table {
 struct SlotTaint {
     strings: HashMap<Vec<u8>, String, BuildHasherDefault<KeyHasher>>,
     integers: HashMap<i64, String, BuildHasherDefault<KeyHasher>>,
+    /// The writer of all slots from 1 to a number. The long lists of an addon need no entry
+    /// per slot this way.
+    list: Option<(String, i64)>,
+}
+
+impl SlotTaint {
+    fn is_empty(&self) -> bool {
+        self.strings.is_empty() && self.integers.is_empty() && self.list.is_none()
+    }
+
+    fn integer(&self, key: i64) -> Option<&str> {
+        match &self.list {
+            Some((writer, len)) if (1..=*len).contains(&key) => Some(writer),
+            _ => self.integers.get(&key).map(String::as_str),
+        }
+    }
+
+    fn set_integer(&mut self, key: i64, taint: &str) {
+        if self.integer(key) == Some(taint) {
+            return;
+        }
+        match &mut self.list {
+            None if key == 1 => self.list = Some((taint.to_owned(), key)),
+            Some((writer, len)) if key == *len + 1 && writer == taint => *len = key,
+            Some((_, len)) if (1..=*len).contains(&key) => {
+                self.spread_list();
+                self.integers.insert(key, taint.to_owned());
+                return;
+            }
+            _ => {
+                self.integers.insert(key, taint.to_owned());
+                return;
+            }
+        }
+        // The list has this slot now.
+        self.integers.remove(&key);
+    }
+
+    fn clear_integer(&mut self, key: i64) {
+        match &mut self.list {
+            Some((_, 1)) if key == 1 => self.list = None,
+            Some((_, len)) if key == *len => *len -= 1,
+            Some((_, len)) if (1..=*len).contains(&key) => {
+                self.spread_list();
+                self.integers.remove(&key);
+            }
+            _ => {
+                self.integers.remove(&key);
+            }
+        }
+    }
+
+    fn spread_list(&mut self) {
+        if let Some((writer, len)) = self.list.take() {
+            self.integers
+                .extend((1..=len).map(|key| (key, writer.clone())));
+        }
+    }
 }
 
 /// A quick hash for short keys (FxHash), eight bytes at a time.
@@ -363,7 +422,7 @@ impl Table {
     pub fn has_slot_taint(&self) -> bool {
         self.slot_taint
             .as_ref()
-            .is_some_and(|taint| !taint.strings.is_empty() || !taint.integers.is_empty())
+            .is_some_and(|taint| !taint.is_empty())
     }
 
     pub fn get_slot_taint_str(&self, key: &[u8]) -> Option<&str> {
@@ -376,11 +435,7 @@ impl Table {
 
     /// Get the taint tag for an integer key, if any.
     pub fn get_slot_taint_int(&self, key: i64) -> Option<&str> {
-        self.slot_taint
-            .as_ref()?
-            .integers
-            .get(&key)
-            .map(std::string::String::as_str)
+        self.slot_taint.as_ref()?.integer(key)
     }
 
     /// Set the taint tag for a string key.
@@ -394,10 +449,9 @@ impl Table {
 
     /// Set the taint tag for an integer key.
     pub fn set_slot_taint_int(&mut self, key: i64, taint: &str) {
-        if self.get_slot_taint_int(key) != Some(taint) {
-            let slots = self.slot_taint.get_or_insert_default();
-            slots.integers.insert(key, taint.to_string());
-        }
+        self.slot_taint
+            .get_or_insert_default()
+            .set_integer(key, taint);
     }
 
     /// Clear the taint tag for a string key (mark as secure).
@@ -410,8 +464,57 @@ impl Table {
     /// Clear the taint tag for an integer key (mark as secure).
     pub fn clear_slot_taint_int(&mut self, key: i64) {
         if let Some(taint) = self.slot_taint.as_mut() {
-            taint.integers.remove(&key);
+            taint.clear_integer(key);
         }
+    }
+
+    /// A rehash drops the slots without a value, and with them what the client knows about
+    /// their writers. Emptied slots of the array part stay.
+    fn forget_taint_of_dropped_slots(&mut self, strings: &Arena<LuaString>) {
+        let Some(mut taint) = self.slot_taint.take() else {
+            return;
+        };
+        let array_len = self.array.len() as i64;
+        let has_slot = |key: i64| (1..=array_len).contains(&key) || !self.get_int(key).is_nil();
+        if let Some((_, len)) = taint.list
+            && !(array_len + 1..=len).all(has_slot)
+        {
+            taint.spread_list();
+        }
+        taint.integers.retain(|key, _| has_slot(*key));
+        self.slot_taint = Some(taint);
+        self.forget_taint_of_absent_names(strings);
+    }
+
+    fn forget_taint_of_absent_names(&mut self, strings: &Arena<LuaString>) {
+        let Some(taint) = self.slot_taint.as_mut() else {
+            return;
+        };
+        let mut known = core::mem::take(&mut taint.strings);
+        for node in &self.nodes {
+            if let Val::Str(name) = node.key
+                && let Some(name) = strings.get(name)
+                && let Some((name, writer)) = known.remove_entry(name.data())
+            {
+                taint.strings.insert(name, writer);
+            }
+        }
+    }
+
+    /// A key that the garbage collector swept leaves its slot to another key, but its taint
+    /// has no other trace of that. Keeps such leftovers from piling up.
+    pub(crate) fn limit_slot_taint(&mut self, strings: &Arena<LuaString>) {
+        const FEW: usize = 32;
+        if let Some(taint) = &self.slot_taint
+            && taint.strings.len() > FEW.max(2 * self.nodes.len())
+        {
+            self.forget_taint_of_absent_names(strings);
+        }
+    }
+
+    /// Whether any slot of the table was ever written by tainted code.
+    pub(crate) fn tracks_slot_taint(&self) -> bool {
+        self.slot_taint.is_some()
     }
 
     /// Returns a slice of the array part for GC traversal.
@@ -783,9 +886,12 @@ impl Table {
         };
 
         // Step 3: Shrink array if needed. Move displaced entries to hash.
+        let mut dropped = false;
         if new_array_size < old_array_size {
             for i in new_array_size..old_array_size {
-                if !self.array[i].is_nil() {
+                if self.array[i].is_nil() {
+                    dropped = true;
+                } else {
                     let key = Val::Num((i + 1) as f64);
                     let val = self.array[i];
                     let node_idx = self.new_key(key, strings)?;
@@ -798,11 +904,16 @@ impl Table {
         // Step 4: Re-insert all old hash entries (backward for chain
         // ordering compatibility with PUC-Rio).
         for node in old_nodes.into_iter().rev() {
-            if !node.value.is_nil() {
+            if node.value.is_nil() {
+                dropped |= !node.key.is_nil();
+            } else {
                 // Try to place integer keys back into the (possibly larger)
                 // array part first via raw_set.
                 self.raw_set_impl(node.key, node.value, strings, false)?;
             }
+        }
+        if dropped {
+            self.forget_taint_of_dropped_slots(strings);
         }
 
         Ok(())
@@ -1281,22 +1392,20 @@ impl Table {
         }
 
         if value.is_nil() {
-            return Ok(0);
-        }
-
-        if self.dense_array_append_index(&key).is_some() {
+            // PUC-Rio's luaH_set makes a slot even for a nil. Only taint shows that: a rehash
+            // forgets the taint of slots without a value, and addons fill a table with nils to
+            // get there. Without taint the slot would be mere churn during addon startup.
+            if self.slot_taint.is_none() {
+                return Ok(0);
+            }
+        } else if self.dense_array_append_index(&key).is_some() {
             self.array.push(value);
             return Ok(16);
-        }
-
-        if self.insert_first_hash_node(key, value, strings) {
+        } else if self.insert_first_hash_node(key, value, strings) {
             return Ok(64);
         }
 
         // Insert new key via Brent's algorithm.
-        // Nil assignments to absent keys are observable no-ops. PUC-Rio's
-        // luaH_set can still allocate before the caller writes nil, but doing
-        // so here creates large amounts of table churn during addon startup.
         match self.new_key(key, strings) {
             Ok(node_idx) => {
                 self.nodes[node_idx as usize].value = value;

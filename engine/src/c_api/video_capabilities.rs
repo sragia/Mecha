@@ -363,6 +363,7 @@ fn input_error(message: impl Into<String>) -> LuaError {
         message: message.into(),
         level: 1,
         traceback: vec![],
+        located: false,
     })
 }
 

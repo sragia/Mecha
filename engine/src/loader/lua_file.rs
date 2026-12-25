@@ -437,7 +437,7 @@ pub fn compile_with_rilua<L: LuaApiMut>(
         bytes
     };
     lua.load_bytes(bytes, chunk_name)
-        .map_err(|error| LoadError::Lua(crate::lua_errors::format_lua_error(error)))
+        .map_err(|error| LoadError::Lua(error.to_string()))
 }
 
 #[cfg(test)]

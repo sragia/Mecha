@@ -201,10 +201,14 @@ if os ~= nil and type(os.date) == "function" then
     if format == "" then
       error("'date' format too long", 0)
     end
+    -- No tail call: an error names the line of the caller.
+    local result
     if type((...)) == "nil" then
-      return os_date(format, time())
+      result = os_date(format, time())
+    else
+      result = os_date(format, ...)
     end
-    return os_date(format, ...)
+    return result
   end
 end
 "#,

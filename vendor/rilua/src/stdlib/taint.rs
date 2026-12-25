@@ -443,6 +443,18 @@ fn slot_taint(state: &LuaState, table: GcRef<Table>, key: Val) -> Option<String>
     .map(str::to_owned)
 }
 
+/// Gives a slot that a host's native function wrote for its caller the taint an assignment
+/// by the caller would give it.
+pub fn record_slot_write(state: &mut LuaState, table: GcRef<Table>, key: Val) {
+    crate::vm::execute::propagate_caller_slot_taint(state, table, key);
+}
+
+/// Taints the caller of the running native function if the slot whose value it returns is
+/// tainted, as an indexing by the caller would.
+pub fn record_slot_read(state: &mut LuaState, table: GcRef<Table>, key: Val) {
+    crate::vm::execute::propagate_native_read_taint(state, table, key);
+}
+
 /// The table that supplies `key`, following tables in `__index`.
 pub fn inherited_field_owner(state: &LuaState, table: GcRef<Table>, key: Val) -> GcRef<Table> {
     const MAX_DEPTH: usize = 100;

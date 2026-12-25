@@ -86,6 +86,7 @@ fn bad_argument(name: &str, n: usize, msg: &str) -> LuaError {
         message: format!("bad argument #{n} to '{name}' ({msg})"),
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
@@ -94,6 +95,7 @@ fn runtime_error(msg: String) -> LuaError {
         message: msg,
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 

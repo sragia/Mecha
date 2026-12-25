@@ -168,6 +168,7 @@ fn open_base_lib(state: &mut LuaState) -> LuaResult<()> {
     register_global_fn(state, "next", base::lua_next)?;
     register_leaf_global_fn(state, "pairs", base::lua_pairs)?;
     register_global_fn(state, "ipairs", base::lua_ipairs)?;
+    base::register_ipairs_iterator(state)?;
     register_global_fn(state, "loadstring", base::lua_loadstring)?;
     register_global_fn(state, "loadfile", base::lua_loadfile)?;
     register_global_fn(state, "dofile", base::lua_dofile)?;
@@ -251,6 +252,7 @@ fn open_math_lib(state: &mut LuaState) -> LuaResult<()> {
             message: "math table not found".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         })
     })?;
     mt.raw_set(
@@ -336,6 +338,7 @@ fn open_string_lib(state: &mut LuaState) -> LuaResult<()> {
             message: "string metatable not found".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         })
     })?;
     mt_table.raw_set(
@@ -416,6 +419,7 @@ fn register_global_val(state: &mut LuaState, name: &str, val: Val) -> LuaResult<
             message: "global table not found".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         })
     })?;
     table.raw_set(key, val, &state.gc.string_arena)?;
@@ -493,6 +497,7 @@ fn register_table_fn_with_leaf(
             message: "table not found for function registration".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         })
     })?;
     table.raw_set(key, val, &state.gc.string_arena)?;
@@ -525,6 +530,7 @@ pub fn new_metatable(state: &mut LuaState, name: &str) -> LuaResult<GcRef<Table>
             message: "registry not found".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         })
     })?;
     reg_table.raw_set(Val::Str(key_ref), Val::Table(mt), &state.gc.string_arena)?;
@@ -547,18 +553,100 @@ pub fn get_registry_metatable(state: &mut LuaState, name: &str) -> Option<GcRef<
     }
 }
 
+/// Number of arguments passed to the current function.
+#[inline]
+pub(crate) fn nargs(state: &LuaState) -> usize {
+    state.top.saturating_sub(state.base)
+}
+
+/// The argument at position `n` (from 0), or nil past the actual arguments.
+#[inline]
+pub(crate) fn arg(state: &LuaState, n: usize) -> Val {
+    let idx = state.base + n;
+    if idx < state.top {
+        state.stack_get(idx)
+    } else {
+        Val::Nil
+    }
+}
+
+/// `luaL_checkany`: argument `n` (from 0) was passed, even if it is nil.
+pub(crate) fn check_any(state: &LuaState, n: usize) -> LuaResult<()> {
+    if n < nargs(state) {
+        Ok(())
+    } else {
+        Err(arg_error(state, n + 1, "value expected"))
+    }
+}
+
+/// `luaL_checknumber`: argument `n` (from 0) as a number, also from a numeric string.
+pub(crate) fn check_number(state: &LuaState, n: usize) -> LuaResult<f64> {
+    crate::vm::execute::coerce_to_number(arg(state, n), &state.gc)
+        .ok_or_else(|| type_error(state, n, "number"))
+}
+
+/// `luaL_checkinteger`: argument `n` (from 0) without its fraction.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn check_int(state: &LuaState, n: usize) -> LuaResult<i64> {
+    Ok(check_number(state, n)? as i64)
+}
+
+/// `luaL_optinteger`: `check_int`, or `default` for nil and for no argument.
+pub(crate) fn opt_int(state: &LuaState, n: usize, default: i64) -> LuaResult<i64> {
+    if arg(state, n).is_nil() {
+        Ok(default)
+    } else {
+        check_int(state, n)
+    }
+}
+
+/// `luaL_checklstring`: argument `n` (from 0) as bytes, also from a number.
+pub(crate) fn check_string(state: &LuaState, n: usize) -> LuaResult<Vec<u8>> {
+    let value = arg(state, n);
+    match value {
+        Val::Str(string) => state
+            .gc
+            .string_arena
+            .get(string)
+            .map(|string| string.data().to_vec())
+            .ok_or_else(|| type_error(state, n, "string")),
+        Val::Num(_) => Ok(format!("{value}").into_bytes()),
+        _ => Err(type_error(state, n, "string")),
+    }
+}
+
+/// An error with a text of its own, like `luaL_error`. The VM adds the position.
+pub(crate) fn library_error(message: impl Into<String>) -> LuaError {
+    LuaError::Runtime(RuntimeError {
+        message: message.into(),
+        level: 0,
+        traceback: vec![],
+        located: false,
+    })
+}
+
+/// An error of the VM inside a native function. `luaG_runerror` adds a position only while
+/// Lua code runs, so the text of these errors has none.
+pub(crate) fn error_of_vm(error: LuaError) -> LuaError {
+    match error {
+        LuaError::Runtime(mut error) => {
+            error.located = true;
+            LuaError::Runtime(error)
+        }
+        error => error,
+    }
+}
+
 /// Formats a "bad argument" error with function name resolution.
 ///
 /// Takes a 1-based argument number and an error message. Resolves the
-/// function name from the current call frame via `getfuncname`. Handles
+/// function name from the calling instruction via `getfuncname`. Handles
 /// method calls by decrementing `narg` and using "calling 'name' on bad self"
-/// for self-argument errors.
+/// for self-argument errors. The VM adds the position.
 ///
 /// Matches PUC-Rio's `luaL_argerror` from `lauxlib.c`.
 pub fn arg_error(state: &LuaState, narg: usize, msg: &str) -> LuaError {
-    let name_info = debug_info::getfuncname(state, state.ci, &state.gc.string_arena);
-
-    let message = match name_info {
+    let message = match called_as(state) {
         Some(("method", ref name)) => {
             let adjusted = narg.saturating_sub(1);
             if adjusted == 0 {
@@ -579,19 +667,31 @@ pub fn arg_error(state: &LuaState, narg: usize, msg: &str) -> LuaError {
         message,
         level: 0,
         traceback: vec![],
+        located: false,
     })
 }
 
-/// `arg_error` with the position of the calling Lua code, like `luaL_error`.
-pub fn arg_error_at_caller(state: &LuaState, narg: usize, msg: &str) -> LuaError {
-    let position = crate::vm::execute::get_where(state, 1);
-    match arg_error(state, narg, msg) {
-        LuaError::Runtime(mut error) => {
-            error.message.insert_str(0, &position);
-            LuaError::Runtime(error)
-        }
-        error => error,
+/// How the running function was called. A Lua function of the host hands its arguments on to a
+/// native one that it stands in for: the call of the former counts.
+fn called_as(state: &LuaState) -> Option<(&'static str, String)> {
+    let strings = &state.gc.string_arena;
+    let (mut caller, mut called) = if state.in_leaf_call() {
+        let called = debug_info::called_name(state, state.ci, strings);
+        (state.ci, called)
+    } else {
+        let called = debug_info::getfuncname(state, state.ci, strings);
+        (state.ci.saturating_sub(1), called)
+    };
+    while caller > 0 && crate::vm::execute::is_host_frame(state, caller) {
+        called = debug_info::getfuncname(state, caller, strings);
+        caller -= 1;
     }
+    called
+}
+
+/// The number of a value as `lua_tonumber` reads it: text that is a number counts.
+pub fn to_number(state: &LuaState, value: Val) -> Option<f64> {
+    crate::vm::execute::coerce_to_number(value, &state.gc)
 }
 
 /// Formats a type mismatch error with "no value" for missing arguments.

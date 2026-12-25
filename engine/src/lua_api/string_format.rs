@@ -442,28 +442,28 @@ mod tests {
     const FORMAT_ARGUMENT_ERROR_PROBE: &str = r#"
             local ok, err = pcall(function() return string.format('%s') end)
             assert(not ok)
-            assert(err == "bad argument #2 to 'format' (string expected, got no value)")
+            assert(err:find("bad argument #2 to 'format' (string expected, got no value)", 1, true))
 
             ok, err = pcall(function() return string.format('%2$s', 'first') end)
             assert(not ok)
-            assert(err == "bad argument #3 to 'format' (string expected, got no value)")
+            assert(err:find("bad argument #3 to 'format' (string expected, got no value)", 1, true))
 
             ok, err = pcall(function() return string.format('%s', false) end)
             assert(not ok)
-            assert(err == "bad argument #2 to 'format' (string expected, got boolean)")
+            assert(err:find("bad argument #2 to 'format' (string expected, got boolean)", 1, true))
 
             ok, err = pcall(function() return string.format('%t', 'not numeric') end)
             assert(not ok)
-            assert(err == "bad argument #2 to 'format' (number expected, got string)")
+            assert(err:find("bad argument #2 to 'format' (number expected, got string)", 1, true))
 
             local fmt = string.format
             ok, err = pcall(function() return fmt('%s') end)
             assert(not ok)
-            assert(err == "bad argument #2 to 'fmt' (string expected, got no value)")
+            assert(err:find("bad argument #2 to 'fmt' (string expected, got no value)", 1, true))
 
             ok, err = pcall(function() return string:format('%s') end)
             assert(not ok)
-            assert(err == "calling 'format' on bad self (string expected, got table)")
+            assert(err:find("calling 'format' on bad self (string expected, got table)", 1, true))
         "#;
 
     #[test]
@@ -509,7 +509,7 @@ mod tests {
                 == '0/0/0/0')
             local ok, err = pcall(function() return string.format('%u', nil) end)
             assert(not ok)
-            assert(err == "bad argument #2 to 'format' (number expected, got nil)")
+            assert(err:find("bad argument #2 to 'format' (number expected, got nil)", 1, true))
         "#,
         )
         .expect("only %d and %i should replace conversion failures with zero");
@@ -534,7 +534,7 @@ mod tests {
                     return string.format(case[1], case[2])
                 end)
                 assert(not ok, 'overflow must fail for ' .. case[1])
-                assert(err == 'integer overflow attempting to store ' .. case[3], tostring(err))
+                assert(err:find('integer overflow attempting to store ' .. case[3], 1, true), tostring(err))
             end
         "#,
         )
@@ -561,19 +561,19 @@ mod tests {
         env.exec(
             r#"
             local ok, err = pcall(function() return string.format('%001$s', 'first') end)
-            assert(not ok and err == 'invalid format (width or precision too long)')
+            assert(not ok and err:find('invalid format (width or precision too long)', 1, true))
             ok, err = pcall(function() return string.format('%100$s', 'first') end)
-            assert(not ok and err == 'invalid format (width or precision too long)')
+            assert(not ok and err:find('invalid format (width or precision too long)', 1, true))
             ok, err = pcall(function() return string.format('%123f', 1) end)
-            assert(not ok and err == 'invalid format (width or precision too long)')
+            assert(not ok and err:find('invalid format (width or precision too long)', 1, true))
             ok, err = pcall(function() return string.format('%1.123f', 1) end)
-            assert(not ok and err == 'invalid format (width or precision too long)')
+            assert(not ok and err:find('invalid format (width or precision too long)', 1, true))
             ok, err = pcall(function() return string.format('%z') end)
-            assert(not ok and err == "invalid option in `format'")
+            assert(not ok and err:find("invalid option in `format'", 1, true))
             ok, err = pcall(function() return string.format('%a', 1) end)
-            assert(not ok and err == "invalid option in `format'")
+            assert(not ok and err:find("invalid option in `format'", 1, true))
             ok, err = pcall(function() return string.format('%') end)
-            assert(not ok and err == "invalid option in `format'")
+            assert(not ok and err:find("invalid option in `format'", 1, true))
         "#,
         )
         .expect("format parser errors should match the Retail templates");
@@ -647,7 +647,7 @@ mod tests {
 
             local ok, err = pcall(function() return string.format('%t') end)
             assert(not ok)
-            assert(err == "bad argument #2 to 'format' (number expected, got no value)")
+            assert(err:find("bad argument #2 to 'format' (number expected, got no value)", 1, true))
         "#,
         )
         .expect("numeric conversion should format secret numbers into secret results");

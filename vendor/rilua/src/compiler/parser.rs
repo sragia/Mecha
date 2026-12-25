@@ -4,7 +4,7 @@
 //! Uses Pratt parsing for expressions with operator precedence.
 //! Error messages match PUC-Rio's format for compatibility.
 
-use crate::error::{LuaError, LuaResult, SyntaxError, chunkid};
+use crate::error::{LuaError, LuaResult, SyntaxError, syntax_chunkid};
 use crate::vm::instructions::{LUAI_MAXUPVALUES, LUAI_MAXVARS};
 
 use super::ast::{BinOp, Block, Expr, FuncBody, FuncName, Stat, TableField, UnOp};
@@ -368,7 +368,7 @@ impl<'a> Parser<'a> {
                 None
             } else {
                 let mut raw = Vec::new();
-                raw.extend_from_slice(chunkid(self.lexer.source_name()).as_bytes());
+                raw.extend_from_slice(syntax_chunkid(self.lexer.source_name()).as_bytes());
                 raw.push(b':');
                 raw.extend_from_slice(self.span.line.to_string().as_bytes());
                 raw.extend_from_slice(b": ");

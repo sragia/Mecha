@@ -5,7 +5,7 @@ use crate::lua_api::methods::table_get_static;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
-use rilua::{LuaError, LuaResult, RuntimeError, Val};
+use rilua::{LuaResult, Val};
 
 /// tInvert(t) — return a new table with keys/values swapped.
 ///
@@ -120,34 +120,15 @@ fn read_table_capacity(state: &LuaState, index: i32) -> LuaResult<usize> {
         return Ok(0);
     }
     let hint = read_untainted_signed32(state, index, USAGE)
-        .map_err(|reason| table_create_error(state, index as usize, &reason))?;
+        .map_err(|reason| rilua::stdlib::arg_error(state, index as usize, &reason))?;
     Ok(hint.clamp(0, MAX_HINT) as usize)
-}
-
-fn table_create_error(state: &LuaState, index: usize, reason: &str) -> LuaError {
-    let error = rilua::stdlib::arg_error(state, index, reason);
-    // arg_error resolves the name but does not add the direct Lua caller's location.
-    let Some(caller) = state.call_stack[..state.ci].last() else {
-        return error;
-    };
-    let Val::Function(function) = state.stack_get(caller.func) else {
-        return error;
-    };
-    let Some(rilua::vm::closure::Closure::Lua(closure)) = state.gc.closures.get(function) else {
-        return error;
-    };
-    let proto = &closure.proto;
-    let Some(line) = proto.line_info.get(caller.saved_pc.saturating_sub(1)) else {
-        return error;
-    };
-    rilua::runtime_error(format!("{}:{line}: {error}", proto.short_source))
 }
 
 /// table.count(tbl) — count total entries and array-index entries.
 pub fn table_count(state: &mut LuaState) -> LuaResult<u32> {
     let input = stack_val(state, 1);
     if matches!(input, Val::Nil) {
-        return Err(table_count_nil_error());
+        return Err(rilua::stdlib::type_error(state, 0, "table"));
     }
 
     let Val::Table(table_ref) = input else {
@@ -166,14 +147,6 @@ fn table_getcountinfo(state: &mut LuaState) -> LuaResult<u32> {
     const USAGE: &str = "Usage: local numEntries, numPositiveIntegerKeys, maxPositiveIntegerKey = table.getcountinfo(table)";
     super::super::real::stdlib_arguments::table_argument(state, USAGE)?;
     table_count(state)
-}
-
-fn table_count_nil_error() -> LuaError {
-    LuaError::Runtime(RuntimeError {
-        message: "bad argument #1 to 'count' (table expected, got nil)".into(),
-        level: 0,
-        traceback: vec![],
-    })
 }
 
 #[derive(Default)]

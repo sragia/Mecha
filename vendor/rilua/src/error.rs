@@ -98,6 +98,12 @@ pub struct RuntimeError {
 
     /// Stack traceback entries, from innermost to outermost.
     pub traceback: Vec<TraceEntry>,
+
+    /// The message has its final text.
+    ///
+    /// The error of a native function lacks the position of the Lua code that called it until
+    /// the call ends. In C, `luaL_error` puts it there.
+    pub located: bool,
 }
 
 impl RuntimeError {
@@ -107,6 +113,7 @@ impl RuntimeError {
             message: message.into(),
             level: 0,
             traceback: vec![],
+            located: false,
         }
     }
 }
@@ -160,49 +167,57 @@ impl fmt::Display for SyntaxError {
         write!(
             f,
             "{}:{}: {}",
-            chunkid(&self.source),
+            syntax_chunkid(&self.source),
             self.line,
             self.message
         )
     }
 }
 
-/// Maximum size for short source names (matches PUC-Rio's `LUA_IDSIZE`).
+/// The size of a source name in the errors of running code (PUC-Rio's `LUA_IDSIZE`).
 const LUA_IDSIZE: usize = 60;
 
-/// Formats a raw source name for display in error messages.
+/// The size of a source name in syntax errors (PUC-Rio's `MAXSRC`).
+const MAX_SYNTAX_SOURCE: usize = 80;
+
+/// Formats a raw source name for display in error messages and stacks.
 ///
-/// Matches PUC-Rio's `luaO_chunkid`:
-/// - `"=name"` -> `"name"` (literal, truncated to `LUA_IDSIZE`)
-/// - `"@filename"` -> `"filename"` (file, with `"..."` prefix if too long)
-/// - other -> `[string "first_line..."]`
+/// - `"=name"` -> `"name"`
+/// - `"@filename"` -> `"filename"`, or `"...end of the name"` if it is too long
+/// - other -> `[string "first line..."]`
+#[must_use]
 pub fn chunkid(source: &str) -> String {
-    if let Some(rest) = source.strip_prefix('=') {
-        // Literal name -- strip the '=' prefix.
-        if rest.len() < LUA_IDSIZE {
-            rest.to_string()
-        } else {
-            rest[..LUA_IDSIZE - 1].to_string()
-        }
-    } else if let Some(rest) = source.strip_prefix('@') {
-        // File name.
-        if rest.len() < LUA_IDSIZE {
-            rest.to_string()
-        } else {
-            let skip = rest.len() - (LUA_IDSIZE - 4);
-            format!("...{}", &rest[skip..])
-        }
-    } else {
-        // String source.
-        let first_line = source.split('\n').next().unwrap_or(source);
-        let max_len = LUA_IDSIZE - "[string \"...\"]".len();
-        if first_line.len() <= max_len && !source.contains('\n') {
-            format!("[string \"{first_line}\"]")
-        } else {
-            let truncated = &first_line[..first_line.len().min(max_len)];
-            format!("[string \"{truncated}...\"]")
-        }
+    chunkid_sized(source, LUA_IDSIZE)
+}
+
+/// Formats a raw source name as syntax errors show it.
+#[must_use]
+pub fn syntax_chunkid(source: &str) -> String {
+    chunkid_sized(source, MAX_SYNTAX_SOURCE)
+}
+
+/// `luaO_chunkid` of PUC-Rio with a buffer of `size` bytes. Characters of several bytes are
+/// not cut in the middle.
+fn chunkid_sized(source: &str, size: usize) -> String {
+    if let Some(name) = source.strip_prefix('=') {
+        return name[..name.floor_char_boundary(size - 1)].to_string();
     }
+    if let Some(name) = source.strip_prefix('@') {
+        let room = size - " '...' \0".len();
+        if name.len() <= room {
+            return name.to_string();
+        }
+        let start = name.ceil_char_boundary(name.len() - room);
+        return format!("...{}", &name[start..]);
+    }
+    let first_line = source.split(['\n', '\r']).next().unwrap_or(source);
+    let shown = &first_line[..first_line.floor_char_boundary(size - " [string \"...\"] \0".len())];
+    let dots = if shown.len() < source.len() {
+        "..."
+    } else {
+        ""
+    };
+    format!("[string \"{shown}{dots}\"]")
 }
 
 impl fmt::Display for RuntimeError {
@@ -293,12 +308,40 @@ mod tests {
         );
     }
 
+    /// The first three texts are from error logs of the 12.2 client.
+    #[test]
+    fn long_source_names_are_cut_as_in_the_client() {
+        assert_eq!(
+            chunkid("@Interface/AddOns/Blizzard_UnitFrame/Shared/CompactUnitFrame.lua"),
+            "...ddOns/Blizzard_UnitFrame/Shared/CompactUnitFrame.lua"
+        );
+        assert_eq!(
+            chunkid("@Interface/AddOns/Blizzard_TextStatusBar/TextStatusBar.lua"),
+            "...face/AddOns/Blizzard_TextStatusBar/TextStatusBar.lua"
+        );
+        assert_eq!(
+            chunkid("for f in EnumerateFrames() do if rawget(f,'x') then print(f) end end"),
+            "[string \"for f in EnumerateFrames() do if rawget(f,'...\"]"
+        );
+        assert_eq!(
+            chunkid("return function()\nend"),
+            "[string \"return function()...\"]"
+        );
+        assert_eq!(chunkid("one line"), "[string \"one line\"]");
+        assert_eq!(chunkid(&format!("={}", "x".repeat(70))), "x".repeat(59));
+        assert_eq!(
+            syntax_chunkid("@Interface/AddOns/Blizzard_UnitFrame/Shared/CompactUnitFrame.lua"),
+            "Interface/AddOns/Blizzard_UnitFrame/Shared/CompactUnitFrame.lua"
+        );
+    }
+
     #[test]
     fn runtime_error_display() {
         let err = LuaError::Runtime(RuntimeError {
             message: "attempt to perform arithmetic on a string value".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         });
         assert_eq!(
             err.to_string(),
@@ -316,6 +359,7 @@ mod tests {
                 line: 5,
                 name: Some("foo".into()),
             }],
+            located: true,
         };
         assert_eq!(err.to_string(), "stdin:5: attempt to index a nil value");
         assert_eq!(err.traceback[0].to_string(), "stdin:5 in function 'foo'");
@@ -357,6 +401,7 @@ mod tests {
             message: "error".into(),
             level: 0,
             traceback: vec![],
+            located: false,
         };
         let err: LuaError = rt.into();
         assert!(matches!(err, LuaError::Runtime(_)));

@@ -820,6 +820,10 @@ pub struct LuaState {
     /// writes of secure `@Interface` files that tainted code calls, as in the client.
     /// Hosts opt in.
     pub strict_taint: bool,
+
+    /// Tells by the source of Lua code or by the name of a native closure whether it is code of
+    /// the host in the place of a native function. Error messages name the code that called it.
+    pub host_source: Option<fn(&str) -> bool>,
     /// A tainted Lua function leaves its Lua caller tainted when it returns.
     pub taint_outlives_calls: bool,
     /// `%q` writes a line break as `\\n`, not as a backslash and a line break.
@@ -944,6 +948,7 @@ impl LuaState {
             api_boundary: None,
             secret_grant: None,
             strict_taint: false,
+            host_source: None,
             taint_outlives_calls: false,
             quote_line_break_as_n: false,
             closure_taint_cache: std::array::from_fn(|_| None),

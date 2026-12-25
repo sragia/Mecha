@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const SOURCE: &str = include_str!("api_surface_wrapper.lua");
 const ORIGINALS_KEY: &str = "__wow_declared_lua_originals";
-const FORWARDER_NAME_PREFIX: &str = "declared_lua_api:";
+/// How the names of the native closures in front of Lua functions start.
+pub(crate) const FORWARDER_NAME_PREFIX: &str = "declared_lua_api:";
 static NEXT_ORIGINAL_ID: AtomicU64 = AtomicU64::new(1);
 
 fn wrapper_enabled() -> bool {

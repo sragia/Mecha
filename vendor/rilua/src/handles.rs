@@ -65,6 +65,7 @@ impl Table {
                 message: "table has been collected".into(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         Ok(table.get(key, &state.gc.string_arena))
@@ -84,6 +85,7 @@ impl Table {
                 message: "table has been collected".into(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         table.raw_set(key, value, &state.gc.string_arena)?;
@@ -114,6 +116,7 @@ impl Table {
                 message: "table has been collected".into(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         table.set_metatable(mt.map(|t| t.0));
@@ -188,6 +191,7 @@ impl AnyUserData {
                 message: "userdata has been collected".into(),
                 level: 0,
                 traceback: vec![],
+                located: false,
             })
         })?;
         ud.set_metatable(mt.map(|t| t.0));

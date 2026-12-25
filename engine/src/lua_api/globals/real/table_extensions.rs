@@ -7,6 +7,7 @@ use super::stdlib_arguments::{optional_int32, table_argument};
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::methods::create_table_with_capacity;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static, table_set_rust_fn_unpaired};
+use rilua::stdlib::taint::{record_slot_read, record_slot_write};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
@@ -80,12 +81,12 @@ pub(super) fn table_library(state: &mut LuaState) -> LuaResult<GcRef<Table>> {
 }
 
 pub(super) fn argument_table(state: &LuaState, index: i32) -> LuaResult<GcRef<Table>> {
-    let value = stack_val(state, index);
-    let Val::Table(table) = value else {
-        return Err(runtime_error(format!(
-            "bad argument #{index} (table expected, got {})",
-            value.type_name()
-        )));
+    let Val::Table(table) = stack_val(state, index) else {
+        return Err(rilua::stdlib::type_error(
+            state,
+            index as usize - 1,
+            "table",
+        ));
     };
     Ok(table)
 }
@@ -108,13 +109,28 @@ fn table_len(state: &LuaState, table: GcRef<Table>) -> LuaResult<usize> {
         .ok_or_else(|| runtime_error("table has been collected"))
 }
 
-fn table_value(state: &LuaState, table: GcRef<Table>, index: usize) -> LuaResult<Val> {
+fn table_value(state: &mut LuaState, table: GcRef<Table>, index: usize) -> LuaResult<Val> {
+    record_slot_read(state, table, Val::Num(index as f64));
     state
         .gc
         .tables
         .get(table)
         .map(|table| table.get_int(index as i64))
         .ok_or_else(|| runtime_error("table has been collected"))
+}
+
+/// The pair after `key`. The caller of the function gets the taint of its slot.
+fn next_pair(state: &mut LuaState, table: GcRef<Table>, key: Val) -> LuaResult<Option<(Val, Val)>> {
+    let pair = state
+        .gc
+        .tables
+        .get(table)
+        .ok_or_else(|| runtime_error("table has been collected"))?
+        .next(key, &state.gc.string_arena)?;
+    if let Some((key, _)) = pair {
+        record_slot_read(state, table, key);
+    }
+    Ok(pair)
 }
 
 fn set_table_value(
@@ -129,6 +145,7 @@ fn set_table_value(
     };
     table.raw_set(key, value, &state.gc.string_arena)?;
     state.gc.barrier_back(table_ref);
+    record_slot_write(state, table_ref, key);
     Ok(())
 }
 
@@ -156,13 +173,7 @@ fn contains(state: &mut LuaState) -> LuaResult<u32> {
     let target = stack_val(state, 2);
     let mut key = Val::Nil;
     loop {
-        let next = state
-            .gc
-            .tables
-            .get(table)
-            .ok_or_else(|| runtime_error("table has been collected"))?
-            .next(key, &state.gc.string_arena)?;
-        let Some((next_key, value)) = next else {
+        let Some((next_key, value)) = next_pair(state, table, key)? else {
             state.push(Val::Bool(false));
             return Ok(1);
         };
@@ -174,17 +185,11 @@ fn contains(state: &mut LuaState) -> LuaResult<u32> {
     }
 }
 
-fn count_entries(state: &LuaState, table: GcRef<Table>) -> LuaResult<usize> {
+fn count_entries(state: &mut LuaState, table: GcRef<Table>) -> LuaResult<usize> {
     let mut count = 0;
     let mut key = Val::Nil;
     loop {
-        let next = state
-            .gc
-            .tables
-            .get(table)
-            .ok_or_else(|| runtime_error("table has been collected"))?
-            .next(key, &state.gc.string_arena)?;
-        let Some((next_key, _)) = next else {
+        let Some((next_key, _)) = next_pair(state, table, key)? else {
             return Ok(count);
         };
         count += 1;
@@ -194,19 +199,14 @@ fn count_entries(state: &LuaState, table: GcRef<Table>) -> LuaResult<usize> {
 
 fn count(state: &mut LuaState) -> LuaResult<u32> {
     let table = table_argument(state, "Usage: local count = table.count(table)")?;
-    state.push(Val::Num(count_entries(state, table)? as f64));
+    let count = count_entries(state, table)?;
+    state.push(Val::Num(count as f64));
     Ok(1)
 }
 
 fn is_empty(state: &mut LuaState) -> LuaResult<u32> {
     let table = table_argument(state, "Usage: local empty = table.isempty(table)")?;
-    let empty = state
-        .gc
-        .tables
-        .get(table)
-        .ok_or_else(|| runtime_error("table has been collected"))?
-        .next(Val::Nil, &state.gc.string_arena)?
-        .is_none();
+    let empty = next_pair(state, table, Val::Nil)?.is_none();
     state.push(Val::Bool(empty));
     Ok(1)
 }
@@ -285,20 +285,15 @@ fn remove_value(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn keys_or_values(state: &mut LuaState, source: GcRef<Table>, use_keys: bool) -> LuaResult<u32> {
-    let destination = match create_table_with_capacity(state, count_entries(state, source)?) {
+    let count = count_entries(state, source)?;
+    let destination = match create_table_with_capacity(state, count) {
         Val::Table(table) => table,
         _ => unreachable!("table factory returns a table"),
     };
     let mut source_key = Val::Nil;
     let mut destination_index = 1;
     loop {
-        let next = state
-            .gc
-            .tables
-            .get(source)
-            .ok_or_else(|| runtime_error("table has been collected"))?
-            .next(source_key, &state.gc.string_arena)?;
-        let Some((next_key, value)) = next else {
+        let Some((next_key, value)) = next_pair(state, source, source_key)? else {
             state.push(Val::Table(destination));
             return Ok(1);
         };

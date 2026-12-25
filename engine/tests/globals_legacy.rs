@@ -122,7 +122,7 @@ fn test_ipairs_empty_table() {
 }
 
 #[test]
-fn test_ipairs_frame_children() {
+fn test_ipairs_of_a_frame_does_not_read_its_children() {
     let env = env();
     let count: i32 = env
         .eval(
@@ -138,27 +138,7 @@ fn test_ipairs_frame_children() {
             "#,
         )
         .unwrap();
-    assert_eq!(count, 2);
-}
-
-#[test]
-fn test_ipairs_frame_children_index_starts_at_one() {
-    let env = env();
-    let first_idx: i32 = env
-        .eval(
-            r#"
-            local parent = CreateFrame("Frame", "TestIpairsIdx")
-            CreateFrame("Frame", "TestIpairsIdxChild", parent)
-            local idx
-            for i, child in ipairs(parent) do
-                idx = i
-                break
-            end
-            return idx
-            "#,
-        )
-        .unwrap();
-    assert_eq!(first_idx, 1);
+    assert_eq!(count, 0);
 }
 
 // ============================================================================

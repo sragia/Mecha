@@ -1382,6 +1382,7 @@ fn c_item_get_stack_count(state: &mut LuaState) -> LuaResult<u32> {
             ),
             level: 1,
             traceback: vec![],
+            located: false,
         }));
     }
     let count = match table_get(state, value, "equipmentSlotIndex") {

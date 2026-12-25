@@ -70,6 +70,7 @@ pub(super) fn get_quest_log_leaderboard(state: &mut LuaState) -> LuaResult<u32> 
             message: "Usage: GetQuestLogLeaderBoard(index)".into(),
             level: 1,
             traceback: vec![],
+            located: false,
         })
     })?;
     let explicit = read_numeric_argument(state, 2);
