@@ -162,6 +162,8 @@ pub enum Message {
     InitialWindowSized,
     /// Physical pixels per window point, at start and when the window changes display.
     WindowScaleChanged(f32),
+    /// The window came to the front or went to the background.
+    WindowFocusChanged(bool),
     CloseRequested,
     FireEvent(String),
     Scroll(f32, f32),

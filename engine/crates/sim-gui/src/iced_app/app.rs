@@ -238,6 +238,8 @@ pub struct App {
     pub(crate) inspector_state: InspectorState,
     /// Whether the frames panel is collapsed.
     pub(crate) frames_panel_collapsed: bool,
+    /// Whether the window is in front. The client draws less often in the background.
+    pub(crate) window_focused: std::cell::Cell<bool>,
     /// When the OnUpdate handlers last finished.
     pub(crate) last_on_update_time: std::time::Instant,
     /// `GetTime` of the last OnUpdate, if the UI has had one.
@@ -373,6 +375,7 @@ macro_rules! app_from_initial_state {
             inspector_position: Point::new(100.0, 100.0),
             inspector_state: InspectorState::default(),
             frames_panel_collapsed: true,
+            window_focused: std::cell::Cell::new(true),
             last_on_update_time: $now,
             last_on_update_clock: None,
             saved_vars: $init.saved_vars,
@@ -894,7 +897,34 @@ impl App {
         }
     }
 
-    /// Determine how often the timer subscription should tick.
+    /// How often the timer subscription ticks: as often as the UI needs it, but in the game
+    /// not more often than the frame limit in the client's settings allows.
+    pub(crate) fn compute_tick_interval(&self) -> Option<std::time::Duration> {
+        let needed = self.needed_tick_interval()?;
+        let loading = self.loading_overlay.is_some() || !self.gui_startup_complete.get();
+        let limit = if loading { None } else { self.frame_limit() };
+        Some(limit.map_or(needed, |limit| needed.max(limit)))
+    }
+
+    /// The shortest time between two frames. A window in the background has a limit of its own,
+    /// and that one is on by default.
+    fn frame_limit(&self) -> Option<std::time::Duration> {
+        let (switch, frames) = if self.window_focused.get() {
+            ("useMaxFPS", "maxFPS")
+        } else {
+            ("useMaxFPSBk", "maxFPSBk")
+        };
+        let env = self.env.borrow();
+        let state = env.state().borrow();
+        if !state.cvars.get_bool(switch) {
+            return None;
+        }
+        let frames = state.cvars.get(frames)?.trim().parse::<f64>().ok()?;
+        // 0 stands for no limit.
+        (frames >= 1.0).then(|| std::time::Duration::from_secs_f64(1.0 / frames))
+    }
+
+    /// Determine how often the UI needs a tick.
     ///
     /// Returns `Some(interval)` when periodic work is needed (animations,
     /// casting, pending C_Timers, rot damage), or `None` when fully idle
@@ -902,7 +932,7 @@ impl App {
     ///
     /// OnUpdate handlers cause a 1-second tick when any frames have them
     /// registered (e.g., buff duration countdown text).
-    pub(crate) fn compute_tick_interval(&self) -> Option<std::time::Duration> {
+    fn needed_tick_interval(&self) -> Option<std::time::Duration> {
         if self.first_canvas_size.get().is_some() && !self.gui_startup_complete.get() {
             return Some(FRAME_INTERVAL);
         }

@@ -63,6 +63,10 @@ impl App {
                 self.window_scale.set(scale);
                 request_redraw_task()
             }
+            Message::WindowFocusChanged(focused) => {
+                self.window_focused.set(focused);
+                Task::none()
+            }
             Message::CanvasEvent(cm) => self.handle_canvas_event(cm),
             Message::ProcessTimers(captured_at) => self.handle_process_timers(captured_at),
             msg => self.dispatch_simple_message(msg),
@@ -163,6 +167,7 @@ impl App {
             Message::CloseRequested
             | Message::InitialWindowSized
             | Message::WindowScaleChanged(_)
+            | Message::WindowFocusChanged(_)
             | Message::KeyPress(_, _, _)
             | Message::KeyRelease(_)
             | Message::CanvasEvent(_)

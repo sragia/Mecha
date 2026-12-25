@@ -118,6 +118,12 @@ fn message_from_input_event(
     if let iced::Event::Window(iced::window::Event::Rescaled(scale)) = event {
         return Some(Message::WindowScaleChanged(*scale));
     }
+    if let iced::Event::Window(iced::window::Event::Focused) = event {
+        return Some(Message::WindowFocusChanged(true));
+    }
+    if let iced::Event::Window(iced::window::Event::Unfocused) = event {
+        return Some(Message::WindowFocusChanged(false));
+    }
     // An interactive overlay can capture the release before the game shader sees it.
     if status == iced::event::Status::Captured
         && let iced::Event::Mouse(iced::mouse::Event::ButtonReleased(button)) = event
@@ -873,6 +879,19 @@ mod tests {
                 ));
                 assert!(message_from_input_event(&event, Status::Ignored, fixed_display).is_none());
             }
+        }
+    }
+
+    #[test]
+    fn a_change_of_focus_reaches_the_app() {
+        use iced::{Event, event::Status, window};
+
+        for (event, front) in [
+            (window::Event::Focused, true),
+            (window::Event::Unfocused, false),
+        ] {
+            let message = message_from_input_event(&Event::Window(event), Status::Ignored, false);
+            assert!(matches!(message, Some(Message::WindowFocusChanged(value)) if value == front));
         }
     }
 

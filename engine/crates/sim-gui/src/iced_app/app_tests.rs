@@ -1048,3 +1048,43 @@ fn per_frame_ticker_keeps_sixty_hertz_tick() {
         Some(std::time::Duration::from_micros(16_667)),
     );
 }
+
+#[test]
+fn a_window_in_the_background_draws_at_the_background_rate() {
+    let app = build_test_app(ScreenKind::Game);
+    app.gui_startup_complete.set(true);
+    app.strata_dirty.set(0);
+    app.textures_pending.set(false);
+    let set = |name: &str, value: &str| {
+        app.env.borrow().state().borrow().cvars.set(name, value);
+    };
+    let frame = |frames: f64| Some(std::time::Duration::from_secs_f64(1.0 / frames));
+    let sixty = Some(std::time::Duration::from_micros(16_667));
+    set("useMaxFPS", "0");
+    set("useMaxFPSBk", "1");
+    set("maxFPSBk", "30");
+
+    // Nothing to do: the limit does not make the window tick more often.
+    app.window_focused.set(false);
+    assert_eq!(
+        app.compute_tick_interval(),
+        Some(std::time::Duration::from_secs(1))
+    );
+
+    let ticker = "C_Timer.NewTicker(0, function() end)";
+    app.env.borrow().exec(ticker).expect(ticker);
+    assert_eq!(app.compute_tick_interval(), frame(30.0));
+    app.window_focused.set(true);
+    assert_eq!(app.compute_tick_interval(), sixty);
+
+    // The settings of the client decide, in front too.
+    set("useMaxFPS", "1");
+    set("maxFPS", "20");
+    assert_eq!(app.compute_tick_interval(), frame(20.0));
+    app.window_focused.set(false);
+    set("maxFPSBk", "0");
+    assert_eq!(app.compute_tick_interval(), sixty);
+    set("maxFPSBk", "10");
+    set("useMaxFPSBk", "0");
+    assert_eq!(app.compute_tick_interval(), sixty);
+}
