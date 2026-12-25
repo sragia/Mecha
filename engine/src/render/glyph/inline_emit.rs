@@ -9,6 +9,7 @@ use crate::render::inline_markup::{
     InlineIcon, InlineIconSource, InlinePiece, split_inline_markup,
 };
 use iced::{Point, Rectangle, Size};
+use sim_render::links;
 
 use super::GlyphAtlas;
 use super::text_emit::emit_text_quads;
@@ -57,6 +58,8 @@ pub(crate) enum InlineItem {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PlacedItem {
     pub(crate) item: InlineItem,
+    /// The link whose label the item belongs to.
+    pub(crate) link: Option<usize>,
     pub(crate) x: f32,
     pub(crate) width: f32,
     pub(crate) height: f32,
@@ -66,6 +69,14 @@ pub(crate) struct PlacedItem {
 pub(crate) struct InlineLine {
     pub(crate) items: Vec<PlacedItem>,
     pub(crate) width: f32,
+}
+
+/// An item and where it is drawn.
+pub(super) struct DrawnItem {
+    item: InlineItem,
+    pub(super) link: Option<usize>,
+    pub(super) line: usize,
+    pub(super) bounds: Rectangle,
 }
 
 /// Lay the runs out in lines and emit their glyph and icon quads.
@@ -81,9 +92,39 @@ pub fn emit_inline_markup_quads(
     snap_icon_edge: bool,
 ) {
     font_system.set_raster_scale(glyph_atlas.raster_scale);
+    for drawn in drawn_items(font_system, request, snap_icon_edge) {
+        match &drawn.item {
+            InlineItem::Text { text, color } => emit_text_piece(
+                batch,
+                font_system,
+                glyph_atlas,
+                request,
+                text,
+                drawn.bounds,
+                *color,
+            ),
+            InlineItem::Icon(icon) => {
+                let start = batch.vertices.len();
+                push_inline_icon(batch, icon, drawn.bounds, request.alpha);
+                // MEASURED on 12.2.0.71601 (tests/render/reference): the
+                // icon's edges are rounded to whole pixels.
+                for vertex in &mut batch.vertices[start..] {
+                    vertex.flags |= FLAG_SNAP_X | FLAG_SNAP_Y;
+                }
+            }
+        }
+    }
+}
+
+/// Lay the runs out and place their items on the screen.
+pub(super) fn drawn_items(
+    font_system: &mut WowFontSystem,
+    request: &InlineTextRequest<'_>,
+    snap_icon_edge: bool,
+) -> Vec<DrawnItem> {
     let Some(line_height) = font_system.line_height(request.font_size, request.smooth_scaling)
     else {
-        return;
+        return Vec::new();
     };
     let mut lines = layout_inline_runs(request, line_height, |text| {
         font_system.measure_text_advance(text, request.font_path, request.font_size)
@@ -94,65 +135,50 @@ pub fn emit_inline_markup_quads(
     let heights = line_box_heights(&lines, line_height);
     let total_height =
         heights.iter().sum::<f32>() + lines.len().saturating_sub(1) as f32 * request.spacing;
-    let top = request.bounds.y
+    let mut y = request.bounds.y
         + match request.justify_v {
             TextJustify::Left => 0.0,
             TextJustify::Center => (request.bounds.height - total_height) / 2.0,
             TextJustify::Right => request.bounds.height - total_height,
         };
-    let mut y = top;
-    for (line, &height) in lines.iter().zip(&heights) {
+    let mut drawn = Vec::new();
+    for (index, (line, &height)) in lines.into_iter().zip(&heights).enumerate() {
         let x = line_start_x(request.bounds, request.justify_h, line.width);
         let mut cursor = x;
-        for placed in &line.items {
+        for placed in line.items {
             let item_x = if snap_icon_edge { cursor } else { x + placed.x };
-            match &placed.item {
-                InlineItem::Text { text, color } => {
-                    let bounds = Rectangle::new(
+            let bounds = match &placed.item {
+                InlineItem::Text { .. } => {
+                    cursor += placed.width;
+                    Rectangle::new(
                         Point::new(item_x, y + (height - line_height) / 2.0),
                         Size::new(placed.width.max(1.0), line_height),
-                    );
-                    emit_text_piece(
-                        batch,
-                        font_system,
-                        glyph_atlas,
-                        request,
-                        text,
-                        bounds,
-                        *color,
-                    );
-                    if snap_icon_edge {
-                        cursor += placed.width;
-                    }
+                    )
                 }
                 InlineItem::Icon(icon) => {
+                    cursor =
+                        crate::render::inline_markup::snap_icon_right_edge(item_x, placed.width);
                     // INFERRED simulator placement: mode 1 centers on the caller metric,
                     // but the native default mode and the 0/1/2 mapping are UNKNOWN.
-                    let bounds = Rectangle::new(
+                    Rectangle::new(
                         Point::new(
                             item_x + icon.offset_x * request.icon_scale,
                             y + (height - placed.height) / 2.0 - icon.offset_y * request.icon_scale,
                         ),
                         Size::new(placed.width, placed.height),
-                    );
-                    let start = batch.vertices.len();
-                    push_inline_icon(batch, icon, bounds, request.alpha);
-                    // MEASURED on 12.2.0.71601 (tests/render/reference): the
-                    // icon's edges are rounded to whole pixels.
-                    for vertex in &mut batch.vertices[start..] {
-                        vertex.flags |= FLAG_SNAP_X | FLAG_SNAP_Y;
-                    }
-                    if snap_icon_edge {
-                        cursor = crate::render::inline_markup::snap_icon_right_edge(
-                            item_x,
-                            placed.width,
-                        );
-                    }
+                    )
                 }
-            }
+            };
+            drawn.push(DrawnItem {
+                item: placed.item,
+                link: placed.link,
+                line: index,
+                bounds,
+            });
         }
         y += height + request.spacing;
     }
+    drawn
 }
 
 /// Height of each laid-out line: the text's line height, or its tallest
@@ -179,7 +205,6 @@ pub(crate) fn layout_inline_runs(
     line_height: f32,
     mut measure: impl FnMut(&str) -> f32,
 ) -> Vec<InlineLine> {
-    let max_width = request.bounds.width;
     let line_height = line_height / request.icon_scale;
     let mut lines = vec![InlineLine::default()];
     for run in request.runs {
@@ -190,38 +215,43 @@ pub(crate) fn layout_inline_runs(
             base: run.color,
             color: run.color,
         };
-        for piece in split_inline_markup(run.text) {
-            match piece {
-                InlinePiece::Text(text) => {
-                    for (text, color) in colors.split(&text) {
-                        for (index, paragraph) in text.split('\n').enumerate() {
-                            if index > 0 {
-                                lines.push(InlineLine::default());
-                            }
-                            for chunk in text_chunks(paragraph, request.word_wrap) {
-                                let width = measure(chunk);
-                                let item = InlineItem::Text {
-                                    text: chunk.to_string(),
-                                    color,
-                                };
-                                let breakable = !chunk.trim().is_empty();
-                                place(&mut lines, request, max_width, breakable, item, width, 0.0);
+        for part in links::split(run.text, &links::links(run.text)) {
+            for piece in split_inline_markup(part.text) {
+                match piece {
+                    InlinePiece::Text(text) => {
+                        for (text, color) in colors.split(&text) {
+                            for (index, paragraph) in text.split('\n').enumerate() {
+                                if index > 0 {
+                                    lines.push(InlineLine::default());
+                                }
+                                for chunk in text_chunks(paragraph, request.word_wrap) {
+                                    let item = PlacedItem {
+                                        item: InlineItem::Text {
+                                            text: chunk.to_string(),
+                                            color,
+                                        },
+                                        link: part.link,
+                                        x: 0.0,
+                                        width: measure(chunk),
+                                        height: 0.0,
+                                    };
+                                    let breakable = !chunk.trim().is_empty();
+                                    place(&mut lines, request, breakable, item);
+                                }
                             }
                         }
                     }
-                }
-                InlinePiece::Icon(icon) => {
-                    let (width, height) = icon.size(line_height);
-                    let (width, height) = (width * request.icon_scale, height * request.icon_scale);
-                    place(
-                        &mut lines,
-                        request,
-                        max_width,
-                        true,
-                        InlineItem::Icon(icon),
-                        width,
-                        height,
-                    );
+                    InlinePiece::Icon(icon) => {
+                        let (width, height) = icon.size(line_height);
+                        let item = PlacedItem {
+                            item: InlineItem::Icon(icon),
+                            link: part.link,
+                            x: 0.0,
+                            width: width * request.icon_scale,
+                            height: height * request.icon_scale,
+                        };
+                        place(&mut lines, request, true, item);
+                    }
                 }
             }
         }
@@ -281,24 +311,18 @@ fn text_chunks(text: &str, word_wrap: bool) -> Vec<&str> {
 fn place(
     lines: &mut Vec<InlineLine>,
     request: &InlineTextRequest<'_>,
-    max_width: f32,
     breakable: bool,
-    item: InlineItem,
-    width: f32,
-    height: f32,
+    mut item: PlacedItem,
 ) {
     let line = lines.last_mut().expect("layout keeps one line");
-    if request.word_wrap && breakable && line.width > 0.0 && line.width + width > max_width {
+    let too_wide = line.width + item.width > request.bounds.width;
+    if request.word_wrap && breakable && line.width > 0.0 && too_wide {
         lines.push(InlineLine::default());
     }
     let line = lines.last_mut().expect("layout keeps one line");
-    line.items.push(PlacedItem {
-        item,
-        x: line.width,
-        width,
-        height,
-    });
-    line.width += width;
+    item.x = line.width;
+    line.width += item.width;
+    line.items.push(item);
 }
 
 fn line_start_x(bounds: Rectangle, justify_h: TextJustify, line_width: f32) -> f32 {

@@ -54,6 +54,7 @@ mod motion;
 mod mouse;
 #[cfg(feature = "gui")]
 mod mouse_drag;
+mod mouse_links;
 #[cfg(feature = "gui")]
 mod mouse_sequence_probe;
 #[cfg(feature = "gui")]

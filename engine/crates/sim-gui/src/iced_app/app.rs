@@ -17,6 +17,7 @@ use iced_layout_inspector::server as debug_server;
 use wow_ui_sim::inspector_server_stub as debug_server;
 use wow_ui_sim::lua_api::WowLuaEnv;
 use wow_ui_sim::lua_api::globals::spellbook_data::{SkillLineData, player_catalogue};
+use wow_ui_sim::lua_api::hyperlinks::LinkArea;
 use wow_ui_sim::lua_server;
 use wow_ui_sim::render::{GlyphAtlas, WowFontSystem};
 use wow_ui_sim::saved_variables::SavedVariablesManager;
@@ -25,6 +26,7 @@ use wow_ui_sim::widget::Frame;
 
 use super::Message;
 use super::loading_overlay::LoadingOverlay;
+use super::mouse_links::PressedLink;
 use super::state::InspectorState;
 
 type RenderResources = (
@@ -121,6 +123,8 @@ pub struct App {
     pub(crate) font_system: Rc<RefCell<WowFontSystem>>,
     pub(crate) glyph_atlas: Rc<RefCell<GlyphAtlas>>,
     pub(crate) hovered_frame: Option<u64>,
+    pub(super) hovered_link: Option<LinkArea>,
+    pub(super) pressed_link: Option<PressedLink>,
     pub(crate) pressed_frame: Option<u64>,
     pub(crate) mouse_down_frame: Option<u64>,
     pub(crate) right_mouse_down_frame: Option<u64>,
@@ -313,6 +317,8 @@ macro_rules! app_from_initial_state {
             font_system: $init.font_system,
             glyph_atlas: $init.glyph_atlas,
             hovered_frame: None,
+            hovered_link: None,
+            pressed_link: None,
             pressed_frame: None,
             mouse_down_frame: None,
             right_mouse_down_frame: None,
@@ -546,6 +552,8 @@ impl App {
 
     fn clear_frame_input(&mut self) {
         self.hovered_frame = None;
+        self.hovered_link = None;
+        self.pressed_link = None;
         self.pressed_frame = None;
         self.mouse_down_frame = None;
         self.right_mouse_down_frame = None;

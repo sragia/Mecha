@@ -600,13 +600,12 @@ pub fn apply_xml_propagation_flags(
     keyboard = frame.propagate_keyboard_input.or(keyboard);
     hyperlinks = frame.propagate_hyperlinks_to_parent.or(hyperlinks);
 
-    if let Some(widget) = state.borrow_mut().widgets.get_mut(frame_id) {
-        if let Some(enabled) = keyboard {
-            widget.propagate_keyboard_input = enabled;
-        }
-        if let Some(enabled) = hyperlinks {
-            widget.propagate_hyperlinks_to_parent = enabled;
-        }
+    let widgets = &mut state.borrow_mut().widgets;
+    if let Some((widget, enabled)) = widgets.get_mut(frame_id).zip(keyboard) {
+        widget.propagate_keyboard_input = enabled;
+    }
+    if let Some(enabled) = hyperlinks {
+        widgets.set_hyperlink_propagation(frame_id, enabled);
     }
 }
 

@@ -12,14 +12,7 @@ pub(super) fn find_clicked_link(
     gesture: (Point, Point),
 ) -> Option<LinkRegion> {
     let frame = state.widgets.get(id)?;
-    if frame.widget_type != WidgetType::SimpleHTML {
-        return None;
-    }
-    let disabled = frame
-        .simple_html
-        .as_ref()
-        .is_some_and(|data| !data.hyperlinks_enabled);
-    if disabled {
+    if frame.widget_type != WidgetType::SimpleHTML || !frame.hyperlinks_enabled {
         return None;
     }
     let rect = wow_ui_sim::layout::apply_scroll_offsets(&state.widgets, id, frame.layout_rect?);

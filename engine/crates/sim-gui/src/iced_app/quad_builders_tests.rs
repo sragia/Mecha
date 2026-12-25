@@ -1,6 +1,7 @@
 use super::*;
 use wow_ui_sim::render::glyph::GlyphAtlas;
-use wow_ui_sim::widget::{Frame, TextSegment, WidgetRegistry, WidgetType};
+use wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX;
+use wow_ui_sim::widget::{Frame, TextJustify, TextSegment, WidgetRegistry, WidgetType};
 
 fn has_glyph_color(batch: &QuadBatch, color: [f32; 4]) -> bool {
     batch
@@ -80,25 +81,6 @@ fn hovered_button_highlight_texture_stays_out_of_generic_pass() {
 }
 
 #[test]
-fn text_auto_width_disables_render_wrapping() {
-    let mut frame = Frame::new(wow_ui_sim::widget::WidgetType::FontString, None, None);
-    frame.word_wrap = true;
-    frame.width_is_text_auto = true;
-
-    assert!(!effective_word_wrap(&frame, true));
-}
-
-#[test]
-fn explicit_text_width_keeps_render_wrapping() {
-    let mut frame = Frame::new(wow_ui_sim::widget::WidgetType::FontString, None, None);
-    frame.word_wrap = true;
-    frame.width = 40.0;
-    frame.width_is_text_auto = false;
-
-    assert!(effective_word_wrap(&frame, true));
-}
-
-#[test]
 fn fixed_width_fontstring_clips_no_wrap_text_to_bounds() {
     let mut frame = Frame::new(wow_ui_sim::widget::WidgetType::FontString, None, None);
     frame.width = 60.0;
@@ -120,7 +102,7 @@ fn fixed_width_fontstring_clips_no_wrap_text_to_bounds() {
         &mut text_renderer,
         &frame,
         WidgetTextLayout {
-            text: "Open quest gossip with completed incomplete reward quests",
+            text: "Open quest gossip with completed incomplete reward quests".into(),
             bounds,
             justify_h: TextJustify::Left,
             justify_v: TextJustify::Center,
@@ -210,7 +192,7 @@ fn emit_widget_text_quads_uses_text_segment_colors() {
         &mut text_renderer,
         &frame,
         WidgetTextLayout {
-            text: "AB",
+            text: "AB".into(),
             bounds: Rectangle::new(iced::Point::new(0.0, 0.0), iced::Size::new(80.0, 24.0)),
             justify_h: TextJustify::Left,
             justify_v: TextJustify::Center,
@@ -248,7 +230,7 @@ fn render_fontstring_spacing_with(
         &mut renderer,
         frame,
         WidgetTextLayout {
-            text,
+            text: text.into(),
             bounds: Rectangle::new(iced::Point::ORIGIN, iced::Size::new(width, 160.0)),
             justify_h: TextJustify::Left,
             justify_v: TextJustify::Left,

@@ -128,7 +128,13 @@ pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
     let builder = register_admin_encounter_services(builder)?;
     let builder = builder.set_function("RunSecure", super::real::protected_globals::run_secure)?;
     #[cfg(feature = "gui")]
-    let builder = builder.set_function("SetWorldBackground", set_world_background)?;
+    let builder = builder
+        .set_function("SetWorldBackground", set_world_background)?
+        .set_function("GetLinks", crate::lua_api::hyperlinks::get_links)?
+        .set_function(
+            "RunLinkScript",
+            crate::lua_api::hyperlinks::run_link_script_from_lua,
+        )?;
     #[cfg(feature = "retail-12-2-0")]
     let builder =
         builder.set_function("ClickNamePlate", crate::lua_api::mouseover::click_from_lua)?;

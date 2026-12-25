@@ -1,4 +1,5 @@
 use super::*;
+use wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX;
 
 fn render_gradient_frame(frame: &wow_ui_sim::widget::Frame) -> QuadBatch {
     let mut batch = QuadBatch::new();
@@ -12,7 +13,7 @@ fn render_gradient_frame(frame: &wow_ui_sim::widget::Frame) -> QuadBatch {
         },
         frame,
         WidgetTextLayout {
-            text: frame.text.as_deref().unwrap(),
+            text: frame.text.as_deref().unwrap().into(),
             bounds: Rectangle::new(Point::ORIGIN, Size::new(200.0, 600.0)),
             justify_h: wow_ui_sim::widget::TextJustify::Left,
             justify_v: wow_ui_sim::widget::TextJustify::Left,

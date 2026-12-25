@@ -10,7 +10,7 @@ use wow_ui_sim::widget::{TextJustify, WidgetType};
 use super::textures::remap_atlas_crop;
 use super::{
     FrameQuadEmit, WidgetTextLayout, WidgetTextRenderer, clip_recent_quads, color_with_alpha,
-    emit_widget_text_quads, letter_scale,
+    emit_widget_text_quads, letter_scale, shadow_offset_in_pixels,
 };
 
 const BUTTON_TEXT_CHILD_KEYS: [&str; 3] = ["Text", "text", "ButtonText"];
@@ -401,7 +401,7 @@ pub(super) fn emit_button_quads_with_text(
             &mut text_renderer,
             frame.widget,
             WidgetTextLayout {
-                text: txt,
+                text: txt.into(),
                 bounds: text_bounds,
                 justify_h: frame.widget.justify_h,
                 justify_v: frame.widget.justify_v,
@@ -446,7 +446,7 @@ pub(super) fn emit_checkbutton_quads(
             &mut text_renderer,
             frame.widget,
             WidgetTextLayout {
-                text: txt,
+                text: txt.into(),
                 bounds: label_bounds,
                 justify_h: TextJustify::Left,
                 justify_v: TextJustify::Center,
@@ -572,7 +572,7 @@ fn editbox_text_request<'a>(
         color: color_with_alpha(&f.text_color, alpha),
         glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
         shadow_color,
-        shadow_offset: super::shadow_offset_in_pixels(f),
+        shadow_offset: shadow_offset_in_pixels(f),
         glyph_style: wow_ui_sim::render::glyph::GlyphStyle::of(f),
     })
 }

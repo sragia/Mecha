@@ -315,6 +315,26 @@ fn populate_text_layout_cache(
         return;
     };
     font_system.set_raster_scale(glyph_atlas.raster_scale);
+    let (buffer, total_height) = shape_as_drawn(font_system, &request);
+    entry.insert(ShapeCacheEntry {
+        runs: extract_layout_runs(
+            font_system,
+            &buffer,
+            request.max_lines,
+            request.spacing,
+            glyph_atlas.raster_scale,
+        ),
+        total_height,
+        last_used: glyph_atlas.shape_cache_generation,
+    });
+}
+
+/// Shape a visible text, shortened with "..." where the request asks for it, and tell its
+/// height.
+pub(super) fn shape_as_drawn(
+    font_system: &mut WowFontSystem,
+    request: &TextLayoutCacheRequest<'_>,
+) -> (cosmic_text::Buffer, f32) {
     fn with_text<'a>(shape: &TextShapeRequest<'a>, text: &'a str) -> TextShapeRequest<'a> {
         TextShapeRequest { text, ..*shape }
     }
@@ -334,7 +354,7 @@ fn populate_text_layout_cache(
         smooth_scaling: request.smooth_scaling,
     };
     // Text may end up to a pixel outside after rounding to pixels.
-    let tolerance = 1.0 / glyph_atlas.raster_scale;
+    let tolerance = 1.0 / font_system.raster_scale();
     let width = request.bounds.width
         - request
             .truncate
@@ -343,7 +363,7 @@ fn populate_text_layout_cache(
     let (mut buffer, mut total_height) =
         shape_text_to_runs(font_system, with_text(&shape, request.text));
     if request.truncate.is_some()
-        && let Some(end) = first_text_that_does_not_fit(&buffer, &request, width, tolerance)
+        && let Some(end) = first_text_that_does_not_fit(&buffer, request, width, tolerance)
     {
         // INFERRED from the client's screenshots, where long key names end in
         // "...": as much text as fits together with the three dots.
@@ -351,22 +371,12 @@ fn populate_text_layout_cache(
         while let Some((end, _)) = ends.next() {
             let shortened = format!("{}...", request.text[..end].trim_end());
             (buffer, total_height) = shape_text_to_runs(font_system, with_text(&shape, &shortened));
-            if first_text_that_does_not_fit(&buffer, &request, width, tolerance).is_none() {
+            if first_text_that_does_not_fit(&buffer, request, width, tolerance).is_none() {
                 break;
             }
         }
     }
-    entry.insert(ShapeCacheEntry {
-        runs: extract_layout_runs(
-            font_system,
-            &buffer,
-            request.max_lines,
-            request.spacing,
-            glyph_atlas.raster_scale,
-        ),
-        total_height,
-        last_used: glyph_atlas.shape_cache_generation,
-    });
+    (buffer, total_height)
 }
 
 /// Where the text leaves the bounds or the line limit, as a byte offset.
@@ -419,7 +429,11 @@ fn shape_width_for_bounds(word_wrap: bool, bounds_width: f32) -> f32 {
     }
 }
 
-fn vertical_text_offset(justify_v: TextJustify, bounds_height: f32, total_height: f32) -> f32 {
+pub(super) fn vertical_text_offset(
+    justify_v: TextJustify,
+    bounds_height: f32,
+    total_height: f32,
+) -> f32 {
     match justify_v {
         TextJustify::Left => 0.0, // TOP
         TextJustify::Center => (bounds_height - total_height) / 2.0,

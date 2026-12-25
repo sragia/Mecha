@@ -2,6 +2,7 @@
 pub use sim_texture::{self as texture_data, logging};
 pub mod font;
 pub mod inline_markup;
+pub mod links;
 pub mod wow_markup;
 pub use crate as render;
 #[cfg(feature = "gui")]

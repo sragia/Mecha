@@ -16,6 +16,8 @@ pub mod shader;
 #[cfg(feature = "gui")]
 pub mod text;
 #[cfg(feature = "gui")]
+pub mod widget_text;
+#[cfg(feature = "gui")]
 pub mod world_background;
 #[cfg(feature = "gui")]
 pub use sim_render::texture;

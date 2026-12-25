@@ -6,6 +6,7 @@ mod anchor_edits;
 mod anchor_family;
 mod animated;
 mod frame_storage;
+mod links;
 mod mask_users;
 mod pixel_scale;
 mod screen_clamp;
@@ -92,6 +93,8 @@ pub struct WidgetRegistry {
     /// Script-capable frames whose resolved size changed since the last OnSizeChanged dispatch.
     size_changed_ids: FxHashSet<u64>,
     animated: animated::Animated,
+    /// Frames that enable links or hand them on to their parent.
+    link_frames: FxHashSet<u64>,
     /// The textures that each mask cuts.
     mask_users: FxHashMap<u64, FxHashSet<u64>>,
 }
@@ -177,6 +180,7 @@ impl WidgetRegistry {
         }
         self.sync_cooldown_index(id, widget.widget_type);
         self.sync_editbox_index(id, widget.widget_type);
+        self.sync_link_index(id, &widget);
         self.widgets.insert(id, widget);
         if is_new {
             self.ordered_ids.push(id);

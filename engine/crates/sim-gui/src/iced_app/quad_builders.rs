@@ -4,12 +4,12 @@ use iced::{Point, Rectangle, Size};
 
 use wow_ui_sim::render::font::WowFontSystem;
 use wow_ui_sim::render::glyph::{
-    GlyphAtlas, GlyphStyle, InlineTextRequest, InlineTextRun, StyledTextRequest,
-    TextLayoutCacheRequest, TextStyle, emit_inline_markup_quads, emit_styled_text_quads,
+    GlyphAtlas, GlyphStyle, InlineTextRun, StyledTextRequest, TextStyle, emit_inline_markup_quads,
+    emit_styled_text_quads,
 };
-use wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX;
+use wow_ui_sim::render::widget_text::{WidgetTextLayout, letter_scale, shadow_offset_in_pixels};
 use wow_ui_sim::render::{BlendMode, QuadBatch};
-use wow_ui_sim::widget::{TextJustify, WidgetType};
+use wow_ui_sim::widget::WidgetType;
 
 use super::masking::{MaskedTexture, apply_mask_textures};
 use super::message_frame_render::{MessageFrameTextRenderer, emit_message_frame_text};
@@ -159,22 +159,6 @@ pub(super) struct WidgetTextRenderer<'a> {
     pub(super) glyph_atlas: &'a mut GlyphAtlas,
 }
 
-pub(super) struct WidgetTextLayout<'a> {
-    pub(super) text: &'a str,
-    pub(super) bounds: Rectangle,
-    pub(super) justify_h: TextJustify,
-    pub(super) justify_v: TextJustify,
-    pub(super) word_wrap: bool,
-    pub(super) max_lines: u32,
-    /// Size of the letters, relative to the font of the widget.
-    pub(super) scale: f32,
-    pub(super) alpha: f32,
-}
-
-fn effective_word_wrap(f: &wow_ui_sim::widget::Frame, requested_word_wrap: bool) -> bool {
-    requested_word_wrap && f.text_width_is_constrained()
-}
-
 fn fontstring_alpha_gradient(
     f: &wow_ui_sim::widget::Frame,
 ) -> Option<wow_ui_sim::widget::AlphaGradient> {
@@ -184,36 +168,18 @@ fn fontstring_alpha_gradient(
     f.alpha_gradient.as_deref().copied()
 }
 
-/// `SetShadowOffset(1, -1)` moves the shadow right and DOWN; the text renderer
-/// takes y pointing down.
-///
-/// MEASURED on 12.2.0.71601 (tests/render/reference): offsets of 1 and 2 are 1
-/// and 2 physical pixels where a unit is 1.64 pixels. INFERRED: the same at
-/// every scale.
-pub(super) fn shadow_offset_in_pixels(f: &wow_ui_sim::widget::Frame) -> (f32, f32) {
-    (f.shadow_offset.0, -f.shadow_offset.1)
-}
-
 /// Emit text quads for a widget, extracting color/shadow from the frame.
 pub(super) fn emit_widget_text_quads(
     text_renderer: &mut WidgetTextRenderer<'_>,
     f: &wow_ui_sim::widget::Frame,
     layout: WidgetTextLayout<'_>,
 ) {
-    let segments = (!f.text_segments.is_empty()).then(|| segments_as_markup(&f.text_segments));
-    let mut layout = WidgetTextLayout {
-        text: segments
-            .as_deref()
-            .or_else(|| text_with_named_colors(f, layout.text))
-            .unwrap_or(layout.text),
-        ..layout
-    };
-    layout.word_wrap = effective_word_wrap(f, layout.word_wrap);
+    let layout = layout.as_drawn(f);
     let color = color_with_alpha(&f.text_color, layout.alpha);
     let shadow = (f.shadow_color.a > 0.0).then(|| color_with_alpha(&f.shadow_color, layout.alpha));
     let clip_bounds = layout.bounds;
     let vert_before = text_renderer.batch.vertices.len();
-    if wow_ui_sim::render::inline_markup::has_inline_icons(layout.text) {
+    if wow_ui_sim::render::inline_markup::has_inline_icons(&layout.text) {
         emit_widget_inline_text_quads(text_renderer, f, &layout, color, shadow);
         // Text that fits stays whole: its outline and the rounding to pixels
         // reach past the bounds. Pieces with icons are not shortened to fit.
@@ -231,7 +197,7 @@ fn emit_plain_widget_text(
     shadow: Option<[f32; 4]>,
 ) {
     let request = StyledTextRequest {
-        shape: widget_text_shape(frame, layout),
+        shape: layout.shape(frame),
         style: TextStyle {
             color,
             shadow,
@@ -254,47 +220,6 @@ fn emit_plain_widget_text(
     );
 }
 
-/// INFERRED: `SetTextScale` scales the letters as it scales their measured size.
-fn letter_scale(frame: &wow_ui_sim::widget::Frame) -> f32 {
-    frame.effective_scale * frame.text_scale as f32
-}
-
-fn widget_text_shape<'a>(
-    frame: &'a wow_ui_sim::widget::Frame,
-    layout: &WidgetTextLayout<'a>,
-) -> TextLayoutCacheRequest<'a> {
-    TextLayoutCacheRequest {
-        text: layout.text,
-        bounds: layout.bounds,
-        font_path: frame.font.as_deref(),
-        font_size: frame.font_size * layout.scale,
-        word_wrap: layout.word_wrap,
-        max_lines: layout.max_lines,
-        spacing: frame.text_line_spacing * layout.scale,
-        smooth_scaling: frame.font_string_smooth_scaling,
-        truncate: (frame.widget_type == WidgetType::FontString
-            && (frame.text_width_is_constrained() || !frame.height_is_text_auto))
-            .then_some(frame.font_outline),
-    }
-}
-
-/// `text` with its `|cnNAME:` colors written out, unless it changed since.
-fn text_with_named_colors<'a>(frame: &'a wow_ui_sim::widget::Frame, text: &str) -> Option<&'a str> {
-    let (source, written) = frame.text_with_named_colors.as_deref()?;
-    (source == text).then_some(written)
-}
-
-/// The colored segments of a widget as one text with color escapes.
-fn segments_as_markup(segments: &[wow_ui_sim::widget::TextSegment]) -> String {
-    let mut markup = String::new();
-    for segment in segments {
-        let [r, g, b] = [segment.color.r, segment.color.g, segment.color.b]
-            .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
-        markup.push_str(&format!("|cff{r:02x}{g:02x}{b:02x}{}|r", segment.text));
-    }
-    markup
-}
-
 /// Text with `|T`/`|A` escapes: drawn piece by piece so the icons take room
 /// in the line.
 fn emit_widget_inline_text_quads(
@@ -305,31 +230,14 @@ fn emit_widget_inline_text_quads(
     shadow: Option<[f32; 4]>,
 ) {
     let runs = [InlineTextRun {
-        text: layout.text,
+        text: &layout.text,
         color,
     }];
     emit_inline_markup_quads(
         text_renderer.batch,
         text_renderer.font_sys,
         text_renderer.glyph_atlas,
-        &InlineTextRequest {
-            runs: &runs,
-            bounds: layout.bounds,
-            font_path: f.font.as_deref(),
-            font_size: f.font_size * layout.scale,
-            icon_scale: layout.scale,
-            justify_h: layout.justify_h,
-            justify_v: layout.justify_v,
-            word_wrap: layout.word_wrap,
-            max_lines: layout.max_lines,
-            spacing: f.text_line_spacing * layout.scale,
-            smooth_scaling: f.font_string_smooth_scaling,
-            glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
-            shadow_color: shadow,
-            shadow_offset: shadow_offset_in_pixels(f),
-            glyph_style: GlyphStyle::of(f),
-            alpha: layout.alpha,
-        },
+        &layout.inline(f, &runs, shadow),
         true,
     );
 }
@@ -644,58 +552,26 @@ fn emit_fontstring_quads(
 ) {
     let drawn_by_tooltip = !wow_ui_sim::client_profile::ACTIVE.draws_tooltip_rows_as_font_strings()
         && is_tooltip_line_frame(frame);
-    if !drawn_by_tooltip
-        && let Some((fs, ga)) = text_ctx
-        && let Some(ref txt) = frame.widget.text
-    {
-        let scale = letter_scale(frame.widget) * font_stretch(frame.registry, frame.widget);
-        let text_bounds = button::button_text_bounds(frame);
-        let text_bounds = fontstring_line_bounds(fs, frame.widget, text_bounds, scale);
+    if drawn_by_tooltip {
+        return;
+    }
+    let Some((fs, ga)) = text_ctx else {
+        return;
+    };
+    let bounds = button::button_text_bounds(frame);
+    let stretch = font_stretch(frame.registry, frame.widget);
+    if let Some(layout) = WidgetTextLayout::of_font_string(fs, frame.widget, bounds, stretch) {
+        let layout = WidgetTextLayout {
+            alpha: frame.eff_alpha,
+            ..layout
+        };
         let mut text_renderer = WidgetTextRenderer {
             batch,
             font_sys: fs,
             glyph_atlas: ga,
         };
-        emit_widget_text_quads(
-            &mut text_renderer,
-            frame.widget,
-            WidgetTextLayout {
-                text: txt,
-                bounds: text_bounds,
-                justify_h: frame.widget.justify_h,
-                justify_v: frame.widget.justify_v,
-                word_wrap: frame.widget.word_wrap,
-                max_lines: frame.widget.max_lines,
-                scale,
-                alpha: frame.eff_alpha,
-            },
-        );
+        emit_widget_text_quads(&mut text_renderer, frame.widget, layout);
     }
-}
-
-// A FontString with an explicit sub-line height still paints one full line,
-// aligned to its declared rectangle. Keep the layout/API rectangle unchanged.
-fn fontstring_line_bounds(
-    fonts: &WowFontSystem,
-    f: &wow_ui_sim::widget::Frame,
-    mut bounds: Rectangle,
-    scale: f32,
-) -> Rectangle {
-    let font_size = f.font_size * scale;
-    let Some(line_height) = fonts.line_height(font_size, f.font_string_smooth_scaling) else {
-        return bounds;
-    };
-    if bounds.height <= 0.0 || bounds.height >= line_height {
-        return bounds;
-    }
-    let extra = line_height - bounds.height;
-    bounds.y -= match f.justify_v {
-        TextJustify::Left => 0.0,
-        TextJustify::Center => extra / 2.0,
-        TextJustify::Right => extra,
-    };
-    bounds.height = line_height;
-    bounds
 }
 
 fn is_tooltip_line_frame(frame: &FrameQuadEmit<'_>) -> bool {

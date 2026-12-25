@@ -40,6 +40,8 @@ pub mod host_chat_inputs;
 #[cfg(feature = "retail-12-0-7")]
 mod host_url_texture_events;
 pub(crate) mod hot_literals;
+#[cfg(feature = "gui")]
+pub mod hyperlinks;
 mod key_dispatch;
 mod layout;
 pub(crate) mod loader_env;

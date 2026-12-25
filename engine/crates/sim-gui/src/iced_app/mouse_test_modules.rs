@@ -35,3 +35,6 @@ mod wheel_tests;
 #[cfg(feature = "retail-12-2-0")]
 #[path = "mouse_nameplate_tests.rs"]
 mod nameplate_tests;
+
+#[path = "mouse_link_tests.rs"]
+mod link_tests;

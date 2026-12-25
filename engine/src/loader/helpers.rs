@@ -731,8 +731,10 @@ pub(crate) fn uses_native_xml_wrapper_text() -> bool {
 /// the handlers in Blizzard's Lua code.
 pub(crate) fn inline_argument_locals(handler_name: &str) -> &'static str {
     match handler_name {
-        "OnHyperlinkClick" => "local link, text, button = ...;",
-        "OnHyperlinkEnter" | "OnHyperlinkLeave" => "local link, text = ...;",
+        "OnHyperlinkClick" => {
+            "local link, text, button, region, left, bottom, width, height = ...;"
+        }
+        "OnHyperlinkEnter" => "local link, text, region, left, bottom, width, height = ...;",
         "OnExternalLink" => "local link = ...;",
         "OnCursorChanged" => "local x, y, w, h = ...;",
         "OnHorizontalScroll" | "OnVerticalScroll" => "local offset = ...;",

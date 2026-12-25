@@ -2,6 +2,7 @@ use crate::iced_app::app::App;
 use crate::iced_app::mouse::mouse_wheel_handler;
 use rustc_hash::FxHashSet;
 use wow_ui_sim::layout::ScrollOffsetCache;
+use wow_ui_sim::lua_api::hyperlinks::LinkArea;
 
 impl App {
     pub(crate) fn mouse_release_inside(&self, frame_id: u64, pos: iced::Point) -> bool {
@@ -21,6 +22,15 @@ impl App {
             pos,
             &mut ScrollOffsetCache::default(),
         )
+    }
+
+    /// The link at a point where `mouse_frame` takes the mouse.
+    pub(crate) fn link_at(&self, pos: iced::Point, mouse_frame: Option<u64>) -> Option<LinkArea> {
+        self.env
+            .borrow()
+            .link_at(pos, mouse_frame, |widgets, text| {
+                ancestor_clips_contain(widgets, text, pos, &mut ScrollOffsetCache::default())
+            })
     }
 
     /// Hit test to find frame under cursor (uses cached rects from render pass).

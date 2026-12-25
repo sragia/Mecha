@@ -92,9 +92,10 @@ pub fn does_hyperlink_propagate_to_parent(state: &mut LuaState) -> LuaResult<u32
 pub fn set_hyperlink_propagate_to_parent(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     forbidden_aspects::ensure_forbidden_aspect_absent(state, id, "UntrustedScriptExecution")?;
-    set_frame_bool(state, |frame, value| {
-        frame.propagate_hyperlinks_to_parent = value
-    })
+    let enabled = bool::from_stack(state, 2)?;
+    let mut sim = borrow_state_mut(state)?;
+    sim.widgets.set_hyperlink_propagation(id, enabled);
+    Ok(0)
 }
 
 fn set_frame_bool(state: &mut LuaState, apply: impl FnOnce(&mut Frame, bool)) -> LuaResult<u32> {

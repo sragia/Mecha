@@ -16,9 +16,11 @@ use super::shader::{BlendMode, QuadBatch};
 use crate::widget::TextJustify;
 
 mod inline_emit;
+mod label_areas;
 mod raster;
 mod text_emit;
 pub use inline_emit::{InlineTextRequest, InlineTextRun, emit_inline_markup_quads};
+pub use label_areas::{LabelArea, label_areas};
 pub use raster::GlyphStyle;
 pub use text_emit::{
     PreparedBufferTextRequest, emit_prepared_buffer_text_quads, emit_styled_text_quads,
@@ -625,18 +627,33 @@ fn cached_run_x_offset(
     run: &CachedLayoutRun,
     raster_scale: f32,
 ) -> f32 {
-    let glyphs = run.glyphs.len() as f32;
-    let width = run.aligned_width
-        + request.style.outline.width_in_pixels()
-        + glyphs * request.style.outline.advance_in_pixels();
-    let room = request.bounds.width * raster_scale - width;
-    let offset = match request.justify_h {
-        _ if request.bounds.width <= 0.0 => 0.0,
+    let line = (run.aligned_width, run.glyphs.len());
+    let outline = request.style.outline;
+    line_x_offset(
+        request.bounds,
+        request.justify_h,
+        outline,
+        line,
+        raster_scale,
+    )
+}
+
+fn line_x_offset(
+    bounds: Rectangle,
+    justify_h: TextJustify,
+    outline: crate::widget::TextOutline,
+    (width, glyphs): (f32, usize),
+    raster_scale: f32,
+) -> f32 {
+    let width = width + outline.width_in_pixels() + glyphs as f32 * outline.advance_in_pixels();
+    let room = bounds.width * raster_scale - width;
+    let offset = match justify_h {
+        _ if bounds.width <= 0.0 => 0.0,
         TextJustify::Left => 0.0,
         TextJustify::Center => room / 2.0,
         TextJustify::Right => room,
     };
-    next_pixel(request.bounds.x * raster_scale + offset)
+    next_pixel(bounds.x * raster_scale + offset)
 }
 
 /// The whole pixel at or after a position. In the client, positions that should

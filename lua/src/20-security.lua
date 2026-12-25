@@ -276,19 +276,62 @@ end)
 
 Mecha.Hover = I.entry(function(frame)
 	interactive(frame, "hover")
-	if I.hovered then
-		Mecha.Unhover()
-	end
+	Mecha.Unhover()
 	I.hovered = frame
 	I.need("SetMouseOverFrame")(frame)
 	runScript(frame, "OnEnter", true)
 end)
 
 Mecha.Unhover = I.entry(function()
-	local frame = I.hovered
-	I.hovered = nil
+	local frame, link = I.hovered, I.hoveredLink
+	I.hovered, I.hoveredLink = nil, nil
 	I.need("SetMouseOverFrame")(nil)
 	if frame then
 		runScript(frame, "OnLeave", true)
+	elseif link then
+		I.need("RunLinkScript")(link.region, link.index, "OnHyperlinkLeave")
 	end
+end)
+
+-- `wanted` is the data of the link such as "item:6948", or the start of it, or the text it shows.
+local function isLink(link, wanted)
+	return wanted == nil
+		or wanted == link.link
+		or wanted == link.text
+		or wanted == link.label
+		or "[" .. wanted .. "]" == link.label
+		or link.link:sub(1, #wanted + 1) == wanted .. ":"
+end
+
+local function findLink(frame, wanted, verb)
+	interactive(frame, verb .. " a link in")
+	local links = I.need("GetLinks")(frame)
+	local others = {}
+	for _, link in ipairs(links) do
+		if isLink(link, wanted) then
+			if link.heard then
+				return link
+			end
+			local owner = nameOf(link.region:GetParent())
+			error(("cannot %s the link %s: %s:SetHyperlinksEnabled(true) is missing"):format(verb, link.link, owner), 0)
+		end
+		others[#others + 1] = link.link
+	end
+	local shown = #others > 0 and "It shows " .. table.concat(others, ", ") or "It shows no links"
+	error(("cannot %s the link %s in %s. %s"):format(verb, tostring(wanted), nameOf(frame), shown), 0)
+end
+
+-- Mecha.ClickLink(frame, link, button): clicks a link in a text of the frame or its children. Without
+-- `link` it takes the first one.
+Mecha.ClickLink = I.entry(function(frame, wanted, button)
+	local link = findLink(frame, wanted, "click")
+	I.need("RunLinkScript")(link.region, link.index, "OnHyperlinkClick", button or "LeftButton")
+end)
+
+-- Mecha.Unhover() leaves the link again.
+Mecha.HoverLink = I.entry(function(frame, wanted)
+	local link = findLink(frame, wanted, "hover")
+	Mecha.Unhover()
+	I.hoveredLink = link
+	I.need("RunLinkScript")(link.region, link.index, "OnHyperlinkEnter")
 end)

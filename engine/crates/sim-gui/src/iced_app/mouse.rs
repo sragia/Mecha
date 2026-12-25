@@ -4,12 +4,15 @@ use iced::Point;
 use iced::advanced::mouse::{Button, Click, click::Kind};
 use rilua::{LuaApiMut, Val};
 
+use wow_ui_sim::lua_api::hyperlinks::{LinkArea, LinkScript};
+
 use super::app::App;
 use super::mouse_drag::{
     SliderDragTrack, active_motion_drag_frame, apply_sizing, find_drag_script_target,
     frame_enabled, frame_motion_scripts_allowed, moving_drag_anchor_update,
     reanchor_moving_drag_frame, sizing_drag_update,
 };
+use super::mouse_links::run_link_script;
 
 /// Minimum distance (in pixels) the mouse must move while held to start a drag.
 const DRAG_THRESHOLD: f32 = 5.0;
@@ -90,8 +93,8 @@ impl App {
         if cleared_pressed {
             self.clear_pressed_frame();
         }
-        if self.hovered_frame.is_some() {
-            self.fire_hover_transition(None);
+        if self.hovered_frame.is_some() || self.hovered_link.is_some() {
+            self.fire_hover_transition(None, None);
             self.flush_mouse_move_visual_updates();
         } else if cleared_pressed {
             self.flush_mouse_move_visual_updates();
@@ -168,24 +171,28 @@ impl App {
     }
 
     fn update_hovered_frame(&mut self, pos: Point) {
-        let new_hovered = self.hit_test(pos);
-        if new_hovered == self.hovered_frame {
+        let hit = self.hit_test(pos);
+        let link = self.link_at(pos, hit);
+        let new_hovered = hit.filter(|_| link.is_none());
+        if new_hovered == self.hovered_frame && self.is_on_same_link(link.as_ref()) {
             self.flush_mouse_move_visual_updates();
             return;
         }
 
-        self.fire_hover_transition(new_hovered);
+        self.fire_hover_transition(new_hovered, link);
         // OnEnter/OnLeave scripts may show/hide tooltips or change widget
         // state; hit_test freshens the grid on entry, so the pending changes
         // coalesce until the next query instead of being applied eagerly here.
         self.flush_mouse_move_visual_updates();
     }
 
-    fn fire_hover_transition(&mut self, new_hovered: Option<u64>) {
+    /// The mouse on a link is on no frame.
+    fn fire_hover_transition(&mut self, new_hovered: Option<u64>, new_link: Option<LinkArea>) {
         // Update hovered_frame in both iced_app and SimState BEFORE firing events,
         // so IsMouseMotionFocus() / GetMouseFocus() return correct values in OnEnter.
         let old_hovered = self.hovered_frame;
         self.hovered_frame = new_hovered;
+        let old_link = std::mem::replace(&mut self.hovered_link, new_link);
         {
             let env = self.env.borrow();
             if let Err(error) = env.set_hovered_frame(new_hovered) {
@@ -200,8 +207,14 @@ impl App {
             if let Some(old_id) = old_hovered.filter(|id| self.motion_scripts_allowed(*id)) {
                 let _ = env.fire_script_handler(old_id, "OnLeave", vec![]);
             }
+            if let Some(link) = &old_link {
+                run_link_script(&env, link, LinkScript::Leave);
+            }
             if let Some(new_id) = new_hovered.filter(|id| self.motion_scripts_allowed(*id)) {
                 let _ = env.fire_script_handler(new_id, "OnEnter", vec![]);
+            }
+            if let Some(link) = &self.hovered_link {
+                run_link_script(&env, link, LinkScript::Enter);
             }
         }
     }
@@ -227,6 +240,9 @@ impl App {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state("LeftButton", true);
         let hit_frame = self.hit_test_mouse_button(pos, "LeftButton", true);
+        if self.press_link(pos, "LeftButton", hit_frame) {
+            return;
+        }
 
         // Focus/unfocus EditBox on click
         self.update_editbox_focus(hit_frame);
@@ -290,6 +306,10 @@ impl App {
 
     fn release_left_button(&mut self, pos: Option<Point>) {
         self.set_mouse_button_state("LeftButton", false);
+        if self.release_link(pos, "LeftButton") {
+            self.flush_post_script_updates();
+            return;
+        }
         let (was_dragging, drag_source) = self.take_left_drag_state();
         let released_on = pos.and_then(|pos| self.hit_test_mouse_button(pos, "LeftButton", false));
         let had_cursor_item = self.cursor_holds_item();
@@ -461,7 +481,11 @@ impl App {
     pub(super) fn handle_right_mouse_down(&mut self, pos: Point) {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state("RightButton", true);
-        let Some(frame_id) = self.hit_test_mouse_button(pos, "RightButton", true) else {
+        let hit_frame = self.hit_test_mouse_button(pos, "RightButton", true);
+        if self.press_link(pos, "RightButton", hit_frame) {
+            return;
+        }
+        let Some(frame_id) = hit_frame else {
             return;
         };
         if !self.is_frame_enabled(frame_id) {
@@ -500,6 +524,10 @@ impl App {
     }
 
     fn release_right_button(&mut self, pos: Option<Point>) {
+        if self.release_link(pos, "RightButton") {
+            self.flush_post_script_updates();
+            return;
+        }
         let pressed = self.right_mouse_down_frame.take();
         // Right-click clears the cursor (drops held spell/action) in WoW.
         // Use the Lua ClearCursor() function so events fire properly.

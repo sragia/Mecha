@@ -165,6 +165,8 @@ pub struct FrameCold {
     pub propagate_mouse_motion: bool,
     /// Whether hyperlinks propagate to parent frames.
     pub propagate_hyperlinks_to_parent: bool,
+    /// Whether the mouse finds the links in the texts of this frame.
+    pub hyperlinks_enabled: bool,
     /// Mouse buttons that should click through this frame to underlying targets.
     pub pass_through_buttons: HashSet<String>,
     /// Hit rect insets (left, right, top, bottom) — shrinks the clickable area.
@@ -823,6 +825,7 @@ impl Frame {
         frame.mouse_enabled = mouse_enabled;
         frame.mouse_motion_enabled = mouse_enabled;
         frame.clips_children = false;
+        frame.hyperlinks_enabled = widget_type == WidgetType::SimpleHTML;
         if widget_type == WidgetType::GameTooltip {
             frame.frame_strata = FrameStrata::Tooltip;
             frame.has_fixed_frame_strata = true;
@@ -883,6 +886,10 @@ impl Frame {
     /// INFERRED: either click or motion input qualifies; EditBoxes always do.
     pub fn accepts_mouse(&self) -> bool {
         self.mouse_enabled || self.mouse_motion_enabled || self.widget_type == WidgetType::EditBox
+    }
+
+    pub(crate) fn may_have_links(&self) -> bool {
+        self.hyperlinks_enabled || self.propagate_hyperlinks_to_parent
     }
 
     pub fn has_hit_grid_input(&self) -> bool {

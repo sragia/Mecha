@@ -61,6 +61,8 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
 - `Mecha.SetEnemies(5)` puts creatures around the player, `AddUnit{ name = "...", classification = "elite" }` one of your choice, and
   `StartCast(unit, spellID, seconds)` lets one cast. As in the game, they have nameplates in combat, as the target, or with
   `SetCVar("nameplateShowAll", 1)`. A click or hover on a nameplate works with `Mecha.Click` and `Mecha.Hover`.
+- `Mecha.ClickLink(frame, "item:6948", "LeftButton")` clicks a link in a text of the frame or its children, given by its data, the start
+  of it or the text it shows; without it, the first link. `Mecha.HoverLink(frame, link)` puts the mouse on it, `Mecha.Unhover()` takes it away.
 - `Mecha.PressKey("SHIFT-T")` presses a key like a player: the binding of your addon runs, or an action button casts its spell.
   `Mecha.Cast(spell)` casts a spell of the player by ID or name, with the events, cast bar, cooldown and charges of the game, and
   `Mecha.SetCooldown(spellID, seconds)` starts a cooldown without a cast; 0 ends it.
