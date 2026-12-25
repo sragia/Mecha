@@ -40,7 +40,23 @@ fn reclassified_optional_modules() -> &'static BTreeSet<String> {
     })
 }
 
+/// `MECHA_TEST_MODULES` names a file with the only test modules to build, one in each line. All
+/// others become optional, which makes a build after a change in the engine much shorter.
+fn chosen_modules() -> &'static Option<BTreeSet<String>> {
+    static MODULES: OnceLock<Option<BTreeSet<String>>> = OnceLock::new();
+    MODULES.get_or_init(|| {
+        println!("cargo:rerun-if-env-changed=MECHA_TEST_MODULES");
+        let path = std::env::var("MECHA_TEST_MODULES").ok()?;
+        println!("cargo:rerun-if-changed={path}");
+        let text = std::fs::read_to_string(&path).expect("the file of MECHA_TEST_MODULES");
+        Some(text.lines().map(|line| line.trim().to_string()).collect())
+    })
+}
+
 fn optional_test_module(name: &str) -> bool {
+    if let Some(chosen) = chosen_modules() {
+        return !chosen.contains(name);
+    }
     if reclassified_optional_modules().contains(name) {
         return true;
     }
