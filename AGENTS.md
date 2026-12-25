@@ -11,6 +11,9 @@ Mecha loads an addon in a simulated 12.2.0 client (interface 120200), without th
 4. `mecha lua '<code>' <addon>`: ask the running client. Values and prints come back; `@file.lua` runs a file.
 5. `mecha tree <addon> --frame <name>`: position, size, anchors and visibility, when something is missing or misplaced.
 
+An addon can also be a link: `mecha check https://github.com/<owner>/<repository>` downloads the newest release, or the source for a link
+to a branch or pull request, and uses it. That is useful to compare with another addon, or to check a pull request.
+
 Repeat what matters under conditions that break addons: `--scenario combat`, `raid-boss`, `mythic-plus`, `pvp-arena`
 (`mecha scenarios` lists all). They turn on combat lockdown and secret values as the game would there.
 

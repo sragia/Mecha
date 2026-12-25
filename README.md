@@ -30,6 +30,7 @@ It becomes `mac/build/Mecha.app`. Run the script again after you move this folde
     mecha                  open Mecha; in an addon's folder, or a repository with one in it, with that addon
     mecha MyAddon Other    open Mecha with these addons, loaded together
     mecha "Raid night"     open a workspace
+    mecha <link>           download an addon from GitHub, or its newest version, and open it
 
 The game's UI fills one window and reloads when you save a file. A second window has everything else: scenarios, problems with
 file and line, a console for Lua and slash commands, character, screen, sound, SavedVariables and screenshots. The gear in the
@@ -41,13 +42,19 @@ Click the name of the addon to open others. The list has the addons installed in
 to load together. What a `.toc` requires is loaded too when it lies next to the addon or is installed. **Save as workspace** keeps the
 ticked addons under a name, with the place, character and screen that you choose while it is open.
 
+To try an addon that you came across, paste its link from GitHub into the search field of that list. A link to a repository gives the
+newest release, or the source when there is none; a link to a branch, a pull request or a commit gives that source. Libraries that a
+`.pkgmeta` file names are fetched too, as for a release. Links work for commands as well: `mecha check https://github.com/...`. From
+CurseForge, Wago or WoWInterface, download the `.zip` file and drop it on the window, or give its path. Mecha keeps the addons in a
+folder of its own and never changes your AddOns folder. **Update** there fetches a newer version, unless you changed files in it.
+
 What an addon saves follows it, as in the game: its settings are the same whatever is loaded with it. A workspace with *separate
 saved settings* keeps a copy of its own, for example for a clean start or for the settings of somebody who reported a bug.
 
 On Windows the second window is the same one, shown by Edge, and the terminal stays in use while Mecha is open. On a Mac without
 the app, `mecha` asks in the terminal which addon to open, and then shows the game window with a few controls of its own.
 
-Both forms need a terminal. Started by a script, they open nothing, print the help and exit with 2. A folder that is named like a
+These forms need a terminal. Started by a script, they open nothing, print the help and exit with 2. A folder that is named like a
 command needs a `./` in front.
 
 ## Commands
@@ -64,7 +71,7 @@ These are for scripts and coding agents.
     mecha help                             all options
 
 Most take `--scenario <name>`, `--class`, `--spec` and `--dep <path or name>`. `test`, `check`, `shot`, `lua`, `scenarios` and `setup`
-take `--json`. A path is a folder with a `.toc`, or a folder with several addons.
+take `--json`. A path is a folder with a `.toc`, a folder with several addons, a `.zip` file or a link to a repository on GitHub.
 
 Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the engine or the UI did not load, 4 no tests found.
 
@@ -84,8 +91,8 @@ Point the agent at [AGENTS.md](AGENTS.md), for example with a line in your addon
 Mecha is written to run on Windows, but **has not been run on Windows yet**. What differs there:
 
 - The engine is `engine\target\release\wow-sim.exe`.
-- Downloads, saved state and workspaces go to `%LOCALAPPDATA%\mecha` (macOS: `~/Library/Caches/mecha`, and workspaces to
-  `~/Library/Application Support/mecha`; Linux: `~/.cache/mecha` and `~/.local/share/mecha`).
+- Blizzard's code, saved state, workspaces and addons from links go to `%LOCALAPPDATA%\mecha` (macOS: `~/Library/Caches/mecha`, and
+  workspaces and addons to `~/Library/Application Support/mecha`; Linux: `~/.cache/mecha` and `~/.local/share/mecha`).
 - WoW is looked for in the usual folders of each drive. Set `WOW_INSTALL_PATH` if it is elsewhere.
 - `mecha` opens the same control window as on macOS, in Edge without browser controls. Nothing has to be built for it. It is not
   tested on Windows yet.
@@ -96,8 +103,8 @@ Mecha is written to run on Windows, but **has not been run on Windows yet**. Wha
 | Variable | Meaning |
 | --- | --- |
 | `MECHA_ENGINE` | use this engine binary |
-| `MECHA_CACHE_DIR` | folder for downloads, sessions and SavedVariables, and for workspaces unless `MECHA_DATA_DIR` is set |
-| `MECHA_DATA_DIR` | folder for workspaces |
+| `MECHA_CACHE_DIR` | folder for Blizzard's code, sessions and SavedVariables, and for the next one unless it is set |
+| `MECHA_DATA_DIR` | folder for workspaces and for addons from links |
 | `WOW_INSTALL_PATH` | the World of Warcraft folder |
 | `MECHA_EDITOR` | command that opens a file, such as `code -g {file}:{line}` |
 | `MECHA_PANEL` | use this control window app |

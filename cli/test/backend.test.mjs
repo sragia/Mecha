@@ -4,11 +4,12 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { copyFixture, folder, fixture } from './helpers.mjs';
+import { copyFixture, folder, fixture, zip } from './helpers.mjs';
 
 process.env.MECHA_CACHE_DIR = folder({ after: (work) => process.on('exit', work) });
 delete process.env.WOW_SIM_NO_SOUND;
 const { Backend, COMMAND_NAMES } = await import('../src/backend.mjs');
+const { Downloads } = await import('../src/downloads.mjs');
 const { Recents } = await import('../src/recents.mjs');
 const { Workspaces } = await import('../src/workspaces.mjs');
 
@@ -19,8 +20,8 @@ const posix = { skip: process.platform === 'win32' && 'a script cannot stand in 
 function connect(t, dir = folder(t), replaced = {}) {
   const opened = [];
   const backend = new Backend({
-    program: () => fixture('fake-engine.mjs'), recents: new Recents(path.join(dir, 'recents.json')), workspaces: new Workspaces(path.join(dir, 'workspaces')), settingsFile: path.join(dir, 'settings.json'),
-    openFile: async (...args) => void opened.push(args), ...replaced,
+    program: () => fixture('fake-engine.mjs'), recents: new Recents(path.join(dir, 'recents.json')), workspaces: new Workspaces(path.join(dir, 'workspaces')), downloads: new Downloads(path.join(dir, 'downloads')),
+    settingsFile: path.join(dir, 'settings.json'), openFile: async (...args) => void opened.push(args), ...replaced,
   });
   const input = new PassThrough();
   const output = new PassThrough();
@@ -185,6 +186,29 @@ test('protocol: a workspace keeps its addons and the choices made in it', posix,
   assert.deepEqual(listed(), []);
   assert.deepEqual([session().phase, session().workspace], ['running', null]);
   assert.match((await call('openWorkspace', { id })).error, /does not exist any more/);
+});
+
+test('protocol: addons from a link or an archive', posix, async (t) => {
+  const dir = folder(t);
+  const { call, session, messages } = connect(t, dir);
+  const file = path.join(dir, 'Mine-1.0.zip');
+  writeFileSync(file, zip({ 'Mine/Mine.toc': '', 'Mine_Options/Mine_Options.toc': '## Dependencies: Mine' }));
+  assert.match((await call('download', { link: 'https://www.curseforge.com/wow/addons/x' })).error, /download the \.zip file/);
+  const { id, version, was, missing, edited } = (await call('download', { link: file })).result;
+  assert.deepEqual({ id, version, was, missing, edited }, { id: 'zip-Mine-1.0', version: 'Mine-1.0', was: null, missing: [], edited: [] });
+  assert.deepEqual(messages.filter(({ type }) => type === 'download'), [{ type: 'download', link: file, text: 'Unpacking', share: null }]);
+  assert.equal(session(), null, 'nothing is opened');
+  const listed = async () => (await call('findAddons')).result.addons.filter(({ download }) => download);
+  const [{ name, parts, paths, download }] = await listed();
+  assert.deepEqual([name, parts, download.id, download.version, download.from, download.isFixed], ['Mine', ['Mine_Options'], id, version, 'a file', true]);
+
+  assert.equal((await call('open', { paths: [file] })).ok, true); // as when it is dropped on the window
+  assert.deepEqual(session().addons.map((addon) => addon.dir), paths);
+  assert.match((await call('removeDownload', { id })).error, /Mine is loaded now/);
+  await call('close');
+  assert.equal((await call('removeDownload', { id })).ok, true);
+  assert.deepEqual(await listed(), []);
+  assert.match((await call('removeDownload', { id })).error, /gone already/);
 });
 
 test('protocol: a workspace can have settings of its own', posix, async (t) => {

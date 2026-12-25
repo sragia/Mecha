@@ -18,6 +18,7 @@ export const WTF_DIR = path.join(CACHE, 'wtf');
 export const RECENTS_FILE = path.join(CACHE, 'recents.json');
 export const SETTINGS_FILE = path.join(CACHE, 'settings.json');
 export const WORKSPACES_DIR = path.join(DATA, 'workspaces');
+export const DOWNLOADS_DIR = path.join(DATA, 'downloads');
 export const GAME_APP = path.join(CACHE, 'Mecha Game.app');
 export const UI_DIR = process.env.WOW_SIM_BLIZZARD_UI_PATH || path.join(CACHE, 'ui', CLIENT);
 export const API_MANIFEST = process.env.WOW_SIM_API_MANIFEST || path.join(ROOT, 'api', `${CLIENT}.json`);

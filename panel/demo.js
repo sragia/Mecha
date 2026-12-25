@@ -1,4 +1,4 @@
-// Made-up content for working on the window without a game: index.html?demo, &tab=frames, &case=clean|broken|welcome|first.
+// Made-up content for working on the window without a game: index.html?demo, &tab=frames, &case=clean|broken|welcome|first. A link to example/missing does not work.
 export function demo(receive, useDemo, setTab) {
   const query = new URLSearchParams(location.search);
   const kind = query.get('case');
@@ -38,12 +38,23 @@ export function demo(receive, useDemo, setTab) {
     installed('Details', ['_retail_'], ['Streamer', 'TinyThreat']), { name: 'ExalityUI', parts: [], clients: ['_retail_', '_xptr_'], paths: [`${home}/ExalityUI`] }, { name: 'IsItWorth', parts: [], clients: [], paths: [`${home}/Projects/IsItWorth`] },
     installed('OmniCC', ['_retail_'], ['Config']), installed('Plater', ['_retail_']), installed('Questie', ['_classic_era_']), installed('WeakAuras', ['_retail_'], ['Options']),
   ];
+  known.forEach((addon) => { addon.download = null; });
+  const downloaded = (name, link, version) => ({ name, parts: [], clients: [], paths: [`${home}/Library/Application Support/mecha/downloads/${name}/addons/${name}`], download: { id: link.slice(19).replace('/', '-'), link, from: 'GitHub', version, isFixed: false, fetchedAt: at } });
+  known.push(downloaded('HidingBar', 'https://github.com/sfmict/HidingBar', '12.2.1'));
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const pathsOf = (...names) => names.flatMap((name) => known.find((addon) => addon.name === name).paths);
   const workspaces = kind === 'first' ? [] : [
     { id: 'raid-night', name: 'Raid night', names: ['ExalityUI', 'BigWigs', 'Details'], paths: pathsOf('ExalityUI', 'BigWigs', 'Details'), ownSettings: false },
     { id: 'fresh-install', name: 'Fresh install', names: ['ExalityUI'], paths: pathsOf('ExalityUI'), ownSettings: true },
   ];
-  useDemo((command, { line } = {}) => ({
+  useDemo((command, { line, link } = {}) => ({
+    download: async () => {
+      if (link.includes('example/missing')) throw new Error('GitHub has no repository example/missing that you may read.');
+      for (let mb = 0; mb <= 4; mb += 0.5) { receive({ type: 'download', link, text: `Downloading ${mb.toFixed(1)} of 4.0 MB`, share: mb / 4 }); await wait(250); }
+      const [, , , owner, repo] = link.split('/');
+      known.push(downloaded(repo, link, 'v3.1.0'));
+      return { id: `${owner}-${repo}`, version: 'v3.1.0', was: null, paths: [], missing: [], edited: [] };
+    },
     readLines: () => { const [from, lines] = Object.entries(source).map(([first, text]) => [Number(first), text]).find(([first, text]) => line >= first && line < first + text.length) ?? [0, []]; return { from, lines }; },
     findAddons: () => ({ addons: kind === 'first' ? [] : known }),
     listFrames: () => ({ total: 3, frames: [frame('ExalityUIOptions', 'Frame', 1100, 720, 410, 180, 'DIALOG', 100), frame('ExalityUIOptions.CloseButton', 'Button', 32, 32, 1468, 188, 'DIALOG', 120), frame('ExalityUIBar1', 'Frame', 480, 36, 720, 1010, 'MEDIUM', 4)] }),

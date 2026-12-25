@@ -1,7 +1,9 @@
 import { h } from './dom.js';
+import { describeLink, linkId, parseLink } from './github.js';
 import { ask } from './link.js';
 
-// Choosing what runs: a workspace, what was open before, or any addons that Mecha knows. Ticked ones are loaded together.
+// Choosing what runs: a workspace, what was open before, any addons that Mecha knows, or a link to others. Ticked ones are loaded
+// together.
 
 const RECENT = 5;
 const CLIENTS = { _retail_: 'Retail', _xptr_: 'PTR', _ptr_: 'PTR', _beta_: 'Beta', _classic_: 'Classic', _classic_era_: 'Classic Era', _classic_ptr_: 'Classic PTR', _anniversary_: 'Anniversary' };
@@ -9,6 +11,31 @@ const clientName = (folder) => CLIENTS[folder] ?? folder.replace(/_/g, ' ').trim
 const sameSet = (a, b) => a.length === b.length && a.every((item) => b.includes(item));
 
 let known = []; // kept, so that the list is there at once the next time
+let shown = null; // the list that is open
+/** Downloads go on while the list is closed. By link: `text` and `share` say how far one is, `error` why it did not work. */
+const downloads = new Map();
+
+const setDownload = (link, how) => { downloads.set(link, how); shown?.drawDownloads(); };
+export function showDownload({ link, text, share }) {
+  if (downloads.has(link)) setDownload(link, { text, share });
+}
+
+async function download(link, page) {
+  if (downloads.get(link)?.text) return;
+  setDownload(link, { text: 'Starting' });
+  try {
+    const { id, version, was, missing, edited } = await ask('download', { link });
+    downloads.delete(link);
+    const { name } = describeLink(parseLink(link));
+    if (edited.length) page.say(`${name} stays as it is, because you changed ${edited.slice(0, 3).join(', ')} in it. Delete it to get it again.`);
+    else if (missing.length) page.say(`${name} came without ${missing.map(({ path, why }) => `${path} (${why})`).join(', ')}`);
+    else if (was) page.say(was === version ? `${name}: ${version} is the newest version.` : `${name}: updated to ${version}.`);
+    else if (!shown) page.say(`${name} is in the list of addons now.`);
+    await shown?.addDownload(id, link);
+  } catch (error) {
+    setDownload(link, { error: error.message });
+  }
+}
 
 /**
  * `page` has `state()`, `run(command, args)`, `say(text)`, `short(path)` and `chooseFolder()`; `done()` closes the list.
@@ -21,21 +48,25 @@ export function openList(page, done = () => {}) {
   const ticked = new Set(loaded());
   const first = new Set(ticked); // stay on top, so that no row moves when it is ticked
   let saving = null; // what the form for a workspace holds
-  let asked = null; // the workspace that is being renamed or deleted: { id, what }
+  let asked = null; // the workspace or download that is being renamed or deleted: { id, what }
   let drawn = null; // the part of the state that is shown
 
   const search = h('input', {
-    type: 'text', className: 'search', placeholder: 'Search your addons', 'aria-label': 'Search your addons', spellcheck: false, autocomplete: 'off', oninput: drawList,
+    type: 'text', className: 'search', placeholder: 'Search your addons, or paste a link from GitHub', 'aria-label': 'Search your addons, or paste a link from GitHub',
+    spellcheck: false, autocomplete: 'off', oninput: drawList,
     onkeydown: (press) => {
       if (press.key !== 'Enter' || press.isComposing) return;
       press.preventDefault();
       if (!search.value.trim()) return open();
+      if (typedLink()) return download(typedLink(), page);
       const [match] = rows();
       if (match) tick(match, true);
       search.value = '';
       drawList();
     },
   });
+  const typedLink = () => (parseLink(search.value) ? search.value.trim() : null);
+  const fetching = h('div');
   const list = h('div', { className: 'scroll' });
   const foot = h('div', { className: 'foot' });
   const box = h('div', { className: 'open' }, h('div', { className: 'top' }, search), list, foot);
@@ -45,7 +76,8 @@ export function openList(page, done = () => {}) {
     return search.value.toLowerCase().split(/\s+/).every((word) => text.includes(word));
   };
   const isTicked = ({ paths }) => paths.every((dir) => ticked.has(dir));
-  const rows = () => known.filter(({ name, parts, paths }) => matches(name, parts, paths))
+  const isFrom = (link) => { const id = linkId(parseLink(link)); return (row) => row.download?.id === id; };
+  const rows = () => known.filter(typedLink() ? isFrom(typedLink()) : ({ name, parts, paths }) => matches(name, parts, paths))
     .sort((a, b) => b.paths.some((dir) => first.has(dir)) - a.paths.some((dir) => first.has(dir)));
   const chosen = () => known.filter(isTicked);
 
@@ -72,11 +104,12 @@ export function openList(page, done = () => {}) {
     h('span', { className: 'acts' }, acts));
   const act = (label, action) => h('button', { className: 'link', onclick: action }, label);
   const ask1 = (id, what) => { asked = id && { id, what }; drawList(); };
+  const sure = (question, action) => h('div', { className: 'pick sure' }, h('span', { className: 'grow' }, question),
+    h('button', { onclick: () => { action(); ask1(null); } }, 'Delete'), h('button', { onclick: () => ask1(null) }, 'Keep'));
 
   function workspaceRow({ id, name, names, ownSettings }) {
     if (asked?.id === id && asked.what === 'delete') {
-      return h('div', { className: 'pick sure' }, h('span', { className: 'grow' }, `Delete ${name}${ownSettings ? ' and the settings saved in it' : ''}? The addons stay.`),
-        h('button', { onclick: () => { page.run('deleteWorkspace', { id }); ask1(null); } }, 'Delete'), h('button', { onclick: () => ask1(null) }, 'Keep'));
+      return sure(`Delete ${name}${ownSettings ? ' and the settings saved in it' : ''}? The addons stay.`, () => page.run('deleteWorkspace', { id }));
     }
     if (asked?.id === id) {
       const input = h('input', { type: 'text', value: name, 'aria-label': 'Name of the workspace', className: 'grow', maxLength: 60 });
@@ -89,19 +122,46 @@ export function openList(page, done = () => {}) {
     const isCurrent = session()?.workspace === id;
     return quick(name, `${isCurrent ? 'Open now: ' : ''}${names.join(', ')}`, () => go(page.run('openWorkspace', { id })), [act('Rename', () => ask1(id, 'rename')), act('Delete', () => ask1(id, 'delete'))]);
   }
-  const recentRow = ({ names, paths }) => quick(names.join(', '), paths.length > 1 ? '' : page.short(paths[0]), () => openPaths(paths), act('Remove', () => page.run('forgetRecent', { paths })));
+  const version = ({ from, version: number }) => `${number} from ${from}`;
+  const recentRow = ({ names, paths }) => {
+    const row = known.find((addon) => addon.paths.includes(paths[0]));
+    const isOne = paths.length === 1 || (row && sameSet(row.paths, paths));
+    const title = isOne && row ? row.name : names.join(', ');
+    return quick(title, !isOne ? '' : row?.download ? version(row.download) : page.short(paths[0]), () => openPaths(paths), act('Remove', () => page.run('forgetRecent', { paths })));
+  };
 
   // Every addon: a tick loads it with the others ---------------------------------------------------------
 
   function addonRow(row) {
-    const { name, paths, parts, clients } = row;
+    const { name, paths, parts, clients, download: from } = row;
+    if (from && asked?.id === from.id) return sure(`Delete the downloaded copy of ${name}? The settings that it saved stay.`, () => remove(from.id));
     const inGame = clients.length && /[\\/]Interface[\\/]AddOns[\\/]/i.test(paths[0]);
     const box = h('input', { type: 'checkbox', checked: isTicked(row), onchange: () => tick(row, box.checked) });
     return h('div', { className: 'pick' },
       h('label', { className: 'what' }, box, h('span', { className: 'name cut' }, name),
-        h('span', { className: 'soft cut grow', title: parts.length ? `With ${parts.join(', ')}` : paths[0] },
-          `${inGame ? clients.map(clientName).join(', ') : page.short(paths[0])}${parts.length ? `, with ${parts.length} part${parts.length > 1 ? 's' : ''}` : ''}`)),
-      h('span', { className: 'acts' }, act('Open only this', () => openPaths(paths))));
+        h('span', { className: 'soft cut grow', title: [from ? from.link : paths[0], parts.length && `With ${parts.join(', ')}`].filter(Boolean).join('\n') },
+          `${from ? version(from) : inGame ? clients.map(clientName).join(', ') : page.short(paths[0])}${parts.length ? `, with ${parts.length} part${parts.length > 1 ? 's' : ''}` : ''}`)),
+      h('span', { className: 'acts' }, from && !from.isFixed && act('Update', () => download(from.link, page)), from && act('Delete', () => ask1(from.id, 'remove')), act('Open only this', () => openPaths(paths))));
+  }
+  async function remove(id) {
+    await page.run('removeDownload', { id });
+    await find();
+  }
+
+  // Links: what they mean is said before anything is fetched, and how far it is while it runs -------------
+
+  function downloadRow(link) {
+    const { name, what, from } = describeLink(parseLink(link));
+    const { text, share, error } = downloads.get(link) ?? {};
+    const label = error ? 'Try again' : known.some(isFrom(link)) ? 'Update' : 'Download';
+    return h('div', { className: 'pick fetch' },
+      h('span', { className: 'name cut' }, name), h('span', { className: `grow${error ? ' bad' : ' soft cut'}` }, error ?? text ?? `${what} from ${from}`),
+      text ? h('progress', { max: 1, value: share ?? undefined, 'aria-label': text }) : h('button', { className: error ? '' : 'main', onclick: () => download(link, page) }, label),
+      error && h('button', { onclick: () => { downloads.delete(link); if (typedLink() === link) search.value = ''; drawList(); } }, 'Dismiss'));
+  }
+  function drawDownloads() {
+    const links = new Set([typedLink(), ...downloads.keys()].filter(Boolean));
+    fetching.replaceChildren(...[part('From a link', [...links].map(downloadRow))].filter(Boolean));
   }
 
   const part = (title, found, action = null) => (found.length || action) && h('section', {}, h('h2', {}, h('span', { className: 'grow' }, title), action), found);
@@ -110,11 +170,14 @@ export function openList(page, done = () => {}) {
     const { workspaces = [], recents = [] } = page.state() ?? {};
     const all = rows();
     const top = list.scrollTop;
+    drawDownloads();
+    if (typedLink()) return list.replaceChildren(fetching, ...[part('Downloaded', all.map(addonRow))].filter(Boolean));
     list.replaceChildren(...[
+      fetching,
       part('Workspaces', workspaces.filter(({ name, names }) => matches(name, names)).map(workspaceRow)),
       part('Recent', recents.filter(({ names, paths }) => matches(names, paths)).slice(0, RECENT).map(recentRow)),
       part('All addons', all.map(addonRow), h('button', { onclick: page.chooseFolder }, 'Add a folder')),
-      !all.length && h('p', { className: 'soft none' }, search.value.trim() ? 'Nothing matches.' : 'Add the folder of an addon: the one with the .toc file in it, or one with several addons.'),
+      !all.length && h('p', { className: 'soft none' }, search.value.trim() ? 'Nothing matches.' : 'Add the folder of an addon: the one with the .toc file in it, or one with several addons. Or paste the link of one on GitHub above.'),
     ].filter(Boolean));
     list.scrollTop = top;
   }
@@ -163,11 +226,26 @@ export function openList(page, done = () => {}) {
     drawList();
     drawFoot();
   }
+  for (const [link, { error }] of downloads) if (error) downloads.delete(link);
   drawList();
   drawFoot();
   find().catch(() => {});
 
-  return Object.assign(box, {
+  /** Ticks addons and puts them at the top. */
+  function choose(isMeant) {
+    for (const row of known) if (isMeant(row)) { tick(row, true); row.paths.forEach((dir) => first.add(dir)); }
+    drawList();
+  }
+
+  shown = Object.assign(box, {
+    drawDownloads,
+    /** Ticks what has just been downloaded, so that Enter opens it. */
+    async addDownload(id, link) {
+      if (search.value.trim() === link) search.value = '';
+      await find();
+      choose((row) => row.download?.id === id);
+      foot.querySelector('.main:enabled')?.focus();
+    },
     /** Ticks folders that were chosen in a dialog of the system or dropped here. */
     async add(paths) {
       const before = new Set(known.flatMap((row) => row.paths));
@@ -179,9 +257,8 @@ export function openList(page, done = () => {}) {
         return page.say(error.message);
       }
       // A folder may be a link, or hold several addons: what is new belongs to it.
-      for (const row of known) if (row.paths.some((dir) => paths.includes(dir) || !before.has(dir))) { tick(row, true); row.paths.forEach((dir) => first.add(dir)); }
       search.value = '';
-      drawList();
+      choose((row) => row.paths.some((dir) => paths.includes(dir) || !before.has(dir)));
     },
     /** The state changes all the time, so this only draws when it is about this list and nobody is typing in it. */
     update() {
@@ -193,5 +270,8 @@ export function openList(page, done = () => {}) {
       if (!saving) drawFoot();
     },
     focusSearch: () => search.focus(),
+    /** To be called when it is gone. */
+    closed: () => { if (shown === box) shown = null; },
   });
+  return shown;
 }

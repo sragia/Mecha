@@ -1,6 +1,6 @@
 import { $, h } from './dom.js';
 import { ask, connect, native, useDemo } from './link.js';
-import { openList } from './open.js';
+import { openList, showDownload } from './open.js';
 import { settings } from './settings.js';
 
 // The control window. It shows what the backend says and asks it for things; it decides nothing.
@@ -489,7 +489,7 @@ async function chooseFolder() {
 }
 const page = { state: () => state, run, say, short, chooseFolder };
 function showOpen() {
-  const dialog = h('dialog', { className: 'opens', 'aria-label': 'Open addons', onclose: () => { dialog.remove(); opening = null; }, onclick: (click) => { if (click.target === dialog) dialog.close(); } });
+  const dialog = h('dialog', { className: 'opens', 'aria-label': 'Open addons', onclose: () => { dialog.remove(); opening.closed(); opening = null; }, onclick: (click) => { if (click.target === dialog) dialog.close(); } });
   opening = openList(page, () => dialog.close());
   dialog.append(opening);
   document.body.append(dialog);
@@ -509,7 +509,7 @@ function sync() {
     opening.update();
     return;
   }
-  if ($('welcome').childElementCount) { $('welcome').replaceChildren(); opening = null; }
+  if ($('welcome').childElementCount) { $('welcome').replaceChildren(); opening.closed(); opening = null; }
   opening?.update();
   native('game', now.pid ?? 0);
   syncBar();
@@ -552,6 +552,7 @@ function receive(message) {
     dropped = message.dropped;
     if (session()) { syncBar(); syncTabs(); if (tab === 'problems') showPage(); }
   }
+  if (message.type === 'download') showDownload(message);
   if (message.type === 'console') write(message.entry.source, message.entry.text, clock(message.entry.at));
   if (message.type === 'bye') close();
 }

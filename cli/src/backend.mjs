@@ -7,10 +7,11 @@ import { loadConfig, resolveAddons, withConfig } from './config.mjs';
 import { DevSession } from './devsession.mjs';
 import { findEditors, openInEditor } from './editor.mjs';
 import { addonsMeantBy, findInstalled, knownAddons } from './discover.mjs';
+import { Downloads, isDownload } from './downloads.mjs';
 import { CliError } from './errors.mjs';
 import { gameMenu, menuCommand } from './gamemenu.mjs';
 import { checkLive } from './livestate.mjs';
-import { DEFAULT_BACKGROUND, RECENTS_FILE, SETTINGS_FILE, TARGET, WORKSPACES_DIR } from './paths.mjs';
+import { DEFAULT_BACKGROUND, DOWNLOADS_DIR, RECENTS_FILE, SETTINGS_FILE, TARGET, WORKSPACES_DIR } from './paths.mjs';
 import { Recents, sameSet } from './recents.mjs';
 import { findWtfFolders, listWtf } from './savedvars.mjs';
 import { readStore, writeStore } from './store.mjs';
@@ -24,6 +25,7 @@ import { Workspaces } from './workspaces.mjs';
 export const PROTOCOL = 1;
 const FLUSH_MS = 40;
 const KEPT_CONSOLE = 500;
+const PROGRESS_MS = 100;
 /** Lines shown before and after the one with a problem. */
 const AROUND = 2;
 
@@ -45,10 +47,11 @@ export class Backend {
    * and `openFile` are replaced by tests.
    */
   constructor({
-    say = () => {}, program, recents = new Recents(RECENTS_FILE), workspaces = new Workspaces(WORKSPACES_DIR), settingsFile = SETTINGS_FILE,
+    say = () => {}, program, recents = new Recents(RECENTS_FILE), workspaces = new Workspaces(WORKSPACES_DIR), downloads = new Downloads(DOWNLOADS_DIR),
+    settingsFile = SETTINGS_FILE,
     createSession = (...args) => new DevSession(...args), openFile = openInEditor, showOptions = showOptionsWindow,
   } = {}) {
-    Object.assign(this, { say, program, recents, workspaces, settingsFile, createSession, openFile, showOptions });
+    Object.assign(this, { say, program, recents, workspaces, downloads, settingsFile, createSession, openFile, showOptions });
     this.console = [];
     this.session = null;
     this.workspace = null; // the id of the one that is open
@@ -131,11 +134,16 @@ export class Backend {
     return known ? { ...options, ...known.choices, autoReload: known.autoReload } : options;
   }
 
-  /** Opens folders, as they are given on the command line, dropped on the window or picked in it. The folder of a workspace opens that. */
+  /**
+   * Opens folders, as they are given on the command line, dropped on the window or picked in it. The folder of a workspace opens
+   * that, and an archive or a link is fetched first.
+   */
   async openPaths(paths) {
     const workspace = paths.length === 1 && this.workspaces.at(paths[0]);
     if (workspace) return this.openWorkspace(workspace.id);
-    const options = this.optionsFor(paths);
+    const folders = [];
+    for (const item of paths) folders.push(...(isDownload(item) ? (await this.download(item)).paths : [item]));
+    const options = this.optionsFor(folders);
     // `mecha` typed again in the folder of the open addon only brings it to the front.
     if (this.isOpen(options.paths) && !this.workspace) return this.reopen();
     return this.open(options);
@@ -153,6 +161,16 @@ export class Backend {
       await this.open({ ...options, ...workspace.choices, autoReload: workspace.autoReload, workspace: id, settings: this.workspaces.settings(workspace) });
     }
     return { missing };
+  }
+
+  /** Fetches the addons that a link means, or their newest version, and tells the window how far it is. */
+  download(link) {
+    let told = 0;
+    return this.downloads.get(link, ({ text, share = null }) => {
+      if (share !== null && Date.now() - told < PROGRESS_MS) return;
+      told = share === null ? 0 : Date.now();
+      this.send({ type: 'download', link, text, share });
+    });
   }
 
   isOpen(dirs) {
@@ -341,9 +359,28 @@ const COMMANDS = {
     backend.recents.forget(paths);
   },
   chooseFolder: async () => ({ path: await chooseFolder() }),
-  findAddons: (backend, { folders = [] }) => ({
-    addons: knownAddons([...(folders.length ? backend.addonsAt(needPaths(folders)).map(({ dir }) => dir) : []), ...backend.folders()]),
-  }),
+  findAddons(backend, { folders = [] }) {
+    const downloads = backend.downloads.list();
+    const given = folders.length ? backend.addonsAt(needPaths(folders)).map(({ dir }) => dir) : [];
+    const addons = knownAddons([...given, ...backend.folders(), ...downloads.flatMap(({ paths }) => paths)]);
+    const downloadOf = ({ paths }) => {
+      const found = downloads.find((download) => download.paths.includes(paths[0]));
+      return found ? { id: found.id, link: found.link, from: found.from, version: found.version, isFixed: found.isFixed, fetchedAt: found.fetchedAt } : null;
+    };
+    return { addons: addons.map((addon) => ({ ...addon, download: downloadOf(addon) })) };
+  },
+  /** Fetches addons from a link, or their newest version. Nothing is opened. */
+  async download(backend, { link }) {
+    const { id, version, was, paths, missing, edited } = await backend.download(need(link, 'string', 'link'));
+    return { id, version, was, paths, missing, edited };
+  },
+  removeDownload(backend, { id }) {
+    const paths = backend.downloads.find(need(id, 'string', 'id'))?.paths ?? [];
+    const used = backend.session?.addons.find(({ dir }) => paths.includes(dir));
+    if (used) throw new CliError(`${used.name} is loaded now. Open something else first.`);
+    backend.downloads.remove(id);
+    backend.changed();
+  },
 
   openWorkspace: (backend, { id }) => backend.openWorkspace(need(id, 'string', 'id')),
   /** Saves addons under a name and opens them. The choices are those of the open session. */

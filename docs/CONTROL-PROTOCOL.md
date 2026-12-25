@@ -35,7 +35,7 @@ Commands for the game run one after another, so they may be sent without waiting
 
 | Command | Arguments | Effect and result |
 | --- | --- | --- |
-| `open` | `paths` | Opens addon folders with the choices remembered for them, in place of the open session. When they are open already, only makes sure that the game runs. The folder of a workspace opens that workspace. |
+| `open` | `paths` | Opens addon folders with the choices remembered for them, in place of the open session. When they are open already, only makes sure that the game runs. The folder of a workspace opens that workspace. A .zip file or a link is downloaded first, see `download`. |
 | `openWorkspace` | `id` | Opens its addons with the choices made in it. `{missing}` names those whose folder is gone. |
 | `saveWorkspace` | `name`, `paths`, `ownSettings?` | Saves addons under a name, with the choices of the open session, and opens them; `{id, missing}`. A workspace that has the name already gets these addons. |
 | `renameWorkspace` | `id`, `name` | |
@@ -44,7 +44,9 @@ Commands for the game run one after another, so they may be sent without waiting
 | `quit` | | Ends everything. `bye` follows when it is done. |
 | `chooseFolder` | | `{path}`, or null in it when nothing was chosen. Shows the system's folder dialog; the macOS app shows its own. |
 | `chooseBackground` | | Shows the system's dialog for a picture and puts it behind the UI. The macOS app shows its own dialog and then uses `setBackground`. |
-| `findAddons` | `folders?` | `{addons: [{name, paths, parts, clients}]}`: what is in the AddOns folders of the installed game, what was opened before, and what is in `folders`. An addon with several folders is one entry, as in the game's own list: `paths` has all of them, `parts` the names of those besides the addon itself. Links are followed. |
+| `findAddons` | `folders?` | `{addons: [{name, paths, parts, clients, download}]}`: what is in the AddOns folders of the installed game, what was opened before, what was downloaded, and what is in `folders`. An addon with several folders is one entry, as in the game's own list: `paths` has all of them, `parts` the names of those besides the addon itself. Links are followed. `download` is null, or `{id, link, from, version, isFixed, fetchedAt}`; with `isFixed` there is never a newer version. |
+| `download` | `link` | Fetches the addons that a link to GitHub, a link to a .zip file or the path of one means, or their newest version, and opens nothing: `{id, version, was, paths, missing, edited}`. `was` is the version from before or null, `missing` lists libraries as `{path, why}`, and `edited` names files that somebody changed: then nothing was updated. |
+| `removeDownload` | `id` | Deletes the downloaded copy. Refused while one of its addons is loaded. |
 | `forgetRecent` | `paths` | |
 | `reload` | | Loads changed files and rebuilds the UI. Fails, and changes nothing, when a file does not compile. |
 | `restart` | | Starts the game again, or opens it when it is closed. |
@@ -87,6 +89,7 @@ A front end must ignore fields and message types that it does not know.
   `editor`, `sound` and `background`.
 - `problems`, in full: `problems` and `dropped`, the number of further ones that were not kept.
 - `console`: one `entry` for the transcript, with `at`, `source` (`input`, `output`, `result`, `error`, `print`), `text` and `as`.
+- `download`: how far a download is, with its `link`, a `text` for the user and `share`, 0 to 1 or null. The reply says when it is done.
 - `reply`, see above, and `bye`: the front end should close.
 
 Times are milliseconds since 1970. `cli/test/fixtures/protocol.ndjson` has one of each; the Node tests compare it with what the
