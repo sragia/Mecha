@@ -80,7 +80,7 @@ fn consume_escape(chars: &mut std::iter::Peekable<std::str::Chars>, result: &mut
         'K' => wow_markup::consume_key_name(chars, result),
         'T' | 'A' => skip_delimited_span(chars, if next == 'T' { 't' } else { 'a' }),
         'H' => skip_delimited_span(chars, 'h'),
-        'h' | 'r' => {
+        'h' | 'r' | 'R' => {
             chars.next();
             true
         }
@@ -89,7 +89,8 @@ fn consume_escape(chars: &mut std::iter::Peekable<std::str::Chars>, result: &mut
             result.push('\n');
             true
         }
-        'c' => {
+        // The client's own texts have the color codes also in capitals.
+        'c' | 'C' => {
             chars.next();
             // Two color forms: the classic `|cAARRGGBB` and the named
             // `|cn<colorName>:` the client uses for item quality. Consuming a

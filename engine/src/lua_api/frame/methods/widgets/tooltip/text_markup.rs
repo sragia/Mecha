@@ -66,12 +66,17 @@ fn full_line_named_color_markup(state: &mut LuaState, text: &str) -> Option<(f64
 }
 
 fn full_line_hex_color_markup(text: &str) -> Option<(f64, f64, f64)> {
-    let rest = text.strip_prefix("|c")?;
+    let rest = after_color_code(text)?;
     let (hex, colored_text) = rest.split_at_checked(8)?;
     if !is_hex_color(hex) || !has_closing_color_reset(colored_text) {
         return None;
     }
     rgb_from_argb_hex(hex)
+}
+
+/// The client's own texts have the code also in capitals.
+fn after_color_code(text: &str) -> Option<&str> {
+    text.strip_prefix("|c").or_else(|| text.strip_prefix("|C"))
 }
 
 fn has_closing_color_reset(text: &str) -> bool {
@@ -148,7 +153,7 @@ fn parse_color_markup(
             action: ColorMarkupAction::Push(color),
         });
     }
-    if let Some(rest) = text.strip_prefix("|c") {
+    if let Some(rest) = after_color_code(text) {
         let (hex, _) = rest.split_at_checked(8)?;
         if is_hex_color(hex) {
             let color = rgb_from_argb_hex(hex)?;

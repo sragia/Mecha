@@ -249,7 +249,7 @@ impl RunColors<'_> {
                 .first()
                 .filter(|change| change.scalar_position <= self.position)
             {
-                self.color = change.rgba.map_or(self.base, |[r, g, b, _]| {
+                self.color = change.rgb.map_or(self.base, |[r, g, b]| {
                     let [r, g, b] = [r, g, b].map(|byte| f32::from(byte) / 255.0);
                     [r, g, b, self.base[3]]
                 });

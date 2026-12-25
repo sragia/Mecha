@@ -50,7 +50,8 @@ pub(crate) fn consume_key_name(chars: &mut Peekable<Chars>, result: &mut String)
 #[derive(Clone, Copy)]
 pub struct InlineColorChange {
     pub scalar_position: usize,
-    pub rgba: Option<[u8; 4]>,
+    /// None for the text's own color.
+    pub rgb: Option<[u8; 3]>,
 }
 
 pub fn strip_markup_with_colors(text: &str) -> (String, Vec<InlineColorChange>) {
@@ -86,7 +87,7 @@ pub(crate) fn strip_markup(text: &str, mut paint: Option<&mut InlinePaint>) -> S
 #[derive(Default)]
 pub(crate) struct InlinePaint {
     position: usize,
-    colors: Vec<Option<[u8; 4]>>,
+    colors: Vec<Option<[u8; 3]>>,
     changes: Vec<InlineColorChange>,
 }
 
@@ -94,32 +95,42 @@ impl InlinePaint {
     fn read_color_change(&mut self, chars: &Peekable<Chars<'_>>) {
         let mut code = chars.clone();
         match code.next() {
-            Some('c') => self.colors.push(read_argb(code)),
-            Some('r') => {
+            Some('c' | 'C') => self.colors.push(read_color(code)),
+            Some('r' | 'R') => {
                 self.colors.pop();
             }
             _ => return,
         }
         self.changes.push(InlineColorChange {
             scalar_position: self.position,
-            rgba: self.colors.last().copied().flatten(),
+            rgb: self.colors.last().copied().flatten(),
         });
     }
 }
 
-fn read_argb(mut digits: impl Iterator<Item = char>) -> Option<[u8; 4]> {
+/// `AARRGGBB`. The client ignores the first pair: its feedback addon writes with `|c0042b1fe`.
+fn read_color(mut digits: impl Iterator<Item = char>) -> Option<[u8; 3]> {
     let mut byte = || {
         let high = digits.next()?.to_digit(16)?;
         let low = digits.next()?.to_digit(16)?;
         Some(((high << 4) | low) as u8)
     };
-    let alpha = byte()?;
-    Some([byte()?, byte()?, byte()?, alpha])
+    byte()?;
+    Some([byte()?, byte()?, byte()?])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn color_codes_can_be_in_capitals() {
+        let (text, colors) = strip_markup_with_colors("|CFFFF2020Red|R, |c0020FF20green|r");
+        assert_eq!(text, "Red, green");
+        let colors = colors.iter().map(|change| change.rgb);
+        let (red, green) = ([255, 32, 32], [32, 255, 32]);
+        assert!(colors.eq([Some(red), None, Some(green), None]));
+    }
 
     #[test]
     fn a_text_shows_the_key_of_a_command() {

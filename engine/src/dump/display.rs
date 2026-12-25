@@ -201,7 +201,7 @@ fn skip_wow_escape(chars: &mut std::iter::Peekable<std::str::Chars>) {
         Some('t') => {
             chars.next();
         }
-        Some('c') => {
+        Some('c' | 'C') => {
             chars.next();
             if chars.peek() == Some(&'n') {
                 chars.next();
@@ -223,7 +223,7 @@ fn skip_wow_escape(chars: &mut std::iter::Peekable<std::str::Chars>) {
                 }
             }
         }
-        Some('r') => {
+        Some('r' | 'R') => {
             chars.next();
         }
         _ => {}
