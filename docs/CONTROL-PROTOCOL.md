@@ -35,14 +35,17 @@ Commands for the game run one after another, so they may be sent without waiting
 
 | Command | Arguments | Effect and result |
 | --- | --- | --- |
-| `open` | `paths` | Opens addon folders with the choices remembered for them, in place of the open session. When they are open already, only makes sure that the game runs. |
+| `open` | `paths` | Opens addon folders with the choices remembered for them, in place of the open session. When they are open already, only makes sure that the game runs. The folder of a workspace opens that workspace. |
+| `openWorkspace` | `id` | Opens its addons with the choices made in it. `{missing}` names those whose folder is gone. |
+| `saveWorkspace` | `name`, `paths`, `ownSettings?` | Saves addons under a name, with the choices of the open session, and opens them; `{id, missing}`. A workspace that has the name already gets these addons. |
+| `renameWorkspace` | `id`, `name` | |
+| `deleteWorkspace` | `id` | Deletes it with the settings that it keeps for itself, not the addons. |
 | `close` | | Ends the session and saves. |
 | `quit` | | Ends everything. `bye` follows when it is done. |
 | `chooseFolder` | | `{path}`, or null in it when nothing was chosen. Shows the system's folder dialog; the macOS app shows its own. |
 | `chooseBackground` | | Shows the system's dialog for a picture and puts it behind the UI. The macOS app shows its own dialog and then uses `setBackground`. |
-| `findAddons` | | `{addons: [{name, dir, clients}]}` from the AddOns folders of the installed game. `dir` is the real folder, so links are followed. |
+| `findAddons` | `folders?` | `{addons: [{name, paths, parts, clients}]}`: what is in the AddOns folders of the installed game, what was opened before, and what is in `folders`. An addon with several folders is one entry, as in the game's own list: `paths` has all of them, `parts` the names of those besides the addon itself. Links are followed. |
 | `forgetRecent` | `paths` | |
-| `setDependencies` | `paths` | Loads these addons too, instead of the current dependencies. Opens the session again. |
 | `reload` | | Loads changed files and rebuilds the UI. Fails, and changes nothing, when a file does not compile. |
 | `restart` | | Starts the game again, or opens it when it is closed. |
 | `showOptions` | | Brings the options window to the front, as the gear in the game window does. |
@@ -80,8 +83,8 @@ restarts the game about a second later by itself.
 A front end must ignore fields and message types that it does not know.
 
 - `hello`, once: `protocol` (1), `client`, `platform`, `home` and `editors`.
-- `state`, in full whenever something in it changed, at most every 40 ms: `session` (null when none is open), `recents`, `editor`,
-  `sound` and `background`.
+- `state`, in full whenever something in it changed, at most every 40 ms: `session` (null when none is open), `workspaces`, `recents`,
+  `editor`, `sound` and `background`.
 - `problems`, in full: `problems` and `dropped`, the number of further ones that were not kept.
 - `console`: one `entry` for the transcript, with `at`, `source` (`input`, `output`, `result`, `error`, `print`), `text` and `as`.
 - `reply`, see above, and `bye`: the front end should close.
@@ -98,6 +101,15 @@ A problem has `kind` (`syntax`, `luaError`, `loadFailure`, `blocked`, `forbidden
 for Blizzard's code and for what Mecha does not simulate.
 
 `live` and `combat` last for the session, on top of the scenario. They are not remembered.
+
+## Addons and workspaces
+
+`session.addons` has all loaded addons. Those with the role `dependency` were not chosen: a `.toc` requires them, and they lie next to
+the addon or in an AddOns folder of the installed game.
+
+What an addon saves follows it, as in the game: opened with others, it starts with the settings that it saved last. So the settings
+of an addon are the same in every combination. A workspace with `ownSettings` has a copy of its own instead, which starts with the
+settings at that moment. `session.workspace` is the `id` of the open workspace, or null.
 
 ## Background
 

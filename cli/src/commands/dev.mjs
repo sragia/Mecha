@@ -21,7 +21,7 @@ export async function dev(options) {
   let panel = null;
   const noPanel = { gone: new Promise(() => {}) };
   try {
-    const opened = backend.open(options.remembered ? backend.optionsFor(options.paths) : options);
+    const opened = options.picked ? backend.openPaths(options.paths) : backend.open(options);
     opened.catch(() => {});
     if (program && backend.session) panel = openPanel(program, backend);
     if (web && backend.session) panel = await openWebPanel(backend);
@@ -54,7 +54,7 @@ export async function webWindow(folders) {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => backend.quit());
   const panel = await openWebPanel(backend);
   print(dim('Mecha is open. Closing its window, or Ctrl+C here, ends it.'));
-  if (folders.length) backend.open(backend.optionsFor(folders)).catch((error) => print(`${red('error')} ${error.message}`));
+  if (folders.length) backend.openPaths(folders).catch((error) => print(`${red('error')} ${error.message}`));
   await Promise.race([panel.gone, backend.ended]);
   await backend.quit();
   await panel.end();

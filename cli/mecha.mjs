@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { withConfig } from './src/config.mjs';
 import { CliError, EXIT } from './src/errors.mjs';
+import { addonsFor, foldersFor, isTarget } from './src/targets.mjs';
 
 const text = { type: 'string' };
 const flag = { type: 'boolean' };
@@ -37,7 +38,8 @@ const COMMANDS = {
 };
 
 const HELP = `Usage: mecha                 open Mecha; in an addon's folder, with that addon
-       mecha <addon path>    open Mecha with that addon
+       mecha <addon path...> open Mecha with these addons, loaded together
+       mecha <workspace>     open addons that you saved under a name in the window
        mecha <command> [options] [-- engine options]
 
 The first two need a terminal. In the window you choose the addon, scenario, character, sound and the rest.
@@ -64,7 +66,8 @@ tree:   --frame <name>  --visible  --details  --size WxH  --exec <lua>  --window
 lua:    --as <addon> (run as that addon's tainted code)  --window <pid>  --headless  --json
 Lua code may be @file.
 
-Paths are folders with a .toc, or a folder holding several. Defaults come from mecha.config.json.
+Paths are folders with a .toc, or a folder holding several, and may be more than one. The name of a workspace stands for its addons
+and the choices made in it. What a .toc requires is loaded too when it lies next to the addon. Defaults come from mecha.config.json.
 Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 usage, 3 the engine or the UI did not load, 4 no tests found.
 `;
 
@@ -99,11 +102,11 @@ async function main([name, ...argv]) {
     process.stdout.write(HELP);
     return name ? EXIT.ok : EXIT.usage;
   }
-  if (!Object.hasOwn(COMMANDS, name) && isPath(name)) {
+  if (!Object.hasOwn(COMMANDS, name) && (isPath(name) || isTarget(name))) {
     const option = argv.find((item) => item.startsWith('-'));
     if (option) throw new CliError(`${option} belongs to a command, for example: mecha dev ${name} ${option}`);
     if (!person) throw new CliError(`Opening ${name} in a window needs a terminal. Use a command, for example: mecha check ${name}\n\n${HELP}`);
-    return (await import('./src/commands/launch.mjs')).launch([name, ...argv]);
+    return (await import('./src/commands/launch.mjs')).launch(foldersFor([name, ...argv]));
   }
   const { command, values, positionals, engineArgs } = parse(name, argv);
   if (values.help) {
@@ -112,7 +115,8 @@ async function main([name, ...argv]) {
   }
   const code = name === 'lua' ? positionals.shift() : undefined;
   if (name === 'lua' && !code) throw new CliError("Usage: mecha lua '<code>' [addon path]");
-  const options = { ...withConfig(values, positionals), engineArgs, code };
+  const { paths, options: chosen } = addonsFor(positionals);
+  const options = { ...withConfig({ ...chosen, ...values }, paths), engineArgs, code };
   return (await command.load())[name](options);
 }
 

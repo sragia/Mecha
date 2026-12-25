@@ -5,7 +5,7 @@ import { checkLua } from './luasyntax.mjs';
 import { TARGET } from './paths.mjs';
 
 const isDirectory = (dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
-const TOC_SUFFIX = /[-_](mainline|standard|classic|vanilla|tbc|wrath|cata|mists|bcc|camelot)$/i;
+const TOC_SUFFIX = /[-_](mainline|standard|classic|vanilla|tbc|wrath|cata|mists|bcc|camelot|forever)$/i;
 /** What the client looks for after the addon's name, best first. */
 const CLIENT_SUFFIXES = ['-standard', '_standard', '-mainline', '_mainline', ''];
 /** Names of this client in a .toc: in conditions, and for the variables in a path. */
@@ -59,6 +59,13 @@ export function resolveDependency(dependency, addons) {
     throw new CliError(`Dependency "${dependency}" is neither a folder nor a sibling of the addon (looked in ${roots.join(', ')}).`);
   }
   return discoverAddons(found);
+}
+
+/** The addon `name` in the folder that `addon` is in, whatever the case of its letters. */
+export function neighbour(addon, name) {
+  const parent = path.dirname(addon.dir);
+  const folder = readdirSync(parent).find((entry) => entry.toLowerCase() === name.toLowerCase());
+  return folder && isDirectory(path.join(parent, folder)) ? readAddon(path.join(parent, folder)) : null;
 }
 
 export function parseToc(source) {

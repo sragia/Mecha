@@ -137,16 +137,33 @@ tr.off { color: var(--soft); }
 #entry :is(select, button) { height: 26px; }
 #entry select { max-width: 150px; }
 
-#welcome { flex: 1; overflow: auto; }
-.open { max-width: 560px; margin: 0 auto; padding: 34px 20px; }
-.open h2 { font-size: 20px; font-weight: 650; margin-bottom: 14px; }
-.open .pick { display: flex; width: 100%; gap: 12px; align-items: baseline; text-align: left; border: 0; border-radius: 4px; background: none; padding: 6px 8px; }
-.open .pick:hover { background: var(--hover); }
-.open .list { margin: 6px -8px 18px; }
-.with { display: flex; gap: 8px; align-items: center; margin: 7px 0; }
-dialog { background: var(--sheet); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(560px, 92vw); max-height: 84vh; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
+/* Opening addons: the search stays on top and what was ticked at the bottom, whatever the list between them does. */
+#welcome { flex: 1; min-height: 0; background: var(--sheet); }
+.open { display: flex; flex-direction: column; height: 100%; max-width: 720px; margin: 0 auto; }
+.open .top { padding: 14px 16px 10px; }
+.open .search { width: 100%; padding: 6px 10px; font-size: 14px; }
+.open .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; }
+.open section { margin-bottom: 14px; }
+.open h2 { display: flex; align-items: center; padding: 4px 8px; min-height: 34px; }
+.open h2 button { font-weight: 400; }
+.open .pick { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 0 8px; border-radius: 4px; }
+.open .pick:is(:hover, :focus-within) { background: var(--hover); }
+.open .what { flex: 1; min-width: 0; min-height: 30px; display: flex; align-items: center; gap: 10px; padding: 0; background: none; border: 0; text-align: left; }
+.open button.what:hover:enabled { background: none; }
+.open .name { flex: 0 1 auto; min-width: 9em; max-width: 60%; font-weight: 600; }
+.open label .name { font-weight: 400; }
+.open .acts { display: none; gap: 14px; }
+.open .pick:is(:hover, :focus-within) .acts { display: flex; }
+.open .sure { background: var(--hover); padding-block: 4px; }
+.open .none { padding: 2px 8px; max-width: 60ch; }
+.open .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--line); }
+.open .foot form { flex: 1; }
+.open .foot label { display: inline-flex; align-items: center; gap: 7px; margin: 9px 10px 3px 0; }
+.open .foot p { margin: 0; font-size: 12px; }
+.open .line { display: flex; gap: 8px; }
+dialog { background: var(--sheet); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(720px, 94vw); height: min(680px, 88vh); max-height: none; overflow: hidden; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
 dialog::backdrop { background: rgb(10 20 20 / .35); }
-dialog .open { padding: 18px 20px; }
+.stopped { max-width: 60ch; margin: 0 auto; padding: 34px 20px; }
 #menu { position: fixed; z-index: 5; min-width: 210px; padding: 5px; background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 22px rgb(0 0 0 / .28); }
 #menu button { display: block; width: 100%; text-align: left; border: 0; background: none; }
 #menu button:hover:enabled { background: var(--hover); }

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { settings } from '../../panel/settings.js';
+import { loadedSetting, settings } from '../../panel/settings.js';
 import { gameMenu, menuCommand } from '../src/gamemenu.mjs';
 
 const state = {
+  workspaces: [], recents: [],
   session: {
+    addons: [{ name: 'Mine', dir: '/a/Mine', role: 'addon' }, { name: 'Lib', dir: '/a/Lib', role: 'dependency' }], workspace: null,
     scenario: null, combat: null, scenarios: [{ name: 'dead' }, { name: 'brand-new' }, { name: 'solo-idle' }],
     classes: [{ name: 'Monk', specs: ['Brewmaster', 'Windwalker'] }, { name: 'Mage', specs: ['Fire'] }], races: ['Human', 'Orc'],
     character: { class: 'Monk', spec: 'Windwalker', race: 'Orc' }, display: { width: 1600, height: 900, uiScale: 0.75 }, screen: { width: 3024, height: 1964 },
@@ -41,6 +43,21 @@ test('unknown places come last, values of their own are offered too', () => {
   assert.ok(find('xp').options.some(([value, label]) => value === 0.5 && label === '50 %'));
   assert.deepEqual(find('spec').options, [['Brewmaster', 'Brewmaster'], ['Windwalker', 'Windwalker']]);
   assert.ok(find('background').options.some(([value, label]) => value === 'image' && label === 'dawn.png'));
+});
+
+test('the menu of the game window can open a workspace, or what was open before', () => {
+  const recents = [{ names: ['Mine'], paths: ['/a/Mine'] }, { names: ['Another Addon', 'Something Else', 'More'], paths: ['/a/1', '/a/2', '/a/3'] }];
+  assert.equal(loadedSetting({ ...state, recents: recents.slice(0, 1) }), null, 'nothing else to open');
+  const workspaces = [{ id: 'raid-night', name: 'Raid night', paths: ['/a/Mine'] }];
+  const outside = loadedSetting({ ...state, recents, workspaces });
+  assert.deepEqual(outside.options.map(([, label]) => label), ['Raid night', 'Mine', 'Another Addon and 2 more']);
+  assert.deepEqual(outside.value, { paths: ['/a/Mine'] });
+  assert.deepEqual(outside.act({ workspace: 'raid-night' }), ['openWorkspace', { id: 'raid-night' }]);
+  const inside = { ...state, recents, workspaces, session: { ...state.session, workspace: 'raid-night' } };
+  assert.deepEqual(loadedSetting(inside).options.map(([, label]) => label), ['Raid night', 'Mine', 'Another Addon and 2 more']);
+  assert.deepEqual(menuCommand(inside, { id: 'loaded', value: { paths: ['/a/Mine'] } }), ['open', { paths: ['/a/Mine'] }]);
+  assert.throws(() => menuCommand(inside, { id: 'loaded', value: { paths: ['/etc'] } }), /cannot be/);
+  assert.equal(gameMenu(inside, [], null).groups[0].title, 'Addons');
 });
 
 test('the menu of the game window: the same settings, as data, with the problems of the addon', () => {

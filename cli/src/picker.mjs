@@ -2,19 +2,26 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { addonsMeantBy, installedAddons } from './discover.mjs';
-import { RECENTS_FILE } from './paths.mjs';
+import { RECENTS_FILE, WORKSPACES_DIR } from './paths.mjs';
 import { Recents } from './recents.mjs';
 import { bold, dim } from './report.mjs';
+import { Workspaces } from './workspaces.mjs';
 
 const SHOWN = 20;
 
-/** What can be picked: recent addons first, then installed ones that are not among them. */
-export function pickerChoices(recents, installed) {
+/** What can be picked: `{ name, paths, note }` for workspaces (each `{ name, names, folder }`), recent addons and the other installed ones. */
+export function pickerChoices(workspaces, recents, installed) {
   const known = new Set(recents.flatMap(({ paths }) => paths));
   return [
+    ...workspaces.map(({ name, names, folder }) => ({ name, paths: [folder], note: names.join(', ') })),
     ...recents.map(({ names, paths }) => ({ name: names.join(', '), paths, note: paths[0] })),
-    ...installed.filter(({ dir }) => !known.has(dir)).map(({ name, dir }) => ({ name, paths: [dir], note: dir })),
+    ...installed.filter(({ paths }) => !paths.some((dir) => known.has(dir))).map(({ name, paths }) => ({ name, paths, note: paths[0] })),
   ];
+}
+
+function allChoices() {
+  const workspaces = new Workspaces(WORKSPACES_DIR);
+  return pickerChoices(workspaces.list().map((item) => ({ ...item, folder: workspaces.folder(item.id) })), new Recents(RECENTS_FILE).list(), installedAddons());
 }
 
 /** What an answer means: the folders to open, or null when it means nothing. */
@@ -30,7 +37,7 @@ export function pickerAnswer(text, choices) {
 }
 
 /** Asks in the terminal which addon to open. Resolves to folders, or null when the user leaves. */
-export async function pickAddon({ input = process.stdin, output = process.stdout, choices = pickerChoices(new Recents(RECENTS_FILE).list(), installedAddons()) } = {}) {
+export async function pickAddon({ input = process.stdin, output = process.stdout, choices = allChoices() } = {}) {
   const shown = choices.slice(0, SHOWN);
   const width = Math.max(0, ...shown.map(({ name }) => name.length));
   shown.forEach(({ name, note }, index) => output.write(`${String(index + 1).padStart(3)}  ${bold(name.padEnd(width))}  ${dim(note)}\n`));

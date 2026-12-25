@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, watch } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, watch } from 'node:fs';
 import path from 'node:path';
 import { checkFile, inspectAddon, tocOutdated } from './addons.mjs';
 import { apiReferences } from './api.mjs';
@@ -15,7 +14,7 @@ import { parseFrames } from './frames.mjs';
 import { CLI_LUA, WTF_DIR } from './paths.mjs';
 import { Problems } from './problems.mjs';
 import { blockedLines, dim, errorLines, green, problemLine, red, seconds, unmodelledLines, yellow } from './report.mjs';
-import { readWtf, replaceSaved, savedFiles } from './savedvars.mjs';
+import { bringSettings, emptySession, readWtf, replaceSaved, savedFiles, sessionFolder } from './savedvars.mjs';
 import { removeSession, saveSession } from './session.mjs';
 import { Stage } from './stage.mjs';
 
@@ -145,11 +144,10 @@ export class DevSession {
     this.addons = [...addons, ...dependencies];
     this.names = addons.map(({ name }) => name).join(', ');
     this.stage = new Stage(this.addons);
-    // SavedVariables survive between sessions of the same addon, away from the real WTF folder.
-    const key = createHash('sha256').update(addons.map(({ dir }) => dir).join('\n')).digest('hex').slice(0, 12);
-    this.wtf = path.join(WTF_DIR, `${addons[0].name}-${key}`);
-    if (options.fresh) this.forgetSettings();
-    mkdirSync(this.wtf, { recursive: true });
+    // What the game saves survives the session, away from the real WTF folder. A workspace may have a folder of its own.
+    this.wtf = options.settings ?? sessionFolder(WTF_DIR, addons);
+    bringSettings(this.wtf, this.addons, WTF_DIR, { follow: !options.settings });
+    if (options.fresh) emptySession(this.wtf);
     this.problems = new Problems(this.stage, () => this.ui.changed());
     this.autoReload = options.autoReload ?? true;
     this.phase = 'closed';
@@ -176,11 +174,6 @@ export class DevSession {
   /** The engine to start. A front end may replace it with a wrapper. */
   program() {
     return this.options.program?.() ?? requireEngine();
-  }
-
-  forgetSettings() {
-    rmSync(this.wtf, { recursive: true, force: true });
-    mkdirSync(this.wtf, { recursive: true });
   }
 
   /** What a front end shows. Problems are separate, because they change much more often. */
@@ -754,7 +747,7 @@ export class DevSession {
 
   resetSavedVariables() {
     return this.restart(() => {
-      this.forgetSettings();
+      emptySession(this.wtf);
       this.savedAt = null;
       this.saveProblem = null;
     });

@@ -1,24 +1,12 @@
+import { $, h } from './dom.js';
 import { ask, connect, native, useDemo } from './link.js';
+import { openList } from './open.js';
 import { settings } from './settings.js';
 
 // The control window. It shows what the backend says and asks it for things; it decides nothing.
 
-const $ = (id) => document.getElementById(id);
 const mac = /Mac/.test(navigator.platform);
 const key = (letter) => (mac ? `⌘${letter}` : `Ctrl+${letter}`);
-
-function h(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
-    else if (name === 'data') Object.assign(node.dataset, value);
-    else if (name in node && name !== 'list') node[name] = value;
-    else node.setAttribute(name, value);
-  }
-  node.append(...children.flat(3).filter((child) => child !== null && child !== undefined && child !== false));
-  return node;
-}
 
 let hello = { home: '', editors: [] };
 let state = null;
@@ -33,6 +21,9 @@ const sources = new Map();
 
 const session = () => state?.session;
 const own = () => session()?.addons.filter(({ role }) => role === 'addon') ?? [];
+const workspace = () => state?.workspaces.find(({ id }) => id === session()?.workspace);
+/** What the window is about. The backend finds the window of Edge by it. */
+const title = () => workspace()?.name ?? own().map(({ name }) => name).join(', ');
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const clock = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -51,7 +42,7 @@ const run = (command, args) => ask(command, args).catch((error) => { say(error.m
 
 function buildBar() {
   $('bar').append(
-    h('button', { id: 'addon', className: 'addon cut', title: 'Open another addon', onclick: showOpen }),
+    h('button', { id: 'addon', className: 'addon cut', title: 'Open other addons', onclick: showOpen }),
     h('span', { id: 'status', className: 'grow cut' }),
     h('button', { id: 'fold-situation', onclick: () => document.body.classList.toggle('situation-open') }, 'Situation'),
     h('label', {}, h('input', { id: 'auto', type: 'checkbox', onchange: (event) => run('setAutoReload', { on: event.target.checked }) }), 'Reload on save'),
@@ -81,8 +72,9 @@ function status({ phase, message, held, pendingChanges, lastLoad, needsRestart }
 
 function syncBar() {
   const now = session();
-  $('addon').textContent = own().map(({ name }) => name).join(', ');
-  document.title = `${$('addon').textContent} – Mecha`;
+  $('addon').textContent = title();
+  $('addon').title = `${now.addons.map(({ name }) => name).join(', ')}\nOpen other addons`;
+  document.title = `${title()} – Mecha`;
   const [text, tone] = status(now);
   $('status').textContent = text;
   $('status').title = now.lastLoad?.files?.length ? `Changed: ${now.lastLoad.files.join(', ')}` : text;
@@ -112,7 +104,7 @@ function showMenu(anchor) {
       hello.editors.map(({ id, name }) => h('option', { value: id, selected: id === state.editor }, name)))),
     h('label', {}, 'Volume', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: sound.volume, onchange: (event) => run('setSound', { volume: Number(event.target.value) }) })),
     h('hr'),
-    item('Close this addon', () => run('close')),
+    item(own().length > 1 ? 'Close these addons' : 'Close this addon', () => run('close')),
   );
   document.body.append(menu);
   const box = anchor.getBoundingClientRect();
@@ -305,22 +297,25 @@ function problemsPage() {
 
 // Frames ---------------------------------------------------------------------------------------------
 
-const search = { filter: '', visible: true, addon: true, regions: false };
+const search = { filter: '', visible: true, addon: null, regions: false }; // `addon` is '' for the whole UI
 let found = null;
 let frameOpen = null;
 async function findFrames() {
   if (isClosed()) { found = null; return showPage(); }
   const { addon, filter, visible } = search;
-  found = await run('listFrames', { filter, visible, addon: addon ? own()[0].name : null }) ?? null;
+  found = await run('listFrames', { filter, visible, addon: addon || null }) ?? null;
   if (tab === 'frames') fillFrames();
 }
 let typing;
 function framesPage() {
+  const names = own().map(({ name }) => name);
+  if (search.addon !== '' && !names.includes(search.addon)) [search.addon] = names;
   findFrames();
   return [
     h('div', { className: 'tools' },
       h('input', { type: 'text', className: 'grow', placeholder: 'Name or type', value: search.filter, 'aria-label': 'Find frames', oninput: (event) => { search.filter = event.target.value; clearTimeout(typing); typing = setTimeout(findFrames, 200); } }),
-      h('label', {}, h('input', { type: 'checkbox', checked: search.addon, onchange: (event) => { search.addon = event.target.checked; findFrames(); } }), 'Only this addon'),
+      h('select', { 'aria-label': 'Frames of', onchange: (event) => { search.addon = event.target.value; findFrames(); } },
+        [...names.map((name) => [name, `Only ${name}`]), ['', 'The whole UI']].map(([value, label]) => h('option', { value, selected: value === search.addon }, label))),
       h('label', {}, h('input', { type: 'checkbox', checked: search.visible, onchange: (event) => { search.visible = event.target.checked; findFrames(); } }), 'Only shown'),
       h('label', {}, h('input', { type: 'checkbox', checked: search.regions, onchange: (event) => { search.regions = event.target.checked; fillFrames(); } }), 'Textures and text'),
       h('button', { onclick: findFrames }, 'Refresh')),
@@ -384,6 +379,7 @@ function savedPage() {
   }
   return h('div', { className: 'sheet' },
     h('h2', {}, 'SavedVariables in Mecha'),
+    workspace()?.ownSettings ? h('p', { className: 'soft' }, `${workspace().name} keeps its own, apart from those that the addons have elsewhere.`) : null,
     saved.problem ? h('p', { style: 'color: var(--error)' }, saved.problem) : null,
     saved.files.length ? h('table', {}, h('tbody', {}, saved.files.map((file) => h('tr', {},
       h('td', { style: 'padding-left: 0' }, h('button', { className: 'link', onclick: () => run('openFile', { file: file.file }) }, `${file.addon}.lua`)),
@@ -475,55 +471,30 @@ function syncConsole() {
   $('as').replaceChildren(...names.map((name) => h('option', { value: name }, `as ${name}`)), h('option', { value: '' }, 'as Blizzard'));
 }
 
-// Opening an addon -------------------------------------------------------------------------------------
+// Opening addons ---------------------------------------------------------------------------------------
 
-let installed = null;
-const needed = () => session()?.addons.filter(({ role }) => role !== 'addon') ?? [];
+let opening = null; // the list, while it is shown
 /** The macOS app calls these too, for folders chosen in its own dialog or dropped on it. */
-window.mechaOpen = (paths) => run('open', { paths });
-window.mechaAdd = (paths) => run('setDependencies', { paths: [...new Set([...needed().map(({ dir }) => dir), ...paths])] });
+window.mechaOpen = (paths) => (opening && document.querySelector('dialog[open]') ? opening.add(paths) : run('open', { paths }));
+window.mechaAdd = (paths) => (opening ? opening.add(paths) : run('open', { paths }));
 window.mechaBackground = ([file]) => run('setBackground', { kind: 'image', file });
 async function chooseBackground() {
   syncSituation(); // the list goes back to what is shown now, in case nothing is chosen
   if (!native('chooseImage')) await run('chooseBackground');
 }
-async function chooseFolder(then) {
-  if (native('chooseFolder', then)) return;
+async function chooseFolder() {
+  if (native('chooseFolder', 'mechaAdd')) return;
   const chosen = await run('chooseFolder');
-  if (chosen?.path) window[then]([chosen.path]);
+  if (chosen?.path) window.mechaAdd([chosen.path]);
 }
-function openList(done) {
-  const go = (paths) => { done(); run('open', { paths }); };
-  const box = h('div', { className: 'open' });
-  const draw = () => {
-    const recent = state?.recents ?? [];
-    const others = (installed ?? []).filter(({ dir }) => !recent.some(({ paths }) => paths.includes(dir)));
-    const pick = (name, dir, paths) => h('button', { className: 'pick', onclick: () => go(paths) }, h('span', {}, name), h('span', { className: 'soft cut grow' }, short(dir)));
-    box.replaceChildren(...[
-      h('h2', {}, 'Open an addon'),
-      recent.length > 0 && h('div', { className: 'list' }, recent.map(({ names, paths }) => pick(names.join(', '), paths[0], paths))),
-      others.length > 0 && h('h3', {}, 'Installed in the game'),
-      others.length > 0 && h('div', { className: 'list' }, others.map(({ name, dir }) => pick(name, dir, [dir]))),
-      h('button', { onclick: () => { done(); chooseFolder('mechaOpen'); } }, 'Choose a folder'),
-      session() && h('h2', { style: 'margin-top: 28px' }, `Load together with ${own().map(({ name }) => name).join(', ')}`),
-      session() && h('p', { className: 'soft' }, 'For addons that yours needs or works with.'),
-      session() && needed().map(({ name, dir }) => h('div', { className: 'with' }, h('span', { className: 'grow' }, name),
-        h('button', { onclick: () => { done(); run('setDependencies', { paths: needed().map((addon) => addon.dir).filter((other) => other !== dir) }); } }, 'Remove'))),
-      session() && h('div', { className: 'with' },
-        h('select', { className: 'grow', 'aria-label': 'Addon to load too', onchange: (event) => { done(); window.mechaAdd([event.target.value]); } },
-          h('option', { value: '' }, 'Add an installed addon'), others.filter(({ dir }) => !needed().some((addon) => addon.dir === dir)).map(({ name, dir }) => h('option', { value: dir }, name))),
-        h('button', { onclick: () => { done(); chooseFolder('mechaAdd'); } }, 'Choose a folder')),
-    ].filter(Boolean));
-  };
-  draw();
-  ask('findAddons').then(({ addons }) => { installed = addons; draw(); }, () => {});
-  return box;
-}
+const page = { state: () => state, run, say, short, chooseFolder };
 function showOpen() {
-  const dialog = h('dialog', { onclose: () => dialog.remove(), onclick: (click) => { if (click.target === dialog) dialog.close(); } });
-  dialog.append(openList(() => dialog.close()));
+  const dialog = h('dialog', { className: 'opens', 'aria-label': 'Open addons', onclose: () => { dialog.remove(); opening = null; }, onclick: (click) => { if (click.target === dialog) dialog.close(); } });
+  opening = openList(page, () => dialog.close());
+  dialog.append(opening);
   document.body.append(dialog);
   dialog.showModal();
+  opening.focusSearch();
 }
 
 // Messages ---------------------------------------------------------------------------------------------
@@ -534,10 +505,12 @@ function sync() {
   $('welcome').hidden = Boolean(now);
   if (!now) {
     document.title = 'Mecha';
-    if (!$('welcome').childElementCount) $('welcome').append(openList(() => {}));
+    if (!$('welcome').childElementCount) { opening = openList(page); $('welcome').append(opening); opening.focusSearch(); }
+    opening.update();
     return;
   }
-  $('welcome').replaceChildren();
+  if ($('welcome').childElementCount) { $('welcome').replaceChildren(); opening = null; }
+  opening?.update();
   native('game', now.pid ?? 0);
   syncBar();
   syncSituation();
@@ -584,7 +557,7 @@ function receive(message) {
 }
 
 function lost() {
-  document.body.replaceChildren(h('div', { className: 'open' }, h('h2', {}, 'Mecha stopped'), h('p', {}, 'The game window was closed and its settings were saved if it still answered. Start Mecha again to go on.')));
+  document.body.replaceChildren(h('div', { className: 'stopped' }, h('h2', {}, 'Mecha stopped'), h('p', {}, 'The game window was closed and its settings were saved if it still answered. Start Mecha again to go on.')));
 }
 
 addEventListener('keydown', (press) => {

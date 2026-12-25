@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ process.env.MECHA_CACHE_DIR = folder({ after: (work) => process.on('exit', work)
 delete process.env.WOW_SIM_NO_SOUND;
 const { Backend, COMMAND_NAMES } = await import('../src/backend.mjs');
 const { Recents } = await import('../src/recents.mjs');
+const { Workspaces } = await import('../src/workspaces.mjs');
 
 const PROTOCOL_DOC = fileURLToPath(new URL('../../docs/CONTROL-PROTOCOL.md', import.meta.url));
 const posix = { skip: process.platform === 'win32' && 'a script cannot stand in for an .exe' };
@@ -18,7 +19,7 @@ const posix = { skip: process.platform === 'win32' && 'a script cannot stand in 
 function connect(t, dir = folder(t), replaced = {}) {
   const opened = [];
   const backend = new Backend({
-    program: () => fixture('fake-engine.mjs'), recents: new Recents(path.join(dir, 'recents.json')), settingsFile: path.join(dir, 'settings.json'),
+    program: () => fixture('fake-engine.mjs'), recents: new Recents(path.join(dir, 'recents.json')), workspaces: new Workspaces(path.join(dir, 'workspaces')), settingsFile: path.join(dir, 'settings.json'),
     openFile: async (...args) => void opened.push(args), ...replaced,
   });
   const input = new PassThrough();
@@ -89,6 +90,7 @@ test('protocol: a session from opening to quitting', posix, async (t) => {
   assert.deepEqual(session().screen, { width: 1024, height: 768 });
 
   // The sample that the macOS app is tested with has to look like what is really sent.
+  await call('saveWorkspace', { name: 'Mine', paths: [addon] });
   const sample = readFileSync(fixture('protocol.ndjson'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   for (const type of ['hello', 'state']) {
     const real = shape(last(type));
@@ -96,6 +98,7 @@ test('protocol: a session from opening to quitting', posix, async (t) => {
     assert.deepEqual(sampled.filter((name) => !real.includes(name) && !name.includes('savedVariables.files[]')), []);
     assert.deepEqual(real.filter((name) => !sampled.includes(name)), []);
   }
+  await call('deleteWorkspace', { id: 'mine' });
 
   await call('setCombat', { on: true });
   await until(() => session().combat === true);
@@ -133,22 +136,76 @@ test('protocol: a session from opening to quitting', posix, async (t) => {
   assert.ok(await until(() => last('bye')));
 });
 
-test('protocol: choices and dependencies are remembered for the addon', posix, async (t) => {
+test('protocol: choices are remembered for the addon', posix, async (t) => {
   const addon = copyFixture(t, 'MechaFixture');
-  const library = path.join(folder(t, { 'LibX/LibX.toc': '## Interface: 120200' }), 'LibX');
   const dir = folder(t);
   const first = connect(t, dir);
   await first.call('open', { paths: [addon] });
   await first.call('setScenario', { name: 'combat' });
-  assert.match((await first.call('setDependencies', { paths: ['/no/such'] })).error, /neither a folder/);
+  assert.match((await first.call('open', { paths: ['/no/such'] })).error, /Not a folder/);
   assert.equal(first.session().phase, 'running', 'a wrong choice closes nothing');
-  assert.equal((await first.call('setDependencies', { paths: [library] })).ok, true);
   await first.call('quit');
 
   const second = connect(t, dir);
   await second.call('open', { paths: [addon] });
   assert.equal(second.session().scenario, 'combat');
-  assert.deepEqual(second.session().addons.map(({ name, role }) => [name, role]), [['MechaFixture', 'addon'], ['LibX', 'dependency']]);
+  assert.equal(second.session().workspace, null);
+});
+
+test('protocol: a workspace keeps its addons and the choices made in it', posix, async (t) => {
+  const dir = folder(t);
+  const [addon, other] = [copyFixture(t, 'MechaFixture'), path.join(folder(t, { 'Other/Other.toc': '## Interface: 120200' }), 'Other')];
+  const { call, session, last } = connect(t, dir);
+  const listed = () => last('state').workspaces.map(({ name, names }) => [name, names]);
+  await call('open', { paths: [addon, other] });
+  await call('setScenario', { name: 'combat' });
+  const { pid } = session();
+  const { id } = (await call('saveWorkspace', { name: ' Raid  night ', paths: [other, addon] })).result;
+  assert.equal(id, 'raid-night');
+  assert.equal(session().pid, pid, 'what runs already is not started again');
+  assert.equal(session().workspace, id);
+  assert.deepEqual(listed(), [['Raid night', ['Other', 'MechaFixture']]]);
+  await call('setCharacter', { race: 'Dwarf' });
+
+  await call('open', { paths: [addon] });
+  assert.deepEqual([session().workspace, session().scenario, session().addons.length], [null, null, 1]);
+  assert.deepEqual((await call('openWorkspace', { id })).result, { missing: [] });
+  assert.deepEqual([session().workspace, session().scenario, session().character.race, session().addons.length], [id, 'combat', 'Dwarf', 2]);
+
+  // An addon that is gone does not stop the others.
+  rmSync(other, { recursive: true });
+  await call('close');
+  assert.deepEqual((await call('open', { paths: [path.join(dir, 'workspaces', id)] })).result, { missing: ['Other'] });
+  assert.equal(session().addons.length, 1);
+
+  assert.match((await call('renameWorkspace', { id, name: '  ' })).error, /Give the workspace a name/);
+  await call('renameWorkspace', { id, name: 'Dungeons' });
+  assert.deepEqual(listed(), [['Dungeons', ['Other', 'MechaFixture']]]);
+  await call('deleteWorkspace', { id });
+  assert.deepEqual(listed(), []);
+  assert.deepEqual([session().phase, session().workspace], ['running', null]);
+  assert.match((await call('openWorkspace', { id })).error, /does not exist any more/);
+});
+
+test('protocol: a workspace can have settings of its own', posix, async (t) => {
+  const dir = folder(t);
+  const addon = copyFixture(t, 'MechaFixture');
+  const { call, session, last } = connect(t, dir);
+  const saved = () => session().savedVariables;
+  await call('open', { paths: [addon] });
+  const shared = saved().dir;
+  mkdirSync(path.join(shared, 'SavedVariables'), { recursive: true });
+  writeFileSync(path.join(shared, 'SavedVariables/MechaFixture.lua'), 'MechaFixtureDB = 1');
+  const { id } = (await call('saveWorkspace', { name: 'Bug report', paths: [addon], ownSettings: true })).result;
+  assert.equal(saved().dir, path.join(dir, 'workspaces', id, 'settings'));
+  assert.equal(readFileSync(saved().files[0].file, 'utf8'), 'MechaFixtureDB = 1', 'it starts with the settings that the addon has');
+  assert.equal(last('state').workspaces[0].ownSettings, true);
+  await call('open', { paths: [addon] });
+  assert.equal(saved().dir, shared);
+  await call('openWorkspace', { id });
+  await call('deleteWorkspace', { id });
+  assert.equal(session(), null, 'its settings are gone, so it is closed');
+  assert.equal(existsSync(path.join(dir, 'workspaces', id)), false);
 });
 
 test('protocol: the background is remembered, and only pictures that exist are taken', posix, async (t) => {

@@ -28,13 +28,21 @@ It becomes `mac/build/Mecha.app`. Run the script again after you move this folde
 ## Start
 
     mecha                  open Mecha; in an addon's folder, or a repository with one in it, with that addon
-    mecha MyAddon          open Mecha with that addon
+    mecha MyAddon Other    open Mecha with these addons, loaded together
+    mecha "Raid night"     open a workspace
 
-The game's UI fills one window and reloads when you save a file. A second window has everything else: recent and installed
-addons, dependencies, scenarios, problems with file and line, a console for Lua and slash commands, character, screen, sound,
-SavedVariables and screenshots. Mecha remembers your choices for each addon. The terminal stays free, and typing `mecha` again brings
-the windows to the front. You can also open Mecha.app from the Finder, or drop an addon folder on it. Closing the control window
-closes the game and saves; closing only the game window keeps the session.
+The game's UI fills one window and reloads when you save a file. A second window has everything else: scenarios, problems with
+file and line, a console for Lua and slash commands, character, screen, sound, SavedVariables and screenshots. The gear in the
+corner of the game window opens a menu with the same settings. The terminal stays free, and typing `mecha` again brings the windows
+to the front. You can also open Mecha.app from the Finder, or drop addon folders on it. Closing the control window closes the game
+and saves; closing only the game window keeps the session.
+
+Click the name of the addon to open others. The list has the addons installed in the game and those you opened before; tick the ones
+to load together. What a `.toc` requires is loaded too when it lies next to the addon or is installed. **Save as workspace** keeps the
+ticked addons under a name, with the place, character and screen that you choose while it is open.
+
+What an addon saves follows it, as in the game: its settings are the same whatever is loaded with it. A workspace with *separate
+saved settings* keeps a copy of its own, for example for a clean start or for the settings of somebody who reported a bug.
 
 On Windows the second window is the same one, shown by Edge, and the terminal stays in use while Mecha is open. On a Mac without
 the app, `mecha` asks in the terminal which addon to open, and then shows the game window with a few controls of its own.
@@ -76,7 +84,8 @@ Point the agent at [AGENTS.md](AGENTS.md), for example with a line in your addon
 Mecha is written to run on Windows, but **has not been run on Windows yet**. What differs there:
 
 - The engine is `engine\target\release\wow-sim.exe`.
-- Downloads and saved state go to `%LOCALAPPDATA%\mecha` (macOS: `~/Library/Caches/mecha`, Linux: `~/.cache/mecha`).
+- Downloads, saved state and workspaces go to `%LOCALAPPDATA%\mecha` (macOS: `~/Library/Caches/mecha`, and workspaces to
+  `~/Library/Application Support/mecha`; Linux: `~/.cache/mecha` and `~/.local/share/mecha`).
 - WoW is looked for in the usual folders of each drive. Set `WOW_INSTALL_PATH` if it is elsewhere.
 - `mecha` opens the same control window as on macOS, in Edge without browser controls. Nothing has to be built for it. It is not
   tested on Windows yet.
@@ -87,7 +96,8 @@ Mecha is written to run on Windows, but **has not been run on Windows yet**. Wha
 | Variable | Meaning |
 | --- | --- |
 | `MECHA_ENGINE` | use this engine binary |
-| `MECHA_CACHE_DIR` | folder for downloads, sessions and SavedVariables |
+| `MECHA_CACHE_DIR` | folder for downloads, sessions and SavedVariables, and for workspaces unless `MECHA_DATA_DIR` is set |
+| `MECHA_DATA_DIR` | folder for workspaces |
 | `WOW_INSTALL_PATH` | the World of Warcraft folder |
 | `MECHA_EDITOR` | command that opens a file, such as `code -g {file}:{line}` |
 | `MECHA_PANEL` | use this control window app |

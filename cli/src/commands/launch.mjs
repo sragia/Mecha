@@ -4,15 +4,17 @@ import { loadConfig } from '../config.mjs';
 import { addonsMeantBy } from '../discover.mjs';
 import { CliError, EXIT } from '../errors.mjs';
 import { findPanel } from '../panel.mjs';
-import { PANEL_APP, ROOT } from '../paths.mjs';
+import { PANEL_APP, ROOT, WORKSPACES_DIR } from '../paths.mjs';
 import { pickAddon } from '../picker.mjs';
 import { dim, print } from '../report.mjs';
+import { Workspaces } from '../workspaces.mjs';
 import { dev, usesWebPanel, webWindow } from './dev.mjs';
 
 /** The folders to open: those given, else what the current folder is or contains, else none. */
-export function foldersToOpen(paths, cwd = process.cwd()) {
+export function foldersToOpen(paths, cwd = process.cwd(), workspaces = new Workspaces(WORKSPACES_DIR)) {
   if (paths.length) {
     return paths.flatMap((item) => {
+      if (workspaces.at(item)) return [item];
       const addons = addonsMeantBy(path.resolve(cwd, item));
       if (!addons.length) throw new CliError(`${path.resolve(cwd, item)} is not an addon folder, and it is not clear which addon in it is meant.`);
       return addons.map(({ dir }) => dir);
@@ -45,5 +47,5 @@ export async function launch(paths) {
   if (usesWebPanel()) return webWindow(folders);
   if (process.platform === 'darwin') print(dim(`The Mecha app is not built, so this terminal is used. To build it: ${path.join(ROOT, 'mac/build.sh')}`));
   if (!folders.length) folders = await pickAddon();
-  return folders ? dev({ paths: folders, remembered: true }) : EXIT.ok;
+  return folders ? dev({ paths: folders, picked: true }) : EXIT.ok;
 }

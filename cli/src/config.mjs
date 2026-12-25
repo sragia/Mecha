@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { discoverAddons, resolveDependency } from './addons.mjs';
+import { discoverAddons, neighbour, parseToc, resolveDependency } from './addons.mjs';
 import { CliError } from './errors.mjs';
 
 const NAME = 'mecha.config.json';
@@ -56,8 +56,29 @@ export function parseSize(value) {
   return { width: Number(match[1]), height: Number(match[2]) };
 }
 
-/** `{ addons, dependencies }`: the addons being worked on, and what is loaded for them. */
-export function resolveAddons(options, { required = true } = {}) {
+/** What the .toc files of these addons require and nothing else provides: from the same AddOns folder, else what `find(name)` knows. */
+function requirements(addons, find) {
+  const known = new Set(addons.map(({ name }) => name.toLowerCase()));
+  const found = [];
+  const queue = [...addons];
+  for (const addon of queue) { // what is found is looked at too
+    for (const name of parseToc(readFileSync(addon.toc, 'utf8')).dependencies) {
+      if (known.has(name.toLowerCase())) continue;
+      const needed = neighbour(addon, name) ?? find(name);
+      if (!needed) continue;
+      known.add(name.toLowerCase());
+      found.push(needed);
+      queue.push(needed);
+    }
+  }
+  return found;
+}
+
+/**
+ * `{ addons, dependencies }`: the addons being worked on, and what is loaded for them. That is what the caller names, and what
+ * the .toc files require if it can be found; `find(name)` returns an addon from elsewhere.
+ */
+export function resolveAddons(options, { required = true, find = () => null } = {}) {
   if (required && !options.paths.length) throw new CliError('Give the path of an addon folder, or list "addons" in mecha.config.json.');
   const addons = options.paths.flatMap(discoverAddons);
   const dependencies = options.dependencies.flatMap((dependency) => resolveDependency(dependency, addons));
@@ -68,5 +89,6 @@ export function resolveAddons(options, { required = true } = {}) {
     seen.set(addon.name.toLowerCase(), addon);
   }
   const own = new Set(addons.map((addon) => addon.name));
-  return { addons, dependencies: dependencies.filter((addon) => !own.has(addon.name)) };
+  const given = dependencies.filter((addon) => !own.has(addon.name));
+  return { addons, dependencies: [...given, ...requirements([...addons, ...given], find)] };
 }

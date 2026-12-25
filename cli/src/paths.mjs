@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cacheRoot, engineBinary, wowInstallCandidates } from './platform.mjs';
+import { cacheRoot, dataRoot, engineBinary, wowInstallCandidates } from './platform.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const TARGET = { version: '12.2.0', build: '71601', interface: 120200 };
@@ -11,11 +11,13 @@ export const UI_REPO = 'https://github.com/Gethe/wow-ui-source.git';
 
 const CLIENT = `${TARGET.version}.${TARGET.build}`;
 export const CACHE = cacheRoot(process.platform, process.env, homedir());
+const DATA = dataRoot(process.platform, process.env, homedir());
 
 export const SESSIONS_DIR = path.join(CACHE, 'sessions');
 export const WTF_DIR = path.join(CACHE, 'wtf');
 export const RECENTS_FILE = path.join(CACHE, 'recents.json');
 export const SETTINGS_FILE = path.join(CACHE, 'settings.json');
+export const WORKSPACES_DIR = path.join(DATA, 'workspaces');
 export const GAME_APP = path.join(CACHE, 'Mecha Game.app');
 export const UI_DIR = process.env.WOW_SIM_BLIZZARD_UI_PATH || path.join(CACHE, 'ui', CLIENT);
 export const API_MANIFEST = process.env.WOW_SIM_API_MANIFEST || path.join(ROOT, 'api', `${CLIENT}.json`);

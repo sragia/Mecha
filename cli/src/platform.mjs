@@ -13,6 +13,15 @@ export function cacheRoot(platform, env, home) {
   return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'mecha');
 }
 
+/** For what people made themselves, which must survive when caches are cleaned up. */
+export function dataRoot(platform, env, home) {
+  const { join, resolve } = pathFor(platform);
+  if (env.MECHA_DATA_DIR) return resolve(env.MECHA_DATA_DIR);
+  if (env.MECHA_CACHE_DIR || platform === 'win32') return cacheRoot(platform, env, home);
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'mecha');
+  return join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'mecha');
+}
+
 export const engineBinary = (platform) => (platform === 'win32' ? 'wow-sim.exe' : 'wow-sim');
 
 /** Folder for private AddOns copies. On unix a short path keeps file names in Lua errors whole. */

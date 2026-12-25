@@ -24,6 +24,31 @@ function backgrounds({ file }) {
   return [['default', 'Picture'], ['black', 'Black'], ...(file ? [['image', file.split(/[\\/]/).pop()]] : []), ['choose', 'Choose a picture…']];
 }
 
+const LONGEST = 34;
+const setName = (all) => {
+  const text = all.join(', ');
+  return text.length <= LONGEST || all.length < 3 ? text : `${all[0]} and ${all.length - 1} more`;
+};
+
+/**
+ * What is loaded, as a setting like those below: workspaces and the addons opened before. Null when there is nothing to choose.
+ * The options window has a list of its own for this.
+ */
+export function loadedSetting({ session, workspaces, recents }) {
+  const own = session.addons.filter(({ role }) => role === 'addon');
+  const paths = own.map(({ dir }) => dir);
+  const isOpen = (item) => !session.workspace && item.paths.length === paths.length && item.paths.every((dir) => paths.includes(dir));
+  const options = [
+    ...workspaces.map(({ id, name }) => [{ workspace: id }, name]),
+    ...(session.workspace ? [] : [[{ paths }, setName(own.map(({ name }) => name))]]),
+    ...recents.filter((item) => !isOpen(item)).map((item) => [{ paths: item.paths }, setName(item.names)]),
+  ];
+  return options.length < 2 ? null : {
+    id: 'loaded', label: 'Loaded', kind: 'choice', value: session.workspace ? { workspace: session.workspace } : { paths }, options,
+    act: ({ workspace, paths: others }) => (workspace ? ['openWorkspace', { id: workspace }] : ['open', { paths: others }]),
+  };
+}
+
 /**
  * The settings of the open session, in groups, from the `state` that the backend sends. An item is
  *   { id, label, kind: 'choice', value, options: [[value, label], ...], act }  one of several values, or

@@ -1,25 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { readStore, writeStore } from './store.mjs';
 
 const KEPT = 12;
 
-/** A small JSON file. A missing or damaged one counts as empty: nothing in it is worth stopping for. */
-export function readStore(file, empty) {
-  try {
-    return { ...empty, ...JSON.parse(readFileSync(file, 'utf8')) };
-  } catch {
-    return { ...empty };
-  }
-}
-
-export function writeStore(file, value) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const partial = `${file}.${process.pid}`;
-  writeFileSync(partial, JSON.stringify(value, null, 1));
-  renameSync(partial, file);
-}
-
-const sameSet = (a, b) => a.length === b.length && a.every((item) => b.includes(item));
+export const sameSet = (a, b) => a.length === b.length && a.every((item) => b.includes(item));
 
 /** Addons opened before, newest first, each with the choices made for it. */
 export class Recents {

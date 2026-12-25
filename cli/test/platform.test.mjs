@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cacheRoot, engineBinary, stageParent, wowInstallCandidates } from '../src/platform.mjs';
+import { cacheRoot, dataRoot, engineBinary, stageParent, wowInstallCandidates } from '../src/platform.mjs';
 
 test('cache folder on each platform', () => {
   assert.equal(cacheRoot('win32', { LOCALAPPDATA: 'D:\\Data\\Local' }, 'C:\\Users\\me'), 'D:\\Data\\Local\\mecha');
@@ -10,6 +10,15 @@ test('cache folder on each platform', () => {
   assert.equal(cacheRoot('linux', { XDG_CACHE_HOME: '/x' }, '/home/me'), '/x/mecha');
   assert.equal(cacheRoot('win32', { MECHA_CACHE_DIR: 'E:\\cache' }, 'C:\\Users\\me'), 'E:\\cache');
   for (const platform of ['darwin', 'linux']) assert.equal(cacheRoot(platform, { MECHA_CACHE_DIR: '/c' }, '/h'), '/c');
+});
+
+test('what people made is not kept among caches', () => {
+  assert.equal(dataRoot('darwin', {}, '/Users/me'), '/Users/me/Library/Application Support/mecha');
+  assert.equal(dataRoot('linux', {}, '/home/me'), '/home/me/.local/share/mecha');
+  assert.equal(dataRoot('linux', { XDG_DATA_HOME: '/x' }, '/home/me'), '/x/mecha');
+  assert.equal(dataRoot('win32', {}, 'C:\\Users\\me'), 'C:\\Users\\me\\AppData\\Local\\mecha', 'nothing cleans that one up');
+  assert.equal(dataRoot('darwin', { MECHA_CACHE_DIR: '/c' }, '/h'), '/c', 'one folder for everything');
+  assert.equal(dataRoot('darwin', { MECHA_CACHE_DIR: '/c', MECHA_DATA_DIR: '/d' }, '/h'), '/d');
 });
 
 test('engine name and temporary folder', () => {

@@ -11,7 +11,7 @@ import { CACHE, PANEL_APP, ROOT } from './paths.mjs';
 // request needs the token from the address, and pages of other sites are turned away.
 
 const PAGE = path.join(ROOT, 'panel');
-const FILES = { 'index.html': 'text/html', 'panel.css': 'text/css', 'panel.js': 'text/javascript', 'link.js': 'text/javascript', 'settings.js': 'text/javascript' };
+const FILES = { 'index.html': 'text/html', 'panel.css': 'text/css', ...Object.fromEntries(['panel', 'dom', 'link', 'open', 'settings'].map((name) => [`${name}.js`, 'text/javascript'])) };
 /** A page that is loaded again is gone for a moment; one that was closed does not come back. */
 const GONE_MS = 2500;
 const LIMIT = 1_000_000;

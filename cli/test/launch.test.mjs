@@ -4,8 +4,10 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { foldersToOpen, openArguments } from '../src/commands/launch.mjs';
-import { addonsMeantBy, installedAddons } from '../src/discover.mjs';
+import { addonsMeantBy, findInstalled, installedAddons, knownAddons } from '../src/discover.mjs';
 import { pickAddon, pickerAnswer, pickerChoices } from '../src/picker.mjs';
+import { addonsFor, foldersFor, isTarget } from '../src/targets.mjs';
+import { Workspaces } from '../src/workspaces.mjs';
 import { folder, mecha } from './helpers.mjs';
 
 const names = (addons) => addons.map(({ name }) => name);
@@ -47,6 +49,25 @@ test('the addon that a folder means', (t) => {
   assert.throws(() => foldersToOpen(['AddOns'], dir), /not clear which/);
 });
 
+test('the name of a workspace stands for its addons', async (t) => {
+  const root = folder(t);
+  const workspaces = new Workspaces(path.join(root, 'workspaces'));
+  const { id } = workspaces.save({ name: 'Raid night', paths: ['/a/One', '/a/Two'], names: ['One', 'Two'], choices: { scenario: 'raid', size: { width: 800, height: 600 } }, ownSettings: true });
+  assert.deepEqual([isTarget('raid NIGHT', workspaces), isTarget('Raid', workspaces)], [true, false]);
+  assert.deepEqual(foldersFor(['Raid night', '/a/Three'], workspaces), [workspaces.folder(id), '/a/Three']);
+  assert.deepEqual(foldersToOpen([workspaces.folder(id)], root, workspaces), [workspaces.folder(id)]);
+  assert.deepEqual(addonsFor(['/a/Three'], workspaces), { paths: ['/a/Three'], options: {} });
+  const { paths, options } = addonsFor(['Raid night'], workspaces);
+  assert.deepEqual([paths, options.scenario, options.size, options.workspace, options.settings], [['/a/One', '/a/Two'], 'raid', '800x600', id, path.join(workspaces.folder(id), 'settings')]);
+  assert.equal(addonsFor(['Raid night', '/a/Three'], workspaces).options.workspace, undefined, 'with others it is no longer that workspace');
+
+  const real = path.join(folder(t, { 'Mine/Mine.toc': '' }), 'Mine');
+  new Workspaces(path.join(root, 'workspaces')).save({ name: 'Just mine', paths: [real], names: ['Mine'] });
+  const checked = await mecha(['check', 'Just mine'], { cwd: root, env: { MECHA_DATA_DIR: root, MECHA_ENGINE: '/no/engine' } });
+  assert.match(checked.stderr, /Engine not found/, 'the addon was found');
+  assert.match((await mecha(['Just mine'], { cwd: root, env: { MECHA_DATA_DIR: root } })).stderr, /needs a terminal/);
+});
+
 test('installed addons: each once, under its real folder', (t) => {
   const dir = realpathSync(folder(t, {
     'WoW/_retail_/Interface/AddOns/Alpha/Alpha.toc': '', 'WoW/_retail_/Interface/AddOns/Blizzard_X/Blizzard_X.toc': '',
@@ -58,10 +79,25 @@ test('installed addons: each once, under its real folder', (t) => {
   for (const client of ['_retail_', '_xptr_']) symlinkSync(path.join(dir, 'repo/Mine'), path.join(addOns(client), 'Mine'), 'junction');
   symlinkSync(path.join(dir, 'gone'), path.join(addOns('_xptr_'), 'Gone'), 'junction');
   assert.deepEqual(installedAddons(path.join(dir, 'WoW')), [
-    { name: 'Alpha', dir: path.join(addOns('_retail_'), 'Alpha'), clients: ['_retail_'] },
-    { name: 'Mine', dir: path.join(dir, 'repo/Mine'), clients: ['_retail_', '_xptr_'] },
+    { name: 'Alpha', paths: [path.join(addOns('_retail_'), 'Alpha')], parts: [], clients: ['_retail_'] },
+    { name: 'Mine', paths: [path.join(dir, 'repo/Mine')], parts: [], clients: ['_retail_', '_xptr_'] },
   ]);
   assert.deepEqual(installedAddons(null), []);
+  const known = knownAddons([path.join(dir, 'repo/Mine'), path.join(dir, 'gone'), path.join(addOns('_retail_'), 'NoToc')], path.join(dir, 'WoW'));
+  assert.deepEqual(names(known), ['Alpha', 'Mine'], 'an installed addon that was opened before is there once, and nothing that is gone');
+  assert.equal(findInstalled('ALPHA', path.join(dir, 'WoW')).name, 'Alpha');
+  assert.equal(findInstalled('Beta', path.join(dir, 'WoW')), null);
+});
+
+test('known addons: the parts of an addon stand under it, as in the list of the game', (t) => {
+  const dir = realpathSync(folder(t, {
+    'Big/Big.toc': '', 'Big_Core/Big_Core.toc': '## Dependencies: Big', 'Big_Raid/Big_Raid.toc': '## RequiredDeps: Big_Core',
+    'Other/Other.toc': '## Dependencies: Big', // needs it, and is still another addon
+    'Voice1/Voice1.toc': '## Group: Voices', 'Voice2/Voice2.toc': '## Group: Voices',
+  }));
+  const rows = knownAddons(['Voice2', 'Big_Raid', 'Big', 'Other', 'Big_Core', 'Voice1'].map((name) => path.join(dir, name)), null);
+  assert.deepEqual(rows.map(({ name, parts }) => [name, parts]), [['Big', ['Big_Raid', 'Big_Core']], ['Other', []], ['Voices', ['Voice2', 'Voice1']]]);
+  assert.deepEqual(rows[0].paths, ['Big', 'Big_Raid', 'Big_Core'].map((name) => path.join(dir, name)));
 });
 
 test('macOS: hands Mecha\'s own variables and the folders to the app', () => {
@@ -71,7 +107,8 @@ test('macOS: hands Mecha\'s own variables and the folders to the app', () => {
 
 test('picker: a number, a name, a folder or Enter', async (t) => {
   const dir = folder(t, { 'My Addon/Real.toc': '' });
-  const choices = pickerChoices([{ names: ['Last'], paths: ['/r/Last'] }], [{ name: 'Last', dir: '/r/Last' }, { name: 'Other', dir: '/w/Other' }]);
+  const choices = pickerChoices([], [{ names: ['Last'], paths: ['/r/Last'] }], [{ name: 'Last', paths: ['/r/Last'] }, { name: 'Other', paths: ['/w/Other'] }]);
+  assert.deepEqual(pickerChoices([{ name: 'Raid night', names: ['A', 'B'], folder: '/w/raid-night' }], [], []), [{ name: 'Raid night', paths: ['/w/raid-night'], note: 'A, B' }]);
   assert.deepEqual(names(choices), ['Last', 'Other']);
   assert.deepEqual(pickerAnswer('', choices), ['/r/Last']);
   assert.deepEqual(pickerAnswer('2', choices), ['/w/Other']);

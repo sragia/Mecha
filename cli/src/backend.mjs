@@ -6,14 +6,16 @@ import { listEvents } from './api.mjs';
 import { loadConfig, resolveAddons, withConfig } from './config.mjs';
 import { DevSession } from './devsession.mjs';
 import { findEditors, openInEditor } from './editor.mjs';
-import { addonsMeantBy, installedAddons } from './discover.mjs';
+import { addonsMeantBy, findInstalled, knownAddons } from './discover.mjs';
 import { CliError } from './errors.mjs';
 import { gameMenu, menuCommand } from './gamemenu.mjs';
 import { checkLive } from './livestate.mjs';
-import { DEFAULT_BACKGROUND, RECENTS_FILE, SETTINGS_FILE, TARGET } from './paths.mjs';
-import { Recents, readStore, writeStore } from './recents.mjs';
+import { DEFAULT_BACKGROUND, RECENTS_FILE, SETTINGS_FILE, TARGET, WORKSPACES_DIR } from './paths.mjs';
+import { Recents, sameSet } from './recents.mjs';
 import { findWtfFolders, listWtf } from './savedvars.mjs';
+import { readStore, writeStore } from './store.mjs';
 import { chooseFolder, chooseImage, showOptionsWindow } from './webpanel.mjs';
+import { Workspaces } from './workspaces.mjs';
 
 // The control protocol, version 1: docs/CONTROL-PROTOCOL.md describes every message.
 // One JSON object per line in both directions. This file does not know what kind of window is on
@@ -30,6 +32,12 @@ const need = (value, type, name) => {
   return value;
 };
 const optional = (value, type, name) => (value === undefined || value === null ? value : need(value, type, name));
+const needPaths = (paths) => {
+  if (!Array.isArray(paths) || !paths.length || !paths.every((item) => typeof item === 'string')) throw new CliError('"paths" must be a list of folders.');
+  return paths;
+};
+/** What is remembered of a session, besides its addons. */
+const CHOICES = ['scenario', 'class', 'spec', 'race', 'size'];
 
 export class Backend {
   /**
@@ -37,12 +45,13 @@ export class Backend {
    * and `openFile` are replaced by tests.
    */
   constructor({
-    say = () => {}, program, recents = new Recents(RECENTS_FILE), settingsFile = SETTINGS_FILE,
+    say = () => {}, program, recents = new Recents(RECENTS_FILE), workspaces = new Workspaces(WORKSPACES_DIR), settingsFile = SETTINGS_FILE,
     createSession = (...args) => new DevSession(...args), openFile = openInEditor, showOptions = showOptionsWindow,
   } = {}) {
-    Object.assign(this, { say, program, recents, settingsFile, createSession, openFile, showOptions });
+    Object.assign(this, { say, program, recents, workspaces, settingsFile, createSession, openFile, showOptions });
     this.console = [];
     this.session = null;
+    this.workspace = null; // the id of the one that is open
     this.client = null;
     this.ended = new Promise((resolve) => (this.end = resolve));
     this.gameClosed = new Promise((resolve) => (this.onGameClosed = resolve));
@@ -52,9 +61,10 @@ export class Backend {
 
   /** Opens addons with options as the command line gives them. Replaces the open session. */
   async open(options) {
-    const { addons, dependencies } = resolveAddons(options);
+    const { addons, dependencies } = resolveAddons(options, { find: findInstalled });
     if (this.session) await this.close(); // without one, the session exists before the first await
     if (this.quitting) return;
+    this.workspace = options.workspace ?? null;
     this.console = [];
     this.lastProblems = null;
     const sound = this.savedSound();
@@ -77,7 +87,7 @@ export class Backend {
     if (!session) return;
     // Until it is gone, the window on the other side still shows the old one, as closing.
     await session.stop();
-    if (this.session === session) this.session = null;
+    if (this.session === session) this.session = this.workspace = null;
     this.changed();
   }
 
@@ -96,25 +106,61 @@ export class Backend {
     const { session } = this;
     if (!session) return;
     const { options, own, autoReload } = session;
-    const choices = Object.fromEntries(['scenario', 'class', 'spec', 'race', 'size'].filter((key) => options[key]).map((key) => [key, options[key]]));
-    this.recents.remember({
-      paths: own.map(({ dir }) => dir), names: own.map(({ name }) => name), dependencies: options.dependencies ?? [], choices, autoReload,
-    });
+    const kept = { choices: Object.fromEntries(CHOICES.filter((key) => options[key]).map((key) => [key, options[key]])), autoReload };
+    if (this.workspace) this.workspaces.update(this.workspace, { ...kept, openedAt: Date.now() });
+    else this.recents.remember({ paths: own.map(({ dir }) => dir), names: own.map(({ name }) => name), dependencies: options.dependencies ?? [], ...kept });
     this.changed();
+  }
+
+  /** The addons in folders that somebody picked. */
+  addonsAt(paths) {
+    return paths.flatMap((item) => {
+      const addons = addonsMeantBy(item);
+      if (addons.length) return addons;
+      const names = discoverAddons(item).map(({ name }) => name); // throws when there is none at all
+      throw new CliError(`${item} has several addons in it. Choose one of them: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ', ...' : ''}`);
+    });
   }
 
   /** Options for addons picked in a window: their own choices from last time, else their mecha.config.json. */
   optionsFor(paths) {
-    const dirs = paths.flatMap((item) => {
-      const addons = addonsMeantBy(item);
-      if (addons.length) return addons;
-      const names = discoverAddons(item).map(({ name }) => name); // throws when there is none at all
-      throw new CliError(`${item} has several addons in it. Open one of them: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ', ...' : ''}`);
-    }).map(({ dir }) => dir);
+    const dirs = [...new Set(this.addonsAt(paths).map(({ dir }) => dir))];
     const known = this.recents.find(dirs);
     const config = known ? {} : loadConfig(dirs[0]);
     const options = withConfig({ dep: known?.dependencies }, dirs, config);
     return known ? { ...options, ...known.choices, autoReload: known.autoReload } : options;
+  }
+
+  /** Opens folders, as they are given on the command line, dropped on the window or picked in it. The folder of a workspace opens that. */
+  async openPaths(paths) {
+    const workspace = paths.length === 1 && this.workspaces.at(paths[0]);
+    if (workspace) return this.openWorkspace(workspace.id);
+    const options = this.optionsFor(paths);
+    // `mecha` typed again in the folder of the open addon only brings it to the front.
+    if (this.isOpen(options.paths) && !this.workspace) return this.reopen();
+    return this.open(options);
+  }
+
+  /** Opens a workspace with those of its addons that are still there; the result names the `missing` ones. */
+  async openWorkspace(id) {
+    const workspace = this.workspaces.get(id);
+    const isThere = workspace.paths.map((dir) => existsSync(dir));
+    const missing = workspace.names.filter((_, index) => !isThere[index]);
+    if (!isThere.includes(true)) throw new CliError(`The addons of ${workspace.name} are not where they were: ${workspace.paths.join(', ')}`);
+    if (this.workspace === id) await this.reopen();
+    else {
+      const options = withConfig({}, workspace.paths.filter((_, index) => isThere[index]), {});
+      await this.open({ ...options, ...workspace.choices, autoReload: workspace.autoReload, workspace: id, settings: this.workspaces.settings(workspace) });
+    }
+    return { missing };
+  }
+
+  isOpen(dirs) {
+    return Boolean(this.session) && sameSet(this.session.own.map(({ dir }) => dir), dirs);
+  }
+
+  async reopen() {
+    if (['closed', 'crashed', 'failed'].includes(this.session.phase)) await this.session.restart();
   }
 
   // Messages ---------------------------------------------------------------------------------------
@@ -158,7 +204,9 @@ export class Backend {
 
   state() {
     return {
-      type: 'state', session: this.session?.state() ?? null, recents: this.recents.list().map(({ paths, names, openedAt }) => ({ paths, names, openedAt })),
+      type: 'state', session: this.session && { ...this.session.state(), workspace: this.workspace },
+      workspaces: this.workspaces.list().map(({ id, name, names, paths, ownSettings }) => ({ id, name, names, paths, ownSettings })),
+      recents: this.recents.list().map(({ paths, names, openedAt }) => ({ paths, names, openedAt })),
       editor: readStore(this.settingsFile, {}).editor ?? findEditors()[0].id, sound: this.sound(), background: this.savedBackground(),
     };
   }
@@ -250,8 +298,15 @@ export class Backend {
     return session ? { ...session.sound, live: session.soundLive && !session.window?.gone } : { ...this.savedSound(), live: false };
   }
 
-  own() {
+  /** What the options window is about. On Windows it is found by this, see title() in panel.js. */
+  title() {
+    if (this.workspace) return this.workspaces.get(this.workspace).name;
     return (this.session?.own ?? []).map(({ name }) => name).join(', ');
+  }
+
+  /** Where the addons are that were opened before. */
+  folders() {
+    return [...this.workspaces.list(), ...this.recents.list()].flatMap(({ paths }) => paths);
   }
 
   current() {
@@ -280,27 +335,47 @@ async function runInConsole(backend, text, as, work) {
 
 /** Every command of the protocol: `(backend, args) => result`. */
 const COMMANDS = {
-  open(backend, { paths }) {
-    if (!Array.isArray(paths) || !paths.length || !paths.every((item) => typeof item === 'string')) throw new CliError('"paths" must be a list of folders.');
-    const options = backend.optionsFor(paths);
-    const dirs = options.paths;
-    const { session } = backend;
-    // `mecha` typed again in the folder of the open addon only brings it to the front.
-    if (session && session.own.length === dirs.length && session.own.every(({ dir }) => dirs.includes(dir))) {
-      return ['closed', 'crashed', 'failed'].includes(session.phase) ? session.restart() : undefined;
-    }
-    return backend.open(options);
-  },
+  open: (backend, { paths }) => backend.openPaths(needPaths(paths)),
   close: (backend) => backend.close(),
   forgetRecent(backend, { paths }) {
     backend.recents.forget(paths);
   },
   chooseFolder: async () => ({ path: await chooseFolder() }),
-  findAddons: () => ({ addons: installedAddons() }),
-  async setDependencies(backend, { paths }) {
-    if (!Array.isArray(paths) || !paths.every((item) => typeof item === 'string')) throw new CliError('"paths" must be a list of folders.');
-    const own = backend.current().own.map(({ dir }) => dir);
-    await backend.open({ ...backend.optionsFor(own), dependencies: paths });
+  findAddons: (backend, { folders = [] }) => ({
+    addons: knownAddons([...(folders.length ? backend.addonsAt(needPaths(folders)).map(({ dir }) => dir) : []), ...backend.folders()]),
+  }),
+
+  openWorkspace: (backend, { id }) => backend.openWorkspace(need(id, 'string', 'id')),
+  /** Saves addons under a name and opens them. The choices are those of the open session. */
+  async saveWorkspace(backend, { name, paths, ownSettings }) {
+    const addons = backend.addonsAt(needPaths(paths));
+    const { session } = backend;
+    const known = backend.workspaces.named(need(name, 'string', 'name'));
+    if (session) backend.remember();
+    const choices = session ? { choices: Object.fromEntries(CHOICES.map((key) => [key, session.options[key]])), autoReload: session.autoReload } : {};
+    const own = Boolean(optional(ownSettings, 'boolean', 'ownSettings'));
+    const saved = backend.workspaces.save({ name, paths: addons.map(({ dir }) => dir), names: addons.map((addon) => addon.name), ownSettings: own, ...choices });
+    // When it is what runs already, with the same settings, the open session simply becomes the workspace.
+    if (backend.isOpen(saved.paths) && !own && !session.options.settings) {
+      backend.workspace = saved.id;
+      backend.remember();
+      return { id: saved.id, missing: [] };
+    }
+    if (known && backend.workspace === known.id) await backend.close();
+    return { id: saved.id, ...(await backend.openWorkspace(saved.id)) };
+  },
+  renameWorkspace(backend, { id, name }) {
+    backend.workspaces.rename(need(id, 'string', 'id'), need(name, 'string', 'name'));
+    backend.changed();
+  },
+  async deleteWorkspace(backend, { id }) {
+    const workspace = backend.workspaces.get(need(id, 'string', 'id'));
+    if (backend.workspace === id) {
+      if (workspace.ownSettings) await backend.close(); // it saves into the folder that goes away
+      backend.workspace = null;
+    }
+    backend.workspaces.remove(id);
+    backend.changed();
   },
   quit: (backend) => backend.quit(),
 
@@ -309,7 +384,7 @@ const COMMANDS = {
     await backend.current().restart();
   },
   showGame: (backend) => backend.current().showWindow(),
-  showOptions: (backend) => backend.showOptions(backend.own()),
+  showOptions: (backend) => backend.showOptions(backend.title()),
   closeGame: (backend) => backend.current().closeWindow(),
   setAutoReload(backend, { on }) {
     backend.current().setAutoReload(need(on, 'boolean', 'on'));
