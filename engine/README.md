@@ -155,6 +155,7 @@ These are the variables a player normally sets:
 | `WOW_PRODUCT` | CASC product code used for detection. The compiled `client-*` feature fixes the client profile, so this cannot turn one client build into another. |
 | `WOW_SIM_NO_SOUND` | `1` or `true` skips audio initialization. |
 | `WOW_SIM_SOFTWARE_RENDER` | `1` or `true` forces the software GPU adapter for headless rendering (`screenshot`). |
+| `WOW_SIM_HIDDEN_WINDOW` | `1` runs the window without showing it, for tests on a computer that somebody uses. |
 | `WOW_SIM_MAX_CORES` | Linux only: restrict the process to the first N CPUs (default `2`). |
 | `WOW_SIM_STORAGE_DIR` | SavedVariables directory used when `--session-wtf-path` is absent. |
 | `WOW_SIM_ADDONS_PATH` | Extra third-party addon root during default discovery. |

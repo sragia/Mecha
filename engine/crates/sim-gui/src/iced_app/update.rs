@@ -89,6 +89,9 @@ impl App {
             .pending_window_mode
             .take();
         let size = self.apply_pending_window_size();
+        if super::hidden_window::is_wanted() {
+            return size;
+        }
         let mode = match requested {
             Some(WindowMode::Windowed) => window::Mode::Windowed,
             Some(WindowMode::BorderlessFullscreen) => window::Mode::Fullscreen,

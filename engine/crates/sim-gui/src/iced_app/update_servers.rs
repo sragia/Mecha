@@ -17,6 +17,9 @@ use super::state::InspectorState;
 
 /// Restore the game window if it is minimised, and bring it to the front.
 fn show_window() -> Task<Message> {
+    if super::hidden_window::is_wanted() {
+        return Task::none();
+    }
     #[cfg(target_os = "macos")]
     super::app_icon::activate_application();
     window::oldest()

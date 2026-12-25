@@ -41,6 +41,8 @@ mod click_probe;
 #[cfg(feature = "gui")]
 mod game_menu;
 #[cfg(feature = "gui")]
+mod hidden_window;
+#[cfg(feature = "gui")]
 mod hit_grid;
 #[cfg(feature = "gui")]
 mod keybinds;
@@ -268,7 +270,11 @@ pub fn run_iced_ui_loading(
     let load = std::cell::Cell::new(Some(Box::new(load) as startup_shell::Loader));
 
     let mut settings = app_icon::settings();
-    settings.visible = window_size.is_none();
+    settings.visible = window_size.is_none() && !hidden_window::is_wanted();
+    #[cfg(target_os = "macos")]
+    if hidden_window::is_wanted() {
+        hidden_window::stay_in_the_background();
+    }
     iced::application(
         move || Shell::boot(load.take(), window_size, shell_completion.clone()),
         Shell::update,

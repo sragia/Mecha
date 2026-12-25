@@ -132,7 +132,11 @@ fn size_window(window_size: Option<(u32, u32)>) -> Task<Message> {
     window::oldest().and_then(move |id| {
         window::scale_factor(id).then(move |scale| {
             let logical_size = Size::new(width as f32 / scale, height as f32 / scale);
-            window::resize(id, logical_size).chain(window::set_mode(id, window::Mode::Windowed))
+            let sized = window::resize(id, logical_size);
+            if super::hidden_window::is_wanted() {
+                return sized;
+            }
+            sized.chain(window::set_mode(id, window::Mode::Windowed))
         })
     })
 }
