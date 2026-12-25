@@ -1,0 +1,45 @@
+name: Tests
+
+# The command line and the window's page, on Linux and Windows. They need no engine and take a minute or two. What needs the
+# engine is in build.yml.
+
+on:
+  push:
+    branches: [main]
+    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.github/workflows/test.yml']
+  pull_request:
+    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.github/workflows/test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cli:
+    name: Command line (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, windows]
+    # Set the variable LINUX_RUNNER in the settings of the repository to use a computer of your own.
+    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            cli
+            panel
+            lua
+            docs
+            api
+            assets
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm run test:cli
+      - run: node lua/bundle.mjs --check
