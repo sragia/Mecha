@@ -39,12 +39,13 @@ Commands for the game run one after another, so they may be sent without waiting
 | `close` | | Ends the session and saves. |
 | `quit` | | Ends everything. `bye` follows when it is done. |
 | `chooseFolder` | | `{path}`, or null in it when nothing was chosen. Shows the system's folder dialog; the macOS app shows its own. |
-| `chooseImage` | | shows the system's dialog for a picture; `{path}`, null when nothing was chosen |
+| `chooseBackground` | | Shows the system's dialog for a picture and puts it behind the UI. The macOS app shows its own dialog and then uses `setBackground`. |
 | `findAddons` | | `{addons: [{name, dir, clients}]}` from the AddOns folders of the installed game. `dir` is the real folder, so links are followed. |
 | `forgetRecent` | `paths` | |
 | `setDependencies` | `paths` | Loads these addons too, instead of the current dependencies. Opens the session again. |
 | `reload` | | Loads changed files and rebuilds the UI. Fails, and changes nothing, when a file does not compile. |
 | `restart` | | Starts the game again, or opens it when it is closed. |
+| `showOptions` | | Brings the options window to the front, as the gear in the game window does. |
 | `showGame` | | Brings the game window to the front, also a minimised one. The Mac app first gives the game its place at the front, because macOS only allows that to the app in front. |
 | `closeGame` | | Closes the game window and keeps the session. |
 | `setAutoReload` | `on` | |
@@ -102,8 +103,7 @@ for Blizzard's code and for what Mecha does not simulate.
 
 `background` is `{kind, file}`: what the game window shows behind the UI, remembered for all addons. `kind` is `default` (Mecha's
 picture, `assets/backgrounds/default.jpg`), `black` or `image`; `file` is the last picture that was chosen, a PNG or JPEG, or null.
-`setBackground {kind, file}` changes it at once and is refused when the game cannot read the picture. `chooseImage` shows the system's
-dialog and answers with `path`, null when nothing was chosen. The engine gets the picture through `MECHA_BACKGROUND` at the start and
+`setBackground {kind, file}` changes it at once and is refused when the game cannot read the picture. The engine gets the picture through `MECHA_BACKGROUND` at the start and
 `A_Admin.SetWorldBackground(path)` later. Both also take `black`. Without a background, as in tests and
 `mecha shot` without `--background`, the engine draws its own dark tiles.
 
@@ -117,3 +117,18 @@ The backend passes it to the engine over the engine's control channel as `{"SetS
 fields are optional, and the answer is the state: `{"Output": "{\"muted\":true,\"volume\":0.8}"}`. An engine that started with
 `WOW_SIM_NO_SOUND=1` starts muted and opens the audio device when it is unmuted. An engine without the request answers with an
 error, and `live` stays false.
+
+## The menu in the game window
+
+The gear in the corner of the game window opens a menu with the same settings as the options window. Both build them from
+`panel/settings.js`, which says for each setting which command changes it, so a new entry there appears in both places.
+
+The engine draws the menu but does not know what the settings mean. The backend passes them over the control channel whenever they
+change: `{"SetMenu": {"menu": {"groups": [{"title", "items": [...]}], "actions": [{"id", "label", "problem"}], "problem": null}}}`.
+An item has `id`, `label`, `kind` and `value`; `choice` has `options`, a list of `[value, label]`, and `switch` is on or off. Items
+with `half` stand side by side. `problem` says why the last change did not work, and `open` opens or closes the menu.
+
+For each choice the engine prints `@@MECHA {"t":"menu","id":"players","value":20}` and shows the new value at once. The backend makes
+the change and sends the menu again, with the old value if it did not work. `@@MECHA {"t":"menu","open":true}` tells that the menu
+was opened or closed, so that a window that replaces another one can open it again. An engine that never got a menu prints
+`@@MECHA {"t":"options"}` when the gear is clicked, and the backend brings the options window to the front.

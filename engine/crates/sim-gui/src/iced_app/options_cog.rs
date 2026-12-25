@@ -1,9 +1,8 @@
-//! Cogwheel over the bare game window that asks the front end for its options.
+//! Cogwheel over the bare game window. It opens the menu of `game_menu`.
 //!
 //! The shell draws it over the finished scene. It is not a frame of the simulated UI,
 //! and screenshots do not contain it because they render the scene only.
 
-use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
@@ -26,17 +25,16 @@ const FADE_IN: Duration = Duration::from_millis(150);
 const STAY: Duration = Duration::from_secs(1);
 const FADE_OUT: Duration = Duration::from_millis(300);
 
-pub(super) fn view<'a>() -> Element<'a, Message> {
-    Canvas::new(OptionsCog)
+/// `open` tells whether its menu is open: then it stays, as the way to close it.
+pub(super) fn view<'a>(open: bool) -> Element<'a, Message> {
+    Canvas::new(OptionsCog { open })
         .width(Length::Fixed(CANVAS.width))
         .height(Length::Fixed(CANVAS.height))
         .into()
 }
 
 pub(super) fn request_options() {
-    let mut out = std::io::stdout().lock();
-    // A front end that has gone away must not end the session.
-    let _ = writeln!(out, "{OPTIONS_REQUEST}").and_then(|()| out.flush());
+    super::game_menu::tell_front_end(OPTIONS_REQUEST);
 }
 
 /// Opacity over time. The mouse decides the direction, the clock of the caller the pace.
@@ -110,6 +108,8 @@ fn share(elapsed: Duration, whole: Duration) -> f32 {
 #[derive(Debug, Default)]
 struct State {
     fade: Fade,
+    /// The mouse is in the corner, and not with a drag from elsewhere.
+    near: bool,
     /// The left button went down on the cogwheel and is still held.
     armed: bool,
     /// Buttons that went down elsewhere. Such a drag belongs to the game UI.
@@ -125,17 +125,18 @@ impl State {
 
     fn mouse_event(
         &mut self,
+        open: bool,
         event: &mouse::Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
         match event {
             mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft => {
-                let in_zone = !matches!(event, mouse::Event::CursorLeft)
+                self.near = !matches!(event, mouse::Event::CursorLeft)
                     && self.foreign_buttons.is_empty()
                     && cursor.position_in(bounds).is_some_and(is_in_zone);
                 self.fade
-                    .set_wanted(in_zone)
+                    .set_wanted(open || self.near)
                     .then(canvas::Action::request_redraw)
             }
             mouse::Event::ButtonPressed(button) => {
@@ -153,7 +154,7 @@ impl State {
                 let clicked = *button == mouse::Button::Left
                     && std::mem::take(&mut self.armed)
                     && self.takes_mouse(bounds, cursor);
-                clicked.then(|| canvas::Action::publish(Message::OpenOptions).and_capture())
+                clicked.then(|| canvas::Action::publish(Message::CogPressed).and_capture())
             }
             mouse::Event::WheelScrolled { .. } if self.takes_mouse(bounds, cursor) => {
                 Some(canvas::Action::capture())
@@ -171,7 +172,9 @@ fn is_in_zone(position: Point) -> bool {
     Rectangle::with_size(ZONE).contains(position)
 }
 
-struct OptionsCog;
+struct OptionsCog {
+    open: bool,
+}
 
 impl canvas::Program<Message> for OptionsCog {
     type State = State;
@@ -184,12 +187,15 @@ impl canvas::Program<Message> for OptionsCog {
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
         match event {
-            Event::Mouse(event) => state.mouse_event(event, bounds, cursor),
-            Event::Window(window::Event::RedrawRequested(now)) => match state.fade.advance(*now) {
-                NextStep::Rest => None,
-                NextStep::NextFrame => Some(canvas::Action::request_redraw()),
-                NextStep::At(time) => Some(canvas::Action::request_redraw_at(time)),
-            },
+            Event::Mouse(event) => state.mouse_event(self.open, event, bounds, cursor),
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                state.fade.set_wanted(self.open || state.near);
+                match state.fade.advance(*now) {
+                    NextStep::Rest => None,
+                    NextStep::NextFrame => Some(canvas::Action::request_redraw()),
+                    NextStep::At(time) => Some(canvas::Action::request_redraw_at(time)),
+                }
+            }
             // The release of a button may never arrive once another window has the focus.
             Event::Window(window::Event::Unfocused) => {
                 state.armed = false;
@@ -213,8 +219,8 @@ impl canvas::Program<Message> for OptionsCog {
         }
         let mut frame = Frame::new(renderer, bounds.size());
         let hovered = state.takes_mouse(bounds, cursor);
-        draw_cog(&mut frame, state.fade.opacity, hovered);
-        if hovered {
+        draw_cog(&mut frame, state.fade.opacity, hovered || self.open);
+        if hovered && !self.open {
             draw_label(&mut frame, state.fade.opacity);
         }
         vec![frame.into_geometry()]

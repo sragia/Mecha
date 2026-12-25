@@ -375,6 +375,17 @@ impl App {
         .padding(7)
     }
 
+    /// The game with the cogwheel over it. The menu is always a layer, also while it is closed,
+    /// because the layers keep their state by their position.
+    fn under_game_menu<'a>(&'a self, game: Element<'a, Message>) -> Element<'a, Message> {
+        let cog = super::options_cog::view(self.game_menu.is_open());
+        stack![game, self.game_menu.view(), cog].into()
+    }
+
+    pub(super) fn bare_view(&self) -> Element<'_, Message> {
+        self.under_game_menu(self.build_canvas_area().into())
+    }
+
     pub fn view(&self) -> Element<'_, Message> {
         let content: Element<'_, Message> = if let Some(display) = self.fixed_display_size() {
             let canvas = responsive(move |available| {
@@ -389,11 +400,13 @@ impl App {
             if self.simulator_controls_visible {
                 let sidebar_and_space = column![self.build_positioned_sidebar(), space::vertical()];
                 stack![canvas, self.build_control_column(sidebar_and_space.into())].into()
+            } else if bare_window() {
+                self.under_game_menu(canvas.into())
             } else {
                 canvas.into()
             }
         } else if bare_window() {
-            stack![self.build_canvas_area(), super::options_cog::view()].into()
+            self.bare_view()
         } else {
             let content_row = stack![self.build_canvas_area(), self.build_positioned_sidebar()];
             self.build_control_column(content_row.into()).into()

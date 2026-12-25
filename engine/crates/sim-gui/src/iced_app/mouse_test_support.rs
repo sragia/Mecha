@@ -11,7 +11,7 @@ use wow_ui_sim::render::{GlyphAtlas, WowFontSystem};
 use wow_ui_sim::screen::ScreenKind;
 use wow_ui_sim::texture::TextureManager;
 
-pub(super) fn build_test_app(screen_kind: ScreenKind) -> App {
+pub(in crate::iced_app) fn build_test_app(screen_kind: ScreenKind) -> App {
     let env = Rc::new(RefCell::new(
         WowLuaEnv::new().expect("Failed to create Lua environment"),
     ));
@@ -41,7 +41,7 @@ pub(super) fn build_test_app(screen_kind: ScreenKind) -> App {
     app
 }
 
-pub(super) fn rebuild_hittable_cache(app: &App) {
+pub(in crate::iced_app) fn rebuild_hittable_cache(app: &App) {
     let env = app.env.borrow();
     let mut state = env.state().borrow_mut();
     state.ensure_layout_rects();

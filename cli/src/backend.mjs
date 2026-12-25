@@ -8,6 +8,7 @@ import { DevSession } from './devsession.mjs';
 import { findEditors, openInEditor } from './editor.mjs';
 import { addonsMeantBy, installedAddons } from './discover.mjs';
 import { CliError } from './errors.mjs';
+import { gameMenu, menuCommand } from './gamemenu.mjs';
 import { checkLive } from './livestate.mjs';
 import { DEFAULT_BACKGROUND, RECENTS_FILE, SETTINGS_FILE, TARGET } from './paths.mjs';
 import { Recents, readStore, writeStore } from './recents.mjs';
@@ -62,7 +63,8 @@ export class Backend {
       changed: () => this.changed(),
       log: (entry) => this.log(entry),
       closed: (code) => this.onGameClosed(code),
-      showOptions: () => this.showOptions(this.own()),
+      showOptions: () => COMMANDS.showOptions(this),
+      menuChanged: (choice) => this.menuChanged(choice),
     });
     this.remember();
     this.changed();
@@ -154,17 +156,39 @@ export class Backend {
     this.flushTimer ??= setTimeout(() => this.flush(), FLUSH_MS);
   }
 
-  /** Sends the state and the problems, each only when it differs from what was sent last. */
+  state() {
+    return {
+      type: 'state', session: this.session?.state() ?? null, recents: this.recents.list().map(({ paths, names, openedAt }) => ({ paths, names, openedAt })),
+      editor: readStore(this.settingsFile, {}).editor ?? findEditors()[0].id, sound: this.sound(), background: this.savedBackground(),
+    };
+  }
+
+  /** Sends the state and the problems, each only when it differs from what was sent last, and the menu to the game. */
   flush() {
     clearTimeout(this.flushTimer);
     this.flushTimer = null;
+    const state = this.state();
+    const problems = this.session?.problems.list() ?? [];
+    const menu = gameMenu(state, problems, this.menuProblem);
+    if (menu) this.session.showMenu(menu);
     if (!this.client) return;
-    const settings = readStore(this.settingsFile, {});
-    this.sendNew('state', {
-      type: 'state', session: this.session?.state() ?? null, recents: this.recents.list().map(({ paths, names, openedAt }) => ({ paths, names, openedAt })),
-      editor: settings.editor ?? findEditors()[0].id, sound: this.sound(), background: this.savedBackground(),
-    });
-    this.sendNew('problems', { type: 'problems', problems: this.session?.problems.list() ?? [], dropped: this.session?.problems.dropped ?? 0 });
+    this.sendNew('state', state);
+    this.sendNew('problems', { type: 'problems', problems, dropped: this.session?.problems.dropped ?? 0 });
+  }
+
+  /** Something was chosen in the menu of the game window, which shows the choice already. */
+  async menuChanged(choice) {
+    this.menuProblem = null;
+    const { session } = this;
+    try {
+      const [command, args] = menuCommand(this.state(), choice);
+      await COMMANDS[command](this, args);
+    } catch (error) {
+      if (!(error instanceof CliError)) this.say(`error in the menu: ${error.stack}`);
+      this.menuProblem = error.message;
+    }
+    session?.menuAnswered();
+    this.changed();
   }
 
   sendNew(key, message) {
@@ -272,7 +296,6 @@ const COMMANDS = {
     backend.recents.forget(paths);
   },
   chooseFolder: async () => ({ path: await chooseFolder() }),
-  chooseImage: async () => ({ path: await chooseImage() }),
   findAddons: () => ({ addons: installedAddons() }),
   async setDependencies(backend, { paths }) {
     if (!Array.isArray(paths) || !paths.every((item) => typeof item === 'string')) throw new CliError('"paths" must be a list of folders.');
@@ -286,6 +309,7 @@ const COMMANDS = {
     await backend.current().restart();
   },
   showGame: (backend) => backend.current().showWindow(),
+  showOptions: (backend) => backend.showOptions(backend.own()),
   closeGame: (backend) => backend.current().closeWindow(),
   setAutoReload(backend, { on }) {
     backend.current().setAutoReload(need(on, 'boolean', 'on'));
@@ -368,6 +392,11 @@ const COMMANDS = {
     } finally {
       backend.changed();
     }
+  },
+  /** Asks for a picture with a dialog of the system. */
+  async chooseBackground(backend) {
+    const file = await chooseImage();
+    if (file) await COMMANDS.setBackground(backend, { kind: 'image', file });
   },
 
   resetSavedVariables: async (backend) => {

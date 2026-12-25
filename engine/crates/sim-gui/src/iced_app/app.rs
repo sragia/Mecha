@@ -25,6 +25,7 @@ use wow_ui_sim::texture::TextureManager;
 use wow_ui_sim::widget::Frame;
 
 use super::Message;
+use super::game_menu::GameMenu;
 use super::loading_overlay::LoadingOverlay;
 use super::mouse_links::PressedLink;
 use super::state::InspectorState;
@@ -265,6 +266,7 @@ pub struct App {
     /// Currently selected rot damage level label.
     /// Whether the options modal is visible.
     pub(crate) options_modal_visible: bool,
+    pub(super) game_menu: GameMenu,
     /// Movement state toggles (mirrors SimState.movement for UI display).
     pub(crate) movement: wow_ui_sim::config::MovementConfig,
 }
@@ -391,6 +393,7 @@ macro_rules! app_from_initial_state {
             selected_class: $selections.class,
             selected_race: $selections.race,
             options_modal_visible: false,
+            game_menu: GameMenu::default(),
             movement: $selections.movement,
         }
     };

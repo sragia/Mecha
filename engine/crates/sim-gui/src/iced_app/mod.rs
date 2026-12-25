@@ -39,6 +39,8 @@ mod button_vis;
 #[cfg(feature = "gui")]
 mod click_probe;
 #[cfg(feature = "gui")]
+mod game_menu;
+#[cfg(feature = "gui")]
 mod hit_grid;
 #[cfg(feature = "gui")]
 mod keybinds;
@@ -218,8 +220,12 @@ pub enum Message {
     PlayerRaceChanged(String),
     /// Rot damage level changed via dropdown.
     RotDamageLevelChanged(String),
-    /// Ask the front end for its options: the cogwheel, or its shortcut.
+    /// Ask the front end for its options.
     OpenOptions,
+    /// The cogwheel was clicked: its menu opens or closes.
+    CogPressed,
+    /// A setting of that menu was changed, or one of its buttons pressed: its id and the new value.
+    MenuChanged(String, serde_json::Value),
     /// Toggle options modal visibility.
     ToggleOptionsModal,
     /// Show or hide the simulator controls over the fixed game canvas.

@@ -139,7 +139,7 @@ class Window {
  */
 export class DevSession {
   constructor(options, addons, dependencies, ui = {}) {
-    this.ui = { say() {}, changed() {}, log() {}, closed() {}, showOptions() {}, ...ui };
+    this.ui = { say() {}, changed() {}, log() {}, closed() {}, showOptions() {}, menuChanged() {}, ...ui };
     this.options = options;
     this.own = addons;
     this.addons = [...addons, ...dependencies];
@@ -164,6 +164,7 @@ export class DevSession {
     // Mecha's own mute, not the game's Sound_* settings, so that addons see no difference.
     this.sound = { muted: Boolean(options['no-sound'] || process.env.WOW_SIM_NO_SOUND), volume: options.volume ?? 1 };
     this.soundLive = false; // whether the running engine can change it
+    this.menuOpen = false; // the menu under the gear
     this.background = options.background ?? null; // the file of a picture, or "black"
     this.live = false;
     this.pending = false;
@@ -330,6 +331,7 @@ export class DevSession {
     this.noteSaved(window);
     if (window.replaced) return;
     this.live = false;
+    this.menuOpen = false;
     // The engine exits with 0 also when macOS ended it (Cmd+Q) before it could save.
     if (window.saved || code === 0) {
       this.ui.say(dim('The game window was closed.'));
@@ -622,6 +624,23 @@ export class DevSession {
     }
   }
 
+  /** What the menu under the gear shows. A window that replaces another one opens the menu again. */
+  showMenu(menu) {
+    const { window } = this;
+    if (!window?.endpoint || window.gone) return;
+    const text = JSON.stringify(menu);
+    if (window.menu === text) return;
+    const first = window.menu === undefined;
+    window.menu = text;
+    // An engine without this request opens the options window from its gear.
+    sendRequest(window.endpoint, { SetMenu: { menu: first ? { ...menu, open: this.menuOpen } : menu } }).catch(() => {});
+  }
+
+  /** The window has shown a choice before it was made, so it needs the menu again even if nothing changed. */
+  menuAnswered() {
+    if (this.window?.menu) this.window.menu = null;
+  }
+
   /** The picture behind the UI: a file, or "black". */
   async setBackground(file) {
     this.background = file;
@@ -671,7 +690,6 @@ export class DevSession {
     if (this.phase !== 'running') throw new CliError('The game window is not open.');
   }
 
-  /** Class and race are fixed when the window opens. A specialization changes at once, as in the game. */
   /** Some choices only count from the start of the game. More of them may follow, so it waits a moment. */
   restartWhenNeeded() {
     clearTimeout(this.restartTimer);
@@ -682,6 +700,7 @@ export class DevSession {
     }, RESTART_DELAY_MS);
   }
 
+  /** Class and race are fixed when the window opens. A specialization changes at once, as in the game. */
   setCharacter({ class: className, spec, race }) {
     return this.exclusive(async () => {
       const { classes = [], races = [] } = this.info;
@@ -819,6 +838,10 @@ export class DevSession {
     if (item.t === 'print' || item.t === 'blocked') this.during?.push(item);
     if (item.t === 'loading' && this.phase === 'running') this.onOwnReload();
     if (item.t === 'options') this.ui.showOptions();
+    if (item.t === 'menu') {
+      if (typeof item.open === 'boolean') this.menuOpen = item.open;
+      else this.ui.menuChanged(item);
+    }
     if (item.t === 'screen') {
       this.info = { ...this.info, width: item.width, height: item.height };
       this.ui.changed();

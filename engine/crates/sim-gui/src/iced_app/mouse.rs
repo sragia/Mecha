@@ -878,4 +878,4 @@ fn mouse_propagation_forced(env: &wow_ui_sim::lua_api::WowLuaEnv, frame_id: u64)
 
 #[cfg(test)]
 #[path = "mouse_test_modules.rs"]
-mod mouse_test_modules;
+pub(super) mod mouse_test_modules;

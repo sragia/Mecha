@@ -168,6 +168,13 @@ impl App {
                 }
             }
             Message::OpenOptions => super::options_cog::request_options(),
+            // Without settings from the front end, all it can do is show its own window.
+            Message::CogPressed => {
+                if !self.game_menu.toggle() {
+                    super::options_cog::request_options();
+                }
+            }
+            Message::MenuChanged(id, value) => self.game_menu.change(&id, value),
             Message::ToggleOptionsModal => self.options_modal_visible = !self.options_modal_visible,
             Message::CloseOptionsModal => self.options_modal_visible = false,
             Message::MovementToggled(field, val) => self.handle_movement_toggled(field, val),
@@ -245,7 +252,7 @@ impl App {
             ));
         }
         wow_ui_sim::logging::eprintln_elapsed(&message);
-        if key == "ESCAPE" && self.options_modal_visible {
+        if key == "ESCAPE" && (self.game_menu.close() || self.options_modal_visible) {
             self.options_modal_visible = false;
             return Task::none();
         }

@@ -1,7 +1,7 @@
 use super::*;
 
 #[path = "mouse_test_support.rs"]
-mod test_support;
+pub(in crate::iced_app) mod test_support;
 
 #[path = "mouse_tests.rs"]
 mod tests;

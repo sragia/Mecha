@@ -20,12 +20,17 @@ process.on('exit', () => rmSync(file, { force: true }));
 const world = { players: 5, enemies: 0, moving: false, mounted: false, flying: false, falling: false, swimming: false };
 const sound = { muted: process.env.WOW_SIM_NO_SOUND === '1', volume: 1 };
 let combat = false;
+let menu = null;
 const lines = (...items) => ({ Output: items.map((item) => `@@MECHA ${JSON.stringify(item)}`).join('\n') });
 
 function answer(request) {
   if (request.SetSound) {
     if (process.env.FAKE_ENGINE_IS_OLD) return { Error: 'Invalid request: unknown variant `SetSound`' };
     return { Output: JSON.stringify(Object.assign(sound, request.SetSound)) };
+  }
+  if (request.SetMenu) {
+    menu = request.SetMenu.menu;
+    return { Output: 'ok' };
   }
   if (request.DumpTree) {
     return { Tree: [
@@ -52,6 +57,9 @@ function answer(request) {
       scenarios: [{ name: 'combat', description: 'Fighting.', unmodelled: ['casts'] }], world, width: 1024, height: 768,
     }, { t: 'ready' });
   }
+  const choice = /choose:([\w%.!~*'()-]+):/.exec(code)?.[1];
+  if (choice) emit({ t: 'menu', ...JSON.parse(decodeURIComponent(choice)) }); // as if it was clicked in the menu under the gear
+  if (code.includes('return Menu()')) return lines({ t: 'result', values: [JSON.stringify(menu)] }, { t: 'ready' });
   if (code.includes('return Sound()')) return lines({ t: 'result', values: [JSON.stringify(sound)] }, { t: 'ready' });
   return lines({ t: 'ready' });
 }

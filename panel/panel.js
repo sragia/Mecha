@@ -485,9 +485,7 @@ window.mechaAdd = (paths) => run('setDependencies', { paths: [...new Set([...nee
 window.mechaBackground = ([file]) => run('setBackground', { kind: 'image', file });
 async function chooseBackground() {
   syncSituation(); // the list goes back to what is shown now, in case nothing is chosen
-  if (native('chooseImage')) return;
-  const chosen = await run('chooseImage');
-  if (chosen?.path) window.mechaBackground([chosen.path]);
+  if (!native('chooseImage')) await run('chooseBackground');
 }
 async function chooseFolder(then) {
   if (native('chooseFolder', then)) return;

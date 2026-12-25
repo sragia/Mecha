@@ -29,6 +29,7 @@ wow-ui-sim = { package = "wow-ui-sim-core", path = "../wow-ui-sim-core", default
 clap = { version = "4", features = ["derive"] }
 dirs = "5.0"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 libc = "0.2"
 image = "0.25"
@@ -70,7 +71,6 @@ winresource = "0.1"
 image-blp = "1"
 tempfile = "3"
 pollster = "0.4"
-serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10"
 tracing = "0.1"
 wow-ui-sim-test-harness = { path = "../test-harness" }

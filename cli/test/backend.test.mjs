@@ -179,6 +179,45 @@ test('protocol: each window can bring the other to the front', posix, async (t) 
   assert.equal(await seen, 'MechaFixture');
 });
 
+test('protocol: a choice in the menu of the game window is a change like any other', posix, async (t) => {
+  let shown;
+  const seen = new Promise((resolve) => (shown = resolve));
+  const { call, until, session } = connect(t, folder(t), { showOptions: shown });
+  const menu = async () => JSON.parse((await call('runLua', { code: 'return Menu()' })).result.values[0]);
+  const eventually = async (check) => {
+    for (const end = Date.now() + 5000; Date.now() < end;) {
+      const now = await menu();
+      if (check(now)) return now;
+    }
+    throw new Error(`never: ${check}`);
+  };
+  const value = ({ groups }, id) => groups.flatMap(({ items }) => items).find((item) => item.id === id).value;
+  const choose = (choice) => call('runLua', { code: `-- choose:${encodeURIComponent(JSON.stringify(choice))}:` });
+
+  await call('open', { paths: [copyFixture(t, 'MechaFixture')] });
+  const first = await eventually((now) => now);
+  assert.equal(value(first, 'mounted'), false);
+  assert.equal(first.open, false);
+  await choose({ id: 'mounted', value: true });
+  await until(() => session().live.mounted);
+  await eventually((now) => value(now, 'mounted'));
+
+  // The window has shown the new value already, so it is told again when it was not taken.
+  await choose({ id: 'players', value: 'many' });
+  assert.equal(value(await eventually(({ problem }) => /cannot be "many"/.test(problem)), 'players'), 5);
+  await choose({ id: 'place', value: 'combat' });
+  await until(() => session().scenario === 'combat');
+  await eventually(({ problem }) => problem === null);
+
+  await choose({ open: true });
+  const { pid } = session();
+  await choose({ id: 'race', value: 'Dwarf' });
+  await until(() => session().phase === 'running' && session().pid !== pid);
+  assert.equal(value(await eventually((now) => now), 'race'), 'Dwarf');
+  await choose({ id: 'options', value: null });
+  assert.equal(await seen, 'MechaFixture');
+});
+
 test('protocol: sound is changed at once and remembered', posix, async (t) => {
   const addon = copyFixture(t, 'MechaFixture');
   const dir = folder(t);

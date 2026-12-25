@@ -12,6 +12,7 @@ const FRAME: Duration = Duration::from_millis(16);
 /// A window with only the cogwheel in it, whose time is simulated.
 struct Window {
     state: State,
+    open: bool,
     now: Instant,
     mouse: Point,
 }
@@ -20,6 +21,7 @@ impl Window {
     fn new() -> Self {
         Self {
             state: State::default(),
+            open: false,
             now: Instant::now(),
             mouse: Point::new(600.0, 400.0),
         }
@@ -27,7 +29,7 @@ impl Window {
 
     fn send(&mut self, event: Event) -> (Option<Message>, bool) {
         let cursor = mouse::Cursor::Available(self.mouse);
-        OptionsCog
+        OptionsCog { open: self.open }
             .update(&mut self.state, &event, BOUNDS, cursor)
             .map_or((None, false), |action| {
                 let (message, _, status) = action.into_inner();
@@ -60,7 +62,7 @@ impl Window {
 
     fn interaction(&self) -> mouse::Interaction {
         let cursor = mouse::Cursor::Available(self.mouse);
-        OptionsCog.mouse_interaction(&self.state, BOUNDS, cursor)
+        OptionsCog { open: self.open }.mouse_interaction(&self.state, BOUNDS, cursor)
     }
 
     fn show(&mut self) {
@@ -124,7 +126,7 @@ fn only_the_visible_wheel_takes_a_click() {
     assert_eq!(window.interaction(), mouse::Interaction::Pointer);
     assert!(window.press(mouse::Button::Left));
     let (message, captured) = window.release(mouse::Button::Left);
-    assert!(matches!(message, Some(Message::OpenOptions)) && captured);
+    assert!(matches!(message, Some(Message::CogPressed)) && captured);
 
     // The corner of its square and the label are not the wheel.
     for (x, y) in [(CENTER.x + 13.0, CENTER.y + 13.0), (70.0, CENTER.y)] {
@@ -160,6 +162,21 @@ fn dragging_a_frame_into_the_corner_does_not_show_it() {
     window.move_to(CENTER.x + 1.0, CENTER.y);
     window.run(FADE_IN);
     assert!(window.state.fade.is_visible());
+}
+
+#[test]
+fn it_stays_while_its_menu_is_open() {
+    let mut window = Window::new();
+    window.show();
+    window.open = true;
+    window.move_to(700.0, 500.0);
+    window.run(STAY * 5);
+    assert_eq!(window.state.fade.opacity, 1.0);
+
+    // Closed with a key: the mouse is elsewhere and does not move.
+    window.open = false;
+    window.run(STAY + FADE_OUT + FRAME * 3);
+    assert!(!window.state.fade.is_visible());
 }
 
 #[test]

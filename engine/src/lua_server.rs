@@ -79,6 +79,9 @@ pub enum Request {
         #[serde(default)]
         volume: Option<f32>,
     },
+    /// What the menu under the cogwheel of the bare window offers: groups of settings with their
+    /// options and current values. Each change prints a line `@@MECHA {"t":"menu",...}` on stdout.
+    SetMenu { menu: serde_json::Value },
     /// Answer the measured frame rate and frame costs as JSON.
     GetFrameStats,
     /// Restore the game window if it is minimised, and bring it to the front.
@@ -140,6 +143,10 @@ pub enum LuaCommand {
     SetSound {
         muted: Option<bool>,
         volume: Option<f32>,
+        respond: mpsc::Sender<Response>,
+    },
+    SetMenu {
+        menu: serde_json::Value,
         respond: mpsc::Sender<Response>,
     },
     GetFrameStats {
@@ -290,6 +297,9 @@ fn send_app_command_request(request: Request, cmd_tx: &mpsc::Sender<LuaCommand>)
                 volume,
                 respond,
             })
+        }
+        Request::SetMenu { menu } => {
+            send_command(cmd_tx, |respond| LuaCommand::SetMenu { menu, respond })
         }
         Request::GetFrameStats => {
             send_command(cmd_tx, |respond| LuaCommand::GetFrameStats { respond })

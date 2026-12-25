@@ -129,6 +129,12 @@ impl App {
                 let answer = self.env.borrow().set_host_sound(muted, volume);
                 let _ = respond.send(answer.map_or_else(LuaResponse::Error, LuaResponse::Output));
             }
+            LuaCommand::SetMenu { menu, respond } => {
+                let answer = self.game_menu.set(menu);
+                let _ = respond.send(answer.map_or_else(LuaResponse::Error, |()| {
+                    LuaResponse::Output("ok".to_string())
+                }));
+            }
             LuaCommand::GetFrameStats { respond } => {
                 let _ = respond.send(LuaResponse::Output(self.display_metrics.to_json()));
             }
