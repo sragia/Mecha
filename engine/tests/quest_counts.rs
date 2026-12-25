@@ -27,6 +27,9 @@ fn get_num_quest_log_entries_matches_c_quest_log_method() {
     if cfg!(feature = "client-wrath") {
         // Wrath `QuestLog_Update` draws `isHeader` rows: one for each of the three seeded zones.
         assert_eq!(top_entries, top_quests + 3);
+    } else if cfg!(classic_client_api) {
+        // The global counts the drawn rows, the zone header included.
+        assert_eq!(top_entries, c_entries);
     } else {
         assert_eq!(top_entries + 1, c_entries);
     }
@@ -45,6 +48,8 @@ fn get_num_quest_log_entries_matches_c_quest_log_method() {
     );
 }
 
+// Wrath lists the quests of the shown map only: `tests/wrath_world_trade/map_quests.rs`.
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn quest_map_update_all_quests_returns_seeded_quest_count() {
     let env = env();
@@ -114,7 +119,7 @@ fn get_quest_pois_fills_legacy_output_table() {
         .unwrap();
     assert!(count > 0, "legacy quest POI table should be populated");
     assert_eq!(first_id, 80000);
-    assert_eq!(first_map_id, 2248);
+    assert_eq!(first_map_id, 37, "Elwynn Forest, the start map");
 }
 
 #[test]

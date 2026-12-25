@@ -72,8 +72,9 @@ pub(super) fn repeat_key(state: &mut LuaState, key: &str, text: Option<&str>) ->
         let sim = borrow_state(state)?;
         chord.modifiers = sim.modifier_keys;
         let held = sim.keybindings.held_keys.get(&chord.key);
+        // A key that went down while the window was elsewhere has no receiver yet.
         focused_edit_box(&sim)
-            .filter(|edit_box| held.is_some_and(|held| held.receiver == Some(*edit_box)))
+            .filter(|edit_box| held.is_none_or(|held| held.receiver == Some(*edit_box)))
     };
     let Some(edit_box) = edit_box else {
         return Ok(());
@@ -142,7 +143,7 @@ fn offer(state: &mut LuaState, chord: &KeyChord, text: Option<&str>) -> Result<O
     {
         let goes_on = key_down(state, edit_box, &chord.key)?;
         edit_box::type_key(state, edit_box, chord, text.as_deref())?;
-        if !goes_on {
+        if !goes_on || edit_box::keeps(chord) {
             return Ok(Some(edit_box));
         }
     }

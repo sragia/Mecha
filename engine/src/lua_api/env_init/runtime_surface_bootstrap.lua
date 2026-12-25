@@ -683,6 +683,8 @@ local __wow_store_realms = {
   { realmName = "Kalimdor", virtualRealmAddress = 102 },
 }
 
+local storeCharacterLevel = forever and GetMaxPlayerLevel() or 70
+
 local __wow_store_characters = {
   [101] = {
     {
@@ -692,7 +694,7 @@ local __wow_store_characters = {
       currentServer = 101,
       classFileName = "WARRIOR",
       className = "Warrior",
-      level = 70,
+      level = storeCharacterLevel,
       raceName = "Human",
       faction = 0,
       wowAccount = 1001,
@@ -705,7 +707,7 @@ local __wow_store_characters = {
       currentServer = 101,
       classFileName = "MAGE",
       className = "Mage",
-      level = 70,
+      level = storeCharacterLevel,
       raceName = "Void Elf",
       faction = 1,
       wowAccount = 1002,
@@ -720,7 +722,7 @@ local __wow_store_characters = {
       currentServer = 102,
       classFileName = "PRIEST",
       className = "Priest",
-      level = 70,
+      level = storeCharacterLevel,
       raceName = "Night Elf",
       faction = 1,
       wowAccount = 2001,
@@ -1237,7 +1239,8 @@ local function __wow_ensure_map_canvas_scroll_container(frame)
 
   local scroll = __wow_find_first_scroll_frame_child(frame)
   if scroll ~= nil then
-    rawset(frame, "ScrollContainer", scroll)
+    -- An XML child in the client: a lazy write must not take the caller's source.
+    callWithoutTaint(rawset, frame, "ScrollContainer", scroll)
   end
   return scroll
 end
@@ -1492,6 +1495,18 @@ local function __wow_prepare_global_assignment(key, value)
   end
   return value
 end
+-- Classic profiles only: the GlobalColor row of an ITEM_*_COLOR name.
+local __wow_default_quality_channels = rawget(_G, "__wow_default_quality_channels")
+rawset(_G, "__wow_default_quality_channels", nil)
+local function __wow_default_color(key)
+  if __wow_default_quality_channels ~= nil then
+    local r, g, b = __wow_default_quality_channels(key)
+    if r ~= nil then
+      return callWithoutTaint(CreateColor, r, g, b, 1)
+    end
+  end
+  return callWithoutTaint(CreateColor, 1, 1, 1, 1)
+end
 -- The client has these values before any addon runs: creating one on first
 -- read must not give it the reader's taint.
 local function __wow_publish_default_global(t, key)
@@ -1499,7 +1514,7 @@ local function __wow_publish_default_global(t, key)
   if key == "HIGHLIGHT_FONT_COLOR" then
     value = callWithoutTaint(CreateColor, 1, 1, 1, 1)
   elseif __wow_is_color_constant_key(key) then
-    value = callWithoutTaint(CreateColor, 1, 1, 1, 1)
+    value = __wow_default_color(key)
   elseif key == "PLAYER_FACTION_COLOR_HORDE" then
     value = callWithoutTaint(CreateColor, 1, 0.1, 0.1, 1)
   elseif key == "PLAYER_FACTION_COLOR_ALLIANCE" then

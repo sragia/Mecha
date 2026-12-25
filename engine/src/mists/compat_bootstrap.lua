@@ -367,19 +367,6 @@ if rawget(_G, "AreHighResTexturesAvailable") == nil then
   function AreHighResTexturesAvailable() return true end
 end
 
-if rawget(_G, "CreateForbiddenFrame") == nil then
-  function CreateForbiddenFrame(frameType, name, parent, template, id)
-    if type(CreateFrame) ~= "function" then
-      return {}
-    end
-    local frame = CreateFrame(frameType, name, parent, template, id)
-    if frame and type(frame.SetForbidden) == "function" then
-      frame:SetForbidden(true)
-    end
-    return frame
-  end
-end
-
 if rawget(_G, "FCF_StripChatMsg") == nil then
   function FCF_StripChatMsg(msg) return msg end
 end
@@ -546,12 +533,6 @@ if rawget(_G, "C_LootHistory") == nil then
 end
 
 -- ─── Phase 4.4b: action-bar / LFD / raid / paperdoll helpers ─────────────────
-
-if rawget(_G, "GetActionCharges") == nil then
-  -- Returns (charges, maxCharges, chargeStart, chargeDuration). ActionButton_UpdateCount
-  -- compares maxCharges > 1, so it must be a number — return zeros not nils.
-  function GetActionCharges(slot) return 0, 0, 0, 0 end
-end
 
 if rawget(_G, "GetExtraBarIndex") == nil then
   -- ActionButton_CalculateAction does `(page - 1) * NUM_ACTIONBAR_BUTTONS` when
@@ -863,12 +844,6 @@ end
 if rawget(_G, "GetCooldownDuration") == nil then
   function GetCooldownDuration() return 0 end
 end
-if rawget(_G, "GetMacroSpell") == nil then
-  function GetMacroSpell(idx) return nil end
-end
-if rawget(_G, "GetSpellCharges") == nil then
-  function GetSpellCharges(spell) return nil end
-end
 if rawget(_G, "GetNewActionHighlightMark") == nil then
   function GetNewActionHighlightMark() return false end
 end
@@ -896,34 +871,6 @@ end
 
 if rawget(_G, "GetUnitSpeed") == nil then
   function GetUnitSpeed(unit) return 0, 7, 7, 4.722222 end
-end
-
-if rawget(_G, "HasPetUI") == nil then
-  function HasPetUI() return false, false end
-end
-
-if rawget(_G, "GetCurrencyListInfo") == nil then
-  function GetCurrencyListInfo(index)
-    if not C_CurrencyInfo or type(C_CurrencyInfo.GetCurrencyListInfo) ~= "function" then
-      return nil
-    end
-    local info = C_CurrencyInfo.GetCurrencyListInfo(index)
-    if type(info) ~= "table" then
-      return nil
-    end
-    return info.name,
-      info.isHeader,
-      info.isHeaderExpanded,
-      false,
-      info.isShowInBackpack,
-      info.quantity or 0,
-      info.iconFileID,
-      info.maxQuantity,
-      nil,
-      nil,
-      false,
-      info.currencyTypesID
-  end
 end
 
 if rawget(_G, "SelectQuestLogEntry") == nil then

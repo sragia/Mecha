@@ -56,7 +56,7 @@ fn synthesize_party_member(name: String, level: i32) -> PartyMember {
         raid_subgroup: None,
         map_position: None,
         faction_group: None,
-        #[cfg(feature = "client-retail")]
+        #[cfg(feature = "retail-12-1-5")]
         pvp: None,
         name,
         name_cached: true,
@@ -112,7 +112,7 @@ pub(crate) fn clear_party_roster(state: &mut LuaState) -> LuaResult<()> {
     st.raid.out_of_range.clear();
     crate::lua_api::raid_roster::forget_roles(&mut st);
     #[cfg(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     ))]
@@ -123,7 +123,7 @@ pub(crate) fn clear_party_roster(state: &mut LuaState) -> LuaResult<()> {
     st.party_leader_index = None;
     st.is_party_lfg = false;
     st.party_lfg_slot = None;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     {
         st.party_lfg_observations = Default::default();
     }
@@ -274,7 +274,7 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     LuaApiMut::register_function(lua, "ReadyCheck", ready_check)?;
     LuaApiMut::register_function(lua, "GetReadyCheckStatus", get_ready_check_status)?;
     LuaApiMut::register_function(lua, "GetReadyCheckTimeLeft", get_ready_check_time_left)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     crate::c_api::raid_subgroups::register(lua)?;
     Ok(())
 }

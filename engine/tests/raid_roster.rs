@@ -163,30 +163,23 @@ fn members_have_targets_and_macros_know_the_raid() {
 
 #[test]
 fn the_unit_frame_under_the_mouse_is_the_mouseover_unit() {
-    let env = WowLuaEnv::new().unwrap();
-    env.exec(
-        r#"
+    run(r#"
+        -- Stands in for the function of the vendor UI.
+        function SecureButton_GetModifiedUnit(frame) return frame:GetAttribute("unit") end
         A_Admin.SetRaidSize(10)
-        Hovered = CreateFrame("Button", "RaidRosterHovered", UIParent)
-        Hovered:SetAttribute("unit", "raid7")
-        assert(not UnitExists("mouseover"))
-        "#,
-    )
-    .unwrap();
-    let id = env
-        .state()
-        .borrow()
-        .widgets
-        .get_id_by_name("RaidRosterHovered");
-    env.state().borrow_mut().hovered_frame = id;
-    env.exec(
-        r#"
+        local frame = CreateFrame("Button", "RaidRosterHovered", UIParent)
+        frame:SetSize(10, 10)
+        frame:SetPoint("CENTER")
+        frame:SetAttribute("unit", "raid7")
+        A_Admin.SetMouseOverFrame(frame)
+        assert(not UnitExists("mouseover"), "only a protected frame has a mouseover unit")
+
+        A_Admin.SetFrameProtected("RaidRosterHovered", true)
+        A_Admin.SetMouseOverFrame(frame)
         assert(UnitExists("mouseover") and UnitIsUnit("mouseover", "raid7"))
         assert(UnitName("mouseover") == UnitName("raid7"))
         assert(SecureCmdOptionParse("[@mouseover,help,nodead] yes; no") == "yes")
-        "#,
-    )
-    .unwrap();
+    "#);
 }
 
 #[test]

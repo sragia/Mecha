@@ -78,19 +78,16 @@ fn shared_bootstrap_arguments(
     delegate_projection: Val,
     new_secure_hook: Val,
 ) -> [Val; 8] {
-    use crate::client_profile::{ACTIVE, ClientProfile};
+    use crate::client_profile::ACTIVE;
     let (_, retire_glue_owner_defaults) = glue_bootstrap_retirements();
     [
         delegate_projection,
         Val::Bool(cfg!(feature = "retail-12-0-0")),
         secure_projection,
         Val::Bool(retire_glue_owner_defaults),
-        Val::Bool(cfg!(feature = "client-retail")),
-        Val::Bool(ACTIVE == ClientProfile::Retail),
-        Val::Bool(matches!(
-            ACTIVE,
-            ClientProfile::Retail | ClientProfile::WowForever
-        )),
+        Val::Bool(cfg!(feature = "retail-12-1-5")),
+        Val::Bool(ACTIVE.uses_retail_model()),
+        Val::Bool(ACTIVE.shares_retail_12_api()),
         new_secure_hook,
     ]
 }
@@ -138,8 +135,8 @@ fn runtime_surface_arguments(secure_call: Val) -> [Val; 13] {
         Val::Bool(ACTIVE == ClientProfile::WowForever),
         Val::Bool(vanilla),
         Val::Bool(crate::c_api::c_store_glue::enabled()),
-        Val::Bool(ACTIVE == ClientProfile::Retail),
-        Val::Bool(ACTIVE == ClientProfile::Retail),
+        Val::Bool(ACTIVE.uses_retail_model()),
+        Val::Bool(ACTIVE.uses_retail_model()),
         Val::Bool(retire_pve_frame_bridge),
         Val::Bool(retire_glue_owner_defaults),
         Val::Bool(retire_map_canvas_repairs),

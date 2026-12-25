@@ -69,6 +69,38 @@ pub(crate) fn resolve_unit_snapshot(
     }
 }
 
+/// The unit of a cast. It is present exactly when `UnitExists` is true for the token.
+/// `assumed_enemy` is the hostility of a unit for which the simulator has only a GUID.
+pub(crate) fn cast_target_for_unit(
+    sim: &SimState,
+    token: &str,
+    assumed_enemy: bool,
+) -> Option<TargetInfo> {
+    if !super::group_queries::unit_exists_in_state(sim, token) {
+        return None;
+    }
+    if let Some(unit) = resolve_unit_snapshot(sim, token) {
+        return Some(unit);
+    }
+    let guid = super::unit_misc::existing_guid_for_unit(sim, token)
+        .unwrap_or_else(|| super::unit_misc::guid_for_unit(sim, token));
+    target_snapshot_for_guid(sim, &guid).or_else(|| {
+        let is_enemy = match token {
+            "pet" | "vehicle" | "npc" | "questnpc" => false,
+            other => sim.arena_opponents.contains_key(other) || assumed_enemy,
+        };
+        Some(TargetInfo {
+            unit_id: token.to_string(),
+            is_player: false,
+            is_enemy,
+            guid,
+            health: 1,
+            health_max: 1,
+            ..player_target_info(sim)
+        })
+    })
+}
+
 fn player_target_info(st: &crate::lua_api::state::SimState) -> TargetInfo {
     TargetInfo {
         unit_id: "player".to_string(),
@@ -458,7 +490,7 @@ fn target_last_friend(state: &mut LuaState) -> LuaResult<u32> {
     select_candidate(state, candidate)
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 fn select_spatial_target(
     sim: &mut SimState,
     category: NearestCategory,
@@ -480,7 +512,7 @@ fn select_nearest(
     category: NearestCategory,
     from_supplied_order: impl FnOnce(&SimState, bool) -> Option<TargetInfo>,
 ) -> LuaResult<u32> {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     if borrow_state(state)?.nearest_target_world.is_some() {
         let reverse = Option::<bool>::from_stack(state, 1)?.unwrap_or(false);
         let candidate = select_spatial_target(&mut *borrow_state_mut(state)?, category, reverse);
@@ -695,8 +727,9 @@ fn register_priority_highlight(
     globals: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> LuaResult<()> {
     use crate::client_profile::{ACTIVE, ClientProfile};
-    // TargetScriptDocumentation.lua:167–179 (Retail), :178–190 (Forever).
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    // TargetScriptDocumentation.lua:167–179 (Retail), :178–190 (Forever). On Mists, Era and
+    // Anniversary the TARGETNEARESTENEMY body of the client's binding file calls both.
+    if ACTIVE != ClientProfile::Wrath {
         table_set_rust_fn_static(
             state,
             globals,
@@ -759,14 +792,20 @@ fn register_target_markers(
     Ok(())
 }
 
+/// Wrath `FrameXML/ChatFrame.lua:1170-1228` calls the same functions as the Retail and
+/// Forever slash commands.
+fn has_target_cycle_commands() -> bool {
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    ACTIVE.shares_retail_12_api() || ACTIVE == ClientProfile::Wrath
+}
+
 fn register_enemy_player_cycle(
     state: &mut LuaState,
     globals: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> LuaResult<()> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
     // TargetScriptDocumentation.lua:117 (Retail), :128 (Forever).
     // R88h229 verifies the Retail selector and direction, not candidate order.
-    if !matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if !has_target_cycle_commands() {
         return Ok(());
     }
     table_set_rust_fn_static(
@@ -781,9 +820,8 @@ fn register_raid_cycle(
     state: &mut LuaState,
     globals: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> LuaResult<()> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
     // VERIFIED: Retail and Forever TargetScriptDocumentation.lua declare this API.
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if has_target_cycle_commands() {
         table_set_rust_fn_static(
             state,
             globals,
@@ -798,11 +836,10 @@ fn register_target_history(
     state: &mut LuaState,
     globals: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> LuaResult<()> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
     table_set_rust_fn_static(state, globals, "TargetLastTarget", target_last_target)?;
     table_set_rust_fn_static(state, globals, "TargetNearestEnemy", target_nearest_enemy)?;
     table_set_rust_fn_static(state, globals, "TargetNearestFriend", target_nearest_friend)?;
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if has_target_cycle_commands() {
         table_set_rust_fn_static(state, globals, "TargetLastEnemy", target_last_enemy)?;
         table_set_rust_fn_static(state, globals, "TargetLastFriend", target_last_friend)?;
         table_set_rust_fn_static(

@@ -271,6 +271,23 @@ pub(super) fn emit_region_parent_refs(
     code
 }
 
+/// `Mixin` call for one mixin of a region. A mixin that a region template
+/// declares does not take the source of the code that instantiates it
+/// (INFERRED); a tagged field of the mixin still spreads its tag.
+pub(super) fn region_mixin_code(
+    target: &str,
+    mixin: &str,
+    from_template: bool,
+    args: &mut super::xml_lua_args::XmlLuaArgs,
+) -> String {
+    let apply = if from_template {
+        args.bind_template_mixin()
+    } else {
+        "Mixin".to_owned()
+    };
+    format!("\nif {mixin} then {apply}({target}, {mixin}) end\n")
+}
+
 /// Return a Lua expression that references a frame by its global name.
 ///
 /// Uses `_G["name"]` to safely handle frame names containing characters
@@ -292,8 +309,8 @@ pub fn lua_global_ref(name: &str) -> String {
 /// On these clients, anonymous children are addressed by their frame ID,
 /// not by publishing a loader-generated name in the Lua environment.
 pub(crate) fn private_xml_children() -> bool {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever)
+    use crate::client_profile::ACTIVE;
+    ACTIVE.shares_retail_12_api()
 }
 
 pub(crate) fn xml_frame_name<'a>(
@@ -364,6 +381,19 @@ fn resolve_relative_key(key: &str, parent_expr: &str) -> String {
     }
 }
 
+/// Resolve the `childKey` of a `MaskedTexture` into a Lua expression.
+///
+/// The key starts at `parent`, the frame that owns the mask, so its first
+/// `$parent` is the parent of that frame: `$parent.GlowSheen.Sheen` of the mask
+/// frame `GlowMasks` is a sibling of `GlowMasks` in Blizzard_ItemUpgradeUI.xml.
+pub(super) fn resolve_masked_texture_key(key: &str) -> String {
+    if strip_parent_prefix(key).is_some() {
+        resolve_relative_key(key, "parent:GetParent()")
+    } else {
+        resolve_relative_key(&format!("$parent.{key}"), "parent")
+    }
+}
+
 /// Resolve a single dot-separated segment of a relativeKey expression.
 ///
 /// `$parent` / `$Parent` / `$parentKey` → navigate to parent.
@@ -380,10 +410,10 @@ fn resolve_segment(segment: &str, parent_expr: &str, expr: &mut String) {
             *expr = format!("{expr}:GetParent()");
         }
         if !suffix.is_empty() {
-            *expr = format!("{expr}[\"{suffix}\"]");
+            *expr = format!("{expr}[\"{}\"]", escape_lua_string(suffix));
         }
     } else if !segment.is_empty() {
-        *expr = format!("{expr}[\"{segment}\"]");
+        *expr = format!("{expr}[\"{}\"]", escape_lua_string(segment));
     }
 }
 
@@ -442,7 +472,7 @@ pub fn generate_set_point_code(
 ) -> String {
     generate_set_point_code_with_refs(
         anchors,
-        target_var,
+        &format!("{target_var}:SetPoint("),
         parent_expr,
         parent_name,
         default_relative,
@@ -461,9 +491,10 @@ pub(crate) fn anchor_points(anchor: &crate::xml::AnchorXml) -> (AnchorPoint, Anc
     (point, named(&anchor.relative_point).unwrap_or(point))
 }
 
+/// `call` is a `SetPoint` call up to its first argument.
 pub(super) fn generate_set_point_code_with_refs(
     anchors: &crate::xml::AnchorsXml,
-    target_var: &str,
+    call: &str,
     parent_expr: &str,
     parent_name: &str,
     default_relative: &str,
@@ -486,9 +517,8 @@ pub(super) fn generate_set_point_code_with_refs(
             let key = anchor.relative_key.as_deref().unwrap_or_default();
             code.push_str(&format!(
                 r#"
-        {}:SetPoint("{}", "{}", "{}", {}, {})
+        {call}"{}", "{}", "{}", {}, {})
         "#,
-                target_var,
                 point,
                 escape_lua_string(key),
                 relative_point,
@@ -498,9 +528,9 @@ pub(super) fn generate_set_point_code_with_refs(
         } else {
             code.push_str(&format!(
                 r#"
-        {}:SetPoint("{}", {}, "{}", {}, {})
+        {call}"{}", {}, "{}", {}, {})
         "#,
-                target_var, point, rel, relative_point, x, y
+                point, rel, relative_point, x, y
             ));
         }
     }
@@ -718,11 +748,7 @@ fn native_handler_params(handler_name: &str) -> &'static str {
 /// PTR is not covered by the evidence and legacy profiles are unchanged;
 /// both preserve their existing wrapper verbatim.
 pub(crate) fn uses_native_xml_wrapper_text() -> bool {
-    matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    )
+    crate::client_profile::ACTIVE.shares_retail_12_api()
 }
 
 /// Bind XML argument names without consuming the existing vararg payload.

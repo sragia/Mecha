@@ -7,7 +7,7 @@
 //! - Protection (active spec)
 //! - Holy (off-spec)
 //! - Retribution (off-spec)
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 use crate::c_api::character_spells;
 use crate::lua_api::state::SimState;
 
@@ -50,7 +50,7 @@ const fn passive(spell_id: u32) -> SpellBookEntry {
 }
 
 /// General spells available to all classes.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static GENERAL_SPELLS: &[SpellBookEntry] = &[
     spell(6603), // Auto Attack
     spell(8690), // Hearthstone
@@ -58,7 +58,7 @@ static GENERAL_SPELLS: &[SpellBookEntry] = &[
 ];
 
 /// Paladin class baseline spells (shared across all specs).
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static CLASS_SPELLS: &[SpellBookEntry] = &[
     spell(35395),    // Crusader Strike
     spell(19750),    // Flash of Light
@@ -88,7 +88,7 @@ static CLASS_SPELLS: &[SpellBookEntry] = &[
 ];
 
 /// Protection specialization spells.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static PROTECTION_SPELLS: &[SpellBookEntry] = &[
     spell(31935),    // Avenger's Shield
     spell(53595),    // Hammer of the Righteous
@@ -109,7 +109,7 @@ static PROTECTION_SPELLS: &[SpellBookEntry] = &[
 ];
 
 /// Holy specialization spells (off-spec when Protection is active).
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static HOLY_SPELLS: &[SpellBookEntry] = &[
     spell(20473),    // Holy Shock
     spell(82326),    // Holy Light
@@ -123,7 +123,7 @@ static HOLY_SPELLS: &[SpellBookEntry] = &[
 ];
 
 /// Retribution specialization spells (off-spec when Protection is active).
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static RETRIBUTION_SPELLS: &[SpellBookEntry] = &[
     spell(184575),   // Blade of Justice
     spell(85256),    // Templar's Verdict
@@ -138,14 +138,14 @@ static RETRIBUTION_SPELLS: &[SpellBookEntry] = &[
 ];
 
 /// Blacksmithing profession spells.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static BLACKSMITHING_SPELLS: &[SpellBookEntry] = &[
     spell(2018), // Blacksmithing
     spell(2657), // Smelt Copper
 ];
 
 /// Mining profession spells.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static MINING_SPELLS: &[SpellBookEntry] = &[
     spell(2575),   // Mining
     passive(2576), // Mining (passive)
@@ -154,9 +154,9 @@ static MINING_SPELLS: &[SpellBookEntry] = &[
 // Pinned SkillLineAbility 12.1.5.70688: 2018 belongs to 164; all four mining
 // spells belong to 186. INFERRED: the two leading active abilities are the
 // profession-book actions, not the learned recipe or passive skill.
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 static BLACKSMITHING_SPELLS: &[SpellBookEntry] = &[spell(2018)];
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 static MINING_SPELLS: &[SpellBookEntry] = &[spell(2575), spell(2656), passive(2576), spell(2657)];
 
 #[cfg(feature = "client-wowforever")]
@@ -170,7 +170,7 @@ pub(crate) const NEUTRAL_GENERAL_LINE: SkillLineData = SkillLineData {
     off_spec_id: None,
     spells: &[spell(6603), spell(8690)],
 };
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 const PALADIN_GENERAL_LINE: SkillLineData = SkillLineData {
     spells: GENERAL_SPELLS,
     ..NEUTRAL_GENERAL_LINE
@@ -192,7 +192,7 @@ pub(crate) const MINING_LINE: SkillLineData = SkillLineData {
 
 /// All skill lines for a Protection Paladin, in WoW skill line index order.
 /// Index 1 = General, 2 = Class, 3 = MainSpec (Protection), 4+ = OffSpecs.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 static SKILL_LINES: &[SkillLineData] = &[
     PALADIN_GENERAL_LINE,
     SkillLineData {
@@ -230,13 +230,13 @@ static SKILL_LINES: &[SkillLineData] = &[
 pub type SpellbookSlot = (i32, &'static SpellBookEntry, &'static SkillLineData);
 
 /// The skill lines of the player's book, in the order of `Enum.SpellBookSkillLineIndex`.
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub fn player_catalogue(sim: &SimState) -> &'static [SkillLineData] {
     &character_spells::of(sim).lines
 }
 
 /// The skill lines of the player's book, in the order of `Enum.SpellBookSkillLineIndex`.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 pub fn player_catalogue(sim: &SimState) -> &'static [SkillLineData] {
     #[cfg(feature = "client-wowforever")]
     if sim.player.class_index != 2 {
@@ -298,22 +298,22 @@ pub(crate) fn line_offset(lines: &[SkillLineData], index: i32) -> i32 {
 }
 
 /// The player knows the spell: also passive, hidden and replaced spells.
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(crate) fn player_knows_catalogue_spell(sim: &SimState, spell_id: u32) -> bool {
     let supplied_level = sim.spell_learn_levels.get(&spell_id);
     supplied_level.is_none_or(|level| i64::from(*level) <= i64::from(sim.player.level))
         && character_spells::of(sim).knows(spell_id)
 }
 
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 pub(crate) fn player_knows_catalogue_spell(sim: &SimState, spell_id: u32) -> bool {
     is_known_in_catalogue(player_catalogue(sim), spell_id)
 }
 
 /// The spell comes from a talent of the player, or the host says so.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) fn is_class_talent(sim: &SimState, spell_id: u32) -> bool {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     if character_spells::of(sim).is_talent(spell_id) {
         return true;
     }
@@ -321,23 +321,23 @@ pub(crate) fn is_class_talent(sim: &SimState, spell_id: u32) -> bool {
 }
 
 /// The player's book has the spell; with overrides, it or the spell that is in its place.
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(crate) fn is_in_player_book(sim: &SimState, spell_id: u32, include_overrides: bool) -> bool {
     character_spells::of(sim).has_in_book(spell_id, include_overrides)
 }
 
 /// These lists have no overrides.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 pub(crate) fn is_in_player_book(sim: &SimState, spell_id: u32, _include_overrides: bool) -> bool {
     player_knows_catalogue_spell(sim, spell_id)
 }
 
 /// A learned passive spell is an aura of the character.
 pub(crate) fn has_passive_aura(sim: &SimState, spell_id: u32) -> bool {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     return sim_data::class_spells::is_passive(spell_id)
         && player_knows_catalogue_spell(sim, spell_id);
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     {
         let _ = (sim, spell_id);
         false
@@ -346,7 +346,7 @@ pub(crate) fn has_passive_aura(sim: &SimState, spell_id: u32) -> bool {
 
 /// The spell that is in the place of this one for the player, or the spell itself.
 pub(crate) fn override_spell(sim: &SimState, spell_id: u32) -> u32 {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     let spell_id = character_spells::of(sim).shown(spell_id);
     let _ = sim;
     spell_id
@@ -354,13 +354,13 @@ pub(crate) fn override_spell(sim: &SimState, spell_id: u32) -> u32 {
 
 /// The spell in whose place this one is for the player, or the spell itself.
 pub(crate) fn base_spell(sim: &SimState, spell_id: u32) -> u32 {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     let spell_id = character_spells::of(sim).original(spell_id);
     let _ = sim;
     spell_id
 }
 
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 fn is_known_in_catalogue(lines: &[SkillLineData], spell_id: u32) -> bool {
     lines
         .iter()
@@ -412,6 +412,12 @@ pub(crate) fn find_catalogue_spell(lines: &[SkillLineData], name: &str) -> Optio
         .or_else(|| find(false, |entry| entry.spell_id))
 }
 
+/// The name and the subtext of `Name(subtext)`. The name keeps a space before the parenthesis.
+pub(crate) fn split_spell_subtext(text: &str) -> Option<(&str, &str)> {
+    let (name, rest) = text.rsplit_once('(')?;
+    Some((name, rest.split(')').next().unwrap_or(rest)))
+}
+
 pub(crate) fn spell_metadata(spell_id: u32) -> Option<(&'static str, &'static str, u32)> {
     #[cfg(feature = "client-wowforever")]
     if let Some((name, icon)) = forever::metadata(spell_id) {
@@ -421,48 +427,30 @@ pub(crate) fn spell_metadata(spell_id: u32) -> Option<(&'static str, &'static st
         .map(|spell| (spell.name, spell.subtext, spell.icon_file_data_id))
 }
 
-/// Number of skill lines.
-#[cfg(not(feature = "client-retail"))]
-pub fn num_skill_lines() -> i32 {
-    SKILL_LINES.len() as i32
-}
-
-/// Get skill line data by 1-based index.
-#[cfg(not(feature = "client-retail"))]
-pub fn get_skill_line(index: i32) -> Option<&'static SkillLineData> {
-    line_at(SKILL_LINES, index)
-}
-
 /// Convert a global spellbook slot index (1-based) to a spell entry.
 /// Slots are contiguous across all skill lines.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 pub fn get_spell_at_slot(
     slot: i32,
 ) -> Option<(i32, &'static SpellBookEntry, &'static SkillLineData)> {
     slot_at(SKILL_LINES, slot)
 }
 
-/// Get the slot index offset for a skill line (0-based, for UI itemIndexOffset).
-#[cfg(not(feature = "client-retail"))]
-pub fn skill_line_offset(index: i32) -> i32 {
-    line_offset(SKILL_LINES, index)
-}
-
 /// Check if a spell ID is known (exists in any non-offspec skill line).
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 pub fn is_spell_known(spell_id: u32) -> bool {
     is_known_in_catalogue(SKILL_LINES, spell_id)
 }
 
 /// Find a spell ID by name (case-insensitive).
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 pub fn find_spell_by_name(name: &str) -> Option<u32> {
     find_catalogue_spell(SKILL_LINES, name)
 }
 
 /// Find the spellbook slot for a given spell ID.
 /// Returns (slot_index, spell_bank) where spell_bank is 0 for player.
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 pub fn find_spell_slot(spell_id: u32) -> Option<(i32, i32)> {
     find_catalogue_slot(SKILL_LINES, spell_id)
 }
@@ -486,7 +474,7 @@ pub fn profession_skill_line_for_spell(spell_id: u32) -> Option<i32> {
         ))]
         7411..=7413 | 13920 => Some(333),
         2575 => Some(186),
-        #[cfg(feature = "client-retail")]
+        #[cfg(feature = "retail-12-1-5")]
         2656 => Some(186),
         _ => None,
     }

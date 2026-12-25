@@ -25,14 +25,7 @@ fn mists_store_catalog_checkout_and_token_surfaces_are_interactive() {
     )
     .expect("failed to run wow-sim");
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-
-    assert!(
-        output.status.success(),
-        "store commercial flow failed\nstdout:\n{stdout}\nstderr:\n{stderr}"
-    );
-    lua_error_output::assert_no_lua_errors("store commercial flow", &stdout, &stderr);
+    lua_error_output::assert_no_lua_errors("store commercial flow", &output);
 }
 
 const STORE_COMMERCIAL_LUA: &str = r#"
@@ -76,8 +69,15 @@ const STORE_COMMERCIAL_LUA: &str = r#"
         PlaySound(SOUNDKIT[soundKitKey])
     end
 
-    StoreMicroButton:GetScript("OnClick")(StoreMicroButton, "LeftButton", false)
+    -- UIParent.lua ToggleStoreUI: without Shop2 the button drives StoreFrame.
+    assert(not C_CatalogShop.IsShop2Enabled(), "no Shop2 input is supplied")
+    StoreMicroButton:Click()
+    assertShown(StoreFrame, "StoreFrame")
+    assert(not CatalogShopFrame:IsShown(), "the legacy store does not open the catalog shop")
+    StoreMicroButton:Click()
+    assert(not StoreFrame:IsShown(), "a second click closes the store")
 
+    CatalogShopInboundInterface.SetShown(true)
     assertShown(CatalogShopFrame, "CatalogShopFrame")
 
     local categoryIDs = C_CatalogShop.GetAvailableCategoryIDs()
@@ -131,11 +131,11 @@ const STORE_COMMERCIAL_LUA: &str = r#"
     SimpleCheckout:Hide()
 
     local price = C_WowTokenPublic.GetCurrentMarketPrice()
-    local tokenCount = C_WowTokenSecure.GetTokenCount()
     if type(price) ~= "number" or price < 0 then
         fail("WoW Token market price probe failed")
     end
-    if type(tokenCount) ~= "number" or tokenCount < 0 then
-        fail("WoW Token secure count probe failed")
+    -- EnvironmentCleanup.lua leaves the secure token queries to secure code.
+    if C_WowTokenSecure ~= nil then
+        fail("C_WowTokenSecure must not stay public")
     end
     "#;

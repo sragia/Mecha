@@ -38,3 +38,6 @@ mod nameplate_tests;
 
 #[path = "mouse_link_tests.rs"]
 mod link_tests;
+
+#[path = "mouse_line_tests.rs"]
+mod line_tests;

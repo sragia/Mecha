@@ -45,12 +45,12 @@ fn push_revival_event(state: &mut LuaState, was_ghost: bool) -> LuaResult<()> {
     )
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn left_ghost_form(st: &mut crate::lua_api::SimState) -> bool {
     crate::lua_api::globals::real::death_release::leave_ghost_form(st)
 }
 
-#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 fn left_ghost_form(_st: &mut crate::lua_api::SimState) -> bool {
     false
 }
@@ -135,6 +135,10 @@ fn resurrect_get_offerer(state: &mut LuaState) -> LuaResult<u32> {
 pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     LuaApiMut::register_function(lua, "AcceptDuel", accept_duel)?;
     LuaApiMut::register_function(lua, "DeclineDuel", decline_duel)?;
+    if crate::client_profile::ACTIVE.is_classic() {
+        // `/yield` and the Decline button of the duel popup. Retail: `interaction_dialogs::duel`.
+        LuaApiMut::register_function(lua, "CancelDuel", decline_duel)?;
+    }
     LuaApiMut::register_function(lua, "AcceptResurrect", accept_resurrect)?;
     LuaApiMut::register_function(lua, "DeclineResurrect", decline_resurrect)?;
     LuaApiMut::register_function(lua, "RetrieveCorpse", retrieve_corpse)?;

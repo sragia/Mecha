@@ -13,7 +13,9 @@ mod checkout;
 mod cooldown;
 pub(crate) use cooldown::tick_cooldowns;
 mod editbox;
-pub(crate) use editbox::{auto_focus_new_editboxes, auto_focus_shown_editbox};
+pub(crate) use editbox::{
+    auto_focus_new_editboxes, auto_focus_shown_editbox, release_invisible_focus,
+};
 pub mod message_frame;
 mod model;
 pub(crate) use model::{register_cinematic_methods, register_model_scene_actor_methods};

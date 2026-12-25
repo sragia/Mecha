@@ -5,6 +5,7 @@
 
 #[cfg(feature = "retail-12-2-0")]
 use crate::c_api::c_script_errors::{self, QueuedScriptError};
+use crate::lua_api::SimState;
 use crate::lua_api::methods::state_handle;
 #[cfg(not(feature = "retail-12-2-0"))]
 use crate::lua_api::{methods::create_string, script_helpers::fire_named_event_state};
@@ -15,7 +16,7 @@ use rilua::vm::state::LuaState;
 const MAX_WARNINGS_PER_FRAME: usize = 100;
 
 #[cfg(feature = "retail-12-2-0")]
-impl crate::lua_api::SimState {
+impl SimState {
     pub(crate) fn queue_warning(&mut self, message: impl Into<String>) {
         self.script_errors
             .push(QueuedScriptError::runtime(message.into()));
@@ -30,10 +31,15 @@ impl crate::lua_api::SimState {
         self.script_errors
             .push(QueuedScriptError::lua(message.into()));
     }
+
+    fn queue_callback_error(&mut self, text: String, is_secret: bool) {
+        self.script_errors
+            .push(QueuedScriptError::callback(text, is_secret));
+    }
 }
 
 #[cfg(not(feature = "retail-12-2-0"))]
-impl crate::lua_api::SimState {
+impl SimState {
     pub(crate) fn queue_warning(&mut self, message: impl Into<String>) {
         self.pending_warnings.push(message.into());
     }
@@ -48,9 +54,29 @@ impl crate::lua_api::SimState {
             None => self.pending_warnings.push(message.into()),
         }
     }
+
+    /// The event of these clients has no secret texts.
+    fn queue_callback_error(&mut self, text: String, is_secret: bool) {
+        self.queue_warning(if is_secret {
+            "UNKNOWN ERROR".to_owned()
+        } else {
+            text
+        });
+    }
 }
 
-impl crate::lua_api::SimState {
+impl SimState {
+    /// Returns whether it is the first one with this message.
+    fn record_lua_warning(&mut self, message: String) -> bool {
+        let mut known = self.lua_warnings.iter_mut();
+        if let Some((_, count)) = known.find(|(seen, _)| *seen == message) {
+            *count += 1;
+            return false;
+        }
+        self.lua_warnings.push((message, 1));
+        true
+    }
+
     pub fn begin_warning_operation(&mut self) {
         self.warning_operations.push(Vec::new());
     }
@@ -61,6 +87,45 @@ impl crate::lua_api::SimState {
         };
         self.pending_warnings.extend(messages);
     }
+}
+
+/// An error of a `secureexecuterange` callback.
+pub(crate) struct CallbackError {
+    pub message: String,
+    pub is_secret: bool,
+    /// The message with the functions that failed, for the log.
+    pub report: String,
+    /// The stack after the unwind, one line a level.
+    pub callers: Vec<String>,
+}
+
+/// Report a callback error as the client does (`docs/specs/secureexecuterange-errors.md`): queue
+/// a warning with the stack after the unwind, without the error handler. The log shows the first
+/// one of its kind as an error.
+pub(crate) fn report_callback_error(state: &LuaState, error: CallbackError) {
+    let stack = error.callers.join("\n");
+    let text = format!("{}\n|cffffd200Stack:|r\n{stack}", error.message);
+    let Ok(handle) = state_handle(state) else {
+        return;
+    };
+    let mut sim = handle.borrow_mut();
+    #[cfg(feature = "retail-12-2-0")]
+    {
+        if let Some(captured) = sim.captured_errors.last_mut() {
+            captured.push(if error.is_secret {
+                "UNKNOWN ERROR".to_owned()
+            } else {
+                error.message
+            });
+            return;
+        }
+    }
+    if sim.record_lua_warning(error.message) {
+        let line = format!("Lua error: {}", error.report);
+        eprintln!("{line}");
+        sim.console_output.push(line);
+    }
+    sim.queue_callback_error(text, error.is_secret);
 }
 
 pub(crate) fn queue_operation_warning_state(state: &mut LuaState, message: impl Into<String>) {

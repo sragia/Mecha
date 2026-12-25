@@ -58,6 +58,8 @@ Assumed: the ranges of most enumerations, that a line with one end at a nameplat
 - **Spell tooltips.** The client builds the lines for cost, range, cast time, cooldown and remaining time itself, so their order and
   colours are assumed. The numbers in a description follow the formulas in the client's tables with the stats of the simulated
   character, and a condition that Mecha does not know counts as not met.
+- **Power.** How fast each power recharges or fades comes from the client's tables, how fast mana does and how often the events
+  come is assumed.
 - **The numbers of a fight.** Enemies cast and lose health, and the damage meter fills, but the amounts are made up.
 
 The source files mark each such rule with the word INFERRED.
@@ -67,8 +69,9 @@ The source files mark each such rule with the word INFERRED.
 - 3D models and the world. A `PlayerModel` exists and answers, but draws nothing.
 - Servers: other players, the auction house, mail or guild data exist only as far as a scenario or your test sets them.
 - Fights as the game plays them: scenarios put units, casts and auras in place, and your test decides what happens.
-- What a spell of the player does. A key press casts it, with its events, cast bar or channel, cooldown and charges, but it costs
-  nothing, and only a few spells of the paladin damage, heal or leave a buff. Evoker spells do not charge up.
+- What a spell of the player does. A key press casts it, with its events, cast bar or channel, cooldown, charges and cost, and it
+  gives the power that its description names. Only a few spells of the paladin damage, heal or leave a buff. Evoker spells do not
+  charge up.
 - The time limit of a script. Mecha counts instructions instead, so the same run always ends the same way.
 
 ## When Mecha does not know

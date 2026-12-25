@@ -329,9 +329,10 @@ fn test_editbox_on_escape_pressed() {
     );
 }
 
-/// A key stops at the edit box with the focus whatever its scripts return.
+/// A focused EditBox takes Escape whatever its handler returns (clean-room
+/// answer 131). INFERRED: also when it lets other keys go on.
 #[test]
-fn test_editbox_keeps_escape_unless_it_propagates() {
+fn test_editbox_keeps_escape() {
     let env = setup_game_menu_env();
 
     env.exec(
@@ -353,7 +354,38 @@ fn test_editbox_keeps_escape_unless_it_propagates() {
 
     env.exec("FallEditBox:SetPropagateKeyboardInput(true)")
         .unwrap();
-    assert_eq!(menu_after_escape(), (2, true));
+    assert_eq!(menu_after_escape(), (2, false));
+}
+
+#[test]
+fn test_editbox_escape_handler_that_clears_the_focus_consumes() {
+    let env = setup_game_menu_env();
+
+    env.exec(
+        r#"
+        _G.escape_fired = false
+
+        local eb = CreateFrame("EditBox", "FallEditBox", UIParent)
+        eb:SetFocus()
+        eb:SetScript("OnEscapePressed", function(self)
+            _G.escape_fired = true
+            self:ClearFocus()
+        end)
+    "#,
+    )
+    .unwrap();
+
+    env.send_key_press("ESCAPE", None).unwrap();
+
+    let fired: bool = env.eval("return _G.escape_fired").unwrap();
+    assert!(fired, "OnEscapePressed should fire");
+
+    let menu_shown: bool = env.eval("return GameMenuFrame:IsShown()").unwrap();
+    assert!(!menu_shown, "the EditBox takes the first Escape");
+
+    env.send_key_press("ESCAPE", None).unwrap();
+    let menu_shown: bool = env.eval("return GameMenuFrame:IsShown()").unwrap();
+    assert!(menu_shown, "Escape without focus opens the game menu");
 }
 
 #[test]

@@ -3,7 +3,6 @@
 use crate::lua_api::game_data::{CastTargetSnapshot, CastingState};
 use crate::lua_api::state::{SEEDED_LOCAL_CHARACTER_GUID, SimState};
 use crate::lua_api::world_units::{WorldUnit, member_index};
-use crate::widget::AttributeValue;
 use sim_input::TargetInfo;
 
 pub fn parse_party_index(unit: &str) -> Option<usize> {
@@ -19,13 +18,13 @@ pub(crate) fn parse_raid_index(unit: &str) -> Option<usize> {
 
 pub(crate) fn is_raid_group(sim: &SimState) -> bool {
     #[cfg(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     ))]
     let is_raid = sim.party_is_raid.unwrap_or(sim.party_members.len() >= 6);
     #[cfg(not(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     )))]
@@ -77,6 +76,11 @@ pub(crate) fn active_group_member_index(sim: &SimState, unit: &str) -> Option<us
     (index < sim.party_members.len()).then_some(index)
 }
 
+/// Gap: a pet without a supplied name has the name of the player.
+pub(crate) fn pet_name(sim: &SimState) -> String {
+    sim.pet.name.as_ref().unwrap_or(&sim.player.name).clone()
+}
+
 /// The token that always names this member: `raidN` in a raid, else `partyN`.
 pub(crate) fn member_unit_token(sim: &SimState, index: usize) -> String {
     if is_raid_group(sim) {
@@ -106,15 +110,11 @@ pub(crate) fn group_unit_tokens(sim: &SimState, unit: &str) -> Vec<String> {
         .collect()
 }
 
-/// Resolve tokens that name another token: the player's raid row, the unit under the mouse, that
-/// of a nameplate, an encounter or an arena match, and `<unit>target`.
+/// The token that the simulator state describes, for one that names another: the unit under the
+/// pointer, the player's raid row in the order of GetRaidRosterInfo, the unit of a nameplate, an
+/// encounter or an arena match, and `<unit>target`.
 pub(crate) fn canonical_unit<'a>(sim: &'a SimState, unit: &'a str) -> &'a str {
-    if unit == "mouseover" {
-        let hovered = sim.hovered_frame;
-        return hovered
-            .and_then(|frame| frame_unit(sim, frame))
-            .unwrap_or(unit);
-    }
+    let unit = resolve_mouseover(sim, unit);
     match unit.strip_suffix("target") {
         Some(base) if !base.is_empty() => target_token(sim, base).unwrap_or(unit),
         _ => named_token(sim, unit),
@@ -242,18 +242,6 @@ pub(crate) fn is_absent(sim: &SimState, unit: &str) -> bool {
         && !super::group_queries::unit_exists_in_state(sim, unit)
 }
 
-/// INFERRED: the mouse on a frame with a `unit` attribute, or on a nameplate, is on that unit.
-pub(crate) fn frame_unit(sim: &SimState, frame: u64) -> Option<&str> {
-    #[cfg(feature = "retail-12-2-0")]
-    if let Some(guid) = sim.nameplates.unit_of(frame) {
-        return guid_token(sim, guid);
-    }
-    match sim.widgets.get(frame)?.attributes.get("unit")? {
-        AttributeValue::String(unit) if unit != "mouseover" => Some(named_token(sim, unit)),
-        _ => None,
-    }
-}
-
 /// The supplied target GUID of a unit, under any of its group tokens, or whom it attacks.
 pub(crate) fn supplied_target_guid<'a>(sim: &'a SimState, unit: &str) -> Option<&'a String> {
     let supplied = if sim.unit_target_guids.is_empty() {
@@ -284,4 +272,17 @@ pub(crate) fn raid_roster_index(sim: &SimState, unit: &str) -> Option<usize> {
         return Some(1);
     }
     active_group_member_index(sim, unit).map(|index| index + 2)
+}
+
+/// The unit that `mouseover` names now. It stays `mouseover`, a token with no unit, when the last
+/// scan found no unit under the pointer, or only a frame for `mouseovertarget`, which would name
+/// itself. Other tokens do not change.
+pub(crate) fn resolve_mouseover<'a>(sim: &'a SimState, unit: &'a str) -> &'a str {
+    if !unit.eq_ignore_ascii_case("mouseover") {
+        return unit;
+    }
+    let found = sim.mouseover.unit();
+    found
+        .filter(|unit| !unit.to_ascii_lowercase().starts_with("mouseover"))
+        .unwrap_or(unit)
 }

@@ -32,7 +32,7 @@ struct ResolvedItem {
 
 fn resolve(sim: &SimState, item: &ComparisonItem) -> Option<ResolvedItem> {
     let descriptor = resolve_descriptor(sim, &item.identity)?;
-    let info = descriptor.resolve(sim.player.level).ok()??;
+    let info = descriptor.resolve(sim, sim.player.level).ok()??;
     let level = match item.override_level {
         Some(level) => u16::try_from(level).ok(),
         None => Some(owned_comparison_level(sim, &item.identity).unwrap_or(info.item_level)),
@@ -66,7 +66,7 @@ fn resolve_descriptor(sim: &SimState, identity: &ItemIdentity) -> Option<ItemDes
 }
 
 fn owned_comparison_level(sim: &SimState, identity: &ItemIdentity) -> Option<u16> {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     if let ItemIdentity::Owned(id) = identity {
         return crate::c_api::item_upgrade_preview::owned_level_by_identity(sim, Some(*id))
             .and_then(|level| u16::try_from(level).ok());
@@ -100,7 +100,7 @@ fn supported_slots(inventory_type: u8) -> &'static [i32] {
 /// INFERRED R88h256: compare an ordinary one-hand candidate against an
 /// occupied main hand only when the off hand is empty. Special policies are unknown.
 fn comparison_slots(sim: &SimState, inventory_type: u8) -> &'static [i32] {
-    if cfg!(feature = "client-retail")
+    if cfg!(feature = "retail-12-1-5")
         && inventory_type == 13
         && !sim.player.equipped_items.contains_key(&17)
     {
@@ -139,11 +139,12 @@ pub(super) fn select(
 
 fn selected_equipment(sim: &SimState, slot: i32) -> Option<SelectedItem> {
     let equipped = sim.player.equipped_items.get(&slot)?;
-    let info = crate::items::get_item(equipped.item_id)?;
+    let info = sim.item_info(equipped.item_id)?;
     if !comparison_slots(sim, info.inventory_type).contains(&slot) {
         return None;
     }
-    let link = item_link_for_id(equipped.item_id)?;
+    let link = equipped.hyperlink.clone();
+    let link = link.or_else(|| item_link_for_id(sim, equipped.item_id))?;
     // Retail's original comparison manager prefers a GUID over the hyperlink.
     // Use the owned token where the upgraded presentation differs from the catalog.
     let guid = equipped.owned_identity.and_then(|id| {

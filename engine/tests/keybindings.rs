@@ -150,7 +150,8 @@ fn get_binding_returns_1_indexed_pair() {
 
 #[test]
 fn an_override_counts_only_for_those_who_ask_for_it() {
-    let (without, with, keys): (String, String, String) = env()
+    let env = env();
+    let (without, with, keys): (String, String, String) = env
         .eval(
             r#"
             SetBinding("SPACE", "TESTCOMMAND")
@@ -164,6 +165,14 @@ fn an_override_counts_only_for_those_who_ask_for_it() {
     assert_eq!(without, "TESTCOMMAND");
     assert_eq!(with, "TOGGLEAUTORUN");
     assert_eq!(keys, "SPACE", "an override is no key of its command");
+
+    // Only the boolean `true` includes overrides.
+    for second in ["", ", false", ", 1", ", 'x'"] {
+        let normal: String = env
+            .eval(&format!("return GetBindingAction('SPACE'{second})"))
+            .unwrap();
+        assert_eq!(normal, "TESTCOMMAND", "GetBindingAction(key{second})");
+    }
 }
 
 #[test]
@@ -324,6 +333,30 @@ fn explicit_unbind_blocks_default_key_dispatch() {
     assert!(!has_target, "explicit unbind should shadow the F1 default");
 }
 
+#[cfg(any(
+    feature = "client-wrath",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+#[test]
+fn profession_book_binding_is_not_listed() {
+    let env = env();
+    env.exec(
+        r#"
+        for index = 1, GetNumBindings() do
+            assert(GetBinding(index) ~= "TOGGLEPROFESSIONBOOK")
+        end
+        "#,
+    )
+    .unwrap();
+}
+
+// Mists calls another function: `classic_named_bindings.rs`.
+#[cfg(any(
+    feature = "client-retail",
+    feature = "client-ptr",
+    feature = "client-wowforever"
+))]
 #[test]
 fn profession_book_binding_dispatches_registered_toggle() {
     let env = env();
@@ -415,7 +448,7 @@ const MODIFIED_CLICKS_LUA: &str = r#"
 
 /// VERIFIED (Retail 12.1.5.70688, pr46-49 decomp answers): `GetModifiedClick`
 /// returns one nil for an unknown action; b0718ad9c2 models that on Retail.
-const UNKNOWN_MODIFIED_CLICK: Option<&str> = if cfg!(feature = "client-retail") {
+const UNKNOWN_MODIFIED_CLICK: Option<&str> = if cfg!(feature = "retail-12-1-5") {
     None
 } else {
     Some("NONE")

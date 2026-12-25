@@ -13,7 +13,6 @@ use rilua::{LuaResult, Val};
 use std::collections::HashSet;
 
 use crate::lua_api::methods::{registry_get, registry_set};
-use crate::lua_api::script_helpers::{current_rust_args, run_script_state};
 
 use super::register_if_missing;
 
@@ -39,22 +38,9 @@ pub(crate) fn register_retail_secret_values(lua: &mut rilua::Lua) -> LuaResult<(
         LuaApiMut::register_function(lua, "secretwrap", secretwrap_native)?;
         LuaApiMut::register_function(lua, "secretunwrap", secretunwrap_native)?;
     }
-    LuaApiMut::register_function(lua, "securecallfunction", securecallfunction_source)?;
     #[cfg(feature = "retail-12-2-0")]
     super::secret_capabilities::register(lua)?;
     Ok(())
-}
-
-/// WM61 S2: keep the caller source and secret values through invocation.
-/// Retail, PTR, and Forever publish this override; see docs/specs/secret-auras.md.
-fn securecallfunction_source(state: &mut LuaState) -> LuaResult<u32> {
-    let arguments = current_rust_args(state);
-    let (function, arguments) = arguments.split_first().unwrap_or((&Val::Nil, &[]));
-    let results = run_script_state(state, *function, arguments).unwrap_or_else(|| vec![Val::Nil]);
-    for value in &results {
-        state.push(*value);
-    }
-    Ok(results.len() as u32)
 }
 
 fn secretwrap_native(state: &mut LuaState) -> LuaResult<u32> {
@@ -154,11 +140,7 @@ pub(super) fn value_is_secret(
 /// every released frame, plus SecureMap/SecureStack assertions on every
 /// reclaim).
 pub(super) fn value_is_secret_shallow(state: &mut LuaState, value: Val) -> bool {
-    if matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
         return is_secret_value(state, value);
     }
     if is_secret_value(state, value) || value_has_secret_marker(state, value) {

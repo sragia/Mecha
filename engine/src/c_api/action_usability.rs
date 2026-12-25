@@ -1,4 +1,4 @@
-//! Supplied spell-action usability; no resource or range inference.
+//! Supplied spell-action usability; no range inference. On 12.2 a spell also needs its power.
 
 use crate::lua_api::SimState;
 use crate::lua_api::methods::borrow_state;
@@ -15,13 +15,18 @@ pub enum ActionUsability {
     Unusable,
 }
 
-fn classify_action(sim: &SimState, slot: u32) -> ActionUsability {
+pub(crate) fn classify_action(sim: &SimState, slot: u32) -> ActionUsability {
     if let Some(spell_id) = sim.action_bars.get(&slot) {
-        return sim
-            .spell_action_usability
-            .get(spell_id)
-            .copied()
-            .unwrap_or_default();
+        let supplied = sim.spell_action_usability.get(spell_id).copied();
+        return supplied.unwrap_or_else(|| {
+            let is_poor = cfg!(feature = "retail-12-2-0")
+                && super::spell_affordability::insufficient_power(sim, *spell_id);
+            if is_poor {
+                ActionUsability::InsufficientPower
+            } else {
+                ActionUsability::Usable
+            }
+        });
     }
     if sim.action_outfits.contains_key(&slot)
         || sim.action_macros.contains_key(&slot)

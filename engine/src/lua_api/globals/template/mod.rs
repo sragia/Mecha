@@ -6,7 +6,7 @@ mod input_switches;
 
 pub(crate) use attribute_calls::{apply_element_attributes, apply_template_attributes};
 
-use crate::lua_api::methods::{frame_ref, sync_child_to_rilua, table_set};
+use crate::lua_api::methods::{frame_ref, sync_child_to_rilua, table_set, taint_loader_field};
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
 
@@ -34,8 +34,8 @@ pub fn set_intrinsic(state: &mut LuaState, frame_id: u64, base: &str) {
     }
 }
 
-/// The key is taken as it is written. VERIFIED: the close button of Blizzard's token popup has
-/// `parentKey="$parent.CloseButton"`, and addons find it as `popup["$parent.CloseButton"]`.
+/// Store `child_id` under `parent_key` on `parent_id`. The key is literal: the client does
+/// not expand `$parent` and does not split dots.
 pub fn assign_parent_key(
     state: &mut LuaState,
     parent_id: u64,
@@ -45,16 +45,30 @@ pub fn assign_parent_key(
     {
         let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
         if let Some(parent) = sim.widgets.get_mut_visual(parent_id) {
-            parent.children_keys.insert(parent_key.to_owned(), child_id);
+            parent
+                .children_keys
+                .insert(parent_key.to_string(), child_id);
         }
         if sim.widgets.get(child_id).and_then(|child| child.parent_id) == Some(parent_id)
             && let Some(child) = sim.widgets.get_mut_visual(child_id)
         {
-            child.parent_key = Some(parent_key.to_owned());
+            child.parent_key = Some(parent_key.to_string());
         }
     }
 
     sync_child_to_rilua(state, parent_id, parent_key, child_id)
+}
+
+/// A parentKey that a loader declares: the client stores it under the source of
+/// the declaration. Repairs and method-made children do not tag the slot.
+pub fn declare_parent_key(
+    state: &mut LuaState,
+    parent_id: u64,
+    parent_key: &str,
+    child_id: u64,
+) -> LuaResult<()> {
+    assign_parent_key(state, parent_id, parent_key, child_id)?;
+    taint_loader_field(state, parent_id, parent_key)
 }
 
 pub fn repair_direct_child_parent_keys(state: &mut LuaState, parent_id: u64) -> LuaResult<()> {

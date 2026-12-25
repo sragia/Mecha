@@ -7,8 +7,8 @@
 //! retire-workarounds-95: on Retail/Forever the race lookups and
 //! model-alpha pair are Rust functions in `c_character_creation`, not
 //! temporary Lua closures. See
-//! docs/specs/character-create-retire-workarounds-95.md. PTR keeps the
-//! temporary Lua publication unchanged (preservation selector).
+//! docs/specs/character-create-retire-workarounds-95.md. PTR compiles the
+//! same Rust lookups over its own 12.1.7 ChrRaces rows.
 
 use wow_ui_sim::lua_api::WowLuaEnv;
 
@@ -415,7 +415,7 @@ const EVOKER_POPUP_OPENER_LUA: &str = r##"
 // auto-advances past the step without showing the warning.
 // Eligibility runs through the real
 // IsBoostFlowValidForCharacter predicate (level < flowData.level);
-// the seeded roster is level 70/60, so the test boosts to 71. The
+// the seeded roster is below level 71, so the test boosts to 71. The
 // click is contained with pcall: step-2 spec setup downstream reads
 // basic-info fields the headless account model does not carry
 // (genderID), and step-1 advancement completes before that setup.
@@ -570,19 +570,21 @@ fn forever_original_race_button_clicks_match_derived_factions() {
 
 #[cfg(feature = "client-ptr")]
 #[test]
-fn ptr_race_publication_stays_equal_to_base() {
+fn ptr_race_publication_has_names_and_factions() {
     let env = env();
     env.exec(
         r#"
         local api = C_CharacterCreation
-        -- Base PTR publication: the temporary Lua fallback stays in place.
-        assert(type(api.GetAvailableRaces) == "function")
-        assert(type(api.GetRaceDataByID) == "function")
-        assert(type(api.GetFactionForRace) == "function")
-        assert(api.GetRaceDataByID(1) ~= nil)
+        local human = api.GetRaceDataByID(1)
+        assert(human.name == "Human" and human.fileName == "Human", human.name)
+        assert(human.factionInternalName == "Alliance", tostring(human.factionInternalName))
+        assert(api.GetRaceDataByID(2).name == "Orc")
+        assert(api.GetNameForRace(1) == "Human")
+        local _, faction = api.GetFactionForRace(2)
+        assert(faction == "Horde", tostring(faction))
         -- PTR model-alpha registration stays UNKNOWN; base Lua noop only.
         assert(type(api.SetModelAlpha) == "function" and api.GetModelAlpha == nil)
         "#,
     )
-    .expect("PTR base race publication should be preserved");
+    .expect("PTR race lookups should publish PTR names and factions");
 }

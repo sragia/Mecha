@@ -69,7 +69,12 @@ struct OverrideBinding {
 #[derive(Debug, Clone)]
 pub enum HeldBinding {
     Body(BindingBody),
-    Click { frame: u64, button: String },
+    Click {
+        frame: u64,
+        button: String,
+    },
+    /// A `SPELL`, `ITEM` or `MACRO` command; it runs on the release only.
+    Named(String),
 }
 
 /// A key between its press and its release.

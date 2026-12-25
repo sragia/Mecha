@@ -4,11 +4,12 @@ mod anchor;
 mod anchor_dependents;
 mod anchor_edits;
 mod anchor_family;
-mod animated;
+mod animated_alpha;
 mod frame_storage;
 mod links;
 mod mask_users;
 mod pixel_scale;
+mod region_animation;
 mod screen_clamp;
 mod size_changes;
 
@@ -18,6 +19,7 @@ mod storage;
 
 use super::Frame;
 pub use anchor::AnchorCyclePath;
+pub use region_animation::{PivotChange, PivotTransform, RegionTransform};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
 
@@ -92,7 +94,8 @@ pub struct WidgetRegistry {
     layout_canvas_size: Option<(f32, f32)>,
     /// Script-capable frames whose resolved size changed since the last OnSizeChanged dispatch.
     size_changed_ids: FxHashSet<u64>,
-    animated: animated::Animated,
+    animated_alphas: animated_alpha::AnimatedAlphas,
+    region_animations: region_animation::RegionAnimations,
     /// Frames that enable links or hand them on to their parent.
     link_frames: FxHashSet<u64>,
     /// The textures that each mask cuts.

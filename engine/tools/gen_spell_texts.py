@@ -38,8 +38,8 @@ SPELL = struct.Struct("<IiIfHHHBBB")
 # points per resource, amplitude, amplitude per jump, radius, largest radius, time between ticks
 # in ms, misc value, Effect, EffectAura, chain targets, scaling class, EffectIndex
 EFFECT = struct.Struct("<ffffffffffIiHHHbB")
-# amount, percent of the maximum or of the base mana, additional percent, per second, aura that
-# must be active, optional amount, power type
+# amount, percent of the base mana, percent of the maximum power, per second, aura that must be
+# active, optional amount, power type
 COST = struct.Struct("<ifffIib")
 
 REFERENCE = re.compile(r"\$(?:[/*][\d.]+;)?(?:@[a-z]+)?(\d+)")
@@ -62,10 +62,10 @@ def main():
 
     costs = {}
     for spell, order, kind, *amounts in read(
-            "SpellPower", "SpellID", "OrderIndex", "PowerType", "ManaCost", "PowerCostPct", "OptionalCostPct", "PowerPctPerSecond",
+            "SpellPower", "SpellID", "OrderIndex", "PowerType", "ManaCost", "PowerCostPct", "PowerCostMaxPct", "PowerPctPerSecond",
             "ManaPerSecond", "RequiredAuraSpellID", "OptionalCost"):
-        flat, percent, extra, percent_per_second, per_second, aura, optional = map(float, amounts)
-        record = COST.pack(int(flat), percent, extra, percent_per_second or per_second, int(aura), int(optional), int(kind))
+        flat, percent, of_maximum, percent_per_second, per_second, aura, optional = map(float, amounts)
+        record = COST.pack(int(flat), percent, of_maximum, percent_per_second or per_second, int(aura), int(optional), int(kind))
         costs.setdefault(int(spell), []).append((int(order), record))
 
     wanted = {spell for spell, pair in texts.items() if any(pair)} | set(costs)

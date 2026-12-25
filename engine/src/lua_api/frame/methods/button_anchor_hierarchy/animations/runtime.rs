@@ -85,6 +85,7 @@ fn apply_group_tick_outcome(
     super::vertex_color::write_group_vertex_color_sample(sim, group_id);
     super::apply_group_motion_state(sim, group_id);
     super::apply_group_radial_progress(sim, group_id);
+    super::apply_group_texture_shift(sim, group_id);
     sync_action_bar_busy_for_group(sim, group_id);
     super::refresh_active_animation_group(sim, group_id);
     loop_scripts.extend(std::iter::repeat_n(
@@ -112,9 +113,9 @@ pub(crate) fn stop_animation_groups_for_hidden_subtree(
             stop_group(group);
         }
         super::release_group_alpha(sim, group_id);
-        super::apply_group_flipbook_state(sim, group_id);
         super::apply_group_motion_state(sim, group_id);
         super::apply_group_radial_progress(sim, group_id);
+        super::apply_group_texture_shift(sim, group_id);
         sync_action_bar_busy_for_group(sim, group_id);
         super::refresh_active_animation_group(sim, group_id);
     }
@@ -374,7 +375,9 @@ fn is_override_action_bar_slideout(
     owner_child_key_matches || group_parent_key_matches
 }
 
-fn sync_animation_elapsed(group: &mut crate::lua_api::animation::AnimGroupState) {
+/// VERIFIED (clean-room 136): every order takes its timer from the group time,
+/// so a new `REPEAT` cycle sets all of them back.
+pub(super) fn sync_animation_elapsed(group: &mut crate::lua_api::animation::AnimGroupState) {
     let order_starts = group.order_starts();
     for animation in &mut group.animations {
         let start = order_starts[&animation.order] + animation.start_delay.max(0.0);

@@ -16,11 +16,19 @@ from pathlib import Path
 from classic_db2 import TREE_CLIENTS, SpellText, Tables
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data/class_trainers"
-MAX_LEVEL = {"era": 60, "anniversary": 70, "wrath": 80}
+CLIENT_PROFILE = Path(__file__).resolve().parents[1] / "src/client_profile.rs"
 CLASS_CATEGORY = "7"
 # Season of Discovery content of the Era tables.
 SEASONAL_LINES = {"Engraving", "Runes"}
 FIRST_SEASONAL_SPELL = 100000
+
+
+def level_cap(client):
+    """The client's arm of `DEFAULT_MAX_PLAYER_LEVEL`, the one level-cap source."""
+    source = CLIENT_PROFILE.read_text()
+    arms = re.search(r"DEFAULT_MAX_PLAYER_LEVEL: i32 = match ACTIVE \{(.*?)\};", source, re.S).group(1)
+    arm = next(line for line in arms.splitlines() if f"ClientProfile::{client.capitalize()}" in line)
+    return int(re.search(r"=> (\d+),", arm).group(1))
 
 
 def talent_spells(tables):
@@ -64,6 +72,7 @@ def rank_of(subtext):
 class Catalog:
     def __init__(self, tables):
         self.tables = tables
+        self.level_cap = level_cap(tables.client)
         self.text = SpellText(tables)
         self.names = tables.by_id("SpellName")
         self.levels = {int(r["SpellID"]): r for r in tables.rows("SpellLevels") if r["DifficultyID"] == "0"}
@@ -74,7 +83,10 @@ class Catalog:
         self.cast = {}
         for key in sorted(self.abilities):
             self.cast.setdefault(self.identity(*key), []).append(key[1])
-        self.cast = {key: min(spells, key=self.helper_order) for key, spells in self.cast.items()}
+        self.cast = {
+            key: min(spells, key=lambda spell: self.helper_order(key[0], spell))
+            for key, spells in self.cast.items()
+        }
         self.ranks = {}
         for (class_id, _, name, subtext), spell in self.cast.items():
             self.ranks.setdefault((class_id, name, rank_of(subtext)), spell)
@@ -83,9 +95,11 @@ class Catalog:
         race = race_mask(self.abilities[class_id, spell][0])
         return (class_id, race, self.name(spell), self.subtext(spell))
 
-    def helper_order(self, spell):
-        """Spells that share name and rank: the cast one has a cost, its helpers do not."""
-        return (spell not in self.costly, spell not in self.talents, spell)
+    def helper_order(self, class_id, spell):
+        """Spells that share name and rank: the cast one has a cost, its helpers do not.
+        Then the one a trainer can teach wins: helpers can have level 1 or no text."""
+        return (spell not in self.costly, spell not in self.talents,
+                not self.trainable(class_id, spell), spell)
 
     def name(self, spell):
         return self.names.get(spell, {}).get("Name_lang", "")
@@ -102,16 +116,21 @@ class Catalog:
         by_name = self.ranks.get((class_id, self.name(spell), rank - 1), 0) if rank > 1 else 0
         return int(row["SupercedesSpell"]) or by_name
 
-    def teaches(self, class_id, spell):
-        row = self.abilities[class_id, spell][0]
-        return (
-            row["AcquireMethod"] == "0"
-            and spell == self.cast[self.identity(class_id, spell)]
-            and spell not in self.talents
-            and 1 < self.level(spell) <= MAX_LEVEL[self.tables.client]
+    def trainable(self, class_id, spell):
+        """The conditions of a trainer row that do not depend on the other spells."""
+        return bool(
+            self.abilities[class_id, spell][0]["AcquireMethod"] == "0"
+            and 1 < self.level(spell) <= self.level_cap
             and self.name(spell)
             and self.text.description(spell)
             and spell in self.misc
+        )
+
+    def teaches(self, class_id, spell):
+        return (
+            spell == self.cast[self.identity(class_id, spell)]
+            and spell not in self.talents
+            and self.trainable(class_id, spell)
         )
 
     def row(self, class_id, spell):

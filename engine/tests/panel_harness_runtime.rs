@@ -205,6 +205,7 @@ fn achievement_microbutton_uses_earned_achievement_state() {
     .expect("achievement microbutton should follow earned achievement state");
 }
 
+vanilla_absent_panel_fixture! {
 #[test]
 fn achievement_addon_reports_runtime_load_reason() {
     if crate::common::wrath_achievement_fixtures::assert_lazy(
@@ -242,7 +243,9 @@ fn achievement_addon_reports_runtime_load_reason() {
         "Blizzard_AchievementUI should create AchievementFrame when loaded"
     );
 }
+}
 
+vanilla_absent_panel_fixture! {
 #[test]
 fn achievement_error_handling_load_matches_raw_load_addon() {
     if crate::common::wrath_achievement_fixtures::assert_lazy(
@@ -259,26 +262,32 @@ fn achievement_error_handling_load_matches_raw_load_addon() {
     ) {
         return;
     }
+    // Mists has no AddOnUtil.lua; its wrapper is Blizzard_UIParent/Shared/UIParent.lua:250.
+    let wrapper = if cfg!(feature = "client-mists") {
+        "UIParentLoadAddOn"
+    } else {
+        "LoadAddOnWithErrorHandling"
+    };
     let error_handling_env = WowLuaEnv::new().expect("Failed to create Lua environment");
     error_handling_env.set_screen_size(1024.0, 768.0);
     error_handling_env.state().borrow_mut().addon_base_paths = vec![blizzard_ui_dir()];
     common::panel_fixtures::start_panel_ui(&error_handling_env);
 
     let (error_handling_loaded, error_handling_is_loaded): (bool, bool) = error_handling_env
-        .eval(
+        .eval(&format!(
             r#"
-            return LoadAddOnWithErrorHandling("Blizzard_AchievementUI"), C_AddOns.IsAddOnLoaded("Blizzard_AchievementUI")
-            "#,
-        )
+            return {wrapper}("Blizzard_AchievementUI"), C_AddOns.IsAddOnLoaded("Blizzard_AchievementUI")
+            "#
+        ))
         .expect("load comparison should return");
 
     assert!(
         error_handling_loaded,
-        "LoadAddOnWithErrorHandling should succeed in a fresh panel harness"
+        "{wrapper} should succeed in a fresh panel harness"
     );
     assert!(
         error_handling_is_loaded,
-        "LoadAddOnWithErrorHandling should mark the addon loaded"
+        "{wrapper} should mark the addon loaded"
     );
 
     let raw_env = WowLuaEnv::new().expect("Failed to create Lua environment");
@@ -297,6 +306,7 @@ fn achievement_error_handling_load_matches_raw_load_addon() {
 
     assert!(raw_loaded, "raw C_AddOns.LoadAddOn should succeed");
     assert!(raw_is_loaded, "raw load should mark the addon loaded");
+}
 }
 
 #[cfg(feature = "client-retail")]
@@ -452,12 +462,17 @@ fn collections_addon_load_creates_collections_journal() {
 }
 
 post_wrath_ui_fixture! {
+vanilla_absent_panel_fixture! {
 #[test]
 fn encounter_journal_addon_load_creates_frame() {
     let env = WowLuaEnv::new().expect("Failed to create Lua environment");
     env.set_screen_size(1024.0, 768.0);
     env.state().borrow_mut().addon_base_paths = vec![blizzard_ui_dir()];
     common::panel_fixtures::start_panel_ui(&env);
+
+    if forever_without_encounter_journal(&env) {
+        return;
+    }
 
     load_runtime_addon(&env, "Blizzard_EncounterJournal");
 
@@ -473,6 +488,7 @@ fn encounter_journal_addon_load_creates_frame() {
         frame_exists,
         "Blizzard_EncounterJournal should create EncounterJournal when loaded"
     );
+}
 }
 }
 
@@ -501,7 +517,7 @@ fn compact_unit_frame_runtime_template_keeps_over_heal_absorb_glow_child() {
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn deprecated_arena_match_frame_keeps_over_heal_absorb_glow_named_from_ancestor() {
     let env = WowLuaEnv::new().expect("Failed to create Lua environment");
@@ -572,6 +588,7 @@ fn group_members_pin_acquire_keeps_data_provider_on_pin() {
 }
 }
 
+vanilla_absent_panel_fixture! {
 #[test]
 fn achievement_toggle_loads_and_shows_frame() {
     if crate::common::wrath_achievement_fixtures::assert_lazy(
@@ -732,6 +749,7 @@ fn achievement_toggle_loads_and_shows_frame() {
         "achievement toggle should show the frame ({summary})"
     );
 }
+}
 
 poi_button_panel_fixture! {
 post_wrath_ui_fixture! {
@@ -766,6 +784,7 @@ fn collections_toggle_loads_and_shows_frame() {
 }
 
 post_wrath_ui_fixture! {
+vanilla_absent_panel_fixture! {
 #[test]
 fn encounter_toggle_loads_and_shows_frame() {
     let env = WowLuaEnv::new().expect("Failed to create Lua environment");
@@ -790,8 +809,10 @@ fn encounter_toggle_loads_and_shows_frame() {
     assert!(shown, "encounter journal toggle should show the frame");
 }
 }
+}
 
 post_wrath_ui_fixture! {
+vanilla_absent_panel_fixture! {
 #[cfg(not(feature = "client-wowforever"))]
 #[test]
 fn adventure_journal_dungeon_action_opens_lfd_without_recursing() {
@@ -800,7 +821,7 @@ fn adventure_journal_dungeon_action_opens_lfd_without_recursing() {
     env.state().borrow_mut().addon_base_paths = vec![blizzard_ui_dir()];
     common::panel_fixtures::start_panel_ui(&env);
 
-    let dungeon_id = if cfg!(feature = "client-retail") { 2604 } else { 1201 };
+    let dungeon_id = if cfg!(feature = "retail-12-1-5") { 2604 } else { 1201 };
     env.fire_event_with_args("AJ_DUNGEON_ACTION", &[rilua::Val::Num(dungeon_id as f64)])
         .expect("AJ_DUNGEON_ACTION should not overflow or error");
 
@@ -819,8 +840,10 @@ fn adventure_journal_dungeon_action_opens_lfd_without_recursing() {
     assert_eq!(dungeon_type, dungeon_id, "linked dungeon should become LFD type");
 }
 }
+}
 
 post_wrath_ui_fixture! {
+vanilla_absent_panel_fixture! {
 #[test]
 fn encounter_journal_display_dungeon_instance_does_not_recurse() {
     let env = WowLuaEnv::new().expect("Failed to create Lua environment");
@@ -851,6 +874,7 @@ fn encounter_journal_display_dungeon_instance_does_not_recurse() {
         encounter_shown,
         "dungeon display should show the encounter panel"
     );
+}
 }
 }
 
@@ -939,6 +963,13 @@ fn mount_filter_events_follow_displayed_list_changes() {
     );
 }
 
+// Wrath loads MailFrame from FrameXML; there is no Blizzard_MailFrame addon.
+#[cfg(not(any(
+    feature = "client-wrath",
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+)))]
 #[test]
 fn mail_frame_runtime_load_skips_glue_only_dependency() {
     let env = WowLuaEnv::new().expect("Failed to create Lua environment");

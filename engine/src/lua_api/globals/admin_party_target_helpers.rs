@@ -1,18 +1,14 @@
 //! Private helpers shared between party/target admin setters in
 //! `admin.rs`. Split out of `admin.rs` to keep that file under the
 //! 750-line cap without disturbing the public `A_Admin.*` surface.
-//!
-//! NOTE: `src/lua_api/globals/admin_api/units.rs` has its own separate
-//! copies of these helpers (pre-dating the rilua migration). Those are
-//! untouched here — consolidating the two copies is a separate cleanup.
 
 use crate::lua_api::game_data::{PartyMember, ROT_DAMAGE_LEVELS};
 use crate::lua_api::methods::borrow_state_mut;
 use crate::lua_api::state::SimState;
 use crate::lua_api::world_units;
 use crate::lua_bridge::FromStack;
-use rilua::{LuaResult, runtime_error};
 use rilua::vm::state::LuaState;
+use rilua::{LuaResult, runtime_error};
 use sim_input::TargetInfo;
 
 /// Build a `TargetInfo` with default stats from admin-supplied unit
@@ -66,7 +62,7 @@ pub(super) fn default_party_member(level: i32) -> PartyMember {
         raid_subgroup: None,
         map_position: None,
         faction_group: None,
-        #[cfg(feature = "client-retail")]
+        #[cfg(feature = "retail-12-1-5")]
         pvp: None,
         name: "Unknown".to_string(),
         name_cached: true,
@@ -277,9 +273,8 @@ pub(super) fn set_party_size(state: &mut LuaState) -> LuaResult<u32> {
         let mut st = borrow_state_mut(state)?;
         let was_raid = super::unit_api::is_raid_group(&st);
         crate::lua_api::raid_roster::return_to_party(&mut st);
-        let size_changed = was_raid
-            || st.party_members.len() != size
-            || st.party_group_active != (size > 0);
+        let size_changed =
+            was_raid || st.party_members.len() != size || st.party_group_active != (size > 0);
         // New slots get the demo member of that slot, so that a regrown party is not four clones.
         let (level, now) = (st.player.level, st.clock_elapsed().as_secs_f64());
         for slot in st.party_members.len()..size {
@@ -292,7 +287,7 @@ pub(super) fn set_party_size(state: &mut LuaState) -> LuaResult<u32> {
         crate::lua_api::raid_roster::forget_members(&mut st, size);
         if size == 0 {
             #[cfg(any(
-                feature = "client-retail",
+                feature = "retail-12-1-5",
                 feature = "client-wowforever",
                 feature = "client-wrath"
             ))]
@@ -401,7 +396,7 @@ fn update_party_identity(
     changed
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(super) fn set_party_member_faction(state: &mut LuaState) -> LuaResult<u32> {
     let index = i32::from_stack(state, 1)?;
     let faction_group = String::from_stack(state, 2)?;
@@ -414,7 +409,7 @@ pub(super) fn set_party_member_faction(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(super) fn set_party_member_pvp(state: &mut LuaState) -> LuaResult<u32> {
     let index = i32::from_stack(state, 1)?;
     let is_pvp = bool::from_stack(state, 2)?;

@@ -10,16 +10,15 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
 pub(super) fn open_mailbox(state: &mut LuaState) -> LuaResult<u32> {
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::WowForever {
-        super::mail_verbs::publish_canceled_mail_returns(state)?;
-    }
     let interaction_type = player_interaction_type("MailInfo");
     borrow_state_mut(state)?
         .active_player_interactions
         .insert(interaction_type);
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+    let is_wrath = crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath;
+    if is_wrath || crate::c_api::c_player_interaction_manager::HAS_CLASSIC_MAIL_EVENTS {
         fire_named_event_state(state, "MAIL_SHOW", &[]);
-    } else {
+    }
+    if !is_wrath {
         fire_named_event_state(
             state,
             "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
@@ -29,7 +28,7 @@ pub(super) fn open_mailbox(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(super) fn open_guild_rename(state: &mut LuaState) -> LuaResult<u32> {
     show_player_interaction(state, "GuildRename")
 }
@@ -60,19 +59,19 @@ pub(super) fn open_item_upgrade(state: &mut LuaState) -> LuaResult<u32> {
 
 /// The map-table interaction registered by the original
 /// `Blizzard_UIPanels_Game/Mainline/WorldMapFrame.lua:1-7` (`WorldMap`).
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(super) fn open_world_map_interaction(state: &mut LuaState) -> LuaResult<u32> {
     show_player_interaction(state, "WorldMap")
 }
 
 /// The contribution-collector NPC interaction registered by the original
 /// `Blizzard_Contribution/Blizzard_Contribution_Bootstrap.lua:7-14`.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(super) fn open_contribution_collector(state: &mut LuaState) -> LuaResult<u32> {
     show_player_interaction(state, "ContributionCollector")
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(super) fn open_chromie_time(state: &mut LuaState) -> LuaResult<u32> {
     show_player_interaction(state, "ChromieTime")
 }
@@ -91,21 +90,8 @@ fn show_player_interaction(state: &mut LuaState, name: &str) -> LuaResult<u32> {
 }
 
 pub(super) fn close_mailbox(state: &mut LuaState) -> LuaResult<u32> {
-    let interaction_type = player_interaction_type("MailInfo");
-    let was_active = borrow_state_mut(state)?
-        .active_player_interactions
-        .remove(&interaction_type);
-    if was_active {
-        if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
-            fire_named_event_state(state, "MAIL_CLOSED", &[]);
-        } else {
-            fire_named_event_state(
-                state,
-                "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
-                &[Val::Num(interaction_type as f64)],
-            );
-        }
-    }
+    use crate::c_api::c_player_interaction_manager::{MAIL_INTERACTION, clear_interaction_type};
+    clear_interaction_type(state, MAIL_INTERACTION)?;
     Ok(0)
 }
 
@@ -121,6 +107,7 @@ pub(super) fn player_interaction_type(name: &str) -> i32 {
 mod tests {
     #[test]
     fn mail_info_interaction_type_matches_retail_ordinal() {
-        assert_eq!(super::player_interaction_type("MailInfo"), 17);
+        use crate::c_api::c_player_interaction_manager::MAIL_INTERACTION;
+        assert_eq!(super::player_interaction_type("MailInfo"), MAIL_INTERACTION);
     }
 }

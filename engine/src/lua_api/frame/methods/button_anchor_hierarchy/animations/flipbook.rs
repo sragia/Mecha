@@ -1,57 +1,48 @@
 //! FlipBook animations show one cell of a sheet after the other.
 //!
+//! VERIFIED (clean-room 136): the sheet is the atlas, or without one the whole file and not the
+//! `SetTexCoord` part of it. The last sampled cell stays after the end and after a stop.
+//!
 //! Not modelled: the size of a cell from `SetFlipBookFrameWidth` and `SetFlipBookFrameHeight`, which
 //! is 0 in all of Blizzard's files.
-use super::sampling::{Sample, deciding_animations};
+use super::vertex_color::GroupTimeline;
 use crate::lua_api::SimState;
-use crate::lua_api::animation::AnimationType;
-use crate::widget::{FlipbookSheet, Frame};
+use crate::lua_api::animation::{AnimationType, FlipbookGrid};
 
 type TexCoords = (f32, f32, f32, f32);
 
-/// INFERRED: the last cell stays when the group has ended.
 pub(super) fn apply_group_flipbook_state(sim: &mut SimState, group_id: u64) {
     let Some(group) = sim.animation_groups.get(&group_id) else {
         return;
     };
-    let cells: Vec<_> = deciding_animations(sim, group, AnimationType::FlipBook)
+    let timeline = GroupTimeline::new(group);
+    let cells: Vec<_> = timeline
+        .started_by_target(sim, AnimationType::FlipBook)
         .into_iter()
-        .filter_map(|(target, sample)| {
-            let sheet = sheet_of(sim.widgets.get(target)?);
-            Some((target, sheet, cell(sheet, &sample?)?))
+        .filter_map(|(target, started)| {
+            let current = started.last()?;
+            let atlas = sim.widgets.get(target)?.atlas_tex_coords;
+            let sheet = atlas.unwrap_or((0.0, 1.0, 0.0, 1.0));
+            let cell = cell(sheet, current.flipbook, timeline.progress(current))?;
+            Some((target, cell))
         })
         .collect();
-    for (target, sheet, cell) in cells {
-        let shown = (sim.widgets.get(target)).and_then(|texture| texture.tex_coords);
-        if shown == Some(cell) {
-            continue;
-        }
-        if let Some(texture) = sim.widgets.get_mut_visual(target) {
+    for (target, cell) in cells {
+        let is_shown = sim.widgets.get(target).is_some_and(|texture| {
+            texture.tex_coords == Some(cell) && texture.tex_coords_quad.is_none()
+        });
+        if !is_shown && let Some(texture) = sim.widgets.get_mut_visual(target) {
             texture.tex_coords = Some(cell);
             texture.tex_coords_quad = None;
-            texture.flipbook = Some(Box::new(FlipbookSheet { sheet, cell }));
         }
     }
 }
 
-/// The part of the file that holds all the cells. The coordinates of an earlier cell are not it.
-fn sheet_of(texture: &Frame) -> TexCoords {
-    const WHOLE_FILE: TexCoords = (0.0, 1.0, 0.0, 1.0);
-    let shown = texture.tex_coords;
-    let earlier = (texture.flipbook.as_deref()).filter(|earlier| shown == Some(earlier.cell));
-    texture
-        .atlas_tex_coords
-        .or(earlier.map(|earlier| earlier.sheet))
-        .or(shown)
-        .unwrap_or(WHOLE_FILE)
-}
-
-fn cell(sheet: TexCoords, sample: &Sample) -> Option<TexCoords> {
-    let grid = sample.animation.flipbook;
+fn cell(sheet: TexCoords, grid: FlipbookGrid, progress: f64) -> Option<TexCoords> {
     if grid.rows == 0 || grid.columns == 0 || grid.frames == 0 {
         return None;
     }
-    let index = (sample.progress * f64::from(grid.frames)) as u32;
+    let index = (progress * f64::from(grid.frames)) as u32;
     let index = index.min(grid.frames - 1);
     let (column, row) = (index % grid.columns, index / grid.columns);
     if row >= grid.rows {

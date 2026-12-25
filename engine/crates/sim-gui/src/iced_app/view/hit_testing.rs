@@ -1,4 +1,5 @@
 use crate::iced_app::app::App;
+use crate::iced_app::hit_area::{line_contains, passes_line_test};
 use crate::iced_app::mouse::mouse_wheel_handler;
 use rustc_hash::FxHashSet;
 use wow_ui_sim::layout::ScrollOffsetCache;
@@ -16,12 +17,12 @@ impl App {
         }
         let env = self.env.borrow();
         let state = env.state().borrow();
-        ancestor_clips_contain(
-            &state.widgets,
-            frame_id,
-            pos,
-            &mut ScrollOffsetCache::default(),
-        )
+        let mut offsets = ScrollOffsetCache::default();
+        state
+            .widgets
+            .get(frame_id)
+            .is_some_and(|frame| passes_line_test(&state.widgets, frame, pos, &mut offsets))
+            && ancestor_clips_contain(&state.widgets, frame_id, pos, &mut offsets)
     }
 
     /// The link at a point where `mouse_frame` takes the mouse.
@@ -48,11 +49,11 @@ impl App {
 
         let env = self.env.borrow();
         let state = env.state().borrow();
+        let mut offsets = ScrollOffsetCache::default();
         let topmost = grid.topmost_matching_at(pos, |id| {
-            state
-                .widgets
-                .get(id)
-                .is_some_and(|frame| frame.accepts_mouse())
+            state.widgets.get(id).is_some_and(|frame| {
+                frame.accepts_mouse() && passes_line_test(&state.widgets, frame, pos, &mut offsets)
+            })
         });
         match topmost {
             Some(id) => deepest_hover_target_through_visible_children(&state.widgets, id, pos),
@@ -237,6 +238,9 @@ fn child_visually_contains(
     if !child.visible {
         return false;
     }
+    if child.widget_type == wow_ui_sim::widget::WidgetType::Line {
+        return line_contains(widgets, child, pos, offsets);
+    }
     let rect = child
         .layout_rect
         .map(|rect| offsets.apply(widgets, child.id, rect));
@@ -331,7 +335,7 @@ fn frame_has_mouse_button_action(
         return false;
     }
 
-    if frame.takes_click(button_name, true) || frame.takes_click(button_name, false) {
+    if crate::iced_app::mouse::frame_click_registration_accepts_button(frame, button_name) {
         return true;
     }
 

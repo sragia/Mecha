@@ -9,10 +9,10 @@ mod counts;
 
 pub use counts::{admin_set_applicant_counts, admin_set_application_counts};
 
+use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_table, table_set,
 };
-use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_api::state_types::{LfgApplication, PremadeListing};
 use crate::lua_api::timer_layout;
 use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
@@ -23,13 +23,13 @@ use rilua::vm::table::Table;
 use rilua::{LuaResult, Val};
 use std::collections::HashMap;
 
+/// Send the event to every listener.
 pub(crate) fn fire_event_with_args(
     state: &mut LuaState,
     event_name: &str,
     args: Vec<Val>,
 ) -> LuaResult<()> {
-    fire_named_event_state(state, event_name, &args);
-    Ok(())
+    dispatch_event_now(state, event_name, &args)
 }
 
 /// Fire `dispatch` on the next timer tick, as the server reply would arrive.
@@ -738,7 +738,7 @@ fn register_capability_methods(state: &mut LuaState, table_ref: GcRef<Table>) ->
 }
 
 fn register_activity_methods(state: &mut LuaState, table_ref: GcRef<Table>) -> LuaResult<()> {
-    if cfg!(feature = "client-retail") {
+    if cfg!(feature = "retail-12-1-5") {
         crate::c_api::c_lfg_list_creation::register_editor_methods(state)?;
     }
     register_lfg_list_methods(
@@ -785,11 +785,11 @@ pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
     register_capability_methods(state, table_ref)?;
     register_activity_methods(state, table_ref)?;
     register_filter_methods(state, table_ref)?;
-    if cfg!(feature = "client-retail") {
+    if cfg!(feature = "retail-12-1-5") {
         register_scenario_and_invite_methods(state, table_ref)?;
     }
     // Retail, and every client that ships the Vanilla-style listing frame.
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail
+    if crate::client_profile::ACTIVE.uses_retail_model()
         || crate::c_api::c_lfg_list_roles::has_solo_roles()
     {
         register_creation_methods(state, table_ref)?;
@@ -808,18 +808,14 @@ fn register_quest_and_report_methods(
     state: &mut LuaState,
     table_ref: GcRef<Table>,
 ) -> LuaResult<()> {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     table_set_rust_fn_static(
         state,
         table_ref,
         "GetActivityIDForQuestID",
         crate::c_api::c_lfg_list_search::activity_for_quest,
     )?;
-    if matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
         table_set_rust_fn_static(
             state,
             table_ref,

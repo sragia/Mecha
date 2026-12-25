@@ -6,6 +6,7 @@
 //! that is not the one given here.
 
 use crate::c_api::character_spells::{self, CharacterSpells, Power};
+use crate::c_api::charge_state;
 use crate::lua_api::SimState;
 use crate::lua_api::game_data::default_action_bars;
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
@@ -61,7 +62,11 @@ impl SimState {
     /// Give the example character its action bar and powers.
     pub(crate) fn seed_player_spells(&mut self) {
         self.given_spells.bars = self.action_bars.clone();
-        // The seeded pool stands for any maximum: its fill level stays.
+        // The seeded pool stands for any maximum: its fill level stays. On 12.2 mana comes back by
+        // itself, and a character that rests has all of it.
+        if cfg!(feature = "retail-12-2-0") {
+            self.player.power = self.player.power_max;
+        }
         self.given_spells.maxima = HashMap::from([(MANA, self.player.power_max)]);
         self.sync_spells();
         self.forget_spell_changes();
@@ -76,6 +81,9 @@ impl SimState {
             return;
         }
         self.given_spells.untold.spells = true;
+        if let Some(before) = before {
+            charge_state::follow_talents(self, before, now);
+        }
         self.sync_powers(before, now);
         self.sync_action_bars(before, now);
     }

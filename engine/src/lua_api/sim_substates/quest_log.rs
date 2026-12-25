@@ -134,7 +134,7 @@ pub struct QuestLogState {
     #[cfg(feature = "client-wowforever")]
     pub(crate) quest_favor: crate::c_api::c_quest_info_system::QuestFavorState,
     /// Supplied quest reward XP as (total, before bonuses).
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub(crate) reward_xp: HashMap<i32, (u32, u32)>,
     pub(crate) campaign_headers: crate::c_api::c_quest_log::campaign_headers::CampaignHeaders,
     /// Supplied quest-to-campaign associations, including completed quests.
@@ -145,7 +145,7 @@ pub struct QuestLogState {
     pub current_campaign_chapters: HashMap<i32, i32>,
     pub campaign_failures: HashMap<i32, crate::c_api::c_campaign_info::CampaignFailureReason>,
     pub entries: Vec<QuestLogEntry>,
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub(crate) offer_classifications:
         HashMap<i32, crate::c_api::c_quest_log::offer_classification::QuestOfferClassification>,
     /// Supplied catalog records for map tasks, including tasks outside the log.
@@ -161,11 +161,11 @@ pub struct QuestLogState {
     pub group_creation_by_quest: HashMap<i32, bool>,
     pub activity_by_quest: HashMap<i32, u32>,
     /// Host-observed calling membership; independent of ordinary world quests.
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub calling_quest_ids: HashSet<i32>,
     /// Supplied covenant calling-service availability, independent of quest membership.
     pub callings_unlocked: bool,
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     pub(crate) calling_rows: Vec<crate::c_api::c_quest_log::callings::Calling>,
     /// Explicitly supplied countdowns displayed by the Forever quest timer.
     #[cfg(any(feature = "client-wowforever", feature = "client-wrath"))]
@@ -175,10 +175,10 @@ pub struct QuestLogState {
     pub(crate) collapsed_zones: std::collections::BTreeSet<String>,
     #[cfg(feature = "client-wowforever")]
     pub(crate) share_flags: HashMap<i32, u32>,
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     pub(crate) pushable_quest_ids: HashSet<i32>,
     #[cfg(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     ))]
@@ -322,12 +322,10 @@ impl QuestLogState {
                 ..Self::default()
             };
         }
-        let entries = vec![
-            lost_expedition_entry(),
-            defending_the_gates_entry(),
-            glittering_geodes_entry(),
-            earthen_relic_recovery_entry(),
-        ];
+        let mut entries = vec![lost_expedition_entry(), defending_the_gates_entry()];
+        if crate::client_profile::ACTIVE.ships_world_quests() {
+            entries.extend([glittering_geodes_entry(), earthen_relic_recovery_entry()]);
+        }
         #[cfg(feature = "client-wrath")]
         let entries = wrath_seed::with_wrath_attributes(entries);
         Self {
@@ -343,7 +341,7 @@ impl QuestLogState {
 fn seeded_objective_narratives() -> HashMap<i32, String> {
     // INFERRED (R88h109): Retail scenario narrative uses the authored quest
     // description's objective sentence, not the progress counter labels.
-    if !cfg!(feature = "client-retail") {
+    if !cfg!(feature = "retail-12-1-5") {
         return HashMap::new();
     }
     [
@@ -420,15 +418,15 @@ fn ordinary_offer_entry(quest_id: i32, offer: &GossipQuestRow) -> QuestLogEntry 
     }
 }
 
-/// Shared field defaults for seeded entries: level 80, Khaz Algar map
-/// (2248), tag 0, all bool flags false, no waypoint / details theme.
+/// Shared field defaults for seeded entries: level 80 or the level cap of the
+/// client, default player map, tag 0, all bool flags false, no waypoint / details theme.
 /// Per-quest builders override the distinctive fields via struct-update
 /// syntax.
 fn seed_quest_defaults() -> QuestLogEntry {
     QuestLogEntry {
         quest_id: 0,
         title: String::new(),
-        level: 80,
+        level: crate::client_profile::capped_character_level(80),
         suggested_group_size: None,
         is_complete: false,
         is_failed: false,
@@ -439,7 +437,7 @@ fn seed_quest_defaults() -> QuestLogEntry {
         info_flags: Default::default(),
         is_replayable: false,
         is_flagged_completed: false,
-        map_id: Some(2248),
+        map_id: Some(crate::c_api::c_map::DEFAULT_PLAYER_MAP_ID),
         waypoint: None,
         tag_id: Some(0),
         details_theme: None,

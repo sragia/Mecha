@@ -1,7 +1,9 @@
 //! Attribute, frame-flag, and script-flag RustFn methods.
 
 use super::helpers::{attribute_to_val, store_simple_attribute, val_to_f32};
-use crate::lua_api::frame::methods::methods_helpers::can_change_protected_state_for;
+use crate::lua_api::frame::methods::methods_helpers::{
+    can_change_attribute_for, can_change_protected_state_for, lockdown_covers_frame,
+};
 use crate::lua_api::globals::real::protected_globals::refuse_tainted_call;
 use crate::lua_api::methods::{
     attribute_frame_id_from_stack, borrow_state, borrow_state_mut, call_function_state,
@@ -86,7 +88,7 @@ pub(super) fn set_attribute(state: &mut LuaState) -> LuaResult<u32> {
     let Some(name) = val_to_string(state, name_val) else {
         return Ok(0);
     };
-    if protected_write_blocked(state, id) {
+    if !can_change_attribute_for(state, id) {
         super::super::methods_helpers::emit_addon_action_blocked(state, id, "SetAttribute");
         return Ok(0);
     }
@@ -106,76 +108,14 @@ fn write_attribute(state: &mut LuaState, id: u64, name: &str, value: Val) -> Lua
         Ok(())
     };
     if value == Val::Bool(false) {
-        let _ = store_simple_attribute(state, id, name, Val::Nil)?;
+        store_simple_attribute(state, id, name, Val::Nil)?;
         dispatch(state)?;
     }
-    let changed = store_simple_attribute(state, id, name, value)?;
+    store_simple_attribute(state, id, name, value)?;
     if value != Val::Bool(false) {
         dispatch(state)?;
     }
-    if changed {
-        run_state_attribute_snippet(state, id, name, value)?;
-    }
     Ok(0)
-}
-
-fn run_state_attribute_snippet(
-    state: &mut LuaState,
-    id: u64,
-    attribute: &str,
-    value: Val,
-) -> LuaResult<()> {
-    let Some(state_name) = attribute.strip_prefix("state-") else {
-        return Ok(());
-    };
-    let snippet_body = {
-        let sim = borrow_state(state)?;
-        // The vendor callback supplies the restricted handle and owns dispatch.
-        if sim.secure_state_dispatch_ready {
-            return Ok(());
-        }
-        let snippet_attribute = format!("_onstate-{state_name}");
-        sim.widgets
-            .get(id)
-            .and_then(|frame| frame.attributes.get(&snippet_attribute))
-            .and_then(attribute_string)
-            .map(str::to_string)
-    };
-    let Some(snippet_body) = snippet_body else {
-        return Ok(());
-    };
-
-    let snippet = compile_state_attribute_snippet(state, &snippet_body)?;
-    let frame = frame_ref(state, id)?;
-    run_script_state(state, Val::Function(snippet.gc_ref()), &[frame, value]);
-    Ok(())
-}
-
-fn attribute_string(attribute: &crate::widget::AttributeValue) -> Option<&str> {
-    match attribute {
-        crate::widget::AttributeValue::String(value) => Some(value.as_str()),
-        _ => None,
-    }
-}
-
-fn compile_state_attribute_snippet(state: &mut LuaState, body: &str) -> LuaResult<rilua::Function> {
-    let loader = state.load(&format!(
-        "return function(self, newstate) local strsub = string.sub; {body} end"
-    ))?;
-    let closure = call_function_state(state, Val::Function(loader.gc_ref()), &[])?;
-    let Val::Function(func_ref) = closure else {
-        return Err(runtime_error(
-            "state attribute snippet loader did not return a function",
-        ));
-    };
-    Ok(rilua::Function::from_gc_ref(func_ref))
-}
-
-/// True when the caller cannot mutate protected state for the current frame.
-/// Attribute writes use the same lockdown gate as other protected frame
-/// mutations.
-pub(super) fn protected_write_blocked(state: &mut LuaState, id: u64) -> bool {
-    !can_change_protected_state_for(state, id)
 }
 
 pub(super) fn dispatch_attribute_changed(
@@ -223,7 +163,7 @@ pub(super) fn set_attribute_no_handler(state: &mut LuaState) -> LuaResult<u32> {
     let Some(name) = val_to_string(state, name_val) else {
         return Ok(0);
     };
-    if protected_write_blocked(state, id) {
+    if !can_change_attribute_for(state, id) {
         super::super::methods_helpers::emit_addon_action_blocked(
             state,
             id,
@@ -231,7 +171,7 @@ pub(super) fn set_attribute_no_handler(state: &mut LuaState) -> LuaResult<u32> {
         );
         return Ok(0);
     }
-    let _ = store_simple_attribute(state, id, &name, value)?;
+    store_simple_attribute(state, id, &name, value)?;
     Ok(0)
 }
 
@@ -251,7 +191,7 @@ pub(super) fn clear_attribute(state: &mut LuaState) -> LuaResult<u32> {
     // No OnAttributeChanged: VERIFIED for Retail and Forever (clean-room 98).
     // Forever SecureHelper.lua:49,80 clears the attribute its handler serves.
     if existed {
-        let _ = store_simple_attribute(state, id, &name, Val::Nil)?;
+        store_simple_attribute(state, id, &name, Val::Nil)?;
     }
     state.push(Val::Bool(existed));
     Ok(1)
@@ -268,67 +208,6 @@ pub(super) fn clear_attributes(state: &mut LuaState) -> LuaResult<u32> {
         frame.attributes.clear();
     }
     Ok(0)
-}
-
-pub(super) fn child_update(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    let script_id = val_to_string(state, stack_val(state, 2));
-    let message = stack_val(state, 3);
-    let child_updates = child_update_snippets(state, id, script_id.as_deref())?;
-    let script_id_value = script_id
-        .as_deref()
-        .map(|value| create_string(state, value))
-        .unwrap_or(Val::Nil);
-
-    for (child_id, body) in child_updates {
-        let snippet = compile_child_update_snippet(state, &body)?;
-        let child = frame_ref(state, child_id)?;
-        let snippet = Val::Function(snippet.gc_ref());
-        run_script_state(state, snippet, &[child, script_id_value, message]);
-    }
-    Ok(0)
-}
-
-fn child_update_snippets(
-    state: &mut LuaState,
-    id: u64,
-    script_id: Option<&str>,
-) -> LuaResult<Vec<(u64, String)>> {
-    let sim = borrow_state(state)?;
-    let Some(frame) = sim.widgets.get(id) else {
-        return Ok(Vec::new());
-    };
-    let specific_attribute = script_id.map(|id| format!("_childupdate-{id}"));
-    let updates = frame
-        .children
-        .iter()
-        .filter_map(|child_id| {
-            let child = sim.widgets.get(*child_id)?;
-            if !child.is_protected {
-                return None;
-            }
-            let body = specific_attribute
-                .as_deref()
-                .and_then(|attribute| child.attributes.get(attribute))
-                .or_else(|| child.attributes.get("_childupdate"))
-                .and_then(attribute_string)?;
-            Some((*child_id, body.to_string()))
-        })
-        .collect();
-    Ok(updates)
-}
-
-fn compile_child_update_snippet(state: &mut LuaState, body: &str) -> LuaResult<rilua::Function> {
-    let loader = state.load(&format!(
-        "return function(self, scriptid, message) local strsub = string.sub; {body} end"
-    ))?;
-    let closure = call_function_state(state, Val::Function(loader.gc_ref()), &[])?;
-    let Val::Function(func_ref) = closure else {
-        return Err(runtime_error(
-            "ChildUpdate: snippet loader did not return a function",
-        ));
-    };
-    Ok(rilua::Function::from_gc_ref(func_ref))
 }
 
 pub(super) fn execute_attribute(state: &mut LuaState) -> LuaResult<u32> {
@@ -455,7 +334,7 @@ pub(super) fn set_frame_ref(state: &mut LuaState) -> LuaResult<u32> {
     let Some(label) = val_to_string(state, label_val) else {
         return Ok(0);
     };
-    let _ = store_simple_attribute(state, id, &format!("_frame-{label}"), frame_val)?;
+    store_simple_attribute(state, id, &format!("_frame-{label}"), frame_val)?;
     Ok(0)
 }
 
@@ -525,9 +404,11 @@ pub(super) fn is_forbidden(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// Unlike the method gate, this reports lockdown to secure callers too
+/// (VERIFIED on Mists, clean-room 103).
 pub(super) fn can_change_protected_state(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let allowed = can_change_protected_state_for(state, id);
+    let allowed = !lockdown_covers_frame(&*borrow_state(state)?, id);
     state.push(Val::Bool(allowed));
     Ok(1)
 }

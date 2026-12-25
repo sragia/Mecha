@@ -713,7 +713,10 @@ fn queued_upgrade_presence_drives_blizzard_character_select_consumer() {
 #[cfg(any(
     feature = "client-retail",
     feature = "client-ptr",
-    feature = "client-wowforever"
+    feature = "client-wowforever",
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
 ))]
 fn free_promotional_upgrade_uses_shared_character_services() {
     let env = WowLuaEnv::new().expect("create Lua environment");
@@ -2762,7 +2765,7 @@ fn retail_trial_boost_host_selector_selects_first_matching_row() {
 
 #[test]
 #[cfg(feature = "client-ptr")]
-fn ptr_trial_boost_zero_fallback_is_unchanged() {
+fn ptr_trial_boost_level_uses_the_retail_rows_on_glue() {
     let env = WowLuaEnv::new().expect("Failed to create Lua environment");
     let game_level: i32 = env
         .eval("return C_CharacterCreation.GetTrialBoostStartingLevel()")
@@ -2770,10 +2773,11 @@ fn ptr_trial_boost_zero_fallback_is_unchanged() {
     env.set_screen_mode(ScreenKind::CharacterCreate);
     let glue_level: i32 = env
         .eval("return C_CharacterCreation.GetTrialBoostStartingLevel()")
-        .expect("existing PTR fallback should remain callable on Glue");
+        .expect("the native PTR query should be callable on Glue");
 
     assert_eq!(game_level, 0);
-    assert_eq!(glue_level, 0);
+    // INFERRED: PTR uses the CharacterServiceInfo rows of Retail.
+    assert_eq!(glue_level, 100);
 }
 #[test]
 #[cfg(feature = "client-ptr")]
@@ -4339,7 +4343,7 @@ fn original_upgrade_banner_follows_supplied_account_offer() {
         A_Admin.SetGlobalObservations('{"showExpansionUpgradeBanner":false}')
         local _, show, title = AccountUpgradePanel_GetBannerInfo()
         assert(not show and title == nil)
-        A_Admin.SetGlobalObservations('{"showExpansionUpgradeBanner":true}')
+        A_Admin.SetGlobalObservations('{"showExpansionUpgradeBanner":true,"upgradeExpansionLevel":11}')
         local _, show, title, features = AccountUpgradePanel_GetBannerInfo()
         assert(show and title == UPGRADE_ACCOUNT_SHORT and type(features) == 'table')
         A_Admin.SetGlobalObservations('{"showExpansionUpgradeBanner":false}')

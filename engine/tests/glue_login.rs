@@ -9,6 +9,8 @@ use iced::Point;
 use sim_gui::iced_app::{build_hittable_rects, frame_collect::collect_hittable_frames};
 use wow_ui_sim::loader::{discover_blizzard_addons_for_screen, load_addon};
 use wow_ui_sim::lua_api::WowLuaEnv;
+#[cfg(feature = "client-wowforever")]
+use wow_ui_sim::lua_api::globals::real::glue_state::GlueAudioRequest;
 use wow_ui_sim::screen::ScreenKind;
 use wow_ui_sim::startup::settle_headless_startup;
 
@@ -154,6 +156,45 @@ fn mists_client_display_expansion_level_returns_four() {
     }
 }
 
+#[cfg(feature = "client-wowforever")]
+const FOREVER_LOGIN_BACKGROUND: &str = r#"
+    local file
+    hooksecurefunc(LoginBackgroundModel, "SetModel", function(_, value) file = value end)
+    SetLoginScreenModel(LoginBackgroundModel)
+    return file
+"#;
+
+// Forever 1.60.1.70707 UIExpansionDisplayInfo, level 0: what the login screen uses.
+#[cfg(feature = "client-wowforever")]
+#[test]
+fn forever_login_screen_uses_the_display_record_assets() {
+    test_timeout! {
+        let env = load_blizzard_screen(ScreenKind::Login);
+        let logo: i32 = env.eval("return AccountLogin.UI.GameLogo:GetTexture()").unwrap();
+        assert_eq!(logo, 8205333);
+        let background: i32 = env.eval(FOREVER_LOGIN_BACKGROUND).unwrap();
+        assert_eq!(background, 7955575);
+        // The full-screen photosensitivity warning holds back the login screen and its sound.
+        env.exec(
+            r#"
+            assert(GlueParent_GetSecondaryScreen() == "photosensitivity")
+            GlueParent_CloseSecondaryScreen()
+            assert(GlueParent_GetCurrentScreen() == "login")
+            "#,
+        )
+        .unwrap();
+        let requests = env.state().borrow().glue_state.audio.requests.clone();
+        assert!(
+            requests.iter().any(|request| matches!(request, GlueAudioRequest::StartMusic { kit: 47598, .. })),
+            "{requests:?}"
+        );
+        assert!(
+            requests.iter().any(|request| matches!(request, GlueAudioRequest::StartAmbience { kit: 9902, .. })),
+            "{requests:?}"
+        );
+    }
+}
+
 // INFERRED (R88ao, Mists Classic 5.5.4.70631 applied to cached 5.5.4.70268):
 // startup opens MovieFrame; the absent-result pair (false, 2) takes the cached
 // failed-start close path.
@@ -161,6 +202,8 @@ fn mists_client_display_expansion_level_returns_four() {
 // files depend on data and playback state.
 // INFERRED (R88ar, Mists Classic 5.5.4.70631 applied to cached 5.5.4.70268):
 // the Game-only chat TOCs are absent on Mists Glue.
+// The Wrath cache has no GlueXML, so there is no AccountLogin frame.
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn login_boot_hides_non_login_frontend_frames() {
     test_timeout! {
@@ -190,6 +233,7 @@ fn login_boot_hides_non_login_frontend_frames() {
     }
 }
 
+#[cfg(not(feature = "client-wrath"))]
 fn assert_glue_login_account_helpers_available(env: &WowLuaEnv) {
     let stubs_present: bool = env
         .eval(
@@ -209,6 +253,7 @@ fn assert_glue_login_account_helpers_available(env: &WowLuaEnv) {
     );
 }
 
+#[cfg(not(feature = "client-wrath"))]
 fn assert_glue_login_helper_errors_absent(env: &WowLuaEnv) {
     let missing_stub_errors: Vec<String> = env
         .state()
@@ -228,6 +273,7 @@ fn assert_glue_login_helper_errors_absent(env: &WowLuaEnv) {
     );
 }
 
+#[cfg(not(feature = "client-wrath"))]
 fn assert_account_login_visible(env: &WowLuaEnv) {
     let account_login_visible: bool = env
         .eval("return AccountLogin ~= nil and AccountLogin:IsShown()")
@@ -258,7 +304,7 @@ fn assert_mists_glue_chat_frame_absent(env: &WowLuaEnv) {
     assert_eq!(chat_addons_loaded, (false, false));
 }
 
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(any(feature = "client-retail", feature = "client-wrath")))]
 fn assert_login_chat_frame_hidden(env: &WowLuaEnv) {
     let chat_frame_visible: bool = env
         .eval("return ChatFrame1 ~= nil and ChatFrame1:IsShown()")
@@ -269,7 +315,7 @@ fn assert_login_chat_frame_hidden(env: &WowLuaEnv) {
     );
 }
 
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(any(feature = "client-retail", feature = "client-wrath")))]
 fn assert_login_chat_dock_hidden(env: &WowLuaEnv) {
     let chat_dock_visible: bool = env
         .eval("return GeneralDockManager ~= nil and GeneralDockManager:IsShown()")
@@ -280,6 +326,7 @@ fn assert_login_chat_dock_hidden(env: &WowLuaEnv) {
     );
 }
 
+#[cfg(not(feature = "client-wrath"))]
 fn assert_character_customization_hidden(env: &WowLuaEnv) {
     let char_customize_visible: bool = env
         .eval("return CharCustomizeFrame ~= nil and CharCustomizeFrame:IsShown()")
@@ -437,30 +484,94 @@ fn click_password_editbox_and_assert_focus(env: &WowLuaEnv, password_hit: u64) {
     );
 }
 
-// INFERRED (R88am, Mists Classic 5.5.4.70631 applied to cached
-// 5.5.4.70268): the original consumer hides cached-login rows after a zero-return query.
-#[cfg(feature = "client-mists")]
-fn assert_mists_cached_login_rows_hidden(env: &WowLuaEnv) {
-    let row_visible: bool = env
-        .eval(
-            r#"
-            local container = AccountLogin.UI.CachedLoginFrameContainer
-            local row = CreateFrame("Frame", nil, container, "CachedLoginFrameTemplate")
-            container.Frames = { row }
-            row:Show()
-            CachedLoginFrameContainer_Update(container)
-            for _, cachedRow in ipairs(container.Frames) do
-                if cachedRow:IsShown() then return true end
-            end
-            return false
-        "#,
-        )
-        .expect("Classic cached-login consumer should hide rows without credentials");
-    assert!(!row_visible, "Classic Login must hide cached-account rows");
+// INFERRED (R88am, Mists Classic 5.5.4.70631; Era and Anniversary have the same
+// AccountLogin.lua): the original consumer hides cached-login rows after a zero-return query.
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+#[test]
+fn classic_cached_login_consumer_hides_rows_and_query_is_glue_only() {
+    test_timeout! {
+        let env = load_blizzard_screen(ScreenKind::Login);
+        let row_visible: bool = env
+            .eval(
+                r#"
+                local container = AccountLogin.UI.CachedLoginFrameContainer
+                local row = CreateFrame("Frame", nil, container, "CachedLoginFrameTemplate")
+                container.Frames = { row }
+                row:Show()
+                CachedLoginFrameContainer_Update(container)
+                for _, cachedRow in ipairs(container.Frames) do
+                    if cachedRow:IsShown() then return true end
+                end
+                return false
+                "#,
+            )
+            .expect("Classic cached-login consumer should hide rows without credentials");
+        assert!(!row_visible, "Classic Login must hide cached-account rows");
+        env.set_screen_mode(ScreenKind::Game);
+        let absent: bool = env
+            .eval("return C_Login.GetCachedCredentials == nil")
+            .unwrap();
+        assert!(absent, "GetCachedCredentials must be Glue-only");
+    }
 }
 
-#[cfg(feature = "client-mists")]
-fn assert_mists_glue_api_scopes(env: &WowLuaEnv) {
+// INFERRED: a supported start of a Classic client shows the login screen and no
+// Lua error; no user action is necessary to reach the failing calls.
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+#[test]
+fn classic_login_boot_has_no_lua_errors() {
+    test_timeout! {
+        let env = load_blizzard_screen(ScreenKind::Login);
+        let errors = env.state().borrow().lua_errors.clone();
+        assert!(errors.is_empty(), "Classic login Lua errors: {errors:#?}");
+        assert!(env.eval::<bool>("return AccountLogin:IsShown()")
+            .expect("login screen should be visible"));
+    }
+}
+
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+#[test]
+fn classic_glue_character_members_follow_the_screen() {
+    test_timeout! {
+        let env = load_blizzard_screen(ScreenKind::Login);
+        env.state().borrow_mut().character_services.queued_upgrade_guid_type_nonzero = true;
+        env.exec(r#"
+            C_CharacterCreation.SetSelectedPreviewGearType(1)
+            C_CharacterCreation.UpdateCustomizationScene()
+            SetInCharacterCreate(true)
+            assert(C_CharacterServices.HasQueuedUpgrade() == true)
+            assert(GetNumVisibleCharacters() == GetNumCharacters())
+        "#).expect("Classic Glue character members should be callable");
+        assert!(env.state().borrow().in_character_create);
+        env.set_screen_mode(ScreenKind::Game);
+        let absent: bool = env.eval(r#"
+            return SetInCharacterCreate == nil
+                and C_CharacterCreation.SetSelectedPreviewGearType == nil
+                and C_CharacterCreation.UpdateCustomizationScene == nil
+                and C_CharacterServices.HasQueuedUpgrade == nil
+        "#).unwrap();
+        assert!(absent, "character members must be Glue-only");
+    }
+}
+
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+fn assert_classic_glue_api_scopes(env: &WowLuaEnv) {
     let cursor_globals: bool = env
         .eval("return type(HideCursor) == 'function' and type(ShowCursor) == 'function'")
         .unwrap();
@@ -484,12 +595,12 @@ fn assert_mists_glue_api_scopes(env: &WowLuaEnv) {
     );
 }
 
-#[cfg(feature = "client-mists")]
-fn assert_mists_game_api_scopes(env: &WowLuaEnv) {
-    let absent: bool = env
-        .eval("return C_Login.GetCachedCredentials == nil")
-        .unwrap();
-    assert!(absent, "GetCachedCredentials must be Glue-only");
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+fn assert_classic_game_api_scopes(env: &WowLuaEnv) {
     let cursor_globals_absent: bool = env
         .eval("return HideCursor == nil and ShowCursor == nil")
         .unwrap();
@@ -506,24 +617,32 @@ fn assert_mists_game_api_scopes(env: &WowLuaEnv) {
     );
 }
 
-#[cfg(feature = "client-mists")]
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
 #[test]
-fn mists_classic_cached_login_consumer_hides_rows_and_checks_api_scopes() {
+fn classic_cursor_and_cinematic_globals_follow_the_screen() {
     test_timeout! {
         let env = load_blizzard_screen(ScreenKind::Login);
-        assert_mists_glue_api_scopes(&env);
-        assert_mists_cached_login_rows_hidden(&env);
+        assert_classic_glue_api_scopes(&env);
         env.set_screen_mode(ScreenKind::Game);
-        assert_mists_game_api_scopes(&env);
+        assert_classic_game_api_scopes(&env);
     }
 }
 
 // VERIFIED (R88ao, Mists Classic 5.5.4.70631): StartMovie returns a Boolean and numeric code;
 // no accepted movie record returns code 2, "Missing Rec".
 // INFERRED (simulator mapping): no simulator Movie records take that native path.
-#[cfg(feature = "client-mists")]
+// INFERRED: Era and Anniversary load the same Glue MovieFrame.lua as Mists.
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
 #[test]
-fn mists_movie_missing_record_returns_false_and_code() {
+fn classic_movie_missing_record_returns_false_and_code() {
     test_timeout! {
         let env = load_blizzard_screen(ScreenKind::Login);
         let result: (bool, i32) = env
@@ -1845,24 +1964,36 @@ fn glue_experience_preset_setter_orders_native_cvar_and_login_events() {
 
 #[test]
 #[cfg(feature = "client-ptr")]
-fn glue_preset_login_notification_survives_synchronous_cvar_callback_error() {
+fn glue_preset_login_notification_survives_synchronous_cvar_handler_error() {
     let env = common::lock_env(|| WowLuaEnv::new().unwrap());
     env.set_screen_mode(ScreenKind::Login);
-    env.exec(r#"
+    env.exec(
+        r#"
         SetCVar('hasSelectedExperiencePreset', '0')
-        local callback = C_FunctionContainers.CreateCallback(function() error('preset callback probe') end)
-        RegisterEventCallback('CVAR_UPDATE', callback)
+        -- ConsoleDocumentation.lua (PTR) declares CVAR_UPDATE without CallbackEvent.
+        local callback = C_FunctionContainers.CreateCallback(function() end)
+        assert(not pcall(RegisterEventCallback, 'CVAR_UPDATE', callback))
+        local failing = CreateFrame('Frame')
+        failing:RegisterEvent('CVAR_UPDATE')
+        failing:SetScript('OnEvent', function() error('preset handler probe') end)
         loginNotified = 0
         local frame = CreateFrame('Frame')
         frame:RegisterEvent('LOGIN_STATE_CHANGED')
         frame:SetScript('OnEvent', function() loginNotified = loginNotified + 1 end)
-        local ok, message = pcall(C_GameRules.SetForeverExperiencePresetPreLogin, 1)
-        assert(not ok and message:find('preset callback probe', 1, true))
+        C_GameRules.SetForeverExperiencePresetPreLogin(1)
         assert(loginNotified == 1)
         assert(GetCVar('hasSelectedExperiencePreset') == '1')
-        UnregisterEventCallback('CVAR_UPDATE', callback)
-    "#).unwrap();
-    assert!(env.state().borrow().lua_errors.is_empty());
+    "#,
+    )
+    .unwrap();
+    let errors = env.state().borrow().lua_errors.clone();
+    assert!(
+        !errors.is_empty()
+            && errors
+                .iter()
+                .all(|error| error.to_string().contains("preset handler probe")),
+        "only the failing handler reports: {errors:?}"
+    );
 }
 
 #[test]

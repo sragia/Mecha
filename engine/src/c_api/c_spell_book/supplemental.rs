@@ -4,7 +4,7 @@
 
 use super::{catalog_entry, catalog_spell_id};
 use crate::c_api::helpers::set_table_array;
-use crate::c_api::spell_cost::insufficient_power;
+use crate::c_api::spell_affordability::insufficient_power;
 use crate::lua_api::globals::{profession_data, spellbook_data};
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_table};
 use crate::lua_bridge::{FromStack, TableBuilder, table_set_rust_fn_static};

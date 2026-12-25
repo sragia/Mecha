@@ -95,8 +95,8 @@ fn register_c_class_talents_config_fns(
         table_set_rust_fn_static(state, table_ref, name, func)?;
     }
     // Retail/Forever ClassTalentsDocumentation.lua:23–30.
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    use crate::client_profile::ACTIVE;
+    if ACTIVE.shares_retail_12_api() {
         table_set_rust_fn_static(
             state,
             table_ref,
@@ -160,9 +160,9 @@ pub(super) fn register_c_class_talents(state: &mut LuaState) -> LuaResult<()> {
     let table_ref = ensure_namespace(state, "C_ClassTalents")?;
     register_c_class_talents_query_fns(state, table_ref)?;
     register_c_class_talents_action_fns(state, table_ref)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     crate::c_api::class_talent_commit::register(state, table_ref)?;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     crate::c_api::class_talent_configs::register(state, table_ref)?;
     #[cfg(feature = "client-retail")]
     retail::register_class_talents(state, table_ref)?;
@@ -238,7 +238,7 @@ fn c_class_talents_get_config_ids_by_spec_id(state: &mut LuaState) -> LuaResult<
     } else {
         Vec::new()
     };
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     let ids = {
         let sim = borrow_state(state)?;
         ids.into_iter()
@@ -382,12 +382,12 @@ pub(super) fn load_talent_config(state: &mut LuaState, config_id: i32) -> LuaRes
     let talents = &mut sim.talents;
     let active = talents.active_config_id;
     let spec_id = talents.seeded_config_spec(config_id);
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     let spec_id = spec_id.or_else(|| talents.saved_loadouts.spec_for_id(config_id));
     let Some(spec_id) = spec_id else {
         return Ok(RESULT_ERROR);
     };
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     if named_loadout_matches_active(talents, config_id) {
         return Ok(RESULT_NO_CHANGES);
     }
@@ -409,7 +409,7 @@ pub(super) fn load_talent_config(state: &mut LuaState, config_id: i32) -> LuaRes
     })
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn named_loadout_matches_active(talents: &talent_state::TalentState, config_id: i32) -> bool {
     talents.saved_loadouts.spec_for_id(config_id).is_some()
         && talents.working_loadout_state(talents.active_config_id)

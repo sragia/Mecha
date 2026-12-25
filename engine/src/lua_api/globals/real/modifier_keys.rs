@@ -147,7 +147,7 @@ pub fn is_modifier_key_down(state: &mut LuaState) -> LuaResult<u32> {
 
 // Pinned Blizzard_FrameXML/Bindings_Standard.xml:1776-1797 and
 // Bindings_Camelot.xml:1533-1552. The selected XML reloads these on addon load.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 const SHARED_MODIFIED_CLICKS: &[(&str, &str)] = &[
     ("SELFCAST", "ALT"),
     ("FOCUSCAST", "NONE"),
@@ -170,9 +170,9 @@ const SHARED_MODIFIED_CLICKS: &[(&str, &str)] = &[
     ("SHOWMULTICASTFLYOUT", "ALT"),
 ];
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) fn stock_modified_clicks() -> std::collections::HashMap<String, String> {
-    let extra: &[(&str, &str)] = if cfg!(feature = "client-retail") {
+    let extra: &[(&str, &str)] = if cfg!(feature = "retail-12-1-5") {
         &[
             ("HOUSINGINVERTINCLUDECHILDREN", "SHIFT"),
             ("HOUSINGEXTRAINCREMENT", "SHIFT"),
@@ -188,7 +188,7 @@ pub(crate) fn stock_modified_clicks() -> std::collections::HashMap<String, Strin
         .collect()
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn get_modified_click(state: &mut LuaState) -> LuaResult<u32> {
     use crate::lua_api::methods::create_string;
     let action = match crate::lua_bridge::stack_val(state, 1) {
@@ -206,7 +206,7 @@ fn get_modified_click(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn set_modified_click(state: &mut LuaState) -> LuaResult<u32> {
     let action = match crate::lua_bridge::stack_val(state, 1) {
         Val::Num(value) => value.to_string(),
@@ -227,9 +227,9 @@ fn set_modified_click(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn modified_click_binding(state: &mut LuaState, action: &str) -> LuaResult<Option<String>> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     return Ok(borrow_state(state)?.modified_clicks.get(action).cloned());
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     {
         use crate::lua_api::methods::{table_get, table_get_static, val_to_string};
         let table = table_get_static(state, Val::Table(state.global), "__wow_modified_clicks");
@@ -269,7 +269,10 @@ fn matches_modified_click(
             .split('-')
             .all(|part| modifier_down(part) == Some(true)));
     }
-    let button = borrow_state(state)?.mouse_buttons.script_button;
+    let button = borrow_state(state)?
+        .mouse_buttons
+        .script_button
+        .filter(|_| uses_click_button_in_bindings());
     Ok(
         modified_click_binding(state, action)?.is_some_and(|binding| {
             if let Some(button) = button {
@@ -297,15 +300,12 @@ fn binding_part_matches(
         == Some(button)
 }
 
+fn uses_click_button_in_bindings() -> bool {
+    crate::client_profile::ACTIVE.shares_retail_12_api()
+}
+
 // INFERRED: a click callback carries a button even on the release edge.
 pub(crate) fn click_button_number(name: &str) -> Option<u8> {
-    if !matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
-        return None;
-    }
     match name {
         "LeftButton" => Some(1),
         "RightButton" => Some(2),
@@ -328,13 +328,9 @@ pub(crate) fn click_script_button(state: &LuaState, script: &str, args: &[Val]) 
 }
 
 fn register_modern_modifiers(lua: &mut rilua::Lua) -> LuaResult<()> {
-    if matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
         LuaApiMut::register_function(lua, "MakeModifiers", make_modifiers)?;
-        #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+        #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
         {
             LuaApiMut::register_function(lua, "GetModifiedClick", get_modified_click)?;
             LuaApiMut::register_function(lua, "SetModifiedClick", set_modified_click)?;

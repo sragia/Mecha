@@ -1,4 +1,6 @@
 mod builders;
+#[cfg(feature = "client-mists")]
+mod mists_currency;
 mod probes;
 mod recipe_rank;
 mod sources;
@@ -12,7 +14,7 @@ use crate::lua_api::methods::{
     call_function_state, create_string, table_get, table_set, val_to_string,
 };
 use crate::lua_bridge::table_set_rust_fn_static;
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(crate) use builders::empty_untyped_tooltip;
 pub(crate) use builders::{
     build_item_interaction_cleansing_tooltip, build_quest_party_progress_tooltip,
@@ -72,7 +74,7 @@ fn register_c_tooltip_info(state: &mut LuaState) -> LuaResult<()> {
     register_spell_aura_unit_methods(state, table_ref)?;
     #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
     register_spell_mount_tooltip_info(state, table_ref)?;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     register_retail_pvp_talent_tooltip_info(state, table_ref)?;
     #[cfg(feature = "client-wowforever")]
     register_forever_tooltip_info(state, table_ref)?;
@@ -200,12 +202,12 @@ fn register_spell_mount_tooltip_info(
     Ok(())
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 fn register_retail_pvp_talent_tooltip_info(
     state: &mut LuaState,
     table_ref: GcRef<Table>,
 ) -> LuaResult<()> {
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
+    if crate::client_profile::ACTIVE.uses_retail_model() {
         crate::c_api::c_tooltip_info_pvp_talent::register(state, table_ref)?;
     }
     Ok(())
@@ -290,11 +292,11 @@ pub(crate) fn tooltip_for_link_spell(state: &mut LuaState, id: u32) -> Val {
     spell::tooltip_for_spell_options(state, id, true, true)
 }
 
-pub(crate) use spell::tooltip_for_mount_link;
+pub(crate) use spell::{cast_time_text, tooltip_for_mount_link};
 
 pub(crate) fn uses_stance_spell_content() -> bool {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever)
+    use crate::client_profile::ACTIVE;
+    ACTIVE.shares_retail_12_api()
 }
 
 /// Feed a spell ID through the existing spell payload builder. The identical
@@ -760,15 +762,13 @@ mod tests {
     use crate::lua_api::env::WowLuaEnv;
     use crate::lua_api::methods::{table_get, val_to_string};
     use rilua::vm::state::LuaState;
-    use rilua::{Lua, LuaApiMut, Val};
+    use rilua::{LuaApiMut, Val};
 
     #[test]
     fn tooltip_for_item_id_populates_name_and_level_lines() {
-        let mut lua = Lua::new().expect("should create rilua state");
-        let tooltip = {
-            let state = lua.state_mut();
-            tooltip_for_item_id(state, 6948)
-        };
+        let env = WowLuaEnv::new().expect("should create WowLuaEnv");
+        let mut lua = env.rilua_mut();
+        let tooltip = tooltip_for_item_id(lua.state_mut(), 6948);
         let mut state = lua.state_mut();
         let lines = table_get(&mut state, tooltip, "lines");
 

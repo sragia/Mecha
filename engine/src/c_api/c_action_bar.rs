@@ -11,7 +11,8 @@ use rilua::{LuaResult, Val};
 // four-field ActionBarCooldownInfo payload. This does not date its introduction.
 const HAS_ACTIVE_FIELD: bool = cfg!(any(
     feature = "retail-12-1-0",
-    feature = "client-wowforever"
+    feature = "client-wowforever",
+    classic_client_api
 ));
 const ACTION_COOLDOWN_HASH_FIELDS: usize = 4 + HAS_ACTIVE_FIELD as usize;
 
@@ -223,7 +224,7 @@ fn collection_action_texture(
                 .find(|set| set.id == *id)
                 .map(|set| set.icon.clone());
         }
-        CollectionAction::Item(id) => crate::items::icon_for_item(*id)?,
+        CollectionAction::Item(id) => sim.item_icon(*id)?,
         CollectionAction::Toy(id) => sim.world.toys.iter().find(|toy| toy.item_id == *id)?.icon,
         CollectionAction::Mount { mount_id, .. } => {
             sim.world
@@ -273,14 +274,14 @@ pub(crate) fn read_action_cooldown(state: &LuaState) -> LuaResult<(f64, f64)> {
     if let Some(interval) = simple_macro_action_cooldown(state)? {
         return Ok(interval);
     }
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    let include_item_interval = matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever);
+    use crate::client_profile::ACTIVE;
+    let include_item_interval = ACTIVE.shares_retail_12_api();
     read_action_cooldown_with_gcd(state, false, include_item_interval)
 }
 
 fn simple_macro_action_cooldown(state: &LuaState) -> LuaResult<Option<(f64, f64)>> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    if ACTIVE != ClientProfile::Retail {
+    use crate::client_profile::ACTIVE;
+    if !ACTIVE.uses_retail_model() {
         return Ok(None);
     }
     let Val::Num(slot) = stack_val(state, 1) else {

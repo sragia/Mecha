@@ -92,14 +92,14 @@ Point the agent at [AGENTS.md](AGENTS.md), for example with a line in your addon
 
 ## Windows
 
-Mecha is written to run on Windows, but **has not been run on Windows yet**. What differs there:
+The commands work on Windows: GitHub runs Mecha's tests, checks and screenshots there. The two windows **have not been opened on
+Windows yet**. What differs there:
 
 - The engine is `engine\target\release\wow-sim.exe`.
 - Blizzard's code, saved state, workspaces and addons from links go to `%LOCALAPPDATA%\mecha` (macOS: `~/Library/Caches/mecha`, and
   workspaces and addons to `~/Library/Application Support/mecha`; Linux: `~/.cache/mecha` and `~/.local/share/mecha`).
 - WoW is looked for in the usual folders of each drive. Set `WOW_INSTALL_PATH` if it is elsewhere.
-- `mecha` opens the same control window as on macOS, in Edge without browser controls. Nothing has to be built for it. It is not
-  tested on Windows yet.
+- `mecha` opens the same control window as on macOS, in Edge without browser controls. Nothing has to be built for it.
 - Mecha talks to its window over a local port with a token instead of a socket file. It needs no admin rights.
 
 ## Settings
@@ -115,7 +115,7 @@ Mecha is written to run on Windows, but **has not been run on Windows yet**. Wha
 
 ## Licence
 
-The engine in `engine/` is a fork of [wow-ui-sim](https://github.com/Osso/wow-ui-sim) at commit db4ac923 (23 December 2026) and is
-licensed under the GPL-3.0. Its Lua machine in `vendor/rilua/` is a fork of [rilua](https://github.com/wowemulation-dev/rilua)
+The engine in `engine/` is a fork of [wow-ui-sim](https://github.com/Osso/wow-ui-sim) merged up to commit 6afb4353 (25 December 2026)
+and is licensed under the GPL-3.0. Its Lua machine in `vendor/rilua/` is a fork of [rilua](https://github.com/wowemulation-dev/rilua)
 0.1.21, licensed under MIT or Apache-2.0. Blizzard's interface code is not part of this repository; `setup` downloads it to your
 computer, and it remains Blizzard's.

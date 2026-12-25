@@ -78,8 +78,7 @@ fn selected_dungeon_arguments(state: &mut LuaState) -> (i32, i32) {
         None => (first, 0),
     }
 }
-
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(super) fn join_single_lfg(state: &mut LuaState) -> LuaResult<u32> {
     if !crate::c_api::c_lfg_info::select_single_queue(state)? {
         return Ok(0);
@@ -87,7 +86,7 @@ pub(super) fn join_single_lfg(state: &mut LuaState) -> LuaResult<u32> {
     join_lfg(state)
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(super) fn leave_single_lfg(state: &mut LuaState) -> LuaResult<u32> {
     let (removed, proposal) = crate::c_api::c_lfg_info::leave_single_queue(state)?;
     if proposal {
@@ -249,7 +248,7 @@ fn first_queued_lfg_id(state: &LuaState, category: i32) -> LuaResult<Option<i32>
         .and_then(|ids| ids.iter().next().copied()))
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 fn selected_wing_is_queued(state: &LuaState, category: i32) -> LuaResult<bool> {
     let Some(id) = stack_i32(state, 2) else {
         return Ok(true);
@@ -266,7 +265,7 @@ fn selected_wing_is_queued(state: &LuaState, category: i32) -> LuaResult<bool> {
 pub(super) fn get_lfg_info_server(state: &mut LuaState) -> LuaResult<u32> {
     let category = stack_i32(state, 1).unwrap_or(DEFAULT_CATEGORY);
     let queued = is_category_queued(state, category)?;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     let queued = queued && selected_wing_is_queued(state, category)?;
     let (roles, suspended) = read_lfg_queue_roster(state, category)?;
     state.push(Val::Bool(false)); // inParty
@@ -409,15 +408,18 @@ fn active_lfg_proposal(state: &LuaState) -> LuaResult<Option<(i32, i32, LfdDunge
     Ok(dungeon.map(|dungeon| (proposal.category, proposal.dungeon_id, dungeon)))
 }
 
+/// Wrath LFDFrame.lua:478 reads `typeID, id` without a subtype, and :649 reads the holiday flag
+/// as the last of 12 values.
+const WRATH_PROPOSAL: bool = cfg!(feature = "client-wrath");
+
 /// `GetLFGProposal()` returns the active proposal tuple consumed by
 /// `LFGDungeonReadyPopup_Update`. R88h254: unresolved Retail proposals return nothing.
 pub(super) fn get_lfg_proposal(state: &mut LuaState) -> LuaResult<u32> {
     let Some((category, dungeon_id, dungeon)) = active_lfg_proposal(state)? else {
-        if cfg!(feature = "client-retail") {
+        if cfg!(feature = "retail-12-1-5") {
             return Ok(0);
         }
-        push_inactive_lfg_proposal(state);
-        return Ok(15);
+        return Ok(push_inactive_lfg_proposal(state));
     };
     let (role, total, completed) = proposal_status(state)?;
     push_proposal_identity(state, dungeon_id, &dungeon, role);
@@ -427,6 +429,9 @@ pub(super) fn get_lfg_proposal(state: &mut LuaState) -> LuaResult<u32> {
     state.push(Val::Num(5.0)); // numMembers
     state.push(Val::Bool(true)); // isLeader
     state.push(Val::Bool(dungeon.is_holiday)); // isHoliday
+    if WRATH_PROPOSAL {
+        return Ok(12);
+    }
     state.push(Val::Num(category as f64)); // proposalCategory
     state.push(Val::Bool(false)); // isSilent
     Ok(15)
@@ -436,7 +441,7 @@ fn proposal_status(state: &LuaState) -> LuaResult<(&'static str, usize, usize)> 
     let sim = borrow_state(state)?;
     let role = proposal_player_role(&sim);
     if !cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     )) {
         return Ok((role, 3, 0));
@@ -460,9 +465,14 @@ fn push_proposal_identity(
     role: &str,
 ) {
     state.push(Val::Bool(true)); // proposalExists
-    state.push(Val::Num(dungeon_id as f64)); // id
-    state.push(Val::Num(dungeon.type_id as f64)); // typeID
-    state.push(Val::Num(dungeon.subtype_id as f64)); // subtypeID
+    if WRATH_PROPOSAL {
+        state.push(Val::Num(dungeon.type_id as f64)); // typeID
+        state.push(Val::Num(dungeon_id as f64)); // id
+    } else {
+        state.push(Val::Num(dungeon_id as f64)); // id
+        state.push(Val::Num(dungeon.type_id as f64)); // typeID
+        state.push(Val::Num(dungeon.subtype_id as f64)); // subtypeID
+    }
     let name = create_string(state, &dungeon.name);
     state.push(name);
     let background = create_string(state, &dungeon.texture_filename);
@@ -471,9 +481,10 @@ fn push_proposal_identity(
     state.push(role);
 }
 
-fn push_inactive_lfg_proposal(state: &mut LuaState) {
+fn push_inactive_lfg_proposal(state: &mut LuaState) -> u32 {
     state.push(Val::Bool(false));
-    for _ in 0..3 {
+    let id_count = if WRATH_PROPOSAL { 2 } else { 3 };
+    for _ in 0..id_count {
         state.push(Val::Num(0.0));
     }
     for value in ["", "", ""] {
@@ -486,8 +497,12 @@ fn push_inactive_lfg_proposal(state: &mut LuaState) {
     }
     state.push(Val::Bool(false));
     state.push(Val::Bool(false));
+    if WRATH_PROPOSAL {
+        return 12;
+    }
     state.push(Val::Nil);
     state.push(Val::Bool(false));
+    15
 }
 
 /// `GetLFGProposalMember(index)` returns role/acceptance data for proposal
@@ -575,7 +590,7 @@ fn class_token(class_index: i32) -> &'static str {
 
 /// VERIFIED R88h254: Retail publishes (name, nil, killed, mask bit).
 pub(super) fn get_lfg_proposal_encounter(state: &mut LuaState) -> LuaResult<u32> {
-    if cfg!(feature = "client-retail") {
+    if cfg!(feature = "retail-12-1-5") {
         let index = stack_i32(state, 1).unwrap_or(0);
         return retail_proposal_encounter(state, index);
     }

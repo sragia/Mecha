@@ -22,6 +22,7 @@
 //!
 //! Registered from `register_tail_globals` after `missing_surface`.
 
+use crate::lua_api::frame::methods::widgets::release_invisible_focus;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, call_function_state, create_string, table_get,
 };
@@ -60,7 +61,7 @@ fn toggle_panel(state: &mut LuaState, panel: &'static str, frame: &'static str) 
         }
     };
     sync_frame_visibility(state, frame, is_now_open);
-    Ok(())
+    release_invisible_focus(state)
 }
 
 fn try_toggle_player_spells_helper(
@@ -312,7 +313,7 @@ fn toggle_encounter_journal(state: &mut LuaState) -> LuaResult<u32> {
 define_toggle!(toggle_quest_log, "QuestLog", "QuestLogFrame");
 define_toggle!(toggle_world_map, "WorldMap", "WorldMapFrame");
 define_toggle!(toggle_friends_frame, "Friends", "FriendsFrame");
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 define_toggle!(toggle_guild_frame, "Guild", "GuildFrame");
 define_toggle!(toggle_help_frame, "Help", "HelpFrame");
 fn toggle_social_panel(state: &mut LuaState) -> LuaResult<u32> {
@@ -347,7 +348,7 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     LuaApiMut::register_function(lua, "ToggleQuestLog", toggle_quest_log)?;
     LuaApiMut::register_function(lua, "ToggleWorldMap", toggle_world_map)?;
     LuaApiMut::register_function(lua, "ToggleFriendsFrame", toggle_friends_frame)?;
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     LuaApiMut::register_function(lua, "ToggleGuildFrame", toggle_guild_frame)?;
     LuaApiMut::register_function(lua, "ToggleHelpFrame", toggle_help_frame)?;
     LuaApiMut::register_function(lua, "ToggleSocialPanel", toggle_social_panel)?;

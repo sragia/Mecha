@@ -12,15 +12,31 @@ import re
 import urllib.request
 from pathlib import Path
 
+# The Anniversary client is 1.15.9 and reads the Era files.
 BUILDS = {
     "era": "1.15.9.70576",
-    "anniversary": "2.5.6.70577",
     "wrath": "3.4.3.53788",
     "mists": "5.5.4.70268",
 }
 
+MODERN_BUILDS = {
+    "retail": "12.1.5.70575",
+    "ptr": "12.1.7.70493",
+    "wowforever": "1.60.1.70532",
+}
+
+# Retail, PTR and Forever (`data/blizzard-ui-builds`).
+MAINLINE_BUILDS = {
+    "retail": "12.1.5.70783",
+    "ptr": "12.1.7.70493",
+    "wowforever": "1.60.1.70707",
+}
+
 # Clients with the talent trees and class trainers of Vanilla to Wrath.
-TREE_CLIENTS = ("era", "anniversary", "wrath")
+TREE_CLIENTS = ("era", "wrath")
+
+CATEGORY_HAS_PROGRESS_BAR = 1
+MINING = 186
 
 csv.field_size_limit(10**8)
 
@@ -28,22 +44,25 @@ csv.field_size_limit(10**8)
 class Tables:
     """CSV tables of one build, downloaded on first use."""
 
-    def __init__(self, client, cache):
+    def __init__(self, client, cache, build=None):
         self.client = client
-        self.build = BUILDS[client]
+        self.build = build or (BUILDS | MAINLINE_BUILDS)[client]
         self.cache = Path(cache)
         self.used = {}
         self._rows = {}
 
+    def path(self, table):
+        path = self.cache / f"{self.client}-{table}.csv"
+        if not path.exists():
+            url = f"https://wago.tools/db2/{table}/csv?build={self.build}"
+            request = urllib.request.Request(url, headers={"User-Agent": "wow-ui-sim"})
+            self.cache.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(urllib.request.urlopen(request, timeout=600).read())
+        return path
+
     def rows(self, table):
         if table not in self._rows:
-            path = self.cache / f"{self.client}-{table}.csv"
-            if not path.exists():
-                url = f"https://wago.tools/db2/{table}/csv?build={self.build}"
-                request = urllib.request.Request(url, headers={"User-Agent": "wow-ui-sim"})
-                self.cache.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(urllib.request.urlopen(request, timeout=600).read())
-            data = path.read_bytes()
+            data = self.path(table).read_bytes()
             self.used[table] = hashlib.sha256(data).hexdigest()
             self._rows[table] = list(csv.DictReader(data.decode("utf-8").splitlines(True)))
         return self._rows[table]
@@ -55,6 +74,35 @@ class Tables:
         lines = [f"# {title}", f"# Client build {self.build}, https://wago.tools/db2"]
         lines += [f"# {name} sha256 {digest}" for name, digest in sorted(self.used.items())]
         return lines
+
+
+def profession_categories(tables, skill_line):
+    """IDs of all categories below the root categories of a profession."""
+    rows = tables.by_id("TradeSkillCategory")
+
+    def root(row):
+        parent = int(row["ParentTradeSkillCategoryID"])
+        return root(rows[parent]) if parent else row
+
+    return [category for category, row in rows.items() if int(root(row)["SkillLineID"]) == skill_line]
+
+
+def category_rows(tables, category_ids):
+    """`C` rows of the trade skill categories and their parents.
+
+    Columns: ID, parent, order, name, skill line, progress bar (bit 1 of `Flags`: 1 or 0).
+    Era, Anniversary and Wrath have no category table; their recipes have the category 0.
+    """
+    wanted = set()
+    for category in category_ids:
+        while category and category not in wanted:
+            wanted.add(category)
+            category = int(tables.by_id("TradeSkillCategory")[category]["ParentTradeSkillCategoryID"])
+    for category in sorted(wanted):
+        row = tables.by_id("TradeSkillCategory")[category]
+        fields = [category, row["ParentTradeSkillCategoryID"], row["OrderIndex"], row["Name_lang"]]
+        fields += [row["SkillLineID"], int(row["Flags"]) & CATEGORY_HAS_PROGRESS_BAR]
+        yield "\t".join(["C", *map(str, fields)])
 
 
 OPERATORS = {
@@ -139,6 +187,11 @@ class SpellText:
         effect = self.effects.get((spell, index))
         if effect is None:
             return None
+        # Era, Anniversary and Mists have both columns; there the F column is empty.
+        if "EffectBasePoints" not in effect:
+            base = float(effect["EffectBasePointsF"])
+            spread = abs(base) * float(effect["Variance"]) / 2
+            return (base - spread, base + spread)
         base = float(effect["EffectBasePoints"])
         die = float(effect["EffectDieSides"])
         return (base + min(die, 1), base + die)

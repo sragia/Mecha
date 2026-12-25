@@ -1,15 +1,15 @@
 //! What a bound key does: the body of a binding file, a click on a button, a spell, an item
 //! or a macro.
 
-use super::actions;
+use super::{actions, named_actions};
 use crate::key_names::KeyChord;
 use crate::lua_api::env_events::{click_arguments, fire_script_handler_state};
 use crate::lua_api::frame::methods::button_anchor_hierarchy::{button_enabled, set_button_pushed};
 use crate::lua_api::frame::methods::widgets::toggle_checkbutton_for_click;
-use crate::lua_api::methods::{borrow_state, create_string, table_get};
+use crate::lua_api::methods::{borrow_state, create_string};
 use crate::lua_api::script_helpers::run_script_state;
 use crate::lua_api::sim_substates::{BindingBody, HeldBinding};
-use rilua::Val;
+use crate::widget::{frame_is_button, frame_key_click_registration_matches};
 use rilua::vm::state::LuaState;
 
 /// Run a key of the simulator itself, unless the game has a binding for it.
@@ -43,15 +43,11 @@ pub(crate) fn press_chord(
 }
 
 fn press(state: &mut LuaState, command: &str) -> crate::Result<Option<HeldBinding>> {
-    if let Some((kind, target)) = command.split_once(' ') {
-        match kind {
-            "CLICK" => return press_button(state, target),
-            "SPELL" => call_global(state, &["CastSpellByName"], target),
-            "ITEM" => call_global(state, &["C_Item", "UseItemByName"], target),
-            "MACRO" => call_global(state, &["RunMacro"], target),
-            _ => (),
-        }
-        return Ok(None);
+    if let Some(target) = command.strip_prefix("CLICK ") {
+        return press_button(state, target);
+    }
+    if named_actions::is_named_action(command) {
+        return Ok(Some(HeldBinding::Named(command.to_string())));
     }
     let body = (borrow_state(state)?.keybindings.bodies.get(command)).cloned();
     let Some(body) = body else {
@@ -62,9 +58,11 @@ fn press(state: &mut LuaState, command: &str) -> crate::Result<Option<HeldBindin
     Ok(body.run_on_up.then_some(HeldBinding::Body(body)))
 }
 
+/// The release runs what the press chose, also if the key has another binding by now.
 pub(crate) fn release(state: &mut LuaState, held: &HeldBinding) -> crate::Result<()> {
     match held {
         HeldBinding::Body(body) => execute_binding_body(state, body, "up"),
+        HeldBinding::Named(command) => named_actions::run_named_action(state, command),
         HeldBinding::Click { frame, button } => {
             set_button_pushed(state, *frame, false)?;
             click(state, *frame, button, false)?;
@@ -80,14 +78,17 @@ pub(crate) fn execute_binding_body(state: &mut LuaState, body: &BindingBody, key
     run_script_state(state, body.function, &[key_state]);
 }
 
-/// `CLICK <frame name>:<mouse button>`: a hidden button works, a disabled one does not.
-/// INFERRED: the button looks pushed while the key is down.
+/// `CLICK <frame name>:<mouse button>`: a hidden button works, a disabled one does not. Nothing
+/// happens if the command names no button, or has no `:`, which no name can have
+/// (`RestrictedFrames.lua:553`). INFERRED: the button looks pushed while the key is down.
 fn press_button(state: &mut LuaState, target: &str) -> crate::Result<Option<HeldBinding>> {
-    let (name, button) = target.rsplit_once(':').unwrap_or((target, "LeftButton"));
+    let Some((name, button)) = target.split_once(':') else {
+        return Ok(None);
+    };
     let frame = {
         let sim = borrow_state(state)?;
         let id = sim.widgets.get_id_by_name(name);
-        id.filter(|id| (sim.widgets.get(*id)).is_some_and(|frame| frame.is_button()))
+        id.filter(|id| sim.widgets.get(*id).is_some_and(frame_is_button))
     };
     let Some(frame) = frame else {
         return Ok(None);
@@ -98,10 +99,12 @@ fn press_button(state: &mut LuaState, target: &str) -> crate::Result<Option<Held
     Ok(Some(HeldBinding::Click { frame, button }))
 }
 
-/// Click a button if it is enabled and registered for this edge of the key.
+/// Click a button if it is enabled and registered for this edge of the key. Unlike the mouse, a
+/// key does not need the registration of its own mouse button (docs/specs/click-binding-dispatch.md).
 fn click(state: &mut LuaState, frame: u64, button: &str, down: bool) -> crate::Result<()> {
-    let accepted = (borrow_state(state)?.widgets.get(frame))
-        .is_some_and(|frame| button_enabled(frame) && frame.takes_click(button, down));
+    let accepted = (borrow_state(state)?.widgets.get(frame)).is_some_and(|frame| {
+        button_enabled(frame) && frame_key_click_registration_matches(frame, down)
+    });
     if !accepted {
         return Ok(());
     }
@@ -112,18 +115,4 @@ fn click(state: &mut LuaState, frame: u64, button: &str, down: bool) -> crate::R
         fire_script_handler_state(state, frame, script, arguments)?;
     }
     Ok(())
-}
-
-/// Call a client function by its global name with one string.
-fn call_global(state: &mut LuaState, path: &[&str], argument: &str) {
-    let globals = Val::Table(state.global);
-    let function = path.iter().fold(globals, |table, name| match table {
-        Val::Table(_) => table_get(state, table, name),
-        _ => Val::Nil,
-    });
-    if !matches!(function, Val::Function(_)) {
-        return;
-    }
-    let argument = create_string(state, argument);
-    run_script_state(state, function, &[argument]);
 }

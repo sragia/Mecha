@@ -1,6 +1,7 @@
 //! Commands of the simulator, and stand-ins for the client's commands while the binding files
 //! that declare them are not loaded.
 
+use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::script_helpers::{call_error_handler_state, run_script_state};
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, Val};
@@ -11,6 +12,17 @@ pub(super) struct BindingAction {
     pub action: &'static str,
     pub category: &'static str,
     pub lua_code: &'static str,
+}
+
+/// Mists, Era and Anniversary load no vendor binding body, so this table calls the
+/// functions of their `Bindings_Mists.xml` and `Bindings_Vanilla.xml`.
+const CLASSIC_PANELS: bool = matches!(
+    ACTIVE,
+    ClientProfile::Mists | ClientProfile::Era | ClientProfile::Anniversary
+);
+
+const fn panel_code(classic: &'static str, modern: &'static str) -> &'static str {
+    if CLASSIC_PANELS { classic } else { modern }
 }
 
 /// Keys of the simulator itself, for chords that have no binding of their own.
@@ -194,17 +206,32 @@ pub(super) const BINDING_ACTIONS: &[BindingAction] = &[
     BindingAction {
         action: "TOGGLESPELLBOOK",
         category: "BINDING_HEADER_INTERFACE",
-        lua_code: "PlayerSpellsUtil.ToggleSpellBookFrame()",
+        lua_code: panel_code(
+            "ToggleSpellBook(BOOKTYPE_SPELL)",
+            "PlayerSpellsUtil.ToggleSpellBookFrame()",
+        ),
     },
+    // The Bindings XML of Wrath, Era and Anniversary has no such binding.
+    #[cfg(not(any(
+        feature = "client-wrath",
+        feature = "client-era",
+        feature = "client-anniversary"
+    )))]
     BindingAction {
         action: "TOGGLEPROFESSIONBOOK",
         category: "BINDING_HEADER_INTERFACE",
-        lua_code: "ToggleProfessionsBook()",
+        lua_code: panel_code(
+            "ToggleSpellBook(BOOKTYPE_PROFESSION)",
+            "ToggleProfessionsBook()",
+        ),
     },
     BindingAction {
         action: "TOGGLETALENTS",
         category: "BINDING_HEADER_INTERFACE",
-        lua_code: "PlayerSpellsUtil.ToggleClassTalentFrame()",
+        lua_code: panel_code(
+            "ToggleTalentFrame()",
+            "PlayerSpellsUtil.ToggleClassTalentFrame()",
+        ),
     },
     BindingAction {
         action: "TOGGLEACHIEVEMENT",

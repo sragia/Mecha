@@ -6,9 +6,13 @@
 
 use crate::client_profile::{ACTIVE, ClientProfile};
 
+#[cfg(not(feature = "client-retail"))]
+use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::globals::targeting_verbs::resolve_unit_snapshot;
 use crate::lua_api::globals::unit_misc::guid_for_unit;
 use crate::lua_api::methods::borrow_state;
+#[cfg(not(feature = "client-retail"))]
+use crate::lua_api::methods::create_string;
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::FromStack;
 use rilua::vm::state::LuaState;
@@ -41,6 +45,45 @@ pub(crate) fn bind_player_combo_points(sim: &mut SimState) {
     };
 }
 
+/// Send the events that the vendor UI of each target-bound Classic client listens to.
+/// VERIFIED for Mists: a changed count sends the update and then the frequent event, and an
+/// equal count sends nothing. INFERRED: Era and Anniversary do the same, and the maximum
+/// comes before the count. UNKNOWN for Wrath, which sends its event for every input.
+#[cfg(not(feature = "client-retail"))]
+pub(crate) fn dispatch_combo_point_events(
+    state: &mut LuaState,
+    max_changed: bool,
+    count_changed: bool,
+) -> LuaResult<()> {
+    match ACTIVE {
+        // FrameXML/ComboFrame.xml:117.
+        ClientProfile::Wrath => {
+            let unit = create_string(state, "player");
+            dispatch_event_now(state, "UNIT_COMBO_POINTS", &[unit])
+        }
+        // Blizzard_UnitFrame/Classic/ComboFrame.lua:11-12.
+        ClientProfile::Mists | ClientProfile::Era | ClientProfile::Anniversary => {
+            if max_changed {
+                dispatch_combo_power_event(state, "UNIT_MAXPOWER")?;
+            }
+            if count_changed {
+                // Blizzard_CombatText/Shared/CombatText.lua:77-91.
+                dispatch_combo_power_event(state, "UNIT_POWER_UPDATE")?;
+                dispatch_combo_power_event(state, "UNIT_POWER_FREQUENT")?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(feature = "client-retail"))]
+fn dispatch_combo_power_event(state: &mut LuaState, event: &str) -> LuaResult<()> {
+    let unit = create_string(state, "player");
+    let power = create_string(state, "COMBO_POINTS");
+    dispatch_event_now(state, event, &[unit, power])
+}
+
 fn read_player_combo_points(sim: &SimState, unit: &str, target: &str) -> LuaResult<i32> {
     let Some(owner) = resolve_unit_snapshot(sim, unit) else {
         return Ok(0);
@@ -54,7 +97,7 @@ fn read_player_combo_points(sim: &SimState, unit: &str, target: &str) -> LuaResu
         None
     };
     if owner.guid != guid_for_unit(sim, "player") {
-        if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+        if ACTIVE.shares_retail_12_api() {
             return Err(runtime_error(
                 "GetComboPoints currently supports the modeled player owner only",
             ));
@@ -85,8 +128,6 @@ fn get_combo_points(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(crate) fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
-    if ACTIVE != ClientProfile::Ptr {
-        LuaApiMut::register_function(lua, "GetComboPoints", get_combo_points)?;
-    }
+    LuaApiMut::register_function(lua, "GetComboPoints", get_combo_points)?;
     Ok(())
 }

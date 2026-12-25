@@ -93,15 +93,18 @@ fn spell_cooldown_recovery_and_gcd_follow_cast_producer() {
     env.fire_on_update(0.0).expect("the end of the cast");
     env.exec(
         r#"
-        assert(UpdateCount == 2 and UnitCastingInfo('player') == nil)
+        assert(UnitCastingInfo('player') == nil)
+        assert(UpdateCount == 1, 'a spell without a cooldown starts none at the end of its cast')
         local expired = C_Spell.GetSpellCooldown(19750)
         assert(expired.isOnGCD == false and expired.timeUntilEndOfStartRecovery == nil)
         assert(expired.duration == 0 and expired.isActive == false)
         CastSpellByID(642)
-        assert(UpdateCount == 3 and EventCooldown.isOnGCD == true)
+        assert(UpdateCount == 2 and EventCooldown.isOnGCD == true, 'Divine Shield starts the GCD')
+        assert(EventCooldown.timeUntilEndOfStartRecovery > 0)
         local spellOnly = C_Spell.GetSpellCooldown(642)
         assert(spellOnly.duration == 300 and spellOnly.isActive == true)
         assert(spellOnly.isOnGCD == false, 'its own cooldown lasts longer')
+        assert(spellOnly.timeUntilEndOfStartRecovery > 0)
     "#,
     )
     .unwrap();

@@ -129,20 +129,39 @@ fn send_addon_message(state: &mut LuaState) -> LuaResult<u32> {
         channel.clone(),
         target.clone(),
     )?;
-    let mut sim = borrow_state_mut(state)?;
     let channel = if channel.is_empty() {
         "PARTY"
     } else {
         &channel
     };
-    if addon_message_returns(&sim, &prefix, channel, &target) {
-        let args = addon_message_args(&sim, prefix, message, channel);
+    let mut sim = borrow_state_mut(state)?;
+    queue_returned_addon_message(
+        &mut sim,
+        "CHAT_MSG_ADDON",
+        prefix,
+        message,
+        channel,
+        &target,
+    );
+    Ok(0)
+}
+
+/// Queue the event for an accepted message that the server returns to the sender.
+pub(crate) fn queue_returned_addon_message(
+    sim: &mut SimState,
+    event: &str,
+    prefix: String,
+    message: String,
+    channel: &str,
+    target: &str,
+) {
+    if addon_message_returns(sim, &prefix, channel, target) {
+        let args = addon_message_args(sim, prefix, message, channel);
         sim.events.push(Event {
-            name: "CHAT_MSG_ADDON".to_string(),
+            name: event.to_string(),
             args,
         });
     }
-    Ok(0)
 }
 
 /// INFERRED routing: the player hears their own group, guild and self-whisper
@@ -300,7 +319,7 @@ fn roll_bound(state: &mut LuaState, index: i32) -> LuaResult<i32> {
 
 pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     if cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     )) {
         LuaApiMut::register_function(lua, "RandomRoll", random_roll)?;

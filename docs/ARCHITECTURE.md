@@ -7,7 +7,7 @@ Target client: **12.2.0** (interface 120200, build 71601, product `wowxptr`).
 
 | Path | Role |
 |---|---|
-| `engine/` | Fork of Osso/wow-ui-sim (GPL-3.0) at commit db4ac923, with our changes. Rust: Lua VM bindings, FrameXML loader, layout, wgpu renderer, CASC art. |
+| `engine/` | Fork of Osso/wow-ui-sim (GPL-3.0), merged up to the commit in `engine/UPSTREAM`, with our changes. Rust: Lua VM bindings, FrameXML loader, layout, wgpu renderer, CASC art. |
 | `vendor/rilua/` | Fork of rilua 0.1.21, the engine's Lua 5.1 VM (taint and secret values live here). |
 | `api/<version>.json` | API manifest generated from Blizzard's own `Blizzard_APIDocumentationGenerated`. |
 | `cli/` | `mecha` command (Node 22, no dependencies): run, watch, test, screenshot, inspect. |

@@ -7,6 +7,9 @@ fn env() -> WowLuaEnv {
     // A talent of the default Retail character replaces Crusader Strike.
     #[cfg(feature = "client-retail")]
     env.exec("A_Admin.ResetTalents()").unwrap();
+    // Word of Glory costs Holy Power.
+    #[cfg(feature = "retail-12-2-0")]
+    env.exec("A_Admin.SetPlayerPower(5, 5, 9)").unwrap();
     env
 }
 

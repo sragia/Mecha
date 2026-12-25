@@ -210,9 +210,7 @@ pub(super) fn tooltip_for_world_cursor(state: &mut LuaState) -> Result<Option<Va
 fn is_on_nameplate(state: &LuaState) -> Result<bool, LuaError> {
     #[cfg(feature = "retail-12-2-0")]
     {
-        let sim = borrow_state(state)?;
-        let hovered = sim.hovered_frame;
-        Ok(hovered.is_some_and(|frame| sim.nameplates.unit_of(frame).is_some()))
+        Ok(crate::lua_api::mouseover::world_unit(&*borrow_state(state)?).is_some())
     }
     #[cfg(not(feature = "retail-12-2-0"))]
     {

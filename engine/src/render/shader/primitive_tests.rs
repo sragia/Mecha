@@ -4,9 +4,9 @@ use super::{
     load_texture_prefer_bc, load_texture_prefer_bc_with_telemetry, resolve_and_scale_quads,
 };
 use crate::render::BlendMode;
-use crate::render::shader::QuadBatch;
 use crate::render::shader::atlas::{BcFormat, BcTextureEntry};
 use crate::render::shader::quad::QuadVertex;
+use crate::render::shader::{QuadBatch, TextureRequest};
 use bytemuck::Zeroable;
 use iced::widget::shader::{Pipeline, Primitive as ShaderPrimitive, Viewport};
 use iced::{Point, Rectangle, Size};
@@ -435,7 +435,8 @@ fn resolved_bc_entries_remap_mask_uvs_into_bc_slot() {
         },
     ];
 
-    apply_resolved_mask_entry(&mut vertices, ResolvedTextureEntry::Bc(bc_entry), 0);
+    let request = TextureRequest::new("Interface/Mask", 0, 2);
+    apply_resolved_mask_entry(&mut vertices, ResolvedTextureEntry::Bc(bc_entry), &request);
 
     assert_eq!(vertices[0].mask_tex_index, bc_entry.tex_index());
     assert_eq!(vertices[1].mask_tex_index, bc_entry.tex_index());
@@ -443,6 +444,37 @@ fn resolved_bc_entries_remap_mask_uvs_into_bc_slot() {
     assert!((vertices[0].mask_tex_coords[1] - 0.5).abs() < 1e-6);
     assert!((vertices[1].mask_tex_coords[0] - 0.375).abs() < 1e-6);
     assert!((vertices[1].mask_tex_coords[1] - 0.75).abs() < 1e-6);
+}
+
+#[test]
+fn a_mask_request_resolves_only_its_slot() {
+    let entry = BcTextureEntry {
+        format: BcFormat::Bc3,
+        grid_x: 0,
+        grid_y: 0,
+        original_width: 128,
+        original_height: 64,
+        uv_x: 0.25,
+        uv_y: 0.5,
+        uv_width: 0.125,
+        uv_height: 0.25,
+    };
+    let mut vertices = [QuadVertex {
+        mask_tex_index: -2,
+        extra_mask_tex_index: [-2, -2],
+        extra_mask_tex_coords: [[0.0, 0.0], [1.0, 1.0]],
+        ..QuadVertex::zeroed()
+    }];
+    let mut request = TextureRequest::new("Interface/Mask", 0, 1);
+    request.mask_slot = 2;
+
+    apply_resolved_mask_entry(&mut vertices, ResolvedTextureEntry::Bc(entry), &request);
+
+    assert_eq!(vertices[0].mask_tex_index, -2);
+    assert_eq!(vertices[0].extra_mask_tex_index, [-2, entry.tex_index()]);
+    assert!((vertices[0].extra_mask_tex_coords[1][0] - 0.375).abs() < 1e-6);
+    // An eighth and a quarter of the 4096 texels of the atlas.
+    assert_eq!(vertices[0].mask_extents, [0, 0, 512 | 1024 << 14]);
 }
 
 #[test]

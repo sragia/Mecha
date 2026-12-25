@@ -64,9 +64,11 @@ struct VertexInput {
     @location(5) local_uv: vec2<f32>,
     @location(6) mask_tex_index: i32,
     @location(7) mask_tex_coords: vec2<f32>,
-    @location(8) second_mask_tex_index: i32,
-    @location(9) second_mask_tex_coords: vec2<f32>,
-    @location(10) extents: vec3<u32>,
+    // Second and third mask of the region: indices, and UVs in xy and zw.
+    @location(8) extra_mask_tex_index: vec2<i32>,
+    @location(9) extra_mask_tex_coords: vec4<f32>,
+    // Of the texture and its three masks.
+    @location(10) extents: vec4<u32>,
 }
 
 // Vertex output / Fragment input
@@ -80,11 +82,11 @@ struct VertexOutput {
     @location(4) @interpolate(linear) local_uv: vec2<f32>,
     @location(5) @interpolate(flat) mask_tex_index: i32,
     @location(6) @interpolate(linear) mask_tex_coords: vec2<f32>,
-    @location(7) @interpolate(flat) second_mask_tex_index: i32,
-    @location(8) @interpolate(linear) second_mask_tex_coords: vec2<f32>,
-    // Of the texture and its masks: width (14 bits), height (14 bits), and what
-    // lies beyond the edges (2 bits per axis).
-    @location(9) @interpolate(flat) extents: vec3<u32>,
+    @location(7) @interpolate(flat) extra_mask_tex_index: vec2<i32>,
+    @location(8) @interpolate(linear) extra_mask_tex_coords: vec4<f32>,
+    // Of the texture and its three masks: width (14 bits), height (14 bits), and
+    // what lies beyond the edges (2 bits per axis).
+    @location(9) @interpolate(flat) extents: vec4<u32>,
 }
 
 const FLAG_SNAP_X: u32 = 0x1000u;
@@ -125,8 +127,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.local_uv = in.local_uv;
     out.mask_tex_index = in.mask_tex_index;
     out.mask_tex_coords = in.mask_tex_coords;
-    out.second_mask_tex_index = in.second_mask_tex_index;
-    out.second_mask_tex_coords = in.second_mask_tex_coords;
+    out.extra_mask_tex_index = in.extra_mask_tex_index;
+    out.extra_mask_tex_coords = in.extra_mask_tex_coords;
     out.extents = in.extents;
 
     return out;
@@ -312,6 +314,15 @@ fn sample_atlas(
     }
 }
 
+// Alpha of one more mask; a free slot covers nothing away. Masks read no
+// mipmaps, so they need no derivatives.
+fn extra_mask_coverage(tex_index: i32, uv: vec2<f32>, extent: u32) -> f32 {
+    if tex_index < 0 {
+        return 1.0;
+    }
+    return sample_atlas(tex_index, uv, vec2f(0.0), vec2f(0.0), 0u, extent).a;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Compute derivatives before any control-flow branch (WGSL uniformity requirement).
@@ -358,11 +369,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             mask_coverage = min(mask_coverage, dot(mask_color.rgb, vec3f(0.2126, 0.7152, 0.0722)));
         }
     }
-    if in.second_mask_tex_index >= 0 {
-        mask_coverage *= sample_atlas(
-            in.second_mask_tex_index, in.second_mask_tex_coords, vec2f(0.0), vec2f(0.0), 0u,
-            in.extents.z).a;
-    }
+    // MEASURED on 12.2.0.71601 (tests/render/reference): the coverages of
+    // several masks multiply.
+    let extra_index = in.extra_mask_tex_index;
+    let extra_uv = in.extra_mask_tex_coords;
+    mask_coverage *= extra_mask_coverage(extra_index.x, extra_uv.xy, in.extents.z);
+    mask_coverage *= extra_mask_coverage(extra_index.y, extra_uv.zw, in.extents.w);
     if blend_mode == BLEND_MODULATE {
         // A fully masked fragment has a neutral multiplicative color.
         return vec4f(mix(vec3f(1.0), color.rgb, mask_coverage), 1.0);

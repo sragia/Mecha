@@ -6,18 +6,20 @@ use rilua::{Lua, LuaApiMut, LuaResult};
 pub(crate) fn register(lua: &mut Lua) -> LuaResult<()> {
     LuaApiMut::register_function(lua, "EquipPendingItem", dialogs::equip_pending)?;
     LuaApiMut::register_function(lua, "CancelPendingEquip", dialogs::cancel_equip)?;
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     LuaApiMut::register_function(lua, "ConvertItemToBindToAccount", dialogs::convert_pending)?;
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     LuaApiMut::register_function(
         lua,
         "ClearPendingBindConversionItem",
         dialogs::clear_conversion,
     )?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     armor::register(lua)?;
     Ok(())
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 mod armor {
     use super::{Lua, LuaApiMut, LuaResult};
     use {

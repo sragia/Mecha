@@ -5,6 +5,8 @@
 //! flies to its bag plays its path backwards, and has to end on the button.
 #![cfg(feature = "retail-12-0-0")]
 
+use wow_ui_sim::LayoutRect;
+use wow_ui_sim::layout::compute_frame_rect;
 use wow_ui_sim::loader::load_addon;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
@@ -50,15 +52,19 @@ fn create_path_scene(env: &WowLuaEnv) {
     .unwrap();
 }
 
+fn frame_rect(env: &WowLuaEnv, name: &str) -> LayoutRect {
+    let state = env.state().borrow();
+    let id = state.widgets.get_id_by_name(name).unwrap();
+    compute_frame_rect(&state.widgets, id, 1024.0, 768.0)
+}
+
 /// How far animations move a region, right and up. They change the picture only: the layout of the
 /// region, and of what is anchored to it, stays.
 fn moved(env: &WowLuaEnv, name: &str) -> [f32; 2] {
     let state = env.state().borrow();
     let id = state.widgets.get_id_by_name(name).unwrap();
-    let motions = state.widgets.motions_of(id);
-    motions.fold([0.0; 2], |[x, y], motion| {
-        [x + motion.offset[0], y + motion.offset[1]]
-    })
+    let [x, y] = state.widgets.drawn_offset(id);
+    [x, -y]
 }
 
 fn assert_moved(env: &WowLuaEnv, name: &str, expected: [f32; 2]) {
@@ -174,12 +180,14 @@ fn path_none_walks_sorted_supplied_points_without_moving_owner_or_sibling() {
         "#,
     )
     .unwrap();
+    let layout = frame_rect(&env, "PathStageIcon");
     env.exec("group:Play()").unwrap();
     assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
     for expected in [[7.5, -3.0], [20.0, 2.0], [20.0, 11.0]] {
         env.fire_on_update(0.5).unwrap();
         env.exec("assert(group:IsPlaying())").unwrap();
         assert_moved(&env, "PathStageIcon", expected);
+        assert_eq!(frame_rect(&env, "PathStageIcon"), layout);
         assert_moved(&env, "PathStageOwner", [0.0, 0.0]);
         assert_moved(&env, "PathStageOther", [0.0, 0.0]);
     }

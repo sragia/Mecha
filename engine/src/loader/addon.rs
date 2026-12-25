@@ -704,11 +704,11 @@ fn apply_blizzard_post_load_patches(
         "Blizzard_FrameXMLUtil" => {
             crate::lua_api::workarounds::patch_quest_objective_defaults_for_addon_load(env);
         }
-        #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+        #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
         "Blizzard_Dispatcher" => {
             crate::lua_api::workarounds::patch_dispatcher_surface_for_addon_load(env)
         }
-        #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+        #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
         "Blizzard_AchievementUI" => {
             crate::lua_api::workarounds::patch_achievement_search_preview_for_addon_load(env)
         }
@@ -974,9 +974,6 @@ fn should_load_addon_file(
     if skips_loaded_dependency_xml(env, ctx, pass, file_rel) {
         return false;
     }
-    if should_skip_addon_file(toc, file_rel) {
-        return false;
-    }
     if pass.skips_explicit_environment() && toc.file_use_secure_env(index).is_some() {
         return false;
     }
@@ -1080,14 +1077,21 @@ fn addon_file_context<'a>(
     }
 }
 
+/// The binding file of the active client in `Blizzard_FrameXML`. Wrath has its own FrameXML loader.
+fn profile_binding_file() -> Option<&'static str> {
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    match ACTIVE {
+        ClientProfile::Retail | ClientProfile::Ptr => Some("Bindings_Standard.xml"),
+        ClientProfile::WowForever => Some("Bindings_Camelot.xml"),
+        ClientProfile::Mists => Some("Bindings_Mists.xml"),
+        ClientProfile::Era | ClientProfile::Anniversary => Some("Bindings_Vanilla.xml"),
+        ClientProfile::Wrath => None,
+    }
+}
+
 fn load_modified_click_defaults(env: &LoaderEnv<'_>, toc: &TocFile, result: &mut LoadResult) {
-    use crate::client_profile::ClientProfile;
-    let filename = match crate::client_profile::ACTIVE {
-        ClientProfile::Retail | ClientProfile::Ptr => "Bindings_Standard.xml",
-        ClientProfile::WowForever => "Bindings_Camelot.xml",
-        ClientProfile::Mists => "Bindings_Mists.xml",
-        ClientProfile::Era | ClientProfile::Anniversary => "Bindings_Vanilla.xml",
-        ClientProfile::Wrath => return,
+    let Some(filename) = profile_binding_file() else {
+        return;
     };
     let path = toc.addon_dir.join(filename);
     let ui = match crate::xml::parse_xml_file(&path) {
@@ -1111,7 +1115,7 @@ fn install_modified_click_defaults(
     elements: Vec<crate::xml::XmlElement>,
 ) -> crate::Result<()> {
     env.with_state(|state| {
-        #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+        #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
         {
             let bindings = elements.into_iter().filter_map(|element| {
                 let crate::xml::XmlElement::ModifiedClick(click) = element else {
@@ -1125,12 +1129,12 @@ fn install_modified_click_defaults(
             crate::lua_api::methods::borrow_state_mut(state)?.modified_clicks = bindings.collect();
             Ok(())
         }
-        #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+        #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
         install_legacy_modified_click_defaults(state, elements)
     })
 }
 
-#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 fn install_legacy_modified_click_defaults(
     state: &mut rilua::vm::state::LuaState,
     elements: Vec<crate::xml::XmlElement>,
@@ -1228,6 +1232,19 @@ pub(super) fn is_secure_replay_library_addon(folder_name: &str) -> bool {
         return true;
     }
 
+    // The Classic Blizzard_StoreUI declares FrameXMLBase as a dependency and
+    // reads its NUM_BAG_SLOTS in secureenv.
+    if folder_name == "Blizzard_FrameXMLBase"
+        && matches!(
+            crate::client_profile::ACTIVE,
+            crate::client_profile::ClientProfile::Mists
+                | crate::client_profile::ClientProfile::Era
+                | crate::client_profile::ClientProfile::Anniversary
+        )
+    {
+        return true;
+    }
+
     // These Classic colors consume public FrameXML masks, absent in secureenv.
     if folder_name == "Blizzard_CombatLogBase"
         && matches!(
@@ -1286,24 +1303,6 @@ fn is_secure_replay_dependency(env: &LoaderEnv<'_>, folder_name: &str) -> bool {
         }
     }
     false
-}
-
-pub(super) fn should_skip_addon_file(toc: &TocFile, file_rel: &Path) -> bool {
-    is_mists_collections_wardrobe_file(toc, file_rel)
-}
-
-fn is_mists_collections_wardrobe_file(toc: &TocFile, file_rel: &Path) -> bool {
-    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Mists {
-        return false;
-    }
-    if toc.name != "Blizzard_Collections" {
-        return false;
-    }
-
-    file_rel
-        .to_string_lossy()
-        .replace('\\', "/")
-        .contains("Wardrobe")
 }
 
 fn load_addon_file(

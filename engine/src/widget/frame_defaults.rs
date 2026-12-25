@@ -314,6 +314,8 @@ macro_rules! frame_defaults {
                 line_start: None,
                 line_end: None,
                 line_thickness: 1.0,
+                line_hit_thickness: 0.0,
+                line_presentation: Default::default(),
 
                 // Rendering effects
                 desaturation: 0.0,
@@ -340,7 +342,6 @@ macro_rules! frame_defaults {
                 radial_progress: None,
                 anim_radial_percent: None,
                 anim_tex_coord_shift: [0.0; 2],
-                flipbook: None,
             }),
         }
     };

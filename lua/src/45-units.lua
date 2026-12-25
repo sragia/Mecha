@@ -103,8 +103,13 @@ Mecha.StopCast = I.entry(function(unit, interruptedBy)
 end)
 
 -- Mecha.Cast(spell): the player casts a spell, by ID or name, at the target. It has the events, the
--- cast bar, the cooldown and the charges of the game, and costs nothing.
+-- cast bar, the cooldown, the charges and the cost of the game. The player gets the power for it
+-- first; Mecha.PressKey casts only what the player can pay for, as in the game.
 Mecha.Cast = I.entry(function(spell)
+	local info = A_Admin.GiveSpellCost and C_Spell.GetSpellInfo(spell)
+	if info then
+		A_Admin.GiveSpellCost(info.spellID)
+	end
 	if type(spell) == "number" then
 		CastSpellByID(spell)
 	else

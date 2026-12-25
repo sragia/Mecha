@@ -375,20 +375,28 @@ fn the_mouse_on_a_plate_makes_its_unit_the_mouseover_and_a_click_the_target() {
     );
     let [first, second] = ["NamePlate1", "NamePlate2"].map(|name| frame_id(&env, name));
     let check = |script: &str| env.exec(script).expect("mouse on a nameplate");
-    let hover = |frame| env.set_hovered_frame(frame).expect("hover");
+    let hover = |frame| {
+        env.set_hovered_frame(frame).expect("hover");
+        env.update_mouseover_unit().expect("unit under the mouse");
+    };
     hover(first);
     check(r#"assert(UnitIsUnit("mouseover", "nameplate1")) expect("UPD true, WOR true")"#);
     hover(first);
     check(r#"expect("")"#);
     hover(second);
-    check(r#"assert(UnitIsUnit("mouseover", "nameplate2")) expect("UPD true, WOR true")"#);
+    check(
+        r#"
+        assert(UnitIsUnit("mouseover", "nameplate2"))
+        expect("WOR true, UPD true, WOR true")
+        "#,
+    );
     assert!(
         env.click_nameplate(second.expect("a plate"))
             .expect("click")
     );
     check(r#"assert(UnitIsUnit("target", "nameplate2")) expect("PLA true")"#);
     hover(None);
-    check(r#"assert(not UnitExists("mouseover")) expect("UPD false, WOR false")"#);
+    check(r#"assert(not UnitExists("mouseover")) expect("WOR true, UPD false")"#);
     let other = frame_id(&env, "UIParent").expect("UIParent");
     assert!(
         !env.click_nameplate(other).expect("click"),

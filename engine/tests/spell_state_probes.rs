@@ -1,6 +1,6 @@
 //! Integration tests for `src/lua_api/globals/spell_state_probes.rs`.
 
-use wow_ui_sim::lua_api::WowLuaEnv;
+use wow_ui_sim::lua_api::{WowLuaEnv, state::PetSpell};
 
 fn env() -> WowLuaEnv {
     WowLuaEnv::new().expect("WowLuaEnv init")
@@ -185,6 +185,25 @@ fn spell_readiness_false_on_cooldown() {
     assert!(active);
 }
 
+#[cfg(not(feature = "retail-12-0-0"))]
+#[test]
+fn global_is_usable_spell_is_true_again_after_the_cooldown() {
+    let env = env();
+    env.state().borrow_mut().known_spells.insert(853);
+    env.exec(
+        r#"
+        A_Admin.SetManualClock(1000)
+        A_Admin.SetTarget("Boss", 63, 1, true)
+        assert(IsUsableSpell(853), "ready before the cast")
+        CastSpellByID(853) -- Hammer of Justice, 60 s on these clients
+        assert(not IsUsableSpell(853), "on cooldown")
+        A_Admin.AdvanceTime(61)
+        assert(IsUsableSpell(853), "the cooldown ended")
+        "#,
+    )
+    .unwrap();
+}
+
 // ── IsHarmfulSpell / IsHelpfulSpell ───────────────────────────────────────────
 
 #[test]
@@ -217,10 +236,14 @@ fn has_pet_spells_returns_count_when_populated() {
     let env = env();
     {
         let mut st = env.state().borrow_mut();
-        st.pet_spells.insert(1);
-        st.pet_spells.insert(2);
-        st.pet_spells.insert(3);
+        st.player.class_index = 3;
+        st.pet.spells = (1..=3)
+            .map(|spell_id| PetSpell {
+                spell_id,
+                ..PetSpell::default()
+            })
+            .collect();
     }
-    let n: i64 = env.eval("return HasPetSpells()").unwrap();
-    assert_eq!(n, 3);
+    let (count, token): (i64, String) = env.eval("return HasPetSpells()").unwrap();
+    assert_eq!((count, token.as_str()), (3, "PET"));
 }

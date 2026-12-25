@@ -27,6 +27,21 @@ pub fn set_frame_taint(state: &mut LuaState, addon_name: Option<&str>) {
     }
 }
 
+/// A native's read of a slot: its tag taints the running call, as a read by Lua does.
+pub(crate) fn taint_from_slot(
+    state: &mut LuaState,
+    table: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
+    key: rilua::Val,
+) {
+    if !state.taint_mode || state.call_stack[state.ci].taint.is_some() {
+        return;
+    }
+    let tag = crate::lua_api::globals::security::slot_taint_for_key(state, table, key);
+    if tag.is_some() {
+        set_frame_taint(state, tag.as_deref());
+    }
+}
+
 /// Include every active caller: a tainted addon cannot hide behind an untainted callee.
 pub(crate) fn is_active_stack_tainted(state: &LuaState) -> bool {
     state.call_stack[..=state.ci]

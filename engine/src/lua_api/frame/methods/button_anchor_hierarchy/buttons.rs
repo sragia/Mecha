@@ -373,25 +373,34 @@ pub(super) fn click(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     ensure_click_not_forbidden(state, id)?;
     ensure_forbidden_aspect_absent(state, id, "ScriptedInput")?;
-    crate::lua_api::frame::methods::widgets::toggle_checkbutton_for_click(state, id)?;
-    if !begin_click(state, id)? {
-        return Ok(0);
-    }
-    let result = dispatch_click_scripts(state, id);
-    end_click(state, id);
-    result?;
+    let button_name =
+        val_to_string(state, stack_val(state, 2)).unwrap_or_else(|| "LeftButton".to_string());
+    let down = bool::from_stack(state, 3).unwrap_or(false);
+    perform_click(state, id, &button_name, down)?;
     Ok(0)
 }
 
-fn dispatch_click_scripts(state: &mut LuaState, id: u64) -> LuaResult<()> {
+fn perform_click(state: &mut LuaState, id: u64, button_name: &str, down: bool) -> LuaResult<()> {
+    crate::lua_api::frame::methods::widgets::toggle_checkbutton_for_click(state, id)?;
+    if !begin_click(state, id)? {
+        return Ok(());
+    }
+    let result = dispatch_click_scripts(state, id, button_name, down);
+    end_click(state, id);
+    result
+}
+
+fn dispatch_click_scripts(
+    state: &mut LuaState,
+    id: u64,
+    button_name: &str,
+    down: bool,
+) -> LuaResult<()> {
     let self_ref = frame_ref(state, id)?;
-    let button_name =
-        val_to_string(state, stack_val(state, 2)).unwrap_or_else(|| "LeftButton".to_string());
-    let button = create_string(state, &button_name);
-    let down = bool::from_stack(state, 3).unwrap_or(false);
+    let button = create_string(state, button_name);
     let args = [self_ref, button, Val::Bool(down)];
     let click_button =
-        crate::lua_api::globals::real::modifier_keys::click_button_number(&button_name);
+        crate::lua_api::globals::real::modifier_keys::click_button_number(button_name);
     let previous = if let Some(button) = click_button {
         Some(
             borrow_state_mut(state)?

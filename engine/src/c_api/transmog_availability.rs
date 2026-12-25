@@ -1,4 +1,4 @@
-//! Supplied transmog availability, with an inferred Forever stock scenario.
+//! Supplied transmog availability, with an inferred stock value on Mists, Forever and 12.2.
 //! Declarations: TransmogOutfitInfoDocumentation.lua, Retail 70448 / PTR 70493
 //! lines 631–638; Mists 70268 lines 586–593; Forever 70707 lines 631–638.
 
@@ -19,8 +19,10 @@ impl TransmogAvailability {
         // INFERRED (R88h87): Camelot ships an unrestricted Blizzard_Transmog
         // game TOC and includes outfit categories in its selected spellbook.
         // The ordinary simulator character has access; native default unknown.
+        // INFERRED: Mists ships Blizzard_Transmog, and its settings code reads
+        // the value at start (Classic/InterfaceOverrides.lua:4).
         // The spellbook of 12.2 asks before it shows the outfits.
-        let accessible = ACTIVE == ClientProfile::WowForever
+        let accessible = matches!(ACTIVE, ClientProfile::Mists | ClientProfile::WowForever)
             || crate::client_profile::is_active_retail_12_2_0();
         Self {
             enabled: accessible.then_some(true),

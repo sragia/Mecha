@@ -18,9 +18,9 @@
 //! | `arenaN`               |                                                      |
 //! | `partyN` (N=1..4)      | true iff party slot N is populated (PartyMembers are |
 //! |                        | player-characters by definition)                     |
-//! | `raid1`..`raid40`      | not supported yet (sim has no raid roster) → false   |
-//! | `mouseover` / `pet` /  | no sim state → false                                 |
-//! | `npcN`, etc.           |                                                      |
+//! | `raid1`..`raid40`      | true iff the raid has a member in that row           |
+//! | `mouseover`            | the unit of the unit frame under the pointer         |
+//! | `pet` / `npcN`, etc.   | no sim state → false                                 |
 //!
 //! Caller-visible signatures:
 //!
@@ -68,6 +68,7 @@ fn push_unit_is_player(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(crate) fn resolve_unit_is_player(sim: &SimState, token: &str) -> bool {
+    let token = crate::lua_api::globals::unit_api::resolve_mouseover(sim, token);
     if token.eq_ignore_ascii_case("player") || token.eq_ignore_ascii_case("self") {
         return true;
     }

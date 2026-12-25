@@ -203,7 +203,7 @@ pub struct PetBattleState {
 
 // INFERRED legacy sample inputs are retained outside the approved migration profiles.
 const LEGACY_PET_SAMPLES: bool = !cfg!(any(
-    feature = "client-retail",
+    feature = "retail-12-1-5",
     feature = "client-wowforever"
 ));
 
@@ -311,12 +311,47 @@ pub enum PetOrder {
     Stay,
 }
 
+/// Level, health and power of the pet.
+#[derive(Debug, Default, Clone)]
+pub struct PetVitals {
+    pub level: i32,
+    pub health: i32,
+    pub health_max: i32,
+    pub power: i32,
+    pub power_max: i32,
+    pub power_type: i32,
+}
+
+/// One row of the pet spellbook. The host supplies the whole row, because the
+/// spell data of the simulator has no pet ability rows for each client.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PetSpell {
+    pub spell_id: u32,
+    pub name: String,
+    #[serde(default)]
+    pub subtext: String,
+    /// File data ID.
+    pub icon: u32,
+    #[serde(default)]
+    pub passive: bool,
+}
+
+/// The one summoned combat pet of the player. It is present when `icon` is set.
 #[derive(Debug, Default, Clone)]
 pub struct PetState {
+    /// The pet spellbook in book order, passive spells included.
+    pub spells: Vec<PetSpell>,
+    /// `None`: the unit "pet" shows the level, health and power of the player.
+    pub vitals: Option<PetVitals>,
     /// Current commanded activity, including the resolved attack target GUID.
     pub order: Option<PetOrder>,
     /// Independent host-supplied capabilities of the summoned combat pet.
     pub can_abandon: bool,
+    /// A pet can get a new name only once (Wrath `NEWBIE_TOOLTIP_UNIT_PET_RENAME`).
+    pub can_rename: bool,
+    /// Name that the player gave. `None`: the unit "pet" shows the player name.
+    pub name: Option<String>,
     pub dismissal_restricted: bool,
     /// Local dismissal request; no server acknowledgement is implied.
     pub dismiss_requested: bool,
@@ -369,6 +404,16 @@ pub struct PetState {
     pub forever: crate::c_api::c_pet_forever::PetPresentation,
     /// Seconds the pet has been in combat. Drives `GetPetTimeInCombat`.
     pub time_in_combat: i32,
+}
+
+impl PetState {
+    pub fn is_present(&self) -> bool {
+        self.icon.is_some()
+    }
+
+    pub fn spell(&self, spell_id: u32) -> Option<&PetSpell> {
+        self.spells.iter().find(|spell| spell.spell_id == spell_id)
+    }
 }
 
 /// A single chat / addon message entry in the simulator's outbound log.
@@ -491,7 +536,8 @@ impl Default for VoiceChatState {
             connection_status: 2,
             master_volume_scale: 1.0,
             is_parental_disabled: false,
-            can_use_voice_chat: true,
+            // Mists, Era and Anniversary have no modeled voice service.
+            can_use_voice_chat: !cfg!(classic_client_api),
             join_club_voice_channel_errors: HashMap::new(),
             pending_channel_joins: HashSet::new(),
             remote_tts_voices: Vec::new(),
@@ -539,8 +585,7 @@ fn seeded_voice_members() -> Vec<VoiceMember> {
 }
 
 /// Single gossip option row matching `C_GossipInfo.GossipOptionUIInfo`.
-/// Only the fields most commonly used by retail addons are carried here;
-/// `rewards` is omitted (always empty array in the sim).
+/// `rewards` (Retail, PTR, Forever) is omitted: always an empty array in the sim.
 #[derive(Debug, Default, Clone)]
 pub struct GossipOption {
     pub gossip_option_id: u32,
@@ -550,6 +595,10 @@ pub struct GossipOption {
     pub icon: u32,
     pub spell_id: Option<u32>,
     pub select_option_when_only_option: bool,
+    /// `Enum.GossipOptionStatus`; 0 is `Available`.
+    pub status: u32,
+    pub override_icon_id: Option<u32>,
+    pub failure_description: Option<String>,
 }
 
 /// Single quest row used by both `GetActiveQuests` and `GetAvailableQuests`.
@@ -595,11 +644,11 @@ pub struct GossipState {
     pub available_quests: Vec<GossipQuestRow>,
     pub presentation: crate::c_api::c_gossip_dialog::GossipPresentation,
     pub option_actions: crate::c_api::c_gossip_dialog::GossipOptionActions,
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub pois: HashMap<i32, GossipPoiInfo>,
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 #[derive(Debug, Clone)]
 pub struct GossipPoiInfo {
     pub poi_id: i32,
@@ -754,10 +803,13 @@ pub struct ChatWindow {
 impl ChatWindow {
     /// INFERRED R88g4 (native evidence pending): first-login General and Combat Log windows are shown and docked.
     pub fn for_index(index: i32) -> Self {
-        let (alpha, r, g, b) = match crate::client_profile::ACTIVE {
-            crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever => (0.25, 0.0, 0.0, 0.0),
-            _ => (1.0, 1.0, 1.0, 1.0),
+        // The profiles that read `initial_windows` from this model.
+        let (alpha, r, g, b) = if crate::client_profile::ACTIVE.shares_retail_12_api()
+            || crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Mists
+        {
+            (0.25, 0.0, 0.0, 0.0)
+        } else {
+            (1.0, 1.0, 1.0, 1.0)
         };
         Self {
             shown: (1..=2).contains(&index),

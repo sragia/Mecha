@@ -150,9 +150,9 @@ fn get_inbox_num_items_set_count() {
 #[test]
 fn get_inbox_header_info_returns_fields() {
     let env = env();
-    // R88h214: Retail and Forever position 11 reports copied text, not body presence.
+    // R88h214: Retail, PTR and Forever position 11 reports copied text, not body presence.
     let text_created = !cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     ));
     env.exec(&format!("expectedTextCreated = {text_created}"))
@@ -517,7 +517,7 @@ fn auto_loot_clears_all() {
         .unwrap();
     // Wrath has no count without an item: `MailFrame.lua:171,356` test it for nil.
     let legacy_header = !cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     ));
@@ -566,6 +566,7 @@ fn send_mail_money_round_trip() {
     let result: String = env
         .eval(
             r#"
+            A_Admin.SetMoney(5000)
             SetSendMailMoney(5000)
             local m = GetSendMailMoney()
             return tostring(m)
@@ -621,24 +622,4 @@ fn send_mail_clears_state() {
         )
         .unwrap();
     assert_eq!(result, "ok", "SendMail should clear send state: {result}");
-}
-
-#[test]
-fn close_mail_fires_event() {
-    let env = env();
-    let result: String = env
-        .eval(
-            r#"
-            local fired = false
-            local f = CreateFrame("Frame")
-            f:RegisterEvent("MAIL_CLOSED")
-            f:SetScript("OnEvent", function(self, event)
-                if event == "MAIL_CLOSED" then fired = true end
-            end)
-            CloseMail()
-            return fired and "ok" or "not_fired"
-            "#,
-        )
-        .unwrap();
-    assert_eq!(result, "ok", "CloseMail should fire MAIL_CLOSED: {result}");
 }

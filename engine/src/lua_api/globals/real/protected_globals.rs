@@ -21,15 +21,15 @@ const PROTECTED: &[&str] = &[
     "C_CharacterServices.GetActiveClassTrialBoostType",
     "C_CharacterServices.GetAutomaticBoost",
     "C_CharacterServices.GetAutomaticBoostCharacter",
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     "C_CharacterServices.GetCharacterServiceDisplayData",
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     "C_CharacterServices.GetCharacterServiceDisplayDataByVASType",
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     "C_CharacterServices.GetCharacterServiceDisplayInfo",
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     "C_CharacterServices.GetVASDistributions",
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     "C_CharacterServices.HasRequiredBoostForClassTrial",
     "C_CharacterServices.HasRequiredBoostForUnrevoke",
     "C_CharacterServices.SetAutomaticBoost",
@@ -37,7 +37,7 @@ const PROTECTED: &[&str] = &[
     "C_Club.CreateClub",
     "C_Club.KickMember",
     "C_Club.SetClubMemberNote",
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     "C_CovenantSanctumUI.DepositAnima",
     "C_Debug.DashboardIsEnabled",
     "C_Debug.GetAllPortLocsForMap",
@@ -55,9 +55,16 @@ const PROTECTED: &[&str] = &[
     "C_Item.ConfirmNoRefundOnUse",
     "C_Item.UseItemByName",
     "C_ItemUpgrade.UpgradeItem",
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(any(
+        feature = "client-wrath",
+        feature = "client-mists",
+        feature = "client-era",
+        feature = "client-anniversary"
+    ))]
+    "C_Macro.RunMacroText",
+    #[cfg(not(feature = "retail-12-1-5"))]
     "C_MountJournal.ApplyMountEquipment",
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     "C_Ping.SendMacroPing",
     #[cfg(not(feature = "client-wowforever"))]
     "C_Ping.TogglePingListener",
@@ -97,7 +104,15 @@ const PROTECTED: &[&str] = &[
     "PlaceRaidMarker",
     "PortGraveyard",
     "Quit",
+    // Classic checks after the macro lookup, in `spell_macro_verbs::run_macro`.
+    #[cfg(not(any(
+        feature = "client-wrath",
+        feature = "client-mists",
+        feature = "client-era",
+        feature = "client-anniversary"
+    )))]
     "RunMacro",
+    "RunMacroText",
     "SetMoveEnabled",
     "SetMultiCastSpell",
     "SetPartyAssignment",
@@ -131,6 +146,10 @@ const PROTECTED: &[&str] = &[
     "TogglePetAutocast",
     "UseAction",
     "UseInventoryItem",
+    // INFERRED from `C_Item.UseItemByName`. Only Wrath registers this global; the
+    // other clients alias the member, which is in this list.
+    #[cfg(feature = "client-wrath")]
+    "UseItemByName",
 ];
 
 const PROTECTED_MOVEMENT: &[&str] = &[

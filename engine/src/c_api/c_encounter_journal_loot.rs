@@ -1,7 +1,8 @@
 //! Slot categories shared by Encounter Journal loot rows and list filtering.
 
-use crate::client_profile::{ACTIVE, ClientProfile};
-use crate::items::{ItemInfo, get_item};
+use crate::client_profile::ACTIVE;
+use crate::items::ItemInfo;
+use crate::lua_api::SimState;
 
 // Retail EncounterJournalDocumentation.lua:311–333, ItemSlotFilterType.
 #[repr(i32)]
@@ -25,17 +26,17 @@ enum SlotFilter {
 }
 
 pub(crate) fn loot_filter_type(item: Option<&ItemInfo>) -> Option<i32> {
-    if ACTIVE == ClientProfile::Retail {
+    if ACTIVE.uses_retail_model() {
         return item.map(|item| classify_inventory_type(item.inventory_type) as i32);
     }
     Some(SlotFilter::Head as i32) // Unchanged legacy projection.
 }
 
-pub(crate) fn matches_loot_slot(item_id: u32, filter: i32) -> bool {
-    if ACTIVE != ClientProfile::Retail || filter == -1 || filter == SlotFilter::NoFilter as i32 {
+pub(crate) fn matches_loot_slot(sim: &SimState, item_id: u32, filter: i32) -> bool {
+    if !ACTIVE.uses_retail_model() || filter == -1 || filter == SlotFilter::NoFilter as i32 {
         return true;
     }
-    loot_filter_type(get_item(item_id)) == Some(filter)
+    loot_filter_type(sim.item_info(item_id)) == Some(filter)
 }
 
 fn classify_inventory_type(inventory_type: u8) -> SlotFilter {

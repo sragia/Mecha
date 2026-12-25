@@ -1,58 +1,29 @@
-//! Pinned 70707 item rows used by the Forever shipped scenario and Legacy track.
+//! Item rows of the active client. Its table decides which items exist and gives their values;
+//! the detailed rows add only the fields that the table lacks. The catalog of 12.2 lacks none.
+//! See `docs/specs/client-item-tables.md`.
 
 pub use sim_data::items::{ITEM_DB, ItemInfo};
-
-#[cfg(feature = "client-retail")]
-mod retail_wardrobe_icons;
-
-/// Whether every item of the client is here. Without that an unknown number may be an item.
-pub const COMPLETE: bool = cfg!(feature = "retail-12-2-0");
-
-pub fn may_exist(id: u32) -> bool {
-    #[cfg(feature = "retail-12-2-0")]
-    return sim_data::client_catalog::item_kind(id).is_some() || get_item(id).is_some();
-    #[cfg(not(feature = "retail-12-2-0"))]
-    {
-        id > 0
-    }
-}
-
-/// Class, subclass and inventory type; the client has them for more items than the rest.
-pub fn kind(id: u32) -> Option<(u8, u8, u8)> {
-    #[cfg(feature = "retail-12-2-0")]
-    if let Some(kind) = sim_data::client_catalog::item_kind(id) {
-        return Some((kind.class, kind.subclass, kind.inventory_type));
-    }
-    let item = get_item(id)?;
-    Some((item.item_class?, item.item_subclass?, item.inventory_type))
-}
-
-pub fn icon_for_item(id: u32) -> Option<u32> {
-    #[cfg(feature = "retail-12-2-0")]
-    if let Some(kind) = sim_data::client_catalog::item_kind(id) {
-        return Some(kind.icon_file_data_id).filter(|&icon| icon != 0);
-    }
-    #[cfg(feature = "client-retail")]
-    if let Some(icon) = retail_wardrobe_icons::icon(id) {
-        return Some(icon);
-    }
-    get_item(id)
-        .map(|item| item.icon_file_data_id)
-        .filter(|&icon| icon != 0)
-}
+#[cfg(not(feature = "retail-12-2-0"))]
+use sim_data_profile::item_table::{ItemRow, client_table};
+use std::collections::HashMap;
+#[cfg(not(feature = "retail-12-2-0"))]
+use std::sync::{LazyLock, Mutex};
 
 /// Plain Letter: Forever 70707 catalog row; Retail and Wrath copy item identity is INFERRED.
 #[cfg(any(
-    feature = "client-retail",
+    feature = "retail-12-1-5",
     feature = "client-wowforever",
     feature = "client-wrath"
 ))]
 pub(crate) const PLAIN_LETTER_ID: u32 = 8383;
 
-#[cfg(any(
-    feature = "client-retail",
-    feature = "client-wowforever",
-    feature = "client-wrath"
+#[cfg(all(
+    any(
+        feature = "retail-12-1-5",
+        feature = "client-wowforever",
+        feature = "client-wrath"
+    ),
+    not(feature = "retail-12-2-0")
 ))]
 static PLAIN_LETTER: ItemInfo = ItemInfo {
     name: "Plain Letter",
@@ -127,7 +98,8 @@ static FOREVER_ITEMS: phf::Map<u32, ItemInfo> = phf::phf_map! {
     929u32 => ItemInfo { name: "Healing Potion", quality: 1, item_level: 22, required_level: 12, inventory_type: 0, sell_price: 75, stackable: 5, bonding: 0, expansion_id: 0, artifact_id: 0, gem_properties: 0, flags_0: Some(0), flags_1: Some(24576), flags_3: Some(0), item_class: Some(0), item_subclass: Some(1), icon_file_data_id: 134831, stat_percent_editor: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], stat_modifier_bonus_stat: [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1], socket_types: [0, 0, 0] },
 };
 
-/// IDs from every layer of the same catalog used by `get_item`.
+/// IDs of the detailed rows only. An ID can have no row on this client.
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) fn catalog_ids() -> impl Iterator<Item = u32> {
     let ids = ITEM_DB
         .keys()
@@ -135,30 +107,156 @@ pub(crate) fn catalog_ids() -> impl Iterator<Item = u32> {
         .chain(sim_data::profession_item_overrides::item_ids());
     #[cfg(feature = "client-wowforever")]
     let ids = ids.chain(FOREVER_ITEMS.keys().copied());
-    #[cfg(any(
-        feature = "client-retail",
-        feature = "client-wowforever",
-        feature = "client-wrath"
-    ))]
-    let ids = ids.chain(std::iter::once(PLAIN_LETTER_ID));
-    #[cfg(any(
-        feature = "client-wrath",
-        feature = "client-mists",
-        feature = "client-era",
-        feature = "client-anniversary"
-    ))]
-    let ids = ids.chain(crate::c_api::classic_professions::catalog::item_ids());
-    ids
+    ids.chain(std::iter::once(PLAIN_LETTER_ID))
 }
 
+/// The item set of an item, 0 without one.
+#[cfg(not(feature = "retail-12-2-0"))]
+pub(crate) fn item_set(id: u32) -> u32 {
+    let row = client_table().row(id);
+    row.map_or(0, |row| u32::from(row.item_set))
+}
+
+/// The catalog of 12.2 does not name the sets; these are the ones of 12.1.5.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn item_set(id: u32) -> u32 {
+    use sim_data::item_sets::ITEM_SET_MEMBERS;
+    let place = ITEM_SET_MEMBERS.binary_search_by_key(&id, |member| member.0);
+    place.map_or(0, |place| ITEM_SET_MEMBERS[place].1)
+}
+
+/// The listed row only. Readers with a `SimState` use `SimState::item_info`.
+///
+/// An ID without a row in the table does not exist on this client.
+///
+/// Callers keep `'static` rows. The process keeps one row per item ID that it read, so the
+/// number of items in the table limits the memory.
+#[cfg(feature = "retail-12-2-0")]
 pub fn get_item(id: u32) -> Option<&'static ItemInfo> {
-    // The client's own table; the shared catalog has only a part of an older one.
-    #[cfg(feature = "retail-12-2-0")]
-    if let Some(item) = sim_data::client_catalog::item(id) {
-        return Some(item);
+    sim_data::client_catalog::item(id)
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
+pub fn get_item(id: u32) -> Option<&'static ItemInfo> {
+    static ROWS: LazyLock<Mutex<HashMap<u32, &'static ItemInfo>>> = LazyLock::new(Mutex::default);
+    let mut rows = ROWS.lock().expect("no reader of the item rows panics");
+    if let Some(item) = rows.get(&id) {
+        return Some(*item);
     }
+    let row = client_table().row(id)?;
+    let item: &'static ItemInfo = Box::leak(Box::new(item_from_row(row, detailed_item(id))));
+    rows.insert(id, item);
+    Some(item)
+}
+
+/// Item rows that the host supplied.
+#[derive(Default)]
+pub struct ItemOverrides(HashMap<u32, &'static ItemInfo>);
+
+impl ItemOverrides {
+    /// Readers keep `'static` rows, as from `get_item`: a supplied row stays in memory.
+    /// Without a class of its own, the item keeps the listed class.
+    pub fn insert(&mut self, id: u32, mut item: ItemInfo) {
+        if let (None, Some(listed)) = (item.item_class, item_kind(id)) {
+            item.item_class = Some(listed.class);
+            item.item_subclass = Some(listed.subclass);
+        }
+        self.0.insert(id, Box::leak(Box::new(item)));
+    }
+
+    pub fn remove(&mut self, id: &u32) {
+        self.0.remove(id);
+    }
+
+    pub(crate) fn get(&self, id: u32) -> Option<&'static ItemInfo> {
+        self.0.get(&id).copied()
+    }
+
+    /// The one item lookup: a row that the host supplied, else the row of the client.
+    pub(crate) fn item_info(&self, id: u32) -> Option<&'static ItemInfo> {
+        self.get(id).or_else(|| get_item(id))
+    }
+}
+
+/// The values of an `Item` row, which `GetItemInfoInstant` reads.
+#[derive(Clone, Copy)]
+pub(crate) struct ItemKind {
+    pub class: u8,
+    pub subclass: u8,
+    pub inventory_type: u8,
+    /// 0: the client has no icon for the item.
+    pub icon: u32,
+}
+
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn item_kind(id: u32) -> Option<ItemKind> {
+    sim_data::client_catalog::item_kind(id).map(|row| ItemKind {
+        class: row.class,
+        subclass: row.subclass,
+        inventory_type: row.inventory_type,
+        icon: row.icon_file_data_id,
+    })
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
+pub(crate) fn item_kind(id: u32) -> Option<ItemKind> {
+    let table = client_table();
+    if let Some(row) = table.row(id) {
+        return Some(ItemKind {
+            class: row.class,
+            subclass: row.subclass,
+            inventory_type: row.inventory_type,
+            icon: row.icon,
+        });
+    }
+    table.item_only_row(id).map(|row| ItemKind {
+        class: row.class,
+        subclass: row.subclass,
+        inventory_type: row.inventory_type,
+        icon: row.icon,
+    })
+}
+
+pub(crate) fn detailed_item_kind(item: &ItemInfo) -> ItemKind {
+    ItemKind {
+        class: item.item_class.unwrap_or(15),
+        subclass: item.item_subclass.unwrap_or(0),
+        inventory_type: item.inventory_type,
+        icon: item.icon_file_data_id,
+    }
+}
+
+/// The table has no flags, stats, artifact, sockets or gem properties: `detail` gives them.
+#[cfg(not(feature = "retail-12-2-0"))]
+fn item_from_row(row: ItemRow, detail: Option<&ItemInfo>) -> ItemInfo {
+    ItemInfo {
+        name: row.name,
+        quality: row.quality,
+        item_level: row.item_level,
+        required_level: row.required_level,
+        inventory_type: row.inventory_type,
+        sell_price: row.sell_price,
+        stackable: row.stackable,
+        bonding: row.bonding,
+        expansion_id: row.expansion_id,
+        icon_file_data_id: row.icon,
+        item_class: Some(row.class),
+        item_subclass: Some(row.subclass),
+        flags_0: detail.and_then(|item| item.flags_0),
+        flags_1: detail.and_then(|item| item.flags_1),
+        flags_3: detail.and_then(|item| item.flags_3),
+        stat_percent_editor: detail.map_or([0; 10], |item| item.stat_percent_editor),
+        stat_modifier_bonus_stat: detail.map_or([-1; 10], |item| item.stat_modifier_bonus_stat),
+        artifact_id: detail.map_or(0, |item| item.artifact_id),
+        socket_types: detail.map_or([0; 3], |item| item.socket_types),
+        gem_properties: detail.map_or(0, |item| item.gem_properties),
+    }
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
+fn detailed_item(id: u32) -> Option<&'static ItemInfo> {
     #[cfg(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     ))]

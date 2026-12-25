@@ -9,13 +9,10 @@ use wow_ui_sim::render::glyph::{
 };
 use wow_ui_sim::render::widget_text::{WidgetTextLayout, letter_scale, shadow_offset_in_pixels};
 use wow_ui_sim::render::{BlendMode, QuadBatch};
-use wow_ui_sim::widget::WidgetType;
+use wow_ui_sim::widget::{Affine2, WidgetType};
 
-use super::masking::{MaskedTexture, apply_mask_textures};
+use super::masking::{MaskedRegion, apply_mask_textures, has_turned_mask};
 use super::message_frame_render::{MessageFrameTextRenderer, emit_message_frame_text};
-use super::motion::{
-    Transform, animated_place, can_be_drawn_at, font_stretch, has_turned_mask, move_vertices,
-};
 use super::statusbar::StatusBarFill;
 use super::tooltip::TooltipRenderData;
 #[path = "quad_builders_backdrop.rs"]
@@ -23,6 +20,9 @@ mod backdrop;
 
 #[path = "quad_builders_clipping.rs"]
 mod clipping;
+
+#[path = "quad_builders_animation.rs"]
+mod animation;
 
 #[path = "quad_builders_textures.rs"]
 mod textures;
@@ -34,6 +34,10 @@ mod cooldown;
 #[path = "quad_builders_button.rs"]
 mod button;
 
+use animation::move_region_vertices;
+pub(super) use animation::{
+    animate_region_quads, region_transform, transform_vertices, transformed_bounds,
+};
 pub(super) use button::emit_button_highlight;
 pub(super) use clipping::{
     clip_deformed_texture, clip_deformed_texture_to_cells, clip_recent_quads, clip_to_sector,
@@ -261,6 +265,13 @@ pub struct FrameQuadEmit<'a> {
     pub eff_alpha: f32,
 }
 
+/// Whether a region can draw outside its rect with triangles that are not
+/// axis-aligned: lines and deformed textures. A clip must cut their triangles,
+/// and their rect alone cannot show that a clip hides them.
+pub(super) fn needs_triangle_clip(frame: &wow_ui_sim::widget::Frame) -> bool {
+    frame.widget_type == WidgetType::Line || texture_is_deformed(frame)
+}
+
 /// Emit quads for a single visible frame based on its widget type.
 ///
 /// `eff_alpha` is the effective alpha from the ancestor chain (`parent_alpha * f.alpha`),
@@ -289,15 +300,8 @@ pub fn emit_frame_quads(
     if !places_itself {
         snap_native_art_to_pixel_grid(batch, vert_before);
     }
-    move_vertices(&mut batch.vertices[vert_before..], &place);
-
-    if let Some(clip_bounds) = frame.clip_bounds {
-        if has_inner_vertices(&frame, &place) {
-            clip_deformed_texture(batch, vert_before, clip_bounds);
-        } else {
-            clip_recent_quads(batch, vert_before, clip_bounds);
-        }
-    }
+    move_region_vertices(&mut batch.vertices[vert_before..], &place);
+    clip_region_quads(batch, &frame, &place, vert_before);
     stretch_texture_onto_pixels(
         &mut batch.vertices[vert_before..],
         &frame,
@@ -305,23 +309,47 @@ pub fn emit_frame_quads(
         pixel_scale(text_ctx),
     );
 
-    let blobs_before = batch.vertices.len();
+    let blob_start = batch.vertices.len();
     emit_quest_blob_quads(batch, &frame);
-    move_vertices(&mut batch.vertices[blobs_before..], &place);
+    transform_vertices(&mut batch.vertices[blob_start..], &place);
 }
 
-/// Put a frame where animations show it, as far as it can be drawn there. What is left of the way
-/// is for its vertices. None when animations leave nothing of it.
-fn draw_at_animated_place(frame: &mut FrameQuadEmit<'_>) -> Option<Transform> {
-    let Some(place) = animated_place(frame.registry, frame.id) else {
-        return Some(Transform::STILL);
+/// Put a frame where animations show it. A frame that they only move is laid
+/// out there: its text stays sharp, and its slices keep their rounding to
+/// pixels. Otherwise the map for its vertices is left. None when animations
+/// leave nothing of the frame.
+fn draw_at_animated_place(frame: &mut FrameQuadEmit<'_>) -> Option<Affine2> {
+    let Some(map) = region_transform(frame.registry, frame.id, frame.bounds) else {
+        return Some(Affine2::IDENTITY);
     };
-    place.inverse()?;
-    if can_be_drawn_at(frame.widget, &place) {
-        frame.bounds = place.box_around(frame.bounds);
-        return Some(Transform::STILL);
+    map.inverse()?;
+    // A line is drawn between its ends, wherever its rect is.
+    if map.is_translation() && frame.widget.widget_type != WidgetType::Line {
+        frame.bounds = transformed_bounds(&map, frame.bounds);
+        return Some(Affine2::IDENTITY);
     }
-    Some(place)
+    Some(map)
+}
+
+/// Whether the drawn quads of the region are not upright rects.
+pub(super) fn draws_deformed(widget: &wow_ui_sim::widget::Frame, map: Option<&Affine2>) -> bool {
+    needs_triangle_clip(widget) || map.is_some_and(|map| !map.keeps_upright())
+}
+
+fn clip_region_quads(
+    batch: &mut QuadBatch,
+    frame: &FrameQuadEmit<'_>,
+    place: &Affine2,
+    vert_before: usize,
+) {
+    let Some(clip_bounds) = frame.clip_bounds else {
+        return;
+    };
+    if has_inner_vertices(frame, place) {
+        clip_deformed_texture(batch, vert_before, clip_bounds);
+    } else {
+        clip_recent_quads(batch, vert_before, clip_bounds);
+    }
 }
 
 /// Backdrops and button art of the widget itself are ordinary textures in the
@@ -340,7 +368,7 @@ fn dispatch_widget_quads(
     batch: &mut QuadBatch,
     text_ctx: &mut Option<(&mut WowFontSystem, &mut GlyphAtlas)>,
     frame: &FrameQuadEmit<'_>,
-    place: &Transform,
+    place: &Affine2,
 ) {
     match frame.widget.widget_type {
         WidgetType::Frame | WidgetType::StatusBar => {
@@ -353,7 +381,7 @@ fn dispatch_widget_quads(
         }
         WidgetType::Button => button::emit_button_quads_with_text(batch, text_ctx, frame),
         WidgetType::Texture => {
-            emit_texture_quads_with_mask(batch, frame, place, pixel_scale(text_ctx))
+            emit_texture_region_quads(batch, frame, place, pixel_scale(text_ctx))
         }
         WidgetType::FontString => emit_fontstring_quads(batch, text_ctx, frame),
         WidgetType::SimpleHTML => {
@@ -368,12 +396,16 @@ fn dispatch_widget_quads(
             frame.eff_alpha,
         ),
         WidgetType::Cooldown => cooldown::emit_cooldown_quads(batch, frame),
-        WidgetType::Line => super::quad_builders_line::build_line_quads(
-            batch,
-            frame.widget,
-            frame.registry,
-            frame.eff_alpha,
-        ),
+        WidgetType::Line => {
+            let vert_before = batch.vertices.len();
+            super::quad_builders_line::build_line_quads(
+                batch,
+                frame.widget,
+                frame.registry,
+                frame.eff_alpha,
+            );
+            apply_region_masks(batch, frame, place, vert_before);
+        }
         _ => {}
     }
 }
@@ -433,10 +465,10 @@ fn pixel_scale(text_ctx: &Option<(&mut WowFontSystem, &mut GlyphAtlas)>) -> Opti
     text_ctx.as_ref().map(|(_, atlas)| atlas.raster_scale())
 }
 
-fn emit_texture_quads_with_mask(
+fn emit_texture_region_quads(
     batch: &mut QuadBatch,
     frame: &FrameQuadEmit<'_>,
-    place: &Transform,
+    place: &Affine2,
     pixel_scale: Option<f32>,
 ) {
     if frame.widget.is_mask {
@@ -454,16 +486,27 @@ fn emit_texture_quads_with_mask(
         frame.bar_fill,
         texture_render_alpha(frame.widget, frame.registry, frame.eff_alpha),
     );
-    if !frame.widget.mask_textures.is_empty() {
-        let texture = MaskedTexture {
-            bounds: frame.bounds,
-            deformed: has_inner_vertices(frame, place),
-            place: *place,
-            masks: &frame.widget.mask_textures,
-        };
-        apply_mask_textures(batch, vert_before, texture, frame.registry);
-    }
+    apply_region_masks(batch, frame, place, vert_before);
     snap_region_to_pixel_grid(batch, vert_before, bounds, frame.widget);
+}
+
+/// Cut a drawn texture or line by its masks.
+fn apply_region_masks(
+    batch: &mut QuadBatch,
+    frame: &FrameQuadEmit<'_>,
+    place: &Affine2,
+    vert_before: usize,
+) {
+    if frame.widget.mask_textures.is_empty() {
+        return;
+    }
+    let region = MaskedRegion {
+        bounds: frame.bounds,
+        deformed: has_inner_vertices(frame, place),
+        place: *place,
+        masks: &frame.widget.mask_textures,
+    };
+    apply_mask_textures(batch, vert_before, region, frame.registry);
 }
 
 /// Stretch what a texture shows inside its clip rectangle onto whole pixels.
@@ -474,14 +517,14 @@ fn emit_texture_quads_with_mask(
 fn stretch_texture_onto_pixels(
     vertices: &mut [wow_ui_sim::render::QuadVertex],
     frame: &FrameQuadEmit<'_>,
-    place: &Transform,
+    place: &Affine2,
     pixel_scale: Option<f32>,
 ) {
-    let is_upright = frame.widget.widget_type == WidgetType::Texture && place.is_upright();
+    let is_upright = frame.widget.widget_type == WidgetType::Texture && place.keeps_upright();
     let Some(scale) = pixel_scale.filter(|_| is_upright) else {
         return;
     };
-    let region = place.box_around(texture_bounds(frame, place, pixel_scale));
+    let region = transformed_bounds(place, texture_bounds(frame, place, pixel_scale));
     let shown = match frame.clip_bounds {
         Some(clip) => region.intersection(&clip),
         None => Some(region),
@@ -499,11 +542,11 @@ fn stretch_texture_onto_pixels(
 /// slices are laid out in the region after it is rounded to pixels.
 fn texture_bounds(
     frame: &FrameQuadEmit<'_>,
-    place: &Transform,
+    place: &Affine2,
     pixel_scale: Option<f32>,
 ) -> Rectangle {
     match pixel_scale {
-        Some(scale) if *place == Transform::STILL && texture_is_sliced(frame.widget) => {
+        Some(scale) if *place == Affine2::IDENTITY && texture_is_sliced(frame.widget) => {
             region_on_pixels(frame.bounds, frame.widget, scale)
         }
         _ => frame.bounds,
@@ -512,13 +555,10 @@ fn texture_bounds(
 
 /// Whether the widget draws other shapes than upright rectangles, so that a cut has to go through
 /// its triangles.
-fn has_inner_vertices(frame: &FrameQuadEmit<'_>, place: &Transform) -> bool {
-    matches!(
-        frame.widget.widget_type,
-        WidgetType::Cooldown | WidgetType::Line
-    ) || frame.bar_fill.is_some_and(|fill| fill.radial)
-        || texture_is_deformed(frame.widget)
-        || !place.is_upright()
+fn has_inner_vertices(frame: &FrameQuadEmit<'_>, place: &Affine2) -> bool {
+    frame.widget.widget_type == WidgetType::Cooldown
+        || frame.bar_fill.is_some_and(|fill| fill.radial)
+        || draws_deformed(frame.widget, Some(place))
         || has_turned_mask(frame.registry, place, &frame.widget.mask_textures)
 }
 
@@ -559,7 +599,7 @@ fn emit_fontstring_quads(
         return;
     };
     let bounds = button::button_text_bounds(frame);
-    let stretch = font_stretch(frame.registry, frame.widget);
+    let stretch = frame.registry.font_stretch(frame.widget);
     if let Some(layout) = WidgetTextLayout::of_font_string(fs, frame.widget, bounds, stretch) {
         let layout = WidgetTextLayout {
             alpha: frame.eff_alpha,

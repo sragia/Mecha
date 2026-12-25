@@ -412,16 +412,23 @@ function assertNotTainted(tbl, key)
 end
 
 -- assertNoErrors(fn): fails on an error raised by fn and on errors that handlers, timers or
--- securecall send to the error handler while fn runs.
+-- securecall send to the error handler while fn runs. Errors in callbacks of secureexecuterange,
+-- such as those of EventRegistry, reach no handler: the engine collects them.
 local beginErrors = I.entry(function()
 	I.errors = {}
 	I.previousHandler = geterrorhandler()
 	seterrorhandler(function(message)
 		I.errors[#I.errors + 1] = describe(message)
 	end)
+	if A_Admin.CaptureScriptErrors then
+		A_Admin.CaptureScriptErrors(true)
+	end
 end)
 local endErrors = I.entry(function()
 	seterrorhandler(I.previousHandler)
+	for _, message in ipairs(A_Admin.CaptureScriptErrors and A_Admin.CaptureScriptErrors(false) or {}) do
+		I.errors[#I.errors + 1] = message
+	end
 	return I.errors
 end)
 function Mecha.CaptureErrors(fn)
@@ -1239,8 +1246,13 @@ Mecha.StopCast = I.entry(function(unit, interruptedBy)
 end)
 
 -- Mecha.Cast(spell): the player casts a spell, by ID or name, at the target. It has the events, the
--- cast bar, the cooldown and the charges of the game, and costs nothing.
+-- cast bar, the cooldown, the charges and the cost of the game. The player gets the power for it
+-- first; Mecha.PressKey casts only what the player can pay for, as in the game.
 Mecha.Cast = I.entry(function(spell)
+	local info = A_Admin.GiveSpellCost and C_Spell.GetSpellInfo(spell)
+	if info then
+		A_Admin.GiveSpellCost(info.spellID)
+	end
 	if type(spell) == "number" then
 		CastSpellByID(spell)
 	else

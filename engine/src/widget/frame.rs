@@ -614,6 +614,10 @@ pub struct FrameCold {
     pub line_end: Option<LineAnchor>,
     /// Line thickness in pixels (for Line widgets).
     pub line_thickness: f32,
+    /// Extra width of the pointer area of a Line (`SetHitRectThickness`).
+    pub line_hit_thickness: f32,
+    /// What Line animations currently change in the drawing.
+    pub line_presentation: LinePresentation,
 
     // --- Rendering effect fields ---
     /// How grey the texture is drawn (`SetDesaturation`), 0 to 1.
@@ -683,8 +687,6 @@ pub struct FrameCold {
     pub anim_radial_percent: Option<f64>,
     /// How far a running TextureCoordTranslation animation has moved the texture coordinates.
     pub anim_tex_coord_shift: [f32; 2],
-    /// Set once a FlipBook animation has written a cell into `tex_coords`.
-    pub flipbook: Option<Box<FlipbookSheet>>,
 }
 
 impl std::ops::Deref for Frame {
@@ -849,7 +851,7 @@ impl Frame {
 
     pub(crate) fn uses_fontstring_auto_size_floor(&self) -> bool {
         cfg!(any(
-            feature = "client-retail",
+            feature = "retail-12-1-5",
             feature = "client-wowforever"
         )) && self.widget_type == WidgetType::FontString
     }
@@ -860,7 +862,7 @@ impl Frame {
         // VERIFIED R88h259 (Retail 70688 and Forever 70707): pending flag 2,
         // user-input origin flag 16 clear. Delivery uses the existing queue.
         if cfg!(any(
-            feature = "client-retail",
+            feature = "retail-12-1-5",
             feature = "client-wowforever"
         )) {
             self.editbox_pending_text_change = Some(false);
@@ -890,6 +892,20 @@ impl Frame {
 
     pub(crate) fn may_have_links(&self) -> bool {
         self.hyperlinks_enabled || self.propagate_hyperlinks_to_parent
+    }
+
+    /// False only after `Disable` or `SetEnabled(false)`.
+    pub fn is_enabled(&self) -> bool {
+        !matches!(
+            self.attributes.get("__enabled"),
+            Some(AttributeValue::Boolean(false))
+        )
+    }
+
+    /// Whether the frame runs `OnEnter` and `OnLeave`: a disabled button needs
+    /// `SetMotionScriptsWhileDisabled`.
+    pub fn allows_motion_scripts(&self) -> bool {
+        self.is_enabled() || self.motion_scripts_while_disabled
     }
 
     pub fn has_hit_grid_input(&self) -> bool {
@@ -977,8 +993,7 @@ impl Frame {
 
     pub fn effective_screen_clamp(&self) -> bool {
         self.clamped_to_screen
-            && (crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Retail
-                || !self.screen_clamp_suppressed)
+            && (!crate::client_profile::ACTIVE.uses_retail_model() || !self.screen_clamp_suppressed)
     }
 
     /// Whether the size follows a text that is or was secret.
@@ -1012,30 +1027,6 @@ impl Frame {
         self.secret_button_enabled = false;
         self.secret_scroll_horizontal = false;
         self.secret_scroll_vertical = false;
-    }
-
-    pub fn is_button(&self) -> bool {
-        matches!(
-            self.widget_type,
-            WidgetType::Button | WidgetType::CheckButton
-        )
-    }
-
-    /// Whether the frame is a button that a mouse button or key clicks on this edge. Without
-    /// `RegisterForClicks`, it is the release of the left button.
-    pub fn takes_click(&self, button: &str, down: bool) -> bool {
-        if !self.is_button() {
-            return false;
-        }
-        if self.registered_click_buttons.is_empty() {
-            return !down && button == "LeftButton";
-        }
-        let edge = if down { "Down" } else { "Up" };
-        let registered = |name: String| {
-            let mut entries = self.registered_click_buttons.iter();
-            entries.any(|entry| entry.eq_ignore_ascii_case(&name))
-        };
-        registered(format!("{button}{edge}")) || registered(format!("Any{edge}"))
     }
 
     /// Whether a StatusBar or Slider runs from bottom to top.

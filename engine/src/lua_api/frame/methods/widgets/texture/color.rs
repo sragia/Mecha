@@ -21,9 +21,15 @@ pub(super) fn set_color_texture(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     };
     let mut sim = borrow_state_mut(state)?;
-    if let Some(frame) = sim.widgets.get_mut_visual(id) {
-        frame.color_texture = Some(color);
-        clear_texture_sources(frame);
+    let Some(frame) = sim.widgets.get_mut_visual(id) else {
+        return Ok(0);
+    };
+    // A color has no file size, which can be the layout size of a line.
+    let had_file_size = frame.texture_source_dimensions.is_some();
+    frame.color_texture = Some(color);
+    clear_texture_sources(frame);
+    if had_file_size {
+        sim.widgets.mark_rect_dirty(id);
     }
     super::atlas::resize_to_source(&mut sim.widgets, id);
     Ok(0)
@@ -71,12 +77,14 @@ pub(super) fn set_vertex_color(state: &mut LuaState) -> LuaResult<u32> {
         let rgb = [color.r, color.g, color.b].map(texture_alpha_byte);
         let alpha = (has_alpha || frame.gradient.is_some()).then(|| texture_alpha_byte(color.a));
         store_texture_vertex_color_bytes(&mut sim, id, rgb, alpha);
-    } else if has_text_color_as_vertex_color(frame) {
+        return Ok(0);
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if has_text_color_as_vertex_color(frame) {
         drop(sim);
         return crate::lua_api::frame::methods::text_attribute_event::set_text_color(state);
-    } else {
-        store_raw_vertex_color(&mut sim, id, color);
     }
+    store_raw_vertex_color(&mut sim, id, color);
     Ok(0)
 }
 

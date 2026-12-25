@@ -83,9 +83,15 @@ pub struct ControlPointState {
 #[derive(Debug, Clone)]
 pub enum AnimationTarget {
     Owner,
-    /// Keys from the owner on, such as `Toast.Text` or `$parent.Glow`.
+    /// `childKey`: keys from the group owner on, such as `Toast.Text`.
     ChildKey(String),
-    /// A global name, which can belong to a region that is created later.
+    /// `targetKey`: a key path that starts at the animation, so
+    /// `$parent.$parent` is the group owner.
+    TargetKey {
+        animation_id: u64,
+        key: String,
+    },
+    /// `target`: a global name, which can belong to a region that is created later.
     Name(String),
     Object(u64),
 }
@@ -119,9 +125,12 @@ pub struct AnimState {
     pub end_color: [f64; 4],
     /// Supplied transform state; neutral defaults are simulator policy.
     pub translation_offset: [f64; 2],
-    pub scale: [f64; 2],
+    /// The pairs of `Scale` and `LineScale`. In plain mode (`SetScale`)
+    /// `scale_from` is the identity and `scale_to` is the supplied factor.
     pub scale_from: [f64; 2],
     pub scale_to: [f64; 2],
+    /// Set by `SetScaleFrom` and `SetScaleTo`, cleared by `SetScale`.
+    pub scale_endpoints: bool,
     pub rotation_degrees: f64,
     pub origin_point: String,
     pub origin_offset: [f64; 2],
@@ -155,9 +164,9 @@ impl AnimState {
             start_color: [1.0; 4],
             end_color: [1.0; 4],
             translation_offset: [0.0; 2],
-            scale: [1.0; 2],
             scale_from: [1.0; 2],
             scale_to: [1.0; 2],
+            scale_endpoints: false,
             rotation_degrees: 0.0,
             origin_point: "CENTER".to_string(),
             origin_offset: [0.0; 2],

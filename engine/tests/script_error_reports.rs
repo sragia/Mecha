@@ -100,7 +100,6 @@ local ways = {}
 function ways.securecall() assert(select("#", securecall(fail)) == 0) end
 function ways.securecallfunction() assert(securecallfunction(fail) == nil) end
 function ways.securecallmethod() securecallmethod({ run = fail }, "run") end
-function ways.secureexecuterange() secureexecuterange({ "one" }, fail) end
 function ways.hooksecurefunc()
     local object = { run = function(self, value) return value, nil, 3 end }
     hooksecurefunc(object, "run", fail)
@@ -174,6 +173,30 @@ end
 fn an_error_is_reported_once_however_the_script_was_run() {
     let env = env_with_handler();
     run(&env, WAYS_TO_FAIL);
+}
+
+/// The log shows the functions that failed. The scripts get a message in the next frame, and it
+/// has the stack without these functions (`tests/security_api.rs`).
+#[test]
+fn a_failed_callback_of_secureexecuterange_is_in_the_log_and_not_in_the_handler() {
+    let env = env_with_handler();
+    run(
+        &env,
+        r#"
+local function fail() error("boom", 1) end
+secureexecuterange({ "one", "two" }, fail)
+"#,
+    );
+    assert!(reports(&env).is_empty());
+    let state = env.state().borrow();
+    let errors = state.console_output.iter();
+    let errors: Vec<_> = errors.filter(|line| line.contains("boom")).collect();
+    let expected = "Lua error: Interface/AddOns/Probe/probe.lua:1: boom\nstack traceback:\n\
+         \t[C]: in function 'error'\n\
+         \t[Interface/AddOns/Probe/probe.lua]:1: in function <Interface/AddOns/Probe/probe.lua:1>\n\
+         \t[C]: in function 'secureexecuterange'\n\
+         \t[Interface/AddOns/Probe/probe.lua]:2: in main chunk";
+    assert_eq!(errors, [expected], "one line for both");
 }
 
 #[test]

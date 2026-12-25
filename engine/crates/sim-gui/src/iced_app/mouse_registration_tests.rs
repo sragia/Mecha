@@ -1,5 +1,6 @@
 use super::test_support::*;
 use super::*;
+use crate::iced_app::mouse::frame_click_registration_matches;
 use wow_ui_sim::screen::ScreenKind;
 
 fn load_click_xml_addon(app: &App, xml: &str) {
@@ -38,10 +39,10 @@ fn click_edges_during_xml_onload(state: &mut rilua::vm::state::LuaState) -> rilu
         let sim = wow_ui_sim::lua_api::borrow_state(state)?;
         let frame = sim.widgets.get(id).expect("OnLoad frame exists");
         [
-            frame.takes_click("LeftButton", true),
-            frame.takes_click("LeftButton", false),
-            frame.takes_click("RightButton", true),
-            frame.takes_click("RightButton", false),
+            frame_click_registration_matches(frame, "LeftButton", true),
+            frame_click_registration_matches(frame, "LeftButton", false),
+            frame_click_registration_matches(frame, "RightButton", true),
+            frame_click_registration_matches(frame, "RightButton", false),
         ]
     };
     for accepted in edges {
@@ -752,4 +753,36 @@ fn register_for_mouse_restricts_physical_mouse_button_events() {
         .expect("mouse registration counters should be readable");
     assert_eq!(down_buttons, "LeftButton;");
     assert_eq!(up_buttons, "LeftButton;");
+}
+
+#[test]
+fn unregistered_checkbutton_clicks_on_left_button_release() {
+    let mut app = build_test_app(ScreenKind::Game);
+    app.env
+        .borrow()
+        .exec(
+            r#"
+            __check_clicks = ""
+            local button = CreateFrame("CheckButton", "PlainCheckButton", UIParent)
+            button:SetSize(100, 100)
+            button:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
+            button:SetScript("OnClick", function(self, name, down)
+                __check_clicks = __check_clicks
+                    .. name .. ":" .. tostring(down) .. ":" .. tostring(self:GetChecked())
+            end)
+            "#,
+        )
+        .expect("create an unregistered CheckButton");
+    rebuild_hittable_cache(&app);
+    let position = Point::new(150.0, 150.0);
+
+    app.handle_mouse_down(position);
+    app.handle_mouse_up(position);
+
+    let clicks: String = app
+        .env
+        .borrow()
+        .eval("return __check_clicks")
+        .expect("read CheckButton clicks");
+    assert_eq!(clicks, "LeftButton:false:true");
 }

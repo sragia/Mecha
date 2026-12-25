@@ -1,10 +1,10 @@
 //! Legacy global quest handlers shared by classic profile quest panels.
 
 use crate::c_api::quest_objectives;
+use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_string_static,
 };
-use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_bridge::FromStack;
 use crate::quest_poi_blobs;
 use rilua::vm::state::LuaState;
@@ -119,6 +119,19 @@ pub fn get_available_quest_info(state: &mut LuaState) -> LuaResult<u32> {
     Ok(8)
 }
 
+/// The greeting panel calls it for each complete active quest (`Classic/QuestFrame.lua:342`).
+#[cfg(classic_client_api)]
+pub fn is_active_quest_legendary(state: &mut LuaState) -> LuaResult<u32> {
+    let index = quest_list_index(state)?;
+    let legendary = borrow_state(state)?
+        .gossip
+        .active_quests
+        .get(index)
+        .is_some_and(|row| row.is_legendary);
+    state.push(Val::Bool(legendary));
+    Ok(1)
+}
+
 pub fn select_active_quest(state: &mut LuaState) -> LuaResult<u32> {
     let index = quest_list_index(state)?;
     let row = borrow_state(state)?
@@ -138,7 +151,7 @@ pub fn select_active_quest(state: &mut LuaState) -> LuaResult<u32> {
     } else {
         "QUEST_PROGRESS"
     };
-    fire_named_event_state(state, event, &[]);
+    dispatch_event_now(state, event, &[])?;
     Ok(0)
 }
 
@@ -162,7 +175,7 @@ pub fn select_available_quest(state: &mut LuaState) -> LuaResult<u32> {
         sim.pending_quest_offer = Some(offer);
         sim.selected_quest_log_id = Some(row.quest_id);
     }
-    fire_named_event_state(state, "QUEST_DETAIL", &[]);
+    dispatch_event_now(state, "QUEST_DETAIL", &[])?;
     Ok(0)
 }
 
@@ -288,7 +301,7 @@ pub fn get_quest_item_info(state: &mut LuaState) -> LuaResult<u32> {
     if reward_type == "required" && quest_objectives::ENABLED {
         return read_required_progress_item_info(state, reward_index);
     }
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     if reward_type == "choice" {
         return crate::c_api::c_quest_offer::choices::read_choice_item(state, reward_index);
     }

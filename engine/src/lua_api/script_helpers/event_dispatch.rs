@@ -30,7 +30,7 @@ pub fn get_event_listeners(state: &mut LuaState, event: &str) -> Vec<u64> {
 
 /// W21: the event-specific bucket comes last. INFERRED: enumerate the
 /// all-event list first and preserve a second explicit registration.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) fn registered_frame_ids(state: &mut LuaState, event: &str) -> Vec<u64> {
     let mut result = Vec::new();
     let mut seen = HashSet::new();
@@ -202,12 +202,6 @@ fn resolve_event_subtable(
     }
 }
 
-#[cfg(any(
-    feature = "client-mists",
-    feature = "client-ptr",
-    feature = "client-retail",
-    feature = "client-wowforever"
-))]
 pub(crate) fn dispatch_script_state(
     state: &mut LuaState,
     widget_id: u64,
@@ -228,12 +222,6 @@ pub(crate) fn dispatch_script_state(
     Ok(())
 }
 
-#[cfg(any(
-    feature = "client-mists",
-    feature = "client-ptr",
-    feature = "client-retail",
-    feature = "client-wowforever"
-))]
 fn dispatch_script_handler(
     state: &mut LuaState,
     widget_id: u64,

@@ -69,7 +69,7 @@ fn create_config(state: &mut LuaState) -> LuaResult<u32> {
     // no-argument tolerance (empty state) with no evidence to widen
     // the requirement.
     let input = stack_val(state, 1);
-    let rows = if crate::client_profile::is_retail_profile() {
+    let rows = if crate::client_profile::registers_retail_12_1_models() {
         config::read_rows(state, input, Precondition::Restricted)?
     } else if matches!(input, Val::Nil) {
         Vec::new()

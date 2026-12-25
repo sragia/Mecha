@@ -1,4 +1,5 @@
-//! Which textures a mask cuts, because they look different when the mask moves or changes.
+//! Which textures and lines a mask cuts, because they look different when the mask moves or
+//! changes, whatever strata they are in.
 use super::WidgetRegistry;
 use rustc_hash::FxHashSet;
 
@@ -31,13 +32,15 @@ impl WidgetRegistry {
         self.record_visual_dirty(texture);
     }
 
+    /// A change of a frame around a mask can move the mask.
     pub(super) fn add_textures_of_changed_masks(&self, changed: &mut FxHashSet<u64>) {
-        let users = |id| self.mask_users.get(id);
-        let textures: Vec<u64> = changed
-            .iter()
-            .filter_map(users)
-            .flatten()
-            .copied()
+        let is_changed = |mask: u64| {
+            let around = |id: &u64| self.widgets.get(id).and_then(|frame| frame.parent_id);
+            std::iter::successors(Some(mask), around).any(|id| changed.contains(&id))
+        };
+        let textures: Vec<u64> = (self.mask_users.iter())
+            .filter(|(mask, users)| !users.is_empty() && is_changed(**mask))
+            .flat_map(|(_, users)| users.iter().copied())
             .collect();
         changed.extend(textures);
     }

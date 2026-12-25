@@ -850,6 +850,8 @@ fn merge_texture_fields(dst: &mut TextureXml, src: &TextureXml) {
     merge_opt!(set_all_points);
     merge_opt!(parent_array);
     merge_opt!(anchors);
+    merge_opt!(start_anchor);
+    merge_opt!(end_anchor);
     merge_opt!(mixin);
     merge_opt!(collapses_layout);
     merge_opt!(ignore_parent_alpha);

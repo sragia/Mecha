@@ -2,7 +2,7 @@ use iced::Rectangle;
 
 use wow_ui_sim::render::shader::{FLAG_SNAP_X, FLAG_SNAP_Y};
 use wow_ui_sim::render::{QuadBatch, QuadVertex, TextureRequest};
-use wow_ui_sim::widget::WrapMode;
+use wow_ui_sim::widget::{MASK_TEXTURE_LIMIT, WrapMode};
 
 /// Clip deformed texture triangles without changing their interpolation or diagonal.
 pub(in crate::iced_app) fn clip_deformed_texture(
@@ -60,16 +60,21 @@ pub(in crate::iced_app) fn clip_to_sector(
 }
 
 fn clip_to_convex_cells(batch: &mut QuadBatch, start: usize, cells: &[Vec<Edge>]) {
-    let index_start = batch.indices.iter().position(|&i| i as usize >= start);
-    let Some(index_start) = index_start else {
-        return;
-    };
-    let indices = batch.indices.split_off(index_start);
+    let indices = take_indices_since(batch, start);
     for triangle in indices.chunks_exact(3) {
         for cell in cells {
             clip_triangle(batch, triangle, cell);
         }
     }
+}
+
+/// Take the indices of the vertices since `start` out of the batch. They are at the end. Search
+/// from there: a map draws thousands of clipped lines, and a forward search per line is quadratic.
+fn take_indices_since(batch: &mut QuadBatch, start: usize) -> Vec<u32> {
+    let last_before = batch.indices.iter().rposition(|&i| (i as usize) < start);
+    batch
+        .indices
+        .split_off(last_before.map_or(0, |last| last + 1))
 }
 
 fn clip_triangle(batch: &mut QuadBatch, triangle: &[u32], edges: &[Edge]) {
@@ -176,11 +181,10 @@ fn interpolate_vertex(mut from: QuadVertex, to: QuadVertex, fraction: f32) -> Qu
     from.color = mix(from.color, to.color, fraction);
     from.local_uv = mix(from.local_uv, to.local_uv, fraction);
     from.mask_tex_coords = mix(from.mask_tex_coords, to.mask_tex_coords, fraction);
-    from.second_mask_tex_coords = mix(
-        from.second_mask_tex_coords,
-        to.second_mask_tex_coords,
-        fraction,
-    );
+    from.extra_mask_tex_coords = std::array::from_fn(|slot| {
+        let (a, b) = (from.extra_mask_tex_coords, to.extra_mask_tex_coords);
+        mix(a[slot], b[slot], fraction)
+    });
     from
 }
 
@@ -195,19 +199,19 @@ fn append_clipped_triangle(batch: &mut QuadBatch, source: u32, vertices: [QuadVe
     extend_texture_request(&mut batch.mask_texture_requests, source, start);
 }
 
+/// Cover the four vertices at `start` as `source` is covered, once per mask slot.
 fn extend_texture_request(requests: &mut Vec<TextureRequest>, source: u32, start: u32) {
-    let covers =
-        |r: &&TextureRequest| source >= r.vertex_start && source - r.vertex_start < r.vertex_count;
-    let copies: Vec<_> = requests
-        .iter()
-        .filter(covers)
-        .map(|request| {
-            let mut copy = request.with_vertex_start(start);
-            copy.vertex_count = 4;
-            copy
-        })
-        .collect();
-    requests.extend(copies);
+    for slot in 0..MASK_TEXTURE_LIMIT {
+        let covering = requests.iter().find(|r| {
+            let offset = source.checked_sub(r.vertex_start);
+            r.mask_slot == slot && offset.is_some_and(|offset| offset < r.vertex_count)
+        });
+        let Some(mut copy) = covering.map(|request| request.with_vertex_start(start)) else {
+            continue;
+        };
+        copy.vertex_count = 4;
+        requests.push(copy);
+    }
 }
 
 /// Part of a texture coordinate axis, and the linear map that brings it into 0..1.
@@ -290,11 +294,8 @@ pub(in crate::iced_app) fn wrap_texture_uvs(
     if !batch.vertices[start..].iter().any(leaves_unit) {
         return;
     }
-    let Some(index_start) = batch.indices.iter().position(|&i| i as usize >= start) else {
-        return;
-    };
-    let mut indices = batch.indices.split_off(index_start);
-    indices = wrap_upright_quads(batch, &indices, modes);
+    let indices = take_indices_since(batch, start);
+    let indices = wrap_upright_quads(batch, &indices, modes);
     for triangle in indices.as_chunks::<3>().0 {
         let vertices = triangle.map(|index| batch.vertices[index as usize]);
         if vertices.iter().any(leaves_unit) {

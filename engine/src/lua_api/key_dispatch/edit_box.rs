@@ -43,6 +43,12 @@ pub(super) fn wants(state: &LuaState, edit_box: u64, chord: &KeyChord) -> Result
     Ok(!alt_arrows || chord.modifiers.alt || !is_arrow(&chord.key))
 }
 
+/// The keys that never leave a focused edit box, whatever its scripts answer or do with the
+/// focus, and with any modifier (compared with clients, docs/specs/editbox-keys.md).
+pub(super) fn keeps(chord: &KeyChord) -> bool {
+    matches!(chord.key.as_str(), "ENTER" | "ESCAPE" | "TAB")
+}
+
 /// What an edit box does with a key after `OnKeyDown`: the script of the key, then the text.
 pub(super) fn type_key(
     state: &mut LuaState,
@@ -93,12 +99,13 @@ pub(super) fn edit(
         return type_text(state, edit_box, text);
     }
     match key {
+        // Modifiers change nothing for this key (docs/specs/editbox-keys.md).
+        "ENTER" if breaks_lines(state, edit_box)? => insert(state, edit_box, "\n").map(|_| ()),
         _ if is_shortcut(chord) => Ok(()),
         "BACKSPACE" => delete(state, edit_box, true),
         "DELETE" => delete(state, edit_box, false),
         "HOME" => move_cursor(state, edit_box, |_, _| 0),
         "END" => move_cursor(state, edit_box, |_, end| end),
-        "ENTER" if breaks_lines(state, edit_box)? => insert(state, edit_box, "\n").map(|_| ()),
         _ => Ok(()),
     }
 }

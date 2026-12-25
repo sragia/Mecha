@@ -172,7 +172,7 @@ fn color_segment_table(state: &mut LuaState, segments: Vec<TooltipColorSegment>)
     table
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 /// Fresh builder used when native ordinary spell content stops before identity.
 /// Its final miss-result shape remains EMULATED and is not a native parity claim.
 pub(crate) fn empty_untyped_tooltip(state: &mut LuaState) -> Val {
@@ -672,7 +672,7 @@ fn eligible_retail_sell_price(
     item: &items::ItemInfo,
     request: Option<RetailSellPriceRequest>,
 ) -> Option<(RetailSellPriceRequest, u32)> {
-    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Retail {
+    if !crate::client_profile::ACTIVE.uses_retail_model() {
         return None;
     }
     let request = request?;
@@ -894,8 +894,12 @@ fn publish_item_metadata(
     }
 }
 
+fn item_row(state: &LuaState, item_id: u32) -> Option<&'static items::ItemInfo> {
+    borrow_state(state).ok()?.item_info(item_id)
+}
+
 pub(super) fn tooltip_for_item_id(state: &mut LuaState, item_id: u32) -> Val {
-    let Some(item) = items::get_item(item_id) else {
+    let Some(item) = item_row(state, item_id) else {
         return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
     };
     tooltip_for_item_info(state, item_id, item)
@@ -906,7 +910,7 @@ pub(super) fn tooltip_for_item_id_with_request(
     item_id: u32,
     request: RetailSellPriceRequest,
 ) -> Val {
-    let Some(item) = items::get_item(item_id) else {
+    let Some(item) = item_row(state, item_id) else {
         return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
     };
     tooltip_for_item_info_with_request(state, item_id, item, request)
@@ -919,7 +923,7 @@ pub(super) fn tooltip_for_bag_item_id(
     projection: &[sim_inventory::ItemSocketProjectionRow],
     current_level: Option<u32>,
 ) -> Val {
-    let Some(item) = items::get_item(item_id) else {
+    let Some(item) = item_row(state, item_id) else {
         return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
     };
     let item = with_owned_item_level(item, current_level);
@@ -931,7 +935,7 @@ pub(super) fn tooltip_for_socket_description(
     item_id: u32,
     level: Option<u32>,
 ) -> Val {
-    let Some(item) = items::get_item(item_id) else {
+    let Some(item) = item_row(state, item_id) else {
         return empty_tooltip(state, TOOLTIP_TYPE_ITEM);
     };
     let item = with_owned_item_level(item, level);

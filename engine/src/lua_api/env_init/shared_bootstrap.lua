@@ -81,13 +81,34 @@ function __wow_resolve_xml_mixin(path)
   return __wow_xml_lookup_path(secureenv, path)
 end
 
+local __wow_registry = debug.getregistry()
+local __wow_forbidden_object_tables = __wow_registry["__wow_forbidden_object_tables"]
+if __wow_forbidden_object_tables == nil then
+  __wow_forbidden_object_tables = setmetatable({}, { __mode = "k" })
+  __wow_registry["__wow_forbidden_object_tables"] = __wow_forbidden_object_tables
+end
+
+-- view -> frame. A named view is the frame's own table in the client: writes go
+-- to the frame, and issecurevariable reads the frame's tags.
+local __wow_named_forbidden_views = __wow_registry["__wow_named_forbidden_views"]
+if __wow_named_forbidden_views == nil then
+  __wow_named_forbidden_views = setmetatable({}, { __mode = "k" })
+  __wow_registry["__wow_named_forbidden_views"] = __wow_named_forbidden_views
+end
+
+-- The client's Mixin is a C function: lua_next plus rawset under the source of
+-- its caller. Reading a tagged field taints this call, so the tag spreads to the
+-- later fields.
 if Mixin == nil then
+  local rawset, pairs, select, type = rawset, pairs, select, type
+  local namedViews = __wow_named_forbidden_views
   function Mixin(object, ...)
+    local target = namedViews[object] or object
     for i = 1, select("#", ...) do
       local mixin = __wow_resolve_secure_mixin_methods(select(i, ...))
       if type(mixin) == "table" then
-        for k, v in pairs(mixin) do
-          object[k] = v
+        for k in pairs(mixin) do
+          rawset(target, k, mixin[k])
         end
       end
     end
@@ -109,13 +130,6 @@ if CreateAndInitFromMixin == nil and not retireCreateAndInitFromMixinFallback th
     end
     return object
   end
-end
-
-local __wow_registry = debug.getregistry()
-local __wow_forbidden_object_tables = __wow_registry["__wow_forbidden_object_tables"]
-if __wow_forbidden_object_tables == nil then
-  __wow_forbidden_object_tables = setmetatable({}, { __mode = "k" })
-  __wow_registry["__wow_forbidden_object_tables"] = __wow_forbidden_object_tables
 end
 
 local function __wow_frame_fields(object)
@@ -246,18 +260,13 @@ local function namedForbiddenFrameMetatable(object, normal_index)
       end
       return wrapper
     end,
-    __newindex = function(view, key, value)
-      local taint = readStackTaint()
-      object[key] = value
-      if taint then
-        __sim_mark_slot_taint(view, key, taint)
-      end
-    end,
+    __newindex = object,
   }
 end
 
 local function createNamedForbiddenView(object, normal_index)
   local view = { [0] = rawget(object, 0), __wowPublicObject = object }
+  __wow_named_forbidden_views[view] = object
   return setmetatable(view, namedForbiddenFrameMetatable(object, normal_index))
 end
 
@@ -338,6 +347,11 @@ function __wow_xml_set_key_value(object, key, value)
     rawset(getForbiddenObjectTable(object), key, value)
   else
     __wow_public_set(object, key, value)
+    -- The client's loader stores the value under the source of the load.
+    local source = readStackTaint()
+    if source then
+      __sim_mark_slot_taint(object, key, source)
+    end
   end
 end
 
@@ -441,13 +455,11 @@ function __wow_apply_xml_mixin(object, mixin, targetPartition, inboundPartition,
   local projectArguments = projectForbiddenDelegateArguments
     and secureDelegates == true and inboundName == "forbidden"
 
-  for key, value in pairs(__wow_resolve_secure_mixin_methods(mixin)) do
-    local applied = __wow_xml_mixin_applied_value(object, targetName, inboundName, wrapInbound, secureDelegates, projectArguments, value)
-    if target == object then
-      __wow_public_set(object, key, applied)
-    else
-      rawset(target, key, applied)
-    end
+  local methods = __wow_resolve_secure_mixin_methods(mixin)
+  for key in pairs(methods) do
+    -- As in the native Mixin: a tagged source field spreads its tag.
+    local applied = __wow_xml_mixin_applied_value(object, targetName, inboundName, wrapInbound, secureDelegates, projectArguments, methods[key])
+    rawset(target, key, applied)
   end
   return object
 end
@@ -1007,7 +1019,14 @@ tWipe = tWipe or table.wipe
 local function installSecureHook(object, key, original, hook)
   local hooked = newSecureHook(original, hook)
   hookedFunctions[hooked] = true
-  object[key] = hooked
+  -- A hook keeps the tag of the key that it replaces; this store is secure and
+  -- would clear it. A named view stores into its frame, which holds the tags.
+  local target = __wow_named_forbidden_views[object] or object
+  local secure, source = issecurevariable(target, key)
+  target[key] = hooked
+  if not secure then
+    __sim_mark_slot_taint(target, key, source)
+  end
 end
 
 -- https://warcraft.wiki.gg/wiki/API_hooksecurefunc#Restrictions

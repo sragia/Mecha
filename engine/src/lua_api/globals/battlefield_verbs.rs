@@ -75,12 +75,10 @@ fn queued_battleground_name(sim: &crate::lua_api::state::SimState, request_id: i
     // Wrath joins instance 0: the first one of the battleground it last requested.
     #[cfg(feature = "client-wrath")]
     if request_id == 0
-        && let Some(name) = crate::lua_api::globals::pvp_probes::battleground_type_name(
-            &sim.world,
-            sim.wrath_legacy.requested_battleground_type,
-        )
+        && let Some(row) = sim.wrath_legacy.requested_battleground_type.checked_sub(1)
+        && let Some(battleground) = sim.pvp_catalog.battlegrounds.get(row)
     {
-        return name;
+        return battleground.name.clone();
     }
     sim.world
         .random_bg_info
@@ -165,9 +163,9 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     // C_PvP.JoinBattlefield retains this queue producer; classic keeps the global.
     #[cfg(not(feature = "retail-12-0-0"))]
     LuaApiMut::register_function(lua, "JoinBattlefield", join_battlefield)?;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     LuaApiMut::register_function(lua, "JoinSkirmish", crate::c_api::c_pvp::skirmish::join)?;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     LuaApiMut::register_function(lua, "SurrenderArena", crate::c_api::c_pvp::surrender_arena)?;
     LuaApiMut::register_function(lua, "AcceptBattlefieldPort", accept_battlefield_port)?;
     LuaApiMut::register_function(lua, "LeaveBattlefield", leave_battlefield)?;

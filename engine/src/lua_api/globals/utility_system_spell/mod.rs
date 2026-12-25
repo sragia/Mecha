@@ -15,9 +15,8 @@ mod table_util;
 
 use crate::lua_api::methods::call_function_state_multi;
 use crate::lua_api::script_helpers::{
-    ERROR_HANDLER_KEY, ScriptError, call_error_handler_state, call_script_state,
-    protected_call_state, protected_call_with_handler, registered_error_handler,
-    set_registry_value,
+    ERROR_HANDLER_KEY, call_error_handler_state, protected_call_state, protected_call_with_handler,
+    registered_error_handler, run_script_state, set_registry_value,
 };
 use crate::lua_bridge::stack_val;
 use rilua::LuaApiMut;
@@ -419,9 +418,12 @@ pub fn get_build_option(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-/// IsPublicTestClient() — always false in the simulator.
+/// IsPublicTestClient() — true on PTR only, with IsBetaBuild false and IsPublicBuild true.
+/// VERIFIED on PTR 12.1.7.70668 and Mists 5.5.4 (clean room 104 and 162), INFERRED on the others.
 pub fn is_public_test_client(state: &mut LuaState) -> LuaResult<u32> {
-    state.push(Val::Bool(false));
+    state.push(Val::Bool(
+        crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Ptr,
+    ));
     Ok(1)
 }
 
@@ -452,13 +454,13 @@ pub fn bn_features_enabled_and_connected(state: &mut LuaState) -> LuaResult<u32>
 }
 
 fn player_bnet_features_enabled(state: &mut LuaState) -> LuaResult<bool> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     {
         return Ok(crate::lua_api::methods::borrow_state(state)?
             .bnet_connection
             .features_enabled);
     }
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     {
         let _ = state;
         Ok(false)
@@ -466,12 +468,12 @@ fn player_bnet_features_enabled(state: &mut LuaState) -> LuaResult<bool> {
 }
 
 fn player_bnet_connected(state: &mut LuaState) -> LuaResult<bool> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     {
         let connection = crate::lua_api::methods::borrow_state(state)?.bnet_connection;
         return Ok(connection.features_enabled && connection.connected);
     }
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     {
         let _ = state;
         Ok(false)
@@ -480,9 +482,9 @@ fn player_bnet_connected(state: &mut LuaState) -> LuaResult<bool> {
 
 /// INFERRED R88fi: BNConnected aliases BNFeaturesEnabledAndConnected on Retail/Forever.
 pub fn bn_connected(state: &mut LuaState) -> LuaResult<u32> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     let connected = player_bnet_connected(state)?;
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     let connected = {
         let _ = state;
         true
@@ -537,7 +539,7 @@ fn push_protected_result(state: &mut LuaState, result: Result<Vec<Val>, Val>) ->
     1 + values.len() as u32
 }
 
-/// securecall(name_or_func, ...) — call a function by name in a secure context.
+/// securecall(name_or_func, ...) — call a function, or a global by name.
 pub fn securecall(state: &mut LuaState) -> LuaResult<u32> {
     let target = stack_val(state, 1);
     let func = resolve_securecall_function(state);
@@ -554,22 +556,24 @@ pub fn securecall(state: &mut LuaState) -> LuaResult<u32> {
     }
 
     let args = arguments_from(state, 2);
-    // The primitive saves and restores the caller's taint without hiding it, like
-    // securecallfunction (docs/specs/secret-auras.md, WM61 S2).
-    let results = if cfg!(feature = "retail-12-2-0") {
-        call_script_state(state, func, &args)
-    } else {
-        call_function_with_secure_taint(state, func, &args)
-    };
-    let results = results.unwrap_or_else(|error| {
-        error.report(state);
-        Vec::new()
-    });
-    let count = results.len() as u32;
-    for value in results {
-        state.push(value);
+    Ok(call_with_secure_taint(state, func, &args))
+}
+
+/// securecallfunction(func, ...). Clients with secret values keep the caller
+/// taint (WM61 S2); the others clear it, as securecall does.
+pub fn securecallfunction(state: &mut LuaState) -> LuaResult<u32> {
+    let func = stack_val(state, 1);
+    if state.base >= state.top || func == Val::Nil {
+        call_error_handler_state(state, "attempt to call a nil value");
+        return Ok(0);
     }
-    Ok(count)
+
+    let args = arguments_from(state, 2);
+    if crate::client_profile::ACTIVE.uses_secret_values() {
+        Ok(call_and_report(state, func, &args))
+    } else {
+        Ok(call_with_secure_taint(state, func, &args))
+    }
 }
 
 fn resolve_securecall_function(state: &mut LuaState) -> Val {
@@ -586,15 +590,28 @@ fn resolve_securecall_function(state: &mut LuaState) -> Val {
         .unwrap_or(Val::Nil)
 }
 
-fn call_function_with_secure_taint(
-    state: &mut LuaState,
-    func: Val,
-    args: &[Val],
-) -> Result<Vec<Val>, ScriptError> {
+/// Call a function as `securecall` does. The client restores the taint of the caller, but does
+/// not hide it from the function (docs/specs/secret-auras.md, WM61 S2), as on 12.2 here. The
+/// other clients clear it (simulator policy, AGENTS.md "Taint System").
+pub(crate) fn call_with_secure_taint(state: &mut LuaState, func: Val, args: &[Val]) -> u32 {
+    if cfg!(feature = "retail-12-2-0") {
+        return call_and_report(state, func, args);
+    }
     let saved_taints = clear_securecall_taint(state);
-    let results = call_script_state(state, func, args);
+    let count = call_and_report(state, func, args);
     restore_securecall_taint(state, saved_taints);
-    results
+    count
+}
+
+/// Request 97 Q2: the error handler runs before the unwind, the caller
+/// continues, and a failed call returns nothing. The results are left on the
+/// stack; their number is returned.
+fn call_and_report(state: &mut LuaState, func: Val, args: &[Val]) -> u32 {
+    let results = run_script_state(state, func, args).unwrap_or_default();
+    for value in &results {
+        state.push(*value);
+    }
+    results.len() as u32
 }
 
 fn clear_securecall_taint(state: &mut LuaState) -> Vec<Option<String>> {
@@ -705,7 +722,7 @@ pub fn register_all(lua: &mut rilua::Lua) -> rilua::LuaResult<()> {
         state,
     )?;
     crate::lua_api::globals::real::loot_specialization::register(state)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     crate::lua_api::globals::real::set_role_button::register(state)?;
     #[cfg(feature = "cinematic-summary")]
     crate::lua_api::globals::real::cinematic_summary::register(state)?;
@@ -724,7 +741,14 @@ fn register_system_tables(state: &mut LuaState) -> LuaResult<()> {
 pub(crate) fn register_secure_environment_base_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
     LuaApiMut::register_function(lua, "strsplit", strsplit)?;
     LuaApiMut::register_function(lua, "strjoin", strjoin)?;
-    Ok(())
+    register_secure_calls(lua)
+}
+
+/// Replaces rilua's `securecall` and its `securecallfunction` alias, which
+/// propagate errors.
+fn register_secure_calls(lua: &mut rilua::Lua) -> LuaResult<()> {
+    LuaApiMut::register_function(lua, "securecall", securecall)?;
+    LuaApiMut::register_function(lua, "securecallfunction", securecallfunction)
 }
 
 fn register_utility_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
@@ -763,7 +787,7 @@ fn register_system_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
     LuaApiMut::register_function(lua, "RegisterStaticConstants", register_static_constants)?;
     LuaApiMut::register_function(lua, "pcall", pcall)?;
     LuaApiMut::register_function(lua, "xpcall", xpcall)?;
-    LuaApiMut::register_function(lua, "securecall", securecall)?;
+    register_secure_calls(lua)?;
     LuaApiMut::register_function(lua, "seterrorhandler", seterrorhandler)?;
     // VERIFIED (BASELINE-39): the name is in the secure base. UNKNOWN (R88k.7): flags are unproved. Evidence: pr46-49-decomp-answers.md, sections R88k.7.
     crate::lua_api::globals::security::register_unknown_allowlist_function(
@@ -802,10 +826,8 @@ mod tests {
                 .expect("failing function should load")[0];
         lua.state_mut().call_stack[0].taint = Some("SecureProbe".to_string());
 
-        let error = call_function_with_secure_taint(lua.state_mut(), failing, &[])
-            .expect_err("genuine Lua failure should be returned");
-        let message = format!("{error:?}");
-        assert!(message.contains("genuine secure failure"), "{message}");
+        let count = call_with_secure_taint(lua.state_mut(), failing, &[]);
+        assert_eq!(count, 0, "a failed secure call returns nothing");
         assert_eq!(
             lua.state().call_stack[0].taint.as_deref(),
             Some("SecureProbe"),

@@ -1,9 +1,13 @@
-//! Charges of spells. The player's spells have the maximum and the recharge time of the client
-//! data, casts use them up and time brings them back. Input for a spell stands as it is given.
+//! The charges of a spell: spent by casts or supplied by the host, and given back by time.
+//! See `docs/specs/spell-recovery.md`.
 
+#[cfg(feature = "client-retail")]
+use super::character_spells::CharacterSpells;
+use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::SimState;
 use crate::lua_api::globals::lua_duration_object::push_timed_duration_object_with_rate;
 use crate::lua_api::methods::{borrow_state, create_table_with_capacity, table_set_static};
+use crate::spell_recovery::{ChargeRecovery, charge_category_spells, charges_of};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
@@ -16,133 +20,171 @@ pub struct SpellChargeState {
     pub charge_mod_rate: f64,
 }
 
-/// Charges that casts took, and since when the first of them recharges.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct UsedCharges {
-    pub count: u32,
-    pub since: f64,
-    /// Recharge time of one charge.
-    pub seconds: f64,
-}
+impl SpellChargeState {
+    /// The values of an action whose spell has no charge category. VERIFIED on Retail, Mists and
+    /// Forever (clean room answer 158, item 2).
+    const NONE: Self = Self {
+        current_charges: 0,
+        max_charges: 0,
+        recharge_start: 0.0,
+        recharge_duration: 0.0,
+        charge_mod_rate: 1.0,
+    };
 
-impl UsedCharges {
-    /// What is still missing; `None` with all charges ready.
-    fn at(self, now: f64) -> Option<Self> {
-        let recharged = ((now - self.since) / self.seconds).max(0.0) as u32;
-        let count = self
-            .count
-            .checked_sub(recharged)
-            .filter(|count| *count > 0)?;
-        Some(Self {
-            count,
-            since: self.since + f64::from(recharged) * self.seconds,
-            seconds: self.seconds,
-        })
+    /// With all charges, the start is 0 and the duration is that of one recovery. VERIFIED on
+    /// Retail and Mists (clean room answer 156, item 3).
+    fn full(row: ChargeRecovery) -> Self {
+        Self {
+            current_charges: row.max_charges,
+            max_charges: row.max_charges,
+            recharge_start: 0.0,
+            recharge_duration: row.seconds,
+            charge_mod_rate: 1.0,
+        }
+    }
+
+    /// The real time of one recovery, if one runs.
+    fn running_seconds(&self) -> Option<f64> {
+        let is_running = self.current_charges < self.max_charges
+            && self.recharge_start > 0.0
+            && self.recharge_duration > 0.0
+            && self.charge_mod_rate > 0.0;
+        is_running.then(|| self.recharge_duration / self.charge_mod_rate)
+    }
+
+    /// The state after the recoveries that ended until `now`. They run one after the other.
+    fn at(self, now: f64) -> Self {
+        /// A recovery that ends now is over, also after rounding.
+        const ROUNDING_SECONDS: f64 = 1e-6;
+
+        let Some(seconds) = self.running_seconds() else {
+            return self;
+        };
+        let recovered = ((now - self.recharge_start + ROUNDING_SECONDS) / seconds).floor();
+        if recovered < 1.0 {
+            return self;
+        }
+        if recovered >= f64::from(self.max_charges - self.current_charges) {
+            return Self {
+                current_charges: self.max_charges,
+                recharge_start: 0.0,
+                ..self
+            };
+        }
+        Self {
+            current_charges: self.current_charges + recovered as u32,
+            recharge_start: self.recharge_start + recovered * seconds,
+            ..self
+        }
+    }
+
+    /// A recovery that runs goes on.
+    fn spend(self, now: f64) -> Self {
+        let recharge_start = match self.running_seconds() {
+            Some(_) => self.recharge_start,
+            None => now,
+        };
+        Self {
+            current_charges: self.current_charges.saturating_sub(1),
+            recharge_start,
+            ..self
+        }
+    }
+
+    /// The charges that are missing stay missing.
+    #[cfg(feature = "client-retail")]
+    fn resized(self, max_charges: u32, recharge_duration: f64) -> Self {
+        let missing = self.max_charges.saturating_sub(self.current_charges);
+        Self {
+            current_charges: max_charges.saturating_sub(missing),
+            max_charges,
+            recharge_duration,
+            ..self
+        }
+    }
+
+    /// The number of `GetSpellDisplayCount` and `GetActionDisplayCount`: only with a maximum of
+    /// more than 1. VERIFIED on Retail and Mists (item 4).
+    pub(crate) fn displayed_count(&self) -> Option<u32> {
+        (self.max_charges > 1).then_some(self.current_charges)
     }
 }
 
-/// A cast takes one charge. False, and nothing taken, for a spell with no more than one.
-#[cfg(feature = "retail-12-2-0")]
-pub(crate) fn use_charge(sim: &mut SimState, spell_id: u32) -> bool {
-    let charges = super::character_spells::of(sim).charges(spell_id);
-    let Some((maximum, seconds)) = charges.filter(|(maximum, _)| *maximum > 1) else {
+/// The charges of the spell now. A spell without a state has all charges that the client table and
+/// the talents of the player give it; a spell without a charge category has none.
+pub(crate) fn read_charge_state(sim: &SimState, spell_id: Option<u32>) -> Option<SpellChargeState> {
+    let spell_id = spell_id?;
+    match sim.spell_charges.get(&spell_id) {
+        Some(state) => (state.max_charges > 0).then(|| state.at(sim.clock_elapsed().as_secs_f64())),
+        None => charges_of(sim, spell_id).map(SpellChargeState::full),
+    }
+}
+
+/// Spend a charge on all spells of the charge category. Gives false for a spell without charges.
+pub(crate) fn spend_charge(sim: &mut SimState, spell_id: u32) -> bool {
+    let Some(state) = read_charge_state(sim, Some(spell_id)) else {
         return false;
     };
-    let now = sim.clock_elapsed().as_secs_f64();
-    let category = super::character_spells::charge_category(spell_id);
-    let used = sim
-        .used_charges
-        .get(&category)
-        .and_then(|used| used.at(now));
-    let used = match used {
-        Some(used) => UsedCharges {
-            count: (used.count + 1).min(maximum),
-            ..used
-        },
-        None => UsedCharges {
-            count: 1,
-            since: now,
-            seconds,
-        },
-    };
-    sim.used_charges.insert(category, used);
+    let spent = state.spend(sim.clock_elapsed().as_secs_f64());
+    sim.spell_charges.insert(spell_id, spent);
+    for member in charge_category_spells(spell_id) {
+        sim.spell_charges.insert(member, spent);
+    }
     true
 }
 
-/// Whether a charge came back since the last time.
-#[cfg(feature = "retail-12-2-0")]
-pub(crate) fn recharge(sim: &mut SimState) -> bool {
+/// Give all charges of the charge category back.
+pub(crate) fn restore_charges(sim: &mut SimState, spell_id: u32) {
+    // The table has no category for a spell that has charges only from a talent.
+    if charges_of(sim, spell_id).is_some() {
+        sim.spell_charges.remove(&spell_id);
+    }
+    for member in charge_category_spells(spell_id) {
+        sim.spell_charges.remove(&member);
+    }
+}
+
+/// Store the charges that came back until now. Gives true if there are any.
+pub(crate) fn store_recovered_charges(sim: &mut SimState) -> bool {
     let now = sim.clock_elapsed().as_secs_f64();
-    let mut recharged = false;
-    sim.used_charges.retain(|_, used| {
-        let left = used.at(now);
-        recharged |= left.is_none_or(|left| left.count != used.count);
-        *used = left.unwrap_or(*used);
-        left.is_some()
+    let mut recovered = false;
+    for state in sim.spell_charges.values_mut() {
+        let current = state.at(now);
+        recovered |= current != *state;
+        *state = current;
+    }
+    recovered
+}
+
+/// Give all charges of all spells back. A maximum that the host supplied stays.
+pub(crate) fn restore_all_charges(sim: &mut SimState) {
+    for state in sim.spell_charges.values_mut() {
+        state.current_charges = state.max_charges;
+        state.recharge_start = 0.0;
+    }
+}
+
+/// Talents change the maximum and the recovery of a spell, also while a charge comes back.
+#[cfg(feature = "client-retail")]
+pub(crate) fn follow_talents(sim: &mut SimState, before: &CharacterSpells, now: &CharacterSpells) {
+    let time = sim.clock_elapsed().as_secs_f64();
+    sim.spell_charges.retain(|&spell_id, state| {
+        let charges = now.charges(spell_id);
+        if charges == before.charges(spell_id) {
+            return true;
+        }
+        if let Some((maximum, seconds)) = charges {
+            *state = state.at(time).resized(maximum, seconds);
+        }
+        charges.is_some()
     });
-    recharged
 }
 
-/// Start and length of the recharge while a spell with several charges has none left.
-#[cfg(feature = "client-retail")]
-pub(crate) fn empty_since(sim: &SimState, spell_id: u32, now: f64) -> Option<(f64, f64)> {
-    let used = used_charges(sim, spell_id, now)?;
-    let (maximum, _) = super::character_spells::of(sim).charges(spell_id)?;
-    (used.count >= maximum).then_some((used.since, used.seconds))
-}
-
-#[cfg(feature = "client-retail")]
-fn used_charges(sim: &SimState, spell_id: u32, now: f64) -> Option<UsedCharges> {
-    if sim.used_charges.is_empty() {
-        return None;
-    }
-    let category = super::character_spells::charge_category(spell_id);
-    sim.used_charges.get(&category)?.at(now)
-}
-
-#[cfg(not(feature = "client-retail"))]
-pub(crate) fn empty_since(_sim: &SimState, _spell_id: u32, _now: f64) -> Option<(f64, f64)> {
-    None
-}
-
-pub(crate) fn read_charge_input(sim: &SimState, spell_id: Option<u32>) -> Option<SpellChargeState> {
-    let spell_id = spell_id?;
-    let supplied = sim.spell_charges.get(&spell_id).copied();
-    supplied
-        .or_else(|| ready_charges(sim, spell_id))
-        .filter(|charge| charge.max_charges > 0)
-}
-
-/// A single charge is gone during the cooldown of the spell.
-/// INFERRED: with all charges ready the start is 0 and the duration still the recharge time.
-#[cfg(feature = "client-retail")]
-fn ready_charges(sim: &SimState, spell_id: u32) -> Option<SpellChargeState> {
-    let (charges, seconds) = super::character_spells::of(sim).charges(spell_id)?;
-    let now = sim.clock_elapsed().as_secs_f64();
-    if charges > 1 {
-        let used = used_charges(sim, spell_id, now);
-        return Some(SpellChargeState {
-            current_charges: charges.saturating_sub(used.map_or(0, |used| used.count)),
-            max_charges: charges,
-            recharge_start: used.map_or(0.0, |used| used.since),
-            recharge_duration: used.map_or(seconds, |used| used.seconds),
-            charge_mod_rate: 1.0,
-        });
-    }
-    let cooldown = sim.spell_cooldowns.get(&spell_id);
-    let cooldown = cooldown.filter(|cooldown| now < cooldown.start + cooldown.duration);
-    Some(SpellChargeState {
-        current_charges: if cooldown.is_some() { 0 } else { charges },
-        max_charges: charges,
-        recharge_start: cooldown.map_or(0.0, |cooldown| cooldown.start),
-        recharge_duration: seconds,
-        charge_mod_rate: 1.0,
-    })
-}
-
-#[cfg(not(feature = "client-retail"))]
-fn ready_charges(_sim: &SimState, _spell_id: u32) -> Option<SpellChargeState> {
-    None
+/// The recovery of the next charge while no charge is left.
+pub(crate) fn spent_charge_recovery(sim: &SimState, spell_id: u32) -> Option<(f64, f64)> {
+    let state =
+        read_charge_state(sim, Some(spell_id)).filter(|state| state.current_charges == 0)?;
+    Some((state.recharge_start, state.running_seconds()?))
 }
 
 pub(crate) fn cooldowns_are_restricted(sim: &SimState) -> bool {
@@ -170,20 +212,32 @@ pub(crate) fn read_charge_selector_number(state: &LuaState, index: i32) -> LuaRe
     })
 }
 
+/// The table of `C_Spell.GetSpellCharges`. VERIFIED on Retail and Mists (item 1): no value for a
+/// spell without charges.
 pub(crate) fn push_charge_info(state: &mut LuaState, spell_id: Option<u32>) -> LuaResult<u32> {
-    let (charge, restricted) = {
+    let charge = read_charge_state(&*borrow_state(state)?, spell_id);
+    match charge {
+        Some(charge) => push_charge_table(state, charge),
+        None => Ok(0),
+    }
+}
+
+/// The table of `C_ActionBar.GetActionCharges`: zeros for a spell without charges. VERIFIED on
+/// Retail, Mists and Forever (answer 158, item 2), INFERRED on the other clients. An action
+/// without a spell gives the same table (VERIFIED on Retail, answer 159).
+pub(crate) fn push_action_charge_info(
+    state: &mut LuaState,
+    spell_id: Option<u32>,
+) -> LuaResult<u32> {
+    let charge = read_charge_state(&*borrow_state(state)?, spell_id);
+    push_charge_table(state, charge.unwrap_or(SpellChargeState::NONE))
+}
+
+fn push_charge_table(state: &mut LuaState, charge: SpellChargeState) -> LuaResult<u32> {
+    let restricted = {
         let sim = borrow_state(state)?;
-        (
-            read_charge_input(&sim, spell_id),
-            cooldowns_are_restricted(&sim)
-                || (crate::client_profile::ACTIVE
-                    == crate::client_profile::ClientProfile::WowForever
-                    && sim.cooldowns_restricted),
-        )
-    };
-    let Some(charge) = charge else {
-        state.push(Val::Nil);
-        return Ok(1);
+        cooldowns_are_restricted(&sim)
+            || (ACTIVE == ClientProfile::WowForever && sim.cooldowns_restricted)
     };
     let info = create_table_with_capacity(state, 6);
     // Keep the result reachable while host-secret wrappers allocate.
@@ -207,10 +261,22 @@ pub(crate) fn push_charge_info(state: &mut LuaState, spell_id: Option<u32>) -> L
         };
         table_set_static(state, info, name, value);
     }
-    #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
-    table_set_static(state, info, "isActive", Val::Bool(charge_is_active(charge)));
+    if HAS_ACTIVE_FIELD {
+        table_set_static(state, info, "isActive", Val::Bool(charge_is_active(charge)));
+    }
     Ok(1)
 }
+
+/// `isActive` is in the documentation of these clients. VERIFIED for the values on Retail and Mists
+/// (item 2).
+const HAS_ACTIVE_FIELD: bool = cfg!(feature = "retail-12-0-5")
+    || matches!(
+        ACTIVE,
+        ClientProfile::WowForever
+            | ClientProfile::Mists
+            | ClientProfile::Era
+            | ClientProfile::Anniversary
+    );
 
 fn charge_is_active(charge: SpellChargeState) -> bool {
     let recharging = charge.max_charges > 1 && charge.current_charges < charge.max_charges;
@@ -245,7 +311,7 @@ pub(crate) fn push_charge_duration(state: &mut LuaState, spell_id: Option<u32>) 
     let timing = {
         let sim = borrow_state(state)?;
         let now = sim.clock_elapsed().as_secs_f64();
-        read_charge_input(&sim, spell_id).and_then(|charge| select_recharge_times(charge, now))
+        read_charge_state(&sim, spell_id).and_then(|charge| select_recharge_times(charge, now))
     };
     let Some((start, seconds, rate)) = timing else {
         if super::c_spell::uses_r17_duration_behavior() {
@@ -255,4 +321,33 @@ pub(crate) fn push_charge_duration(state: &mut LuaState, spell_id: Option<u32>) 
         return Ok(1);
     };
     push_timed_duration_object_with_rate(state, start, seconds, rate)
+}
+
+/// The global `GetSpellCharges` of the Classic clients: five numbers of `C_Spell.GetSpellCharges`,
+/// and no value without charges. VERIFIED on Mists (items 1 and 2); INFERRED on Era and Anniversary.
+pub(crate) fn push_legacy_charges(state: &mut LuaState, spell_id: Option<u32>) -> LuaResult<u32> {
+    let charge = read_charge_state(&*borrow_state(state)?, spell_id);
+    let Some(charge) = charge else {
+        return Ok(0);
+    };
+    for number in [
+        f64::from(charge.current_charges),
+        f64::from(charge.max_charges),
+        legacy_recharge_start(charge),
+        charge.recharge_duration,
+        charge.charge_mod_rate,
+    ] {
+        state.push(Val::Num(number));
+    }
+    Ok(5)
+}
+
+/// VERIFIED on Mists (item 3): with all charges, the global takes one recovery from an end time of
+/// 0 in unsigned 32-bit milliseconds. The result is no time of a recovery.
+fn legacy_recharge_start(charge: SpellChargeState) -> f64 {
+    if ACTIVE != ClientProfile::Mists || charge.current_charges < charge.max_charges {
+        return charge.recharge_start;
+    }
+    let recovery_ms = (charge.recharge_duration * 1000.0).round() as u32;
+    f64::from(0_u32.wrapping_sub(recovery_ms)) * 0.001
 }

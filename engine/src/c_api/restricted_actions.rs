@@ -50,7 +50,11 @@ pub(crate) fn any_restriction_active(sim: &crate::lua_api::state::SimState) -> b
 
 /// Chat messaging lockdown: the Chat restriction, or the separate host input.
 pub(crate) fn chat_messaging_locked_down(sim: &crate::lua_api::state::SimState) -> bool {
-    sim.chat_messaging_lockdown || sim.restricted_actions[CHAT] == ACTIVE_STATE
+    #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
+    if sim.chat_messaging_lockdown {
+        return true;
+    }
+    sim.restricted_actions[CHAT] == ACTIVE_STATE
 }
 
 pub(crate) fn supported() -> bool {
@@ -86,7 +90,7 @@ pub(super) fn register(state: &mut LuaState) -> LuaResult<()> {
     super::set_namespace_member(state, metadata, "MaxValue", Val::Num(5.0))?;
     super::set_namespace_member(state, metadata, "NumValues", Val::Num(6.0))?;
     let namespace = super::ensure_namespace(state, "C_RestrictedActions")?;
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if ACTIVE.shares_retail_12_api() {
         register_protected_check(state, namespace)?;
         // RestrictedActionsDocumentation.lua:45 (Retail, Forever).
         table_set_rust_fn_static(state, namespace, "InCombatLockdown", in_combat_lockdown)?;

@@ -873,8 +873,8 @@ fn timed_font_phase<T>(label: &str, action: impl FnOnce() -> T) -> T {
 
 /// Register one family for every WoW font path. `pinned` (from
 /// WOW_SIM_FALLBACK_FONT) names a font file to use, so text measures and
-/// renders the same on every machine; otherwise the first system face is
-/// used, which differs between operating systems.
+/// renders the same on every machine; otherwise a text font of the system is
+/// used, see [`TEXT_FAMILIES`].
 fn load_system_font_fallback(
     db: &mut fontdb::Database,
     font_map: &mut HashMap<String, String>,
@@ -884,7 +884,7 @@ fn load_system_font_fallback(
     if pinned.is_none() {
         db.load_system_fonts();
     }
-    let Some(family_name) = pinned.clone().or_else(|| first_system_family_name(db)) else {
+    let Some(family_name) = pinned.clone().or_else(|| system_text_family(db)) else {
         tracing::warn!("No CASC or system fonts available for text shaping");
         return;
     };
@@ -913,11 +913,53 @@ fn load_pinned_fallback_font(db: &mut fontdb::Database, path: &Path) -> Option<S
     loaded.then(|| FAMILY.to_owned())
 }
 
-fn first_system_family_name(db: &fontdb::Database) -> Option<String> {
-    db.faces()
-        .next()
-        .and_then(|face| face.families.first())
-        .map(|family| family.0.clone())
+/// The fonts that stand in for the game's, the best first. The first three have the same
+/// widths, so a text is as wide on Windows, macOS and Linux.
+const TEXT_FAMILIES: [&str; 9] = [
+    "Arial",
+    "Liberation Sans",
+    "Arimo",
+    "Helvetica",
+    "Noto Sans",
+    "Open Sans",
+    "Roboto",
+    "DejaVu Sans",
+    "FreeSans",
+];
+
+/// A family for ordinary text. A system may list a font of symbols or emoji first, and
+/// these have digits of their own.
+fn system_text_family(db: &fontdb::Database) -> Option<String> {
+    let upright = |face: &&fontdb::FaceInfo| {
+        face.style == fontdb::Style::Normal && face.weight == fontdb::Weight::NORMAL
+    };
+    let family = |face: &fontdb::FaceInfo| Some(face.families.first()?.0.clone());
+    let known = TEXT_FAMILIES.iter().find(|name| {
+        let named = |face: &fontdb::FaceInfo| face.families.iter().any(|(family, _)| family == *name);
+        db.faces().any(named)
+    });
+    known
+        .map(|name| (*name).to_owned())
+        .or_else(|| {
+            let text = db.faces().filter(upright).find(|face| {
+                !face.monospaced && ['A', 'z', '0'].iter().all(|c| has_outline(db, face.id, *c))
+            });
+            text.and_then(family)
+        })
+        .or_else(|| db.faces().next().and_then(family))
+}
+
+/// Whether a face draws a character with an outline, not with a coloured picture.
+fn has_outline(db: &fontdb::Database, id: fontdb::ID, character: char) -> bool {
+    db.with_face_data(id, |data, index| {
+        let font = swash::FontRef::from_index(data, index as usize)?;
+        let glyph = font.charmap().map(character);
+        let mut context = swash::scale::ScaleContext::new();
+        let mut scaler = context.builder(font).build();
+        (glyph != 0 && scaler.scale_outline(glyph).is_some()).then_some(())
+    })
+    .flatten()
+    .is_some()
 }
 
 /// One spelling for every way to write a WoW font path: uppercase, single backslashes.
@@ -1204,6 +1246,37 @@ mod tests {
                 fontdb::Source::Binary(data) if data.as_ref().as_ref() == pinned_data.as_slice())),
             "only the pinned font is loaded, no system font"
         );
+    }
+
+    /// A face without a file, as far as the choice of a family looks at it.
+    fn named_face(family: &str) -> fontdb::FaceInfo {
+        fontdb::FaceInfo {
+            id: fontdb::ID::dummy(),
+            source: fontdb::Source::Binary(std::sync::Arc::new(Vec::new())),
+            index: 0,
+            families: vec![(family.to_owned(), fontdb::Language::English_UnitedStates)],
+            post_script_name: family.to_owned(),
+            style: fontdb::Style::Normal,
+            weight: fontdb::Weight::NORMAL,
+            stretch: fontdb::Stretch::Normal,
+            monospaced: false,
+        }
+    }
+
+    #[test]
+    fn a_text_font_stands_in_for_the_games_fonts() {
+        let mut db = fontdb::Database::new();
+        for family in ["Noto Color Emoji", "DejaVu Sans", "Liberation Sans"] {
+            db.push_face_info(named_face(family));
+        }
+        assert_eq!(system_text_family(&db).as_deref(), Some("Liberation Sans"));
+
+        let mut other = fontdb::Database::new();
+        other.push_face_info(named_face("Some Symbols"));
+        assert_eq!(system_text_family(&other).as_deref(), Some("Some Symbols"));
+        other.load_system_fonts();
+        let family = system_text_family(&other).expect("a font of the system");
+        assert_ne!(family, "Some Symbols");
     }
 
     #[test]

@@ -88,21 +88,19 @@ const UNIT_CONTAINER_SETUP: &str = r#"
             elseif unit == 'target' then targetCalls = targetCalls + 1
             else error('unexpected unit') end
         end)
-        assert(select('#', RegisterUnitEventCallback('MINIMAP_PING', container, 'player')) == expectedArity)
-        assert(select('#', RegisterUnitEventCallback('MINIMAP_PING', container, 'target')) == expectedArity)
+        assert(select('#', RegisterUnitEventCallback('MINIMAP_PING', container, 'player')) == 1)
+        assert(select('#', RegisterUnitEventCallback('MINIMAP_PING', container, 'target')) == 1)
         "#;
 const UNIT_CONTAINER_REMOVE: &str = r#"
         assert(playerCalls == 1 and targetCalls == 1)
         local other = C_FunctionContainers.CreateCallback(function() end)
         UnregisterUnitEventCallback('MINIMAP_PING', other, 'player')
-        assert(select('#', UnregisterUnitEventCallback('MINIMAP_PING', container, 'player')) == expectedArity)
+        assert(select('#', UnregisterUnitEventCallback('MINIMAP_PING', container, 'player')) == 1)
         "#;
 
 #[test]
 fn unit_event_callback_container_unit_removal_and_return_arities() {
     let env = event_helper_env();
-    let arity = usize::from(!cfg!(feature = "client-ptr"));
-    env.exec(&format!("expectedArity = {arity}")).unwrap();
     env.exec(UNIT_CONTAINER_SETUP).unwrap();
     fire_unit_from_rust(&env, "player");
     fire_unit_from_lua(&env, "target");
@@ -317,7 +315,6 @@ fn global_event_callback_rejects_unbranded_userdata_without_invoking() {
     .unwrap();
 }
 
-#[cfg(not(feature = "client-ptr"))]
 #[test]
 fn global_event_callback_return_arities() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -338,7 +335,6 @@ fn global_event_callback_return_arities() {
     .expect("global callback return contract");
 }
 
-#[cfg(not(feature = "client-ptr"))]
 #[test]
 fn unrestricted_callback_gate_registers_and_delivers() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -366,7 +362,6 @@ fn unrestricted_callback_gate_registers_and_delivers() {
     .expect("unrestricted callback registrations succeed and deliver");
 }
 
-#[cfg(not(feature = "client-ptr"))]
 #[test]
 fn global_event_callback_unknown_and_bad_arg_errors() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -399,7 +394,7 @@ fn global_event_callback_unknown_and_bad_arg_errors() {
     .expect("native unknown-event error texts");
 }
 
-#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn global_event_callback_duplicate_registration_returns_false() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -414,24 +409,6 @@ fn global_event_callback_duplicate_registration_returns_false() {
     .expect("duplicate registration returns one false");
 }
 
-#[cfg(feature = "client-ptr")]
-#[test]
-fn ptr_global_callbacks_preserve_ordinary_event_arities() {
-    WowLuaEnv::new()
-        .unwrap()
-        .exec(
-            r#"
-        local callback = function() end
-        local ok,err=pcall(RegisterEventCallback,string.char(255),callback)
-        assert(not ok and err == 'event name must not be empty')
-        assert(RegisterEventCallback('CVAR_UPDATE',callback) == true)
-        assert(select('#',UnregisterEventCallback('CVAR_UPDATE',callback)) == 0)
-    "#,
-        )
-        .unwrap();
-}
-
-#[cfg(not(feature = "client-ptr"))]
 #[test]
 fn global_event_callback_eligibility_rejects_nonmembers() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -464,7 +441,6 @@ fn global_event_callback_eligibility_rejects_nonmembers() {
     .expect("only the 11 callback events; unit form only MINIMAP_PING");
 }
 
-#[cfg(not(feature = "client-ptr"))]
 #[test]
 fn global_event_callback_accepts_lowercase_member_via_uppercase_folding() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -480,7 +456,7 @@ fn global_event_callback_accepts_lowercase_member_via_uppercase_folding() {
     .expect("lowercase members fold to uppercase before the gate");
 }
 
-#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn global_event_callback_restricted_member_returns_false() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -499,7 +475,7 @@ fn global_event_callback_restricted_member_returns_false() {
     .expect("restricted members return one false on register");
 }
 
-#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn restricted_registration_never_delivers() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -522,7 +498,6 @@ fn restricted_registration_never_delivers() {
     .expect("restricted registration stores nothing");
 }
 
-#[cfg(not(feature = "client-ptr"))]
 #[test]
 fn restricted_combat_log_callback_admits_secure_callers_only() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -545,7 +520,7 @@ fn restricted_combat_log_callback_admits_secure_callers_only() {
     .expect("only the secure caller is stored");
 }
 
-#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn combat_log_callback_denied_under_combat_lockdown() {
     let env = WowLuaEnv::new().expect("create callback environment");

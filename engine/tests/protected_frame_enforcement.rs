@@ -4,6 +4,9 @@ fn env() -> WowLuaEnv {
     WowLuaEnv::new().expect("Failed to create Lua environment")
 }
 
+// The vendor files of 12.2 (Pools.lua:568), Mists, Era and Anniversary (Pools.lua:548) call the
+// function.
+#[cfg(not(any(classic_client_api, feature = "retail-12-2-0")))]
 #[test]
 fn test_retail_create_forbidden_frame_is_absent() {
     let env = env();
@@ -162,6 +165,104 @@ fn test_protected_state_does_not_propagate_to_descendants_or_anchors() {
     );
 }
 
+/// P anchors to A, A anchors to B, B has parent C; D anchors to P.
+const ANCHOR_CHAIN: &str = r#"
+    C = CreateFrame("Frame", "ChainParentC", UIParent)
+    B = CreateFrame("Frame", "ChainB", C)
+    A = CreateFrame("Frame", "ChainA", UIParent)
+    P = CreateFrame("Frame", "ChainP", UIParent)
+    D = CreateFrame("Frame", "ChainD", UIParent)
+    for _, f in ipairs({ C, B, A, P, D }) do f:SetSize(10, 10) end
+    B:SetPoint("CENTER", UIParent)
+    A:SetPoint("CENTER", B)
+    P:SetPoint("CENTER", A)
+    D:SetPoint("CENTER", P)
+    A_Admin.SetFrameProtected("ChainP", true)
+
+    function ChainStatus()
+        local out = {}
+        for i, f in ipairs({ P, A, B, C, D }) do
+            local broad, explicit = f:IsProtected()
+            out[i] = tostring(broad) .. ":" .. tostring(explicit)
+        end
+        return table.concat(out, ",")
+    end
+"#;
+
+#[test]
+fn test_protection_follows_the_anchor_chain_and_its_parents() {
+    let env = env();
+    env.exec(ANCHOR_CHAIN).unwrap();
+
+    let status: String = env.eval("return ChainStatus()").unwrap();
+    assert_eq!(
+        status,
+        "true:true,true:false,true:false,true:false,false:false"
+    );
+
+    let status: String = env
+        .eval("P:ClearAllPoints(); P:SetPoint('CENTER', UIParent); return ChainStatus()")
+        .unwrap();
+    assert_eq!(
+        status,
+        "true:true,false:false,false:false,false:false,false:false"
+    );
+}
+
+#[test]
+fn test_insecure_combat_blocks_implicitly_protected_anchor_chain() {
+    let env = env();
+    env.exec(ANCHOR_CHAIN).unwrap();
+
+    let widths: String = env
+        .eval(
+            r#"
+            A_Admin.SetInCombat(true)
+            forceinsecure()
+            for _, f in ipairs({ P, A, B, C, D }) do f:SetWidth(20) end
+            return table.concat({ P:GetWidth(), A:GetWidth(), B:GetWidth(), C:GetWidth(), D:GetWidth() }, ",")
+            "#,
+        )
+        .unwrap();
+
+    assert_eq!(widths, "10,10,10,10,20");
+}
+
+#[test]
+fn test_mouse_propagation_setters_need_no_protected_frame_to_refuse() {
+    let env = env();
+    let result: String = env
+        .eval(
+            r##"
+            local blocked = {}
+            local listener = CreateFrame("Frame")
+            listener:RegisterEvent("ADDON_ACTION_BLOCKED")
+            listener:SetScript("OnEvent", function(_, _, _, func)
+                blocked[#blocked + 1] = func
+            end)
+            local plain = CreateFrame("Frame", "PlainPropagationFrame", UIParent)
+
+            A_Admin.SetInCombat(true)
+            plain:SetPropagateMouseClicks(true)
+            local secureValue = plain:CanPropagateMouseClicks()
+            forceinsecure()
+            local returned = select("#", plain:SetPropagateMouseClicks(false))
+            plain:SetPropagateMouseMotion(true)
+            return table.concat({ tostring(secureValue), returned,
+                tostring(plain:CanPropagateMouseClicks()),
+                tostring(plain:CanPropagateMouseMotion()),
+                tostring(plain:CanChangeProtectedState()),
+                table.concat(blocked, "|") }, ",")
+            "##,
+        )
+        .unwrap();
+
+    assert_eq!(
+        result,
+        "true,0,true,false,true,PlainPropagationFrame:SetPropagateMouseClicks()|PlainPropagationFrame:SetPropagateMouseMotion()"
+    );
+}
+
 #[test]
 fn test_secure_set_forbidden_marks_frame_forbidden() {
     let env = env();
@@ -185,7 +286,7 @@ fn test_secure_set_forbidden_marks_frame_forbidden() {
 }
 
 #[test]
-fn test_insecure_combat_blocks_protected_parent_and_anchored_frame_mutations() {
+fn test_insecure_combat_blocks_protected_parent_but_not_frame_anchored_to_it() {
     let env = env();
     let (protected_width, protected_height, anchored_width, parent_height, parent_kept, blocked): (
         f32,
@@ -235,7 +336,8 @@ fn test_insecure_combat_blocks_protected_parent_and_anchored_frame_mutations() {
 
     assert_eq!(protected_width, 100.0);
     assert_eq!(protected_height, 50.0);
-    assert_eq!(anchored_width, 80.0);
+    // Protection does not reach a frame anchored TO a protected one (clean-room 144).
+    assert_eq!(anchored_width, 123.0);
     assert_eq!(parent_height, 100.0);
     assert!(
         parent_kept,
@@ -243,7 +345,7 @@ fn test_insecure_combat_blocks_protected_parent_and_anchored_frame_mutations() {
     );
     assert_eq!(
         blocked,
-        "ProtectedActionFrame:SetSize()|ProtectedActionFrame:SetParent()|AnchoredToProtectedFrame:SetWidth()|ProtectedParentFrame:SetHeight()"
+        "ProtectedActionFrame:SetSize()|ProtectedActionFrame:SetParent()|ProtectedParentFrame:SetHeight()"
     );
 }
 
@@ -406,8 +508,12 @@ fn test_insecure_combat_blocks_protected_anchor_offset_mutations() {
             "#,
         )
         .unwrap();
-    assert_eq!(offsets, "10,-10|20,5|3,4|30,40");
-    assert_eq!(blocked, "ProtectedOffsetFrame:AdjustPointsOffset()|ProtectedOffsetFrame:SetPointsOffset()|AnchoredOffsetFrame:AdjustPointsOffset()|AnchoredOffsetFrame:SetPointsOffset()");
+    // The frame anchored to the protected one is not protected (clean-room 144).
+    assert_eq!(offsets, "10,-10|20,5|30,40|30,40");
+    assert_eq!(
+        blocked,
+        "ProtectedOffsetFrame:AdjustPointsOffset()|ProtectedOffsetFrame:SetPointsOffset()"
+    );
 }
 
 #[test]

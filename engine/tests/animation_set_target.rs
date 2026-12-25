@@ -29,7 +29,7 @@ const TARGET_ARGUMENTS: &str = r#"
     end
     reject('Wrong object type for function - ', {})
     reject('Wrong object type for function - ', group)
-    anim:SetChildKey('MissingTarget')
+    assigned(anim:SetTargetKey('MissingTarget'))
     local function absent(...) assert(select('#', ...) == 1 and (...) == nil) end
     absent(anim:GetTarget())
 "#;
@@ -79,8 +79,8 @@ fn animations_find_their_target_by_name_and_by_a_path_of_keys() {
         targets(toast, 'SetChildKey', 'Box.Glow', toast.Box.Glow)
         targets(toast.Box, 'SetChildKey', '$parent.Text', toast.Text)
         assert(targets(toast, 'SetTargetName', '$parentText', toast.Text) == true)
-        assert(targets(toast, 'SetTargetKey', '$parent.Box.Glow', toast.Box.Glow) == true)
-        assert(targets(toast, 'SetTargetKey', '$parent', toast) == true)
+        assert(targets(toast, 'SetTargetKey', '$parent.$parent.Box.Glow', toast.Box.Glow) == true)
+        assert(targets(toast, 'SetTargetKey', '$parent.$parent', toast) == true)
         local found, animation = targets(toast, 'SetTargetName', 'TargetLater', nil)
         assert(found == false)
         assert(animation:GetTarget() == nil)

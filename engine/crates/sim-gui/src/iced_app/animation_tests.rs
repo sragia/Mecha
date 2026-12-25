@@ -115,9 +115,10 @@ fn a_rotation_turns_a_frame_with_its_content_counterclockwise() {
     let about_the_middle = [[110.0, 130.0], [110.0, 90.0], [130.0, 90.0], [130.0, 130.0]];
     assert_eq!(after(&env, 1.0), about_the_middle);
 
+    // An origin offset of 1 is 1280 units.
     let env = scene(
         "local turn = animate('Rotation', owner)
-        turn:SetDegrees(180); turn:SetOrigin('BOTTOMLEFT', 10, 5)",
+        turn:SetDegrees(180); turn:SetOrigin('BOTTOMLEFT', 10 / 1280, 5 / 1280)",
     );
     // About (110, 115).
     let about_the_origin = [[95.0, 125.0], [95.0, 85.0], [115.0, 85.0], [115.0, 125.0]];
@@ -125,17 +126,20 @@ fn a_rotation_turns_a_frame_with_its_content_counterclockwise() {
 }
 
 #[test]
-fn a_scale_grows_from_its_origin_and_starts_from_nothing() {
+fn a_scale_grows_from_its_origin_and_starts_from_almost_nothing() {
     let env = scene(
-        "local grow = animate('Scale', owner)
+        "probe:SetSnapToPixelGrid(false); probe:SetTexelSnappingBias(0)
+        local grow = animate('Scale', owner)
         grow:SetScaleFrom(0, 0); grow:SetScaleTo(3, 4); grow:SetOrigin('BOTTOMLEFT', 0, 0)",
     );
-    assert_eq!(corners(&env), Vec::<[f32; 2]>::new());
-    assert_eq!(after(&env, 1.0), rect([100.0, 80.0, 160.0, 120.0]));
+    let is_small = |[x, y]: &[f32; 2]| (x - 100.0).abs() < 0.1 && (y - 120.0).abs() < 0.1;
+    assert!(corners(&env).iter().all(is_small), "{:?}", corners(&env));
+    // A factor of 0 is 0.001.
+    assert_eq!(after(&env, 1.0), rect([100.0, 79.99, 160.02, 120.0]));
 }
 
 #[test]
-fn a_region_is_scaled_then_turned_then_moved_and_its_frame_does_the_same_around_it() {
+fn a_region_moves_on_the_screen_and_changes_about_its_own_points() {
     let env = scene(
         "animate('Translation', probe):SetOffset(20, 0)
         animate('Rotation', probe):SetDegrees(180)
@@ -149,8 +153,8 @@ fn a_region_is_scaled_then_turned_then_moved_and_its_frame_does_the_same_around_
         "animate('Rotation', owner):SetDegrees(180)
         animate('Translation', probe):SetOffset(20, 0)",
     );
-    // The way to the right leads up in the turned frame.
-    let turned = [[110.0, 120.0], [110.0, 80.0], [130.0, 80.0], [130.0, 120.0]];
+    // 10 to the right, also in a turned frame, which turns each region about itself.
+    let turned = [[120.0, 130.0], [120.0, 90.0], [140.0, 90.0], [140.0, 130.0]];
     assert_eq!(after(&env, 1.0), turned);
 }
 
@@ -365,17 +369,17 @@ fn a_line_grows_along_itself_and_moves_like_other_regions() {
         env.fire_on_update(1.0).unwrap();
         extent(&env)
     };
-    // It runs to the left, so that its LEFT is on the right side.
+    // It runs to the left, so that its LEFT is on the right side. A factor of 0 is 0.001.
     assert_eq!(
         line(
             "local grow = animate('LineScale', line); grow:SetOrigin('LEFT', 0, 0)
             grow:SetScaleFrom(0, 1); grow:SetScaleTo(1, 3)"
         ),
-        [120.0, 96.0, 140.0, 104.0]
+        [119.98, 96.0, 140.0, 104.0]
     );
     assert_eq!(
         line("animate('LineTranslation', line):SetOffset(20, 0)"),
-        [90.0, 98.0, 130.0, 102.0]
+        [110.0, 98.0, 150.0, 102.0]
     );
     assert_eq!(
         line("animate('Translation', line):SetOffset(20, 0)"),

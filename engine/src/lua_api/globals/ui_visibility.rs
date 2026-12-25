@@ -7,6 +7,7 @@
 //! `SetInWorldUIVisibility` is currently a compatibility no-op: the simulator
 //! does not model a separate in-world UI layer yet.
 
+use crate::lua_api::frame::methods::widgets::release_invisible_focus;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
 use crate::lua_api::taint::is_active_stack_tainted;
 use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
@@ -26,13 +27,14 @@ fn set_ui_parent_visibility(state: &mut LuaState, visible: bool) -> LuaResult<()
 fn set_ui_visibility(state: &mut LuaState) -> LuaResult<u32> {
     let visible = Option::<bool>::from_stack(state, 1)?.unwrap_or(false);
     let insecure_hide =
-        cfg!(feature = "client-retail") && !visible && is_active_stack_tainted(state);
+        cfg!(feature = "retail-12-1-5") && !visible && is_active_stack_tainted(state);
     if insecure_hide && borrow_state(state)?.player.in_combat {
         return Err(rilua::runtime_error(
             "SetUIVisibility(false) is protected from insecure code in combat",
         ));
     }
     set_ui_parent_visibility(state, visible)?;
+    release_invisible_focus(state)?;
     Ok(0)
 }
 

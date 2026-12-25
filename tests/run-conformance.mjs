@@ -18,7 +18,8 @@ const ADDON = "MechaConformance";
 const SOURCE = path.join(ROOT, "tests/conformance", ADDON);
 const MECHA_LUA = path.join(ROOT, "lua/mecha.lua");
 const MAX_JOBS = 4;
-const TIMEOUT_MS = 120_000;
+// The machines of GitHub are slow: a start of the client takes 20 seconds on their Windows.
+const TIMEOUT_MS = 300_000;
 /** What the simulated client is known to do differently from the game. */
 const KNOWN_GAPS = {
 	"taint.local-holding-tainted-value": "a local variable does not keep the taint of its value",

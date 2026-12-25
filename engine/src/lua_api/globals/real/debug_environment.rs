@@ -1,15 +1,15 @@
 //! Runtime debug queries backed by rilua call state.
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
 use crate::lua_api::methods::{call_passing_errors, table_get, val_to_string};
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 use crate::lua_bridge::FromStack;
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaError, LuaResult, RuntimeError, Val};
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
     super::debug_stack::register_all(lua)?;
     // Retail and Forever FrameScriptDocumentation.lua:189–195, 480–487.
@@ -76,14 +76,14 @@ fn error_message(state: &LuaState, error_value: Val) -> String {
     }
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn read_error_callstack_height(state: &mut LuaState) -> LuaResult<u32> {
     let height = borrow_state(state)?.error_callstack_height;
     state.push(height.map_or(Val::Nil, Val::Num));
     Ok(1)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn set_error_callstack_height(state: &mut LuaState) -> LuaResult<u32> {
     let height = Option::<f64>::from_stack(state, 1)?;
     borrow_state_mut(state)?.error_callstack_height = height;

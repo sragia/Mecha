@@ -13,7 +13,7 @@ pub(super) fn query(state: &mut LuaState) -> LuaResult<u32> {
     Ok(2)
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 fn pinned_size(map_id: i32) -> Point {
     use sim_data_profile::ui_map_assignments::get_ui_map_assignments;
     let Some(rows) = u32::try_from(map_id).ok().and_then(get_ui_map_assignments) else {
@@ -26,7 +26,7 @@ fn pinned_size(map_id: i32) -> Point {
     }))
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 fn span(min: [f32; 2], max: [f32; 2]) -> Point {
     (
         f64::from(max[0]) - f64::from(min[0]),
@@ -36,7 +36,7 @@ fn span(min: [f32; 2], max: [f32; 2]) -> Point {
 
 #[cfg(feature = "client-wowforever")]
 fn pinned_size(map_id: i32) -> Point {
-    choose_size(super::forever_position::assignment_sizes(map_id))
+    choose_size(super::assignments::assignment_sizes(map_id))
 }
 
 // INFERRED field mapping from R88h139; the numerator clamp and cross-axis span pairing

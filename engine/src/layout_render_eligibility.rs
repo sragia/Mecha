@@ -1,5 +1,5 @@
 use crate::widget::clamp_geometry::COORDINATE_ROOT;
-use crate::widget::{Anchor, Frame, WidgetRegistry, WidgetType};
+use crate::widget::{Anchor, Frame, WidgetRegistry};
 use rustc_hash::FxHashMap;
 
 pub fn frame_has_layout_anchor(registry: &WidgetRegistry, frame: &Frame, id: u64) -> bool {
@@ -7,6 +7,7 @@ pub fn frame_has_layout_anchor(registry: &WidgetRegistry, frame: &Frame, id: u64
         || is_root_screen_frame(frame, id)
         || is_layout_owned_child(registry, frame)
         || super::resolved_slider_thumb_rect(registry, frame).is_some()
+        || super::line_anchor_targets(frame).is_some()
 }
 
 /// Which frames have a place on the screen, for drawing and for the mouse. This is the rule of
@@ -34,7 +35,7 @@ impl RenderLayouts {
         if is_root_screen_frame(frame, id) {
             return true;
         }
-        if let Some([start, end]) = line_endpoint_targets(frame) {
+        if let Some([start, end]) = super::line_anchor_targets(frame) {
             return self.contains(registry, start) && self.contains(registry, end);
         }
         if let Some(bar) = super::layout_status_bar_fill::filled_bar(registry, frame) {
@@ -70,15 +71,6 @@ impl RenderLayouts {
             .or(frame.parent_id)
             .is_none_or(|target_id| self.contains(registry, target_id))
     }
-}
-
-fn line_endpoint_targets(frame: &Frame) -> Option<[u64; 2]> {
-    if frame.widget_type != WidgetType::Line {
-        return None;
-    }
-    let start = frame.line_start.as_ref()?.target_id?;
-    let end = frame.line_end.as_ref()?.target_id?;
-    Some([start, end])
 }
 
 fn is_root_screen_frame(frame: &Frame, id: u64) -> bool {

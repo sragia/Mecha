@@ -24,6 +24,7 @@ pub use primitive::{
     GpuBcTextureData, GpuTextureData, SCENE_CLEAR_COLOR, WowUiPrimitive, load_texture_or_crop,
 };
 pub use program::WowUiProgram;
+pub use quad::EXTRA_MASKS;
 pub use quad::FLAG_CIRCLE_CLIP;
 pub use quad::FLAG_MASK_LUMINANCE;
 pub use quad::{BlendMode, FrameQuadSnapshot, QuadBatch, QuadVertex, TextureRequest};

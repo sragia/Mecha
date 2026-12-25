@@ -3,7 +3,7 @@
 //! Migrates 6 entries off `GLOBAL_FALSE_STUBS` onto real Rust impls:
 //!
 //! - `IsInventoryItemLocked(slot)` — cursor is carrying that equipped slot.
-//! - `IsEquippableItem(itemId)`    — `equippable_items.contains(id)`.
+//! - `IsEquippableItem(itemId)`    — the item table gives an inventory type.
 //! - `IsConsumableItem(itemId)`    — `consumable_items.contains(id)`.
 //! - `CanLootUnit(unit)`           — `unit is dead AND is_enemy`.
 //! - `CanMerchant()`               — `SimState.merchant_frame_open`.
@@ -13,11 +13,11 @@
 //! - `GetInventoryItemID/Link/Texture/Quality/Count` — player equipment
 //!   queries plus bag-slot texture fallbacks.
 
-use super::missing_surface::item_link_for_id;
 use crate::c_api::classic_bag_slots;
+use crate::c_api::item_location::location_number;
+use crate::c_api::item_spell::item_link_for_id;
 use crate::c_api::item_spell::{c_item_is_consumable_item, c_item_is_equippable_item};
 use crate::event::{Event, EventArg};
-use crate::items;
 use crate::lua_api::SimState;
 use crate::lua_api::globals::unit_misc::existing_guid_for_unit;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
@@ -99,7 +99,7 @@ fn can_inspect(state: &mut LuaState) -> LuaResult<u32> {
 
 fn notify_inspect(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     {
         let mut sim = borrow_state_mut(state)?;
         sim.inspect_specialization_cache = None;
@@ -116,7 +116,7 @@ fn notify_inspect(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     }
     let mut sim = borrow_state_mut(state)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     {
         sim.inspect_honor.selected_guid = Some(guid.clone());
     }
@@ -175,16 +175,9 @@ fn fallback_icon_for_slot(slot: i32) -> f64 {
     }
 }
 
-fn inventory_item_texture_for_slot(slot: i32, item_id: u32) -> f64 {
-    items::get_item(item_id)
-        .map(|item| {
-            if item.icon_file_data_id == 0 {
-                fallback_icon_for_slot(slot)
-            } else {
-                item.icon_file_data_id as f64
-            }
-        })
-        .unwrap_or_else(|| fallback_icon_for_slot(slot))
+fn inventory_item_texture_for_slot(sim: &SimState, slot: i32, item_id: u32) -> f64 {
+    sim.item_icon(item_id)
+        .map_or_else(|| fallback_icon_for_slot(slot), f64::from)
 }
 
 fn get_inventory_item_id(state: &mut LuaState) -> LuaResult<u32> {
@@ -211,7 +204,8 @@ fn get_inventory_item_texture(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(1);
     }
     if let Some(item_id) = player_equipped_item_id(state, &unit, slot) {
-        state.push(Val::Num(inventory_item_texture_for_slot(slot, item_id)));
+        let texture = inventory_item_texture_for_slot(&*borrow_state(state)?, slot, item_id);
+        state.push(Val::Num(texture));
         return Ok(1);
     }
     // The classic bag and bank buttons draw their own empty texture on nil.
@@ -227,16 +221,17 @@ fn get_inventory_item_texture(state: &mut LuaState) -> LuaResult<u32> {
 
 fn get_inventory_item_link(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
-    let Some(slot) = stack_i32(state, 2) else {
+    let slot = location_number(state, stack_val(state, 2)).map(|slot| slot as i32);
+    let item_id = slot.and_then(|slot| player_equipped_item_id(state, &unit, slot));
+    let (Some(slot), Some(item_id)) = (slot, item_id) else {
         state.push(Val::Nil);
         return Ok(1);
     };
-    let Some(item_id) = player_equipped_item_id(state, &unit, slot) else {
-        state.push(Val::Nil);
-        return Ok(1);
+    let link = {
+        let sim = borrow_state(state)?;
+        captured_inventory_link(&sim, slot, item_id).or_else(|| item_link_for_id(&sim, item_id))
     };
-    let captured = captured_inventory_link(&*borrow_state(state)?, slot, item_id);
-    match captured.or_else(|| item_link_for_id(item_id)) {
+    match link {
         Some(link) => {
             let link = crate::lua_api::methods::create_string(state, &link);
             state.push(link);
@@ -246,7 +241,7 @@ fn get_inventory_item_link(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-/// The link that a bank item, key or equipped bag carries with it.
+/// The link that a bank item, key, equipped bag, enchanted or gemmed item carries.
 fn captured_inventory_link(sim: &SimState, slot: i32, item_id: u32) -> Option<String> {
     if let Some(item) = classic_bag_slots::mirrored_item(sim, slot) {
         return item.hyperlink.clone();
@@ -255,6 +250,7 @@ fn captured_inventory_link(sim: &SimState, slot: i32, item_id: u32) -> Option<St
         .values()
         .find(|bag| bag.inventory_slot == Some(slot) && bag.item_id == Some(item_id))
         .and_then(|bag| bag.hyperlink.clone())
+        .or_else(|| sim.player.equipped_items.get(&slot)?.hyperlink.clone())
 }
 
 fn get_inventory_item_broken(state: &mut LuaState) -> LuaResult<u32> {
@@ -278,7 +274,7 @@ fn get_inventory_item_durability(state: &mut LuaState) -> LuaResult<u32> {
     };
     let (current, maximum) = equipped_item_durability(state, slot)?.unwrap_or((100, 100));
     if cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     )) && maximum == 0
     {
@@ -292,7 +288,7 @@ fn get_inventory_item_durability(state: &mut LuaState) -> LuaResult<u32> {
 fn push_missing_inventory_durability(state: &mut LuaState) -> u32 {
     // VERIFIED R88h247 (Retail) and R88h222 (Forever): missing pair returns no values.
     if cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     )) {
         return 0;
@@ -363,7 +359,8 @@ fn get_inventory_item_quality(state: &mut LuaState) -> LuaResult<u32> {
         state.push(Val::Nil);
         return Ok(1);
     };
-    let quality = items::get_item(item_id)
+    let quality = borrow_state(state)?
+        .item_info(item_id)
         .map(|item| item.quality as f64)
         .unwrap_or(0.0);
     state.push(Val::Num(quality));
@@ -387,7 +384,7 @@ fn get_inventory_item_count(state: &mut LuaState) -> LuaResult<u32> {
 
 fn register_inspect(lua: &mut rilua::Lua) -> crate::Result<()> {
     LuaApiMut::register_function(lua, "NotifyInspect", notify_inspect)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     super::real::inspect_honor::register(lua)?;
     #[cfg(feature = "client-mists")]
     super::real::mists_inspect_pvp::register(lua)?;
@@ -399,6 +396,10 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     if crate::client_profile::ACTIVE.has_legacy_item_globals() {
         LuaApiMut::register_function(lua, "IsEquippableItem", c_item_is_equippable_item)?;
         LuaApiMut::register_function(lua, "IsConsumableItem", c_item_is_consumable_item)?;
+    }
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+        let dressable = crate::c_api::item_spell::dressable_item::is_dressable_item;
+        LuaApiMut::register_function(lua, "IsDressableItem", dressable)?;
     }
     LuaApiMut::register_function(lua, "CanLootUnit", can_loot_unit)?;
     LuaApiMut::register_function(lua, "CanMerchant", can_merchant)?;

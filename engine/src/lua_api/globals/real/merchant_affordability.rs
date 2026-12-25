@@ -1,7 +1,7 @@
 //! Legacy merchant affordability query backed by host-supplied offer and inventory state.
 
 use crate::c_api::parse_numeric_string;
-use crate::items;
+use crate::lua_api::globals::real::merchant_purchases::bag_item_count;
 use crate::lua_api::methods::borrow_state;
 use crate::lua_api::state::{MerchantCostRecord, SimState};
 use crate::lua_bridge::stack_val;
@@ -47,11 +47,7 @@ fn read_merchant_index(state: &LuaState) -> LuaResult<i32> {
 /// base raw-index behavior.
 fn visible_offer_slot(sim: &SimState, index: i32) -> Option<usize> {
     let raw = usize::try_from(index.wrapping_sub(1)).ok()?;
-    let retail_or_forever = matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    );
+    let retail_or_forever = crate::client_profile::ACTIVE.shares_retail_12_api();
     if retail_or_forever {
         super::merchant_filter::visible_merchant_item(sim, raw).map(|(slot, _)| slot)
     } else {
@@ -72,7 +68,7 @@ fn merchant_offer_affordability(state: &mut LuaState, index: i32) -> LuaResult<O
     let item_requirement = sim.merchant_item_requirements.get(&item_id).copied();
     drop(sim);
     // R88i.5 is Retail evidence; leave other client profiles unchanged.
-    if cfg!(feature = "client-retail") {
+    if cfg!(feature = "retail-12-1-5") {
         let outcome = super::merchant_requirements::item_gate(
             category,
             item_requirement.as_ref(),
@@ -92,7 +88,7 @@ fn merchant_offer_affordability(state: &mut LuaState, index: i32) -> LuaResult<O
 fn offer_slot_context(sim: &SimState, index: i32) -> Option<(u32, u32)> {
     let slot = visible_offer_slot(sim, index)?;
     let &item_id = sim.merchant_items.get(slot)?;
-    if item_id == 0 || !sim.player.present || items::get_item(item_id).is_none() {
+    if item_id == 0 || !sim.player.present || sim.item_info(item_id).is_none() {
         return None;
     }
     u32::try_from(slot).ok().map(|slot_key| (slot_key, item_id))
@@ -110,7 +106,7 @@ fn is_offer_affordable(sim: &SimState, costs: &MerchantCostRecord) -> bool {
         .iter()
         .zip(costs.currency_cost_amounts)
         .all(|(&currency_id, required)| has_required_currency_amount(sim, currency_id, required));
-    let other_record_requirements = !cfg!(feature = "client-retail")
+    let other_record_requirements = !cfg!(feature = "retail-12-1-5")
         || super::merchant_requirements::cost_gate(
             costs.requirement_value,
             costs.requirement_mode,
@@ -121,16 +117,10 @@ fn is_offer_affordable(sim: &SimState, costs: &MerchantCostRecord) -> bool {
 }
 
 fn has_required_item_count(sim: &SimState, item_id: u32, required: u32) -> bool {
-    if item_id == 0 || items::get_item(item_id).is_none() {
+    if item_id == 0 || sim.item_info(item_id).is_none() {
         return true;
     }
-    let available = sim
-        .bag_items
-        .values()
-        .filter(|item| item.item_id == item_id)
-        .map(|item| u64::try_from(item.stack_count.max(0)).unwrap_or_default())
-        .sum::<u64>();
-    available >= u64::from(required)
+    bag_item_count(sim, item_id) >= u64::from(required)
 }
 
 fn has_required_currency_amount(sim: &SimState, currency_id: u32, required: u32) -> bool {

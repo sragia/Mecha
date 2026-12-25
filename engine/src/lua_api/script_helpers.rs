@@ -11,7 +11,9 @@ use rilua::vm::string::LuaString;
 use rilua::vm::table::Table;
 use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
 
-use crate::lua_api::methods::{call_function_state, call_passing_errors, table_get};
+use crate::lua_api::methods::{
+    borrow_state_mut, call_function_state, call_passing_errors, table_get,
+};
 
 mod error_delivery;
 mod event_dispatch;
@@ -30,14 +32,8 @@ pub use error_delivery::{
     call_error_handler_raw_state, call_error_handler_state, protected_call_state,
     protected_lua_pcall_state,
 };
-#[cfg(any(
-    feature = "client-mists",
-    feature = "client-ptr",
-    feature = "client-retail",
-    feature = "client-wowforever"
-))]
 pub(crate) use event_dispatch::dispatch_script_state;
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) use event_dispatch::registered_frame_ids;
 pub(crate) use event_dispatch::{
     dispatch_named_event_handlers, event_matches_unit_filter, run_as_frame_owner,
@@ -182,7 +178,7 @@ pub(crate) fn run_script_entry<R>(
     if entry.source.is_some() {
         state.call_stack[depth].taint.clone_from(&entry.source);
     }
-    let result = call(state, entry.handler);
+    let result = call_as_running_script(state, entry.handler, call);
     if entry.source.is_some() {
         state.call_stack[depth].taint = None;
     }
@@ -223,9 +219,26 @@ pub(crate) fn run_script_entry_from<R>(
         && !installer_wins_over_caller(entry)
         && crate::lua_api::taint::is_active_stack_tainted(state)
     {
-        return call(state, entry.handler);
+        return call_as_running_script(state, entry.handler, call);
     }
     run_script_entry(state, entry, call)
+}
+
+/// Count the handler as a running script: attribute permissions end when the
+/// outermost one returns. A bare `LuaState` has no simulator state to count in.
+fn call_as_running_script<R>(
+    state: &mut LuaState,
+    handler: Val,
+    call: impl FnOnce(&mut LuaState, Val) -> R,
+) -> R {
+    if let Ok(mut sim) = borrow_state_mut(state) {
+        sim.attribute_permissions.enter_script();
+    }
+    let result = call(state, handler);
+    if let Ok(mut sim) = borrow_state_mut(state) {
+        sim.attribute_permissions.leave_script();
+    }
+    result
 }
 
 /// Get a named table from rilua's registry, returning None if absent.

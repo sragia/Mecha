@@ -8,9 +8,8 @@
 //! - `PickupPvpTalent(talentId)`   — cursor = Talent(talentId, pvp=true)
 //! - `PickupPetAction(slot)`       — Retail transfers supplied pet action records.
 //! - `PickupMacro(index)`          — cursor = Macro(macro_index)
-//! - `RunMacro(index_or_name)`     — run the macro and set `running_macro` to
-//!                                     its slot index. Silent no-op for unknown.
-//! - `StopMacro()`                 — clears `running_macro`.
+//! - `RunMacro(index_or_name [, button])` — run the body. Silent no-op for unknown.
+//! - `StopMacro()`                 — skip the later lines of the active macro.
 //! - `EditMacro(index_or_name, name?, icon?, body?)` — update macro
 //!                                     name / icon / body in-place. Auto-
 //!                                     grows the macro table when passing
@@ -18,22 +17,42 @@
 //!
 //! Registered from `register_tail_globals` after `missing_surface`.
 
-#[cfg(not(feature = "retail-12-0-7"))]
-use crate::lua_api::globals::real::macro_mutations::stack_string;
 use crate::lua_api::globals::real::macro_mutations::{
     create_macro, delete_macro, edit_macro, get_macro_index_by_name, resolve_macro_slot,
+    stack_string,
 };
-use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, create_table,
-};
+use crate::lua_api::globals::real::protected_globals::protected_call_refused;
+#[cfg(not(feature = "client-wrath"))]
+use crate::lua_api::methods::call_function_state;
+use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string, create_table};
+use crate::lua_api::script_helpers::call_error_handler_state;
 use crate::lua_api::state_types::CursorInfo;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
 use rilua::{LuaApiMut, LuaResult, Val};
+use std::time::{Duration, Instant};
+
+/// The active macro record of the native client.
+#[derive(Default)]
+pub struct MacroRun {
+    /// `StopMacro` clears it, also while the line that called it still runs.
+    active: bool,
+    /// The mouse button that the caller of the macro gave.
+    pub(crate) button: Option<String>,
+    /// End of the time limit of the outermost macro.
+    deadline: Option<Instant>,
+}
+
+impl MacroRun {
+    pub(crate) fn is_active(&self) -> bool {
+        self.active
+    }
+}
 
 const PET_ACTION_SPELL_OFFSET: u32 = 1_000_000;
+const TIME_LIMIT_ERROR: &str = "script ran too long";
 
 fn ensure_namespace_table(state: &mut LuaState, namespace: &'static str) -> GcRef<Table> {
     let key = state.gc.intern_string_static(namespace.as_bytes());
@@ -88,7 +107,8 @@ fn pickup_talent_with_pvp_flag(state: &mut LuaState, pvp: bool) -> LuaResult<u32
     let Some(talent_id) = stack_u32(state, 1) else {
         return Ok(0);
     };
-    borrow_state_mut(state)?.cursor_item = Some(CursorInfo::Talent { talent_id, pvp });
+    let cursor = CursorInfo::Talent { talent_id, pvp };
+    crate::lua_api::globals::real::cursor_model::place(state, cursor)?;
     Ok(0)
 }
 
@@ -97,8 +117,8 @@ fn pickup_pet_action(state: &mut LuaState) -> LuaResult<u32> {
     let Some(slot) = stack_u32(state, 1) else {
         return Ok(0);
     };
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    use crate::client_profile::ACTIVE;
+    if ACTIVE.shares_retail_12_api() {
         return transfer_pet_action(state, slot);
     }
     let packed_action = borrow_state(state)?
@@ -153,30 +173,41 @@ fn pickup_macro(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-/// `RunMacro(index_or_name)` — run the lines of a macro.
+/// `RunMacro(index_or_name)` — run the body of the resolved slot. `RunMacroText` uses the same
+/// executor (WM47, VERIFIED on Retail). A tainted caller is refused only for a macro that exists
+/// (clean room request 105, VERIFIED on Mists), so the body starts without taint.
 fn run_macro(state: &mut LuaState) -> LuaResult<u32> {
     let macros = borrow_state(state)?.macros.clone();
     let Some(zero_based) = resolve_macro_slot(state, 1, &macros) else {
         return Ok(0);
     };
-    let Some(info) = macros.get(zero_based) else {
+    let Some(entry) = macros
+        .get(zero_based)
+        .filter(|entry| !entry.name.is_empty())
+    else {
         return Ok(0);
     };
-    borrow_state_mut(state)?.running_macro = Some((zero_based + 1) as u32);
-    execute_macro_text(state, &info.body)?;
+    if protected_call_refused(state, "RunMacro", false)? {
+        return Ok(0);
+    }
+    let button = stack_string(state, 2);
+    execute_macro_text(state, &entry.body, button)?;
     Ok(0)
 }
 
-/// `StopMacro()` — clear `running_macro`.
+/// `StopMacro()` — clear the active record. The macro ends before its next line, not in the
+/// line that runs now (clean room answer 113: VERIFIED on Mists and Retail).
 fn stop_macro(state: &mut LuaState) -> LuaResult<u32> {
-    borrow_state_mut(state)?.running_macro = None;
+    let mut sim = borrow_state_mut(state)?;
+    sim.macro_run.active = false;
+    sim.macro_run.button = None;
     Ok(0)
 }
 
 /// `C_Macro.RunMacroText(text [, button])` — execute the supported secure macro
 /// slash commands through the same globals SecureTemplates would have called.
 #[cfg(feature = "retail-12-0-7")]
-fn read_authenticated_macro_text(state: &LuaState) -> LuaResult<String> {
+fn read_authenticated_macro_text(state: &LuaState) -> LuaResult<(String, Option<String>)> {
     // Authenticate all declared inputs and extras before validating text.
     for value in state.stack.iter().take(state.top).skip(state.base) {
         rilua::table_security::unwrap_secret(state, *value)?;
@@ -184,10 +215,11 @@ fn read_authenticated_macro_text(state: &LuaState) -> LuaResult<String> {
     let text = rilua::table_security::unwrap_secret(state, stack_val(state, 1))?;
     let button = rilua::table_security::unwrap_secret(state, stack_val(state, 2))?;
     // INFERRED: nil button remains accepted for existing cached/host callers.
-    if !matches!(button, Val::Nil) {
-        read_macro_string(state, button)?;
-    }
-    read_macro_string(state, text)
+    let button = match button {
+        Val::Nil => None,
+        button => Some(read_macro_string(state, button)?),
+    };
+    Ok((read_macro_string(state, text)?, button))
 }
 
 #[cfg(feature = "retail-12-0-7")]
@@ -203,31 +235,105 @@ fn read_macro_string(state: &LuaState, value: Val) -> LuaResult<String> {
 
 fn run_macro_text(state: &mut LuaState) -> LuaResult<u32> {
     #[cfg(feature = "retail-12-0-7")]
-    let text = read_authenticated_macro_text(state)?;
+    let (text, button) = read_authenticated_macro_text(state)?;
     #[cfg(not(feature = "retail-12-0-7"))]
     let Some(text) = stack_string(state, 1) else {
         return Ok(0);
     };
+    #[cfg(not(feature = "retail-12-0-7"))]
+    let button = stack_string(state, 2);
 
-    execute_macro_text(state, &text)?;
+    execute_macro_text(state, &text, button)?;
     Ok(0)
 }
 
-pub(crate) fn execute_macro_text(state: &mut LuaState, text: &str) -> LuaResult<()> {
-    for line in text.lines() {
-        run_macro_text_line(state, line)?;
+/// Run each line until `StopMacro`. While a macro is active, a second macro is refused without
+/// an error (clean room answer 113: VERIFIED on Mists and Retail, INFERRED on the other clients
+/// and for a macro on an action slot). `StopMacro` lifts this guard, so one time limit covers
+/// the outermost macro and all macros that its lines start.
+pub(crate) fn execute_macro_text(
+    state: &mut LuaState,
+    text: &str,
+    button: Option<String>,
+) -> LuaResult<()> {
+    if borrow_state(state)?.macro_run.active {
+        return Ok(());
+    }
+    let (time, deadline) = macro_time(state)?;
+    let run = MacroRun {
+        active: true,
+        button,
+        deadline: Some(deadline),
+    };
+    let outer = std::mem::replace(&mut borrow_state_mut(state)?.macro_run, run);
+    let result = crate::lua_api::execution_budget::with_macro_watchdog(state, time, |state| {
+        run_macro_lines(state, text)
+    });
+    borrow_state_mut(state)?.macro_run = outer;
+    result
+}
+
+/// The script time of a macro, and the end of the outermost one. A macro that starts after
+/// `StopMacro` in a line gets what is left for the outermost macro.
+fn macro_time(state: &LuaState) -> LuaResult<(Duration, Instant)> {
+    let now = Instant::now();
+    let Some(deadline) = borrow_state(state)?.macro_run.deadline else {
+        let time = crate::lua_api::execution_budget::watchdog_timeout(state)?;
+        return Ok((time, now + time));
+    };
+    if now >= deadline {
+        return Err(rilua::runtime_error(TIME_LIMIT_ERROR));
+    }
+    Ok((deadline - now, deadline))
+}
+
+/// INFERRED (clean room answer 113): an error in one line does not stop the later lines, unless
+/// the line used up the time of the macro. The lines share the script time of the watchdog and
+/// no time of day, so a macro that opens a large window also ends on a slow computer.
+fn run_macro_lines(state: &mut LuaState, text: &str) -> LuaResult<()> {
+    let mut is_out_of_time = false;
+    for line in text.split(['\r', '\n']).filter(|line| !line.is_empty()) {
+        if is_out_of_time {
+            return Err(rilua::runtime_error(TIME_LIMIT_ERROR));
+        }
+        if let Err(error) = run_macro_text_line(state, line) {
+            let message = error.to_string();
+            is_out_of_time = message.contains(TIME_LIMIT_ERROR);
+            call_error_handler_state(state, &message);
+        }
+        if !borrow_state(state)?.macro_run.active {
+            break;
+        }
     }
     Ok(())
 }
 
+/// Wrath `FrameXML/ChatFrame.lua:2467-2480` gives each line of this event to its command
+/// parser. INFERRED: the native handler of 3.3.5a was not read. The skipped lines are those
+/// of Retail (W24); the original parser would send them to the chat.
+#[cfg(feature = "client-wrath")]
 fn run_macro_text_line(state: &mut LuaState, line: &str) -> LuaResult<()> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    if line.starts_with(['#', '-']) {
+        return Ok(());
+    }
+    let line = create_string(state, line);
+    super::state_backed_queries::dispatch_event_now(state, "EXECUTE_CHAT_LINE", &[line])
+}
+
+#[cfg(not(feature = "client-wrath"))]
+fn run_macro_text_line(state: &mut LuaState, line: &str) -> LuaResult<()> {
+    #[cfg(any(
+        feature = "retail-12-1-5",
+        feature = "client-wowforever",
+        classic_client_api
+    ))]
     if crate::c_api::c_macro::line_callback::dispatch_if_installed(state, line)? {
         return Ok(());
     }
     run_macro_text_line_native(state, line)
 }
 
+#[cfg(not(feature = "client-wrath"))]
 fn run_macro_text_line_native(state: &mut LuaState, line: &str) -> LuaResult<()> {
     let trimmed = line.trim();
     if trimmed.is_empty() || !trimmed.starts_with('/') {
@@ -294,6 +400,7 @@ fn run_target_marker_command(state: &mut LuaState, argument: &str) -> LuaResult<
     Ok(())
 }
 
+#[cfg(not(feature = "client-wrath"))]
 fn split_macro_command(line: &str) -> Option<(String, &str)> {
     let mut parts = line.splitn(2, char::is_whitespace);
     let command = parts.next()?.to_ascii_lowercase();
@@ -305,6 +412,7 @@ fn split_macro_command(line: &str) -> Option<(String, &str)> {
     Some((command, argument))
 }
 
+#[cfg(not(feature = "client-wrath"))]
 fn call_named_global(state: &mut LuaState, name: &str, argument: &str) -> LuaResult<()> {
     let function = LuaApiMut::get_global_val(state, name);
     if !matches!(function, Val::Function(_)) {
@@ -325,6 +433,9 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     LuaApiMut::register_function(lua, "PickupPetAction", pickup_pet_action)?;
     LuaApiMut::register_function(lua, "PickupMacro", pickup_macro)?;
     LuaApiMut::register_function(lua, "RunMacro", run_macro)?;
+    // Wrath FrameXML/SecureTemplates.lua:378 calls the global form.
+    #[cfg(feature = "client-wrath")]
+    LuaApiMut::register_function(lua, "RunMacroText", run_macro_text)?;
     LuaApiMut::register_function(lua, "StopMacro", stop_macro)?;
     LuaApiMut::register_function(lua, "EditMacro", edit_macro)?;
     let c_macro = ensure_namespace_table(lua.state_mut(), "C_Macro");

@@ -111,6 +111,13 @@ impl NamePlates {
         Some(&plate.unit.as_ref()?.guid)
     }
 
+    /// The token of the unit whose plate this frame is.
+    pub(crate) fn token_of(&self, frame: u64) -> Option<String> {
+        let mut plates = self.in_use();
+        let (_, unit) = plates.find(|(plate, _)| plate.frame == frame)?;
+        Some(token_name(unit.token))
+    }
+
     pub(crate) fn is_plate(&self, frame: u64) -> bool {
         self.plates.iter().any(|plate| plate.frame == frame)
     }

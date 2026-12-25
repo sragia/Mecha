@@ -117,7 +117,7 @@ fn build_key_values_initializer(frame: &crate::xml::FrameXml) -> Option<String> 
 
 /// Append parentKey assignment so sibling frames can reference this frame.
 ///
-/// The key is taken as it is written, see `assign_parent_key`.
+/// The key is literal: `$parent.CloseButton` is a field name on the direct parent.
 fn append_parent_key_code(
     lua_code: &mut String,
     frame: &crate::xml::FrameXml,
@@ -127,11 +127,7 @@ fn append_parent_key_code(
 ) {
     if let Some(parent_key) = resolve_inherited_string(frame, inherits, |f| f.parent_key.as_ref()) {
         let parent_field = lua_table_field_ref(parent_ref_expr, &parent_key);
-        lua_code.push_str(&format!(
-            r#"
-        {parent_field} = frame
-        "#
-        ));
+        lua_code.push_str(&format!("\n        {parent_field} = frame\n        "));
     }
     append_parent_array_code(lua_code, frame, inherits, parent, parent_ref_expr);
 }

@@ -22,6 +22,7 @@ mod layout_status_bar_fill;
 use crate::LayoutRect;
 use crate::widget::{Anchor, AnchorPoint, WidgetRegistry, WidgetType};
 use layout_line::resolve_line_frame_rect;
+pub use layout_line::{line_anchor_targets, line_endpoint};
 pub(crate) use layout_natural_size::{depends_on_natural_size, or_natural_size};
 pub use layout_render_eligibility::{RenderLayouts, frame_has_layout_anchor};
 pub(crate) use layout_slider_thumb::has_sized_slider_thumb_binding;
@@ -596,15 +597,8 @@ fn resolve_adjusted_rect(
         screen_height,
         cache,
     );
-    let mut rect = apply_frame_layout_adjustments(
-        base,
-        registry,
-        frame,
-        frame.effective_scale,
-        screen_width,
-        screen_height,
-        cache,
-    );
+    let line_rect = resolve_line_frame_rect(frame, registry, screen_width, screen_height, cache);
+    let mut rect = line_rect.unwrap_or(base);
     maybe_clamp_frame_rect(frame, &mut rect, screen_width, screen_height);
     rect
 }
@@ -682,6 +676,9 @@ fn read_frame_anchor_target_status(
     cache: &LayoutCache,
 ) -> (bool, bool, bool) {
     if frame.anchors.is_empty() {
+        if let Some(targets) = line_anchor_targets(frame) {
+            return line_target_status(registry, frame, targets, parent, cache);
+        }
         let Some(parent_id) = frame.parent_id else {
             return (false, true, false);
         };
@@ -717,6 +714,29 @@ fn frame_anchor_target_rect_status(
     let Some(target_id) = target_id else {
         return (true, false);
     };
+    target_rect_status(registry, frame, target_id, parent, cache)
+}
+
+/// The status of a line without `SetPoint`: it depends on its two targets.
+fn line_target_status(
+    registry: &WidgetRegistry,
+    frame: &crate::widget::Frame,
+    targets: [u64; 2],
+    parent: CachedFrameLayout,
+    cache: &LayoutCache,
+) -> (bool, bool, bool) {
+    let [start, end] =
+        targets.map(|target_id| target_rect_status(registry, frame, target_id, parent, cache));
+    (true, start.0 && end.0, start.1 || end.1)
+}
+
+fn target_rect_status(
+    registry: &WidgetRegistry,
+    frame: &crate::widget::Frame,
+    target_id: u64,
+    parent: CachedFrameLayout,
+    cache: &LayoutCache,
+) -> (bool, bool) {
     if Some(target_id) == frame.parent_id {
         return resolved_target_rect_status(registry, target_id, parent);
     }
@@ -731,7 +751,7 @@ fn has_single_anchor_without_size(frame: &crate::widget::Frame, anchors: &[Ancho
         && (frame.width_is_text_auto || frame.height_is_text_auto);
     // Preserve Retail's existing eligibility for explicitly zero-size FontStrings.
     let retail_fontstring =
-        cfg!(feature = "client-retail") && frame.widget_type == WidgetType::FontString;
+        cfg!(feature = "retail-12-1-5") && frame.widget_type == WidgetType::FontString;
     !(has_automatic_extent || retail_fontstring)
         && anchors.len() == 1
         && frame.width == 0.0
@@ -886,23 +906,6 @@ fn anchorless_rect(
         width,
         height,
     }
-}
-
-fn apply_frame_layout_adjustments(
-    rect: LayoutRect,
-    registry: &WidgetRegistry,
-    frame: &crate::widget::Frame,
-    scale: f32,
-    screen_width: f32,
-    screen_height: f32,
-    cache: &mut LayoutCache,
-) -> LayoutRect {
-    if let Some(line_rect) =
-        resolve_line_frame_rect(frame, registry, scale, screen_width, screen_height, cache)
-    {
-        return line_rect;
-    }
-    rect
 }
 
 fn maybe_clamp_frame_rect(

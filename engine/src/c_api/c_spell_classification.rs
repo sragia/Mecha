@@ -1,5 +1,5 @@
 //! INFERRED host-declared classifications, not a native spell catalog.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 use crate::lua_api::globals::spellbook_data;
 use crate::lua_api::methods::borrow_state;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
@@ -27,7 +27,7 @@ pub(super) fn register(state: &mut LuaState) -> LuaResult<()> {
     ] {
         table_set_rust_fn_static(state, ns, name, function)?;
     }
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     {
         table_set_rust_fn_static(state, ns, "IsClassTalentSpell", class_talent)?;
         table_set_rust_fn_static(state, ns, "IsPvPTalentSpell", pvp_talent)?;
@@ -99,7 +99,7 @@ fn external_defensive(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 // Forever SpellDocumentation.lua:710, Retail :641.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn class_talent(state: &mut LuaState) -> LuaResult<u32> {
     let id = super::c_spell::read_catalogue_spell_identifier(state, "C_Spell.IsClassTalentSpell")?;
     let sim = borrow_state(state)?;
@@ -110,7 +110,7 @@ fn class_talent(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 // Forever SpellDocumentation.lua:805, Retail :736.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn pvp_talent(state: &mut LuaState) -> LuaResult<u32> {
     let id = super::c_spell::read_catalogue_spell_identifier(state, "C_Spell.IsPvPTalentSpell")?;
     let sim = borrow_state(state)?;

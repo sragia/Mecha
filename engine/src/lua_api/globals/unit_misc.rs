@@ -7,11 +7,11 @@
 use crate::lua_api::globals::security::secret_values::mark_secret_value;
 use crate::lua_api::methods::{borrow_state, create_string, create_string_static, create_table};
 use crate::lua_api::state::SEEDED_LOCAL_CHARACTER_GUID;
+use crate::lua_api::state_types::DEFAULT_REALM_NAME;
 use crate::lua_bridge::FromStack;
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val};
 
-const SIM_REALM: &str = "SimRealm";
 const UNKNOWN_CREATURE_GUID: &str = "Creature-0000-00000000";
 
 fn unit_name_for(state: &mut LuaState, unit: &str) -> String {
@@ -19,7 +19,8 @@ fn unit_name_for(state: &mut LuaState, unit: &str) -> String {
         return "Unknown".to_string();
     };
     match super::unit_api::canonical_unit(&sim, unit) {
-        "player" | "pet" | "vehicle" => sim.player.name.clone(),
+        "player" | "vehicle" => sim.player.name.clone(),
+        "pet" => super::unit_api::pet_name(&sim),
         "npc" => sim.merchant_npc_name(),
         other => {
             if let Some(unit) = super::unit_api::unit_record(&sim, other) {
@@ -51,7 +52,9 @@ pub(crate) fn unit_identity_is_secret(state: &mut LuaState, unit: &str) -> LuaRe
     feature = "retail-12-0-5",
     any(feature = "profile-retail", feature = "client-ptr")
 )))]
-pub(crate) fn unit_identity_is_secret(_state: &mut LuaState, unit: &str) -> LuaResult<bool> {
+pub(crate) fn unit_identity_is_secret(state: &mut LuaState, unit: &str) -> LuaResult<bool> {
+    let sim = borrow_state(state)?;
+    let unit = super::unit_api::resolve_mouseover(&sim, unit);
     // WM91: ordinary Forever party tokens bypass explicit identity secrecy.
     Ok(
         crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::WowForever
@@ -81,7 +84,9 @@ pub(crate) fn identity_output(state: &mut LuaState, text: &str, secret: bool) ->
 /// Unit identity lookups accept case-insensitive unit tokens (inferred native behavior).
 pub(crate) fn read_unit_name_token(state: &LuaState) -> LuaResult<String> {
     let token = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
-    Ok(normalize_unit_token(&token).into_owned())
+    let token = normalize_unit_token(&token);
+    let sim = borrow_state(state)?;
+    Ok(super::unit_api::resolve_mouseover(&sim, &token).to_owned())
 }
 
 pub(crate) fn normalize_unit_token(unit: &str) -> std::borrow::Cow<'_, str> {
@@ -159,7 +164,7 @@ fn unit_full_name(state: &mut LuaState) -> LuaResult<u32> {
         Some(value) => identity_output(state, value, secret),
         None if forever && unit == "player" => identity_output(state, "", secret),
         None if forever => unresolved_forever_non_player_full_name_second(),
-        None => identity_output(state, SIM_REALM, secret),
+        None => identity_output(state, DEFAULT_REALM_NAME, secret),
     };
     state.push(second);
     Ok(2)
@@ -324,6 +329,7 @@ pub(crate) fn existing_guid_for_unit(
     sim: &crate::lua_api::state::SimState,
     unit: &str,
 ) -> Option<String> {
+    let unit = super::unit_api::resolve_mouseover(sim, unit);
     let resolved = if super::group_queries::unit_exists_in_state(sim, unit) {
         let guid = if let Some(base) = unit.strip_suffix("target") {
             super::unit_api::supplied_target_guid(sim, base)

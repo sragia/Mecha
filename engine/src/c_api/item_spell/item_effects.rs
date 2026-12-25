@@ -14,7 +14,7 @@ fn use_spell_for_item(item: u32, effects: &[ItemEffect], profile: ClientProfile)
     let start = effects.partition_point(|row| row.0 < item);
     let end = effects.partition_point(|row| row.0 <= item);
     let effects = &effects[start..end];
-    if profile != ClientProfile::Retail {
+    if !profile.uses_retail_model() {
         // Preserve the profile catalogs' selection order. Only Retail has
         // evidence for rejecting slots occupied by non-use effects.
         return effects
@@ -70,7 +70,8 @@ fn equipped_enchant_spell(
     else {
         return Ok(None);
     };
-    let Ok(index) = ENCHANT_SPELLS.binary_search_by_key(&owned.enchant_id, |entry| entry.0) else {
+    let Ok(index) = ENCHANT_SPELLS.binary_search_by_key(&owned.enchant_id(), |entry| entry.0)
+    else {
         return Ok(None);
     };
     let (_, spell, name) = ENCHANT_SPELLS[index];
@@ -83,7 +84,7 @@ pub(super) fn selected_item_spell(
 ) -> LuaResult<Option<(u32, Option<&'static str>)>> {
     match selected_use_spell(item) {
         Some(selection) => Ok(Some(selection)),
-        None if ACTIVE == ClientProfile::Retail => equipped_enchant_spell(state, item),
+        None if ACTIVE.uses_retail_model() => equipped_enchant_spell(state, item),
         None => Ok(None),
     }
 }
@@ -197,7 +198,6 @@ mod tests {
             (239695, 227869, 1229308, 6, 1),
         ];
         for profile in [
-            ClientProfile::Ptr,
             ClientProfile::Wrath,
             ClientProfile::Mists,
             ClientProfile::Era,
@@ -210,10 +210,13 @@ mod tests {
                 "{profile:?}"
             );
         }
-        assert_eq!(
-            use_spell_for_item(239695, &effects, ClientProfile::Retail),
-            None
-        );
+        for profile in [ClientProfile::Retail, ClientProfile::Ptr] {
+            assert_eq!(
+                use_spell_for_item(239695, &effects, profile),
+                None,
+                "{profile:?}"
+            );
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use super::quad::TextureRequestHandle;
 use super::{QuadBatch, WowUiPipeline};
+use crate::widget::MASK_TEXTURE_LIMIT;
 use iced::Rectangle;
 use iced::widget::shader::{self, Viewport};
 use std::collections::{HashMap, HashSet};
@@ -614,37 +615,22 @@ fn resolve_mask_requests(
 ) {
     for request in requests {
         if let Some(entry) = resolved_texture_entry(atlas, &request.path) {
-            apply_resolved_mask_entry(
-                request_vertices(request, vertices),
-                entry,
-                request.mask_slot,
-            );
+            apply_resolved_mask_entry(request_vertices(request, vertices), entry, request);
         }
     }
 }
 
+/// Point the pending mask of the request's slot at its atlas entry.
 fn apply_resolved_mask_entry(
     vertices: &mut [crate::render::QuadVertex],
     entry: ResolvedTextureEntry,
-    slot: u8,
+    request: &crate::render::TextureRequest,
 ) {
-    for vertex in vertices {
-        let (index, coords, extent) = if slot == 0 {
-            (
-                &mut vertex.mask_tex_index,
-                &mut vertex.mask_tex_coords,
-                &mut vertex.mask_extent,
-            )
-        } else {
-            (
-                &mut vertex.second_mask_tex_index,
-                &mut vertex.second_mask_tex_coords,
-                &mut vertex.second_mask_extent,
-            )
-        };
-        if *index == -2 {
-            *index = entry.tex_index();
-            *coords = entry.map_uv(*coords);
+    for vertex in vertices.iter_mut() {
+        let (tex_index, uv, extent) = vertex.mask_mut(request.mask_slot);
+        if *tex_index == -2 {
+            *tex_index = entry.tex_index();
+            *uv = entry.map_uv(*uv);
             *extent |= entry.extent();
         }
     }
@@ -659,11 +645,11 @@ fn clear_pending_and_scale(vertices: &mut [crate::render::QuadVertex], scale: f3
             // Pending textures must remain invisible even in modes that ignore alpha.
             vertex.flags &= !0xff;
         }
-        if vertex.mask_tex_index == -2 {
-            vertex.mask_tex_index = -1;
-        }
-        if vertex.second_mask_tex_index == -2 {
-            vertex.second_mask_tex_index = -1;
+        for slot in 0..MASK_TEXTURE_LIMIT {
+            let (mask_tex_index, ..) = vertex.mask_mut(slot);
+            if *mask_tex_index == -2 {
+                *mask_tex_index = -1;
+            }
         }
         vertex.position[0] *= scale;
         vertex.position[1] *= scale;

@@ -53,12 +53,13 @@ pub(crate) fn register_c_friend_list(
     state: &mut LuaState,
     namespace: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> LuaResult<()> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    if !matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    use crate::client_profile::ACTIVE;
+    if !ACTIVE.ships_api_documentation() {
         return Ok(());
     }
     // Retail FriendListDocumentation.lua:320–330, 400–408;
-    // Forever 70707 FriendListDocumentation.lua:330–343, 411–421.
+    // Forever 70707 FriendListDocumentation.lua:330–343, 411–421;
+    // Mists, Era, Anniversary :294, 368 (no third argument).
     crate::lua_bridge::table_set_rust_fn_static(state, namespace, "SendWho", c_send_who)?;
     crate::lua_bridge::table_set_rust_fn_static(state, namespace, "SortWho", sort_who)
 }
@@ -89,9 +90,9 @@ fn c_send_who(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn friend_list_available(state: &LuaState) -> LuaResult<bool> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     return Ok(crate::lua_api::methods::borrow_state(state)?.friend_list_manager_available);
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     {
         let _ = state;
         Ok(true)
@@ -99,7 +100,7 @@ fn friend_list_available(state: &LuaState) -> LuaResult<bool> {
 }
 
 fn notify_who_update(state: &mut LuaState) -> LuaResult<()> {
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
+    if crate::client_profile::ACTIVE.uses_retail_model() {
         // INFERRED local response on next timer boundary; not native timing evidence (R88h160).
         crate::lua_api::timer_layout::defer_rust_event(
             state,
@@ -124,7 +125,7 @@ fn dispatch_who_update(state: &mut LuaState) -> LuaResult<u32> {
 /// INFERRED: Retail's explicit Social origin targets the results panel;
 /// Chat targets chat. Values from SocialConstantsDocumentation.lua:13–16.
 fn retail_origin_destination(state: &LuaState) -> Option<bool> {
-    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Retail {
+    if !crate::client_profile::ACTIVE.uses_retail_model() {
         return None;
     }
     match stack_val(state, 2) {
@@ -143,6 +144,10 @@ pub(crate) fn matches_local_row(name: &str, area: &str, level: i32, query: &str)
         return area.eq_ignore_ascii_case(zone)
             && (levels.trim().is_empty() || level_matches(level, levels.trim()));
     }
+    if let Some(exact) = query.strip_prefix("x-") {
+        // WHO_TAG_EXACT: ItemRefHandlers.lua sends it for a player link.
+        return name.eq_ignore_ascii_case(exact.trim_matches('"'));
+    }
     if let Some(zone) = query.strip_prefix("z-") {
         return area.to_lowercase().contains(zone);
     }
@@ -150,7 +155,7 @@ pub(crate) fn matches_local_row(name: &str, area: &str, level: i32, query: &str)
     name.to_lowercase().contains(name_filter)
 }
 
-/// INFERRED: Retail WHO_TAG_CLASS, WHO_TAG_RACE and standalone level ranges
+/// INFERRED: WHO_TAG_CLASS, WHO_TAG_RACE and standalone level ranges
 /// select the corresponding local roster fields. Other queries retain the
 /// original name and zone matching; Forever keeps its structured exclusions.
 pub(crate) fn matches_retail_typed_filter(
@@ -217,7 +222,7 @@ pub(crate) fn sort_who(state: &mut LuaState) -> LuaResult<u32> {
         || !matches!(&routing.sort, Some(sort) if sort.key == key && sort.ascending),
     );
     routing.sort = Some(WhoSort { key, ascending });
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
+    if crate::client_profile::ACTIVE.uses_retail_model() {
         drop(sim);
         notify_who_update(state)?;
     } else {

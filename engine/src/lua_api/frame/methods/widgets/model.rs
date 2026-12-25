@@ -1,6 +1,6 @@
 //! Model and ModelScene widget methods (stubs + partial impl).
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 mod actor_transmog;
 mod model_scene;
 mod model_scene_actors;
@@ -11,6 +11,8 @@ mod model_scene_actors;
 mod model_unit;
 #[cfg(feature = "retail-12-0-7")]
 mod model_unit_guid;
+#[cfg(not(feature = "client-wrath"))]
+mod sheathed;
 
 use super::shared::{opt_bool, val_to_f64};
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string, frame_id_from_stack};
@@ -139,7 +141,7 @@ pub(super) fn set_display_info(state: &mut LuaState) -> LuaResult<u32> {
         let model = frame.model_state_mut();
         model.model_path = None;
         model.model_file_id = None;
-        #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+        #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
         actor_transmog::clear_preview(model);
         model.model_appearance.display_info = Some(display_id);
         model.model_appearance.creature_id = None;
@@ -835,6 +837,11 @@ const MODEL_METHODS: &[(&'static str, rilua::vm::closure::RustFn)] = &[
     ("SetUseTransmogSkin", SKIP_3D_RENDERING),
     ("SetUseTransmogChoices", SKIP_3D_RENDERING),
     ("SetObeyHideInTransmogFlag", SKIP_3D_RENDERING),
+    // FrameAPIDressUpModelDocumentation.lua of each client but Wrath.
+    #[cfg(not(feature = "client-wrath"))]
+    ("GetSheathed", sheathed::get_sheathed),
+    #[cfg(not(feature = "client-wrath"))]
+    ("SetSheathed", sheathed::set_sheathed),
     ("TryOn", SKIP_3D_RENDERING),
     ("UndressSlot", SKIP_3D_RENDERING),
     ("Undress", SKIP_3D_RENDERING),
@@ -949,7 +956,7 @@ pub(crate) fn register_model_scene_actor_methods(
     state: &mut LuaState,
     index: GcRef<Table>,
 ) -> LuaResult<()> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     actor_transmog::register(state, index)?;
     // FrameAPIModelSceneFrameActorBaseDocumentation.lua:151,231,415,469,585.
     for (name, function) in [

@@ -19,6 +19,8 @@ mod prefork_full_ui_parent;
 mod prefork_full_ui_preload;
 #[path = "common/workload_gate_core.rs"]
 mod prefork_workload_gate;
+#[path = "common/quest_scenario.rs"]
+mod quest_scenario;
 #[cfg(any(feature = "client-retail", feature = "client-mists"))]
 #[path = "test_keybindings_panels_detail.rs"]
 mod test_keybindings_panels_detail;
@@ -261,9 +263,9 @@ const MANUAL_FULL_UI_CASES: &[Case<WowLuaEnv>] = &[
     ),
 ];
 
-#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 const LEGACY_FULL_UI_CASES: &[Case<WowLuaEnv>] = &[
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     Case::new(
         "test_keybindings_panels_detail::world_map_exploration_pin_recovers_when_first_overlay_fetch_is_empty",
         test_keybindings_panels_detail::world_map_exploration_pin_recovers_when_first_overlay_fetch_is_empty,
@@ -312,7 +314,7 @@ fn listed_full_ui_cases() -> Vec<Case<WowLuaEnv>> {
     let groups = [
         #[cfg(feature = "client-retail")]
         default_cases.as_slice(),
-        #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+        #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
         LEGACY_FULL_UI_CASES,
         #[cfg(feature = "gui")]
         CHAT_FIXTURE_CASES,
@@ -387,7 +389,7 @@ fn run_full_ui_and_exact_fixtures(config: Config) -> ExitCode {
             run_conformance_subprocess()?;
             prefork_full_ui_parent::preload_full_game_ui()
         }),
-        #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+        #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
         prefork::run_with_setup(LEGACY_FULL_UI_CASES, config, || {
             Ok::<_, String>(spell_casting::env_with_full_blizzard_ui())
         }),
@@ -961,6 +963,7 @@ fn mists_registry_lists_only_original_fixtures(state: &ConformanceState) {
     assert_eq!(
         names,
         [
+            "test_keybindings_panels_detail::world_map_exploration_pin_recovers_when_first_overlay_fetch_is_empty",
             #[cfg(feature = "gui")]
             "chat_frame::test_chat_editbox_click_type_and_submit",
             #[cfg(feature = "gui")]
@@ -997,8 +1000,13 @@ fn group_setup_pid(root: &Path, group: &str) -> u32 {
 }
 
 fn exact_group_selection(state: &ConformanceState) {
-    let expected_empty_groups =
-        CONTROLLER_GROUPS.len() + usize::from(cfg!(feature = "client-retail"));
+    // Besides the exact groups, the controller runs the default cases (Retail) or the legacy cases.
+    let expected_empty_groups = CONTROLLER_GROUPS.len()
+        + usize::from(cfg!(feature = "client-retail"))
+        + usize::from(cfg!(not(any(
+            feature = "retail-12-1-5",
+            feature = "client-wowforever"
+        ))));
     for group in CONTROLLER_GROUPS {
         let name = format!("group-contract::{group}::pass");
         let selected = TempDir::new().expect("create selection markers");

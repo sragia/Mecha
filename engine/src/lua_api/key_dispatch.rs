@@ -1,4 +1,5 @@
-//! Keys: `routing` finds out who gets a key, `edit_box` types into edit boxes.
+//! Keys: `routing` finds out who gets a key, `edit_box` types into edit boxes. The rules of
+//! edit boxes that were compared with clients are in `docs/specs/editbox-keys.md`.
 
 pub(crate) mod admin;
 mod edit_box;

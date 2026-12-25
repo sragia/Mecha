@@ -10,6 +10,8 @@ use crate::lua_bridge::stack_val;
 use crate::widget::{WidgetType, texture_alpha_byte};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_set_start_color(
     state: &mut LuaState,
@@ -93,10 +95,11 @@ pub(super) fn write_group_vertex_color_sample(sim: &mut crate::lua_api::SimState
     let Some(group) = sim.animation_groups.get(&group_id) else {
         return;
     };
-    let updates: Vec<_> = group
-        .animations
-        .iter()
-        .filter_map(|animation| resolve_vertex_color_update(sim, group, animation))
+    let timeline = GroupTimeline::new(group);
+    let updates: Vec<_> = timeline
+        .started_animations()
+        .into_iter()
+        .filter_map(|animation| resolve_vertex_color_update(sim, &timeline, animation))
         .collect();
     for (target_id, [r, g, b, a]) in updates {
         store_texture_vertex_color_bytes(sim, target_id, [r, g, b], Some(a));
@@ -105,12 +108,13 @@ pub(super) fn write_group_vertex_color_sample(sim: &mut crate::lua_api::SimState
 
 fn resolve_vertex_color_update(
     sim: &crate::lua_api::SimState,
-    group: &AnimGroupState,
+    timeline: &GroupTimeline,
     animation: &AnimState,
 ) -> Option<(u64, [u8; 4])> {
     if animation.anim_type != AnimationType::VertexColor {
         return None;
     }
+    let group = timeline.group;
     let target_id = resolve_anim_target_id(sim, group.owner_frame_id, &animation.target)?;
     let frame = sim.widgets.get(target_id)?;
     if frame.widget_type != WidgetType::Texture {
@@ -120,26 +124,122 @@ fn resolve_vertex_color_update(
     let bytes = if forward_completion {
         color_bytes(animation.end_color)
     } else {
-        let within_order = elapsed_within_order(group, animation.order);
-        interpolate_rgba_bytes(animation, within_order)
+        interpolate_rgba_bytes(animation, timeline.progress(animation))
     };
     Some((target_id, bytes))
 }
 
-fn elapsed_within_order(group: &AnimGroupState, order: u32) -> f64 {
-    let mut durations = std::collections::BTreeMap::<u32, f64>::new();
-    for animation in &group.animations {
-        durations
-            .entry(animation.order)
-            .and_modify(|duration| *duration = duration.max(animation.total_time()))
-            .or_insert(animation.total_time());
-    }
-    let preceding: f64 = durations.range(..order).map(|(_, duration)| duration).sum();
-    (group.elapsed - preceding).max(0.0)
+/// The times of a group's orders. They are built once for a pass over the group,
+/// not once for each of its animations.
+pub(super) struct GroupTimeline<'a> {
+    pub(super) group: &'a AnimGroupState,
+    /// Group times at which the orders start.
+    order_starts: BTreeMap<u32, f64>,
 }
 
-fn interpolate_rgba_bytes(animation: &AnimState, elapsed: f64) -> [u8; 4] {
-    let progress = animation_progress(animation, elapsed) as f32;
+impl<'a> GroupTimeline<'a> {
+    pub(super) fn new(group: &'a AnimGroupState) -> Self {
+        Self {
+            group,
+            order_starts: group.order_starts(),
+        }
+    }
+
+    /// The group times at which the animation leaves its start value and reaches its end value.
+    fn active_span(&self, animation: &AnimState) -> (f64, f64) {
+        let start = self.order_starts[&animation.order] + animation.start_delay;
+        (start, start + animation.duration)
+    }
+
+    /// How far the animation is, with its smoothing. One without a duration has
+    /// passed its whole change as soon as it has started.
+    pub(super) fn progress(&self, animation: &AnimState) -> f64 {
+        let (start, _) = self.active_span(animation);
+        let progress = if animation.duration > 0.0 {
+            ((self.group.elapsed - start) / animation.duration).clamp(0.0, 1.0)
+        } else if self.group.reverse {
+            0.0
+        } else {
+            1.0
+        };
+        smooth_progress(progress, &animation.smoothing)
+    }
+
+    /// The value of the animation between two endpoints now.
+    pub(super) fn between(&self, animation: &AnimState, from: f64, to: f64) -> f64 {
+        from + (to - from) * self.progress(animation)
+    }
+
+    /// Whether playback has reached the animation. A delay before it applies nothing:
+    /// hundreds of Blizzard's groups fade a texture in and out again within one order, and the
+    /// second Alpha waits with its start delay. In reverse play that is the end delay, or the
+    /// wait for a longer animation of the order.
+    fn has_started(&self, animation: &AnimState) -> bool {
+        let (start, end) = self.active_span(animation);
+        match self.group.reverse {
+            true => self.group.elapsed <= end,
+            false => self.group.elapsed >= start,
+        }
+    }
+
+    /// Animations that apply to their targets, in the order of playback.
+    ///
+    /// VERIFIED (clean-room 132): in forward play a later order applies nothing
+    /// while an earlier one plays, and finished orders keep their final values.
+    /// VERIFIED (clean-room 136): reverse play starts at the highest order; the
+    /// higher orders apply at progress 0, and a lower order applies nothing.
+    /// VERIFIED (clean-room 157): a reverse delay can keep an order from writing.
+    pub(super) fn started_animations(&self) -> Vec<&'a AnimState> {
+        let mut started: Vec<&AnimState> = self
+            .group
+            .animations
+            .iter()
+            .filter(|animation| self.has_started(animation))
+            .collect();
+        // The one that began last comes last: its changes are the current ones.
+        started.sort_by(|a, b| self.playback_order(a, b));
+        started
+    }
+
+    fn playback_order(&self, a: &AnimState, b: &AnimState) -> Ordering {
+        let ((start_a, end_a), (start_b, end_b)) = (self.active_span(a), self.active_span(b));
+        match self.group.reverse {
+            true => (b.order.cmp(&a.order)).then(end_b.total_cmp(&end_a)),
+            false => (a.order.cmp(&b.order)).then(start_a.total_cmp(&start_b)),
+        }
+    }
+
+    /// The regions that animations of one type are for, each with those of them
+    /// that apply now, the current one last.
+    pub(super) fn started_by_target(
+        &self,
+        sim: &crate::lua_api::SimState,
+        anim_type: AnimationType,
+    ) -> Vec<(u64, Vec<&'a AnimState>)> {
+        let of_type = |animation: &&AnimState| animation.anim_type == anim_type;
+        let mut animations: Vec<_> = self.group.animations.iter().filter(of_type).collect();
+        animations.sort_by(|a, b| self.playback_order(a, b));
+        let mut by_target: Vec<(u64, Vec<&AnimState>)> = Vec::new();
+        for animation in animations {
+            let owner = self.group.owner_frame_id;
+            let Some(target) = resolve_anim_target_id(sim, owner, &animation.target) else {
+                continue;
+            };
+            let place = by_target.iter().position(|(id, _)| *id == target);
+            let place = place.unwrap_or_else(|| {
+                by_target.push((target, Vec::new()));
+                by_target.len() - 1
+            });
+            if self.has_started(animation) {
+                by_target[place].1.push(animation);
+            }
+        }
+        by_target
+    }
+}
+
+fn interpolate_rgba_bytes(animation: &AnimState, progress: f64) -> [u8; 4] {
+    let progress = progress as f32;
     let weight = (progress * 255.0) as i32;
     let end = color_bytes(animation.end_color);
     if weight == 255 {
@@ -158,13 +258,84 @@ fn blend_channel(start: u8, end: u8, weight: i32) -> u8 {
     (i32::from(start) + (difference >> 8)) as u8
 }
 
-fn animation_progress(animation: &AnimState, elapsed: f64) -> f64 {
-    let progress = if elapsed <= animation.start_delay {
-        0.0
-    } else if animation.duration <= 0.0 {
-        1.0
-    } else {
-        ((elapsed - animation.start_delay) / animation.duration).clamp(0.0, 1.0)
+/// INFERRED: quadratic curves. OUT_IN brakes in the middle, where IN_OUT is fastest.
+fn smooth_progress(progress: f64, smoothing: &str) -> f64 {
+    let speeding_up = |progress: f64| progress * progress;
+    let braking = |progress: f64| 1.0 - speeding_up(1.0 - progress);
+    let halves = |first: &dyn Fn(f64) -> f64, second: &dyn Fn(f64) -> f64| {
+        if progress < 0.5 {
+            first(progress * 2.0) / 2.0
+        } else {
+            0.5 + second(progress * 2.0 - 1.0) / 2.0
+        }
     };
-    super::sampling::smooth(progress, &animation.smoothing)
+    match smoothing {
+        "IN" => speeding_up(progress),
+        "OUT" => braking(progress),
+        "IN_OUT" => halves(&speeding_up, &braking),
+        "OUT_IN" => halves(&braking, &speeding_up),
+        _ => progress,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smoothing_brakes_and_speeds_up() {
+        let quarters =
+            |smoothing| [0.0, 0.25, 0.75, 1.0].map(|part| smooth_progress(part, smoothing));
+        assert_eq!(quarters("NONE"), [0.0, 0.25, 0.75, 1.0]);
+        assert_eq!(quarters("IN"), [0.0, 0.0625, 0.5625, 1.0]);
+        assert_eq!(quarters("OUT"), [0.0, 0.4375, 0.9375, 1.0]);
+        assert_eq!(quarters("IN_OUT"), [0.0, 0.125, 0.875, 1.0]);
+        assert_eq!(quarters("OUT_IN"), [0.0, 0.375, 0.625, 1.0]);
+    }
+
+    /// A fade in and, after a delay in the same order, the fade out that the
+    /// group lists first: `(from, to, start delay)`, each half a second long.
+    fn fade_in_and_out(reverse: bool) -> AnimGroupState {
+        let mut group = AnimGroupState::new(1);
+        group.reverse = reverse;
+        for (from, to, start_delay) in [(1.0, 0.0, 1.0), (0.0, 1.0, 0.0)] {
+            let mut fade = AnimState::new(AnimationType::Alpha);
+            (fade.from_alpha, fade.to_alpha) = (from, to);
+            (fade.duration, fade.start_delay) = (0.5, start_delay);
+            group.animations.push(fade);
+        }
+        group
+    }
+
+    fn current_alpha(group: &AnimGroupState) -> Option<f64> {
+        let timeline = GroupTimeline::new(group);
+        let current = timeline.started_animations().pop()?;
+        Some(timeline.between(current, current.from_alpha, current.to_alpha))
+    }
+
+    #[test]
+    fn a_delayed_animation_waits_and_then_decides() {
+        for (reverse, times) in [
+            (false, [(0.25, 0.5), (0.75, 1.0), (1.25, 0.5)]),
+            (true, [(1.25, 0.5), (0.75, 1.0), (0.25, 0.5)]),
+        ] {
+            let mut group = fade_in_and_out(reverse);
+            for (elapsed, alpha) in times {
+                group.elapsed = elapsed;
+                assert_eq!(current_alpha(&group), Some(alpha), "{reverse} at {elapsed}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_animation_without_duration_has_passed_its_change_at_once() {
+        let mut group = fade_in_and_out(false);
+        group.animations.truncate(1);
+        group.animations[0].duration = 0.0;
+        assert_eq!(current_alpha(&group), None);
+        group.elapsed = 1.0;
+        assert_eq!(current_alpha(&group), Some(0.0));
+        group.reverse = true;
+        assert_eq!(current_alpha(&group), Some(1.0));
+    }
 }

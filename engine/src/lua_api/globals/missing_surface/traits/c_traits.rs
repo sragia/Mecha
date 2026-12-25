@@ -45,7 +45,7 @@ fn c_traits_get_config_info(state: &mut LuaState) -> LuaResult<u32> {
     if inspect_talents::is_inspect_config(config_id) {
         return inspect_talents::config_info(state, config_id);
     }
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     if let Some(info) = crate::c_api::class_talent_configs::saved_config_info(state, config_id)? {
         state.push(info);
         return Ok(1);
@@ -845,5 +845,29 @@ fn change_trait_rank(state: &mut LuaState, change: TraitRankChange) -> LuaResult
     fire_trait_node_changed_with_dependents(state, node_id);
     fire_trait_tree_currency_info_updated_for_node(state, node_id);
     state.push(Val::Bool(true));
+    Ok(1)
+}
+
+#[cfg(feature = "retail-12-1-5")]
+fn c_traits_reset_tree_by_currency(state: &mut LuaState) -> LuaResult<u32> {
+    let config = i32::from_stack(state, 1)?;
+    let tree = u32::from_stack(state, 2)?;
+    let currency = u32::from_stack(state, 3)?;
+    let nodes = if trait_tree_id_for_config(state, config) == Some(tree) {
+        crate::c_api::trait_currency_reset::reset(
+            &mut borrow_state_mut(state)?.talents,
+            config,
+            tree,
+            currency,
+        )
+    } else {
+        None
+    };
+    let success = nodes.is_some();
+    for node in nodes.into_iter().flatten() {
+        fire_trait_node_changed_with_dependents(state, node);
+        fire_trait_tree_currency_info_updated_for_node(state, node);
+    }
+    state.push(Val::Bool(success));
     Ok(1)
 }

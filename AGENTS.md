@@ -67,7 +67,8 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
 - `Mecha.ClickLink(frame, "item:6948", "LeftButton")` clicks a link in a text of the frame or its children, given by its data, the start
   of it or the text it shows; without it, the first link. `Mecha.HoverLink(frame, link)` puts the mouse on it, `Mecha.Unhover()` takes it away.
 - `Mecha.PressKey("SHIFT-T")` presses a key like a player: the binding of your addon runs, or an action button casts its spell.
-  `Mecha.Cast(spell)` casts a spell of the player by ID or name, with the events, cast bar, cooldown and charges of the game, and
+  `Mecha.Cast(spell)` casts a spell of the player by ID or name, with the events, cast bar, cooldown, charges and cost of the game (it
+  gives the player the power for it first, a key press does not), and
   `Mecha.SetCooldown(spellID, seconds)` starts a cooldown without a cast; 0 ends it.
 
 ## With a window open

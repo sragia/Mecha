@@ -51,12 +51,12 @@ fn test_c_item_surface_registers_expected_methods() {
 }
 
 #[test]
-fn test_c_item_get_item_info_returns_nothing_for_a_number_that_is_no_item() {
+fn test_c_item_get_item_info_returns_nothing_for_unknown_positive_id() {
     let env = env();
-    let results: i32 = env
-        .eval("return select('#', C_Item.GetItemInfo(42))")
+    let count: i32 = env
+        .eval("return select('#', C_Item.GetItemInfo(424242))")
         .unwrap();
-    assert_eq!(results, 0);
+    assert_eq!(count, 0);
 }
 
 #[test]
@@ -66,7 +66,8 @@ fn test_c_item_targeting_follows_the_spell_of_the_item() {
         .eval("return C_Item.IsHelpfulItem(6948), C_Item.IsHarmfulItem(6948)")
         .unwrap();
 
-    assert!(helpful, "the hearthstone works on its owner");
+    // The hearthstone works on its owner. Only the spell data of 12.2 says so.
+    assert_eq!(helpful, cfg!(feature = "retail-12-2-0"));
     assert!(!harmful);
 }
 
@@ -81,32 +82,35 @@ fn test_c_item_get_item_info_returns_data() {
 fn test_c_item_get_item_info_instant_by_id() {
     let env = env();
     let (item_id, item_type, item_sub_type): (i64, String, String) =
-        env.eval("return C_Item.GetItemInfoInstant(2589)").unwrap();
-    assert_eq!(item_id, 2589);
-    assert_eq!(item_type, "Tradeskill");
-    assert_eq!(item_sub_type, "Cloth");
+        env.eval("return C_Item.GetItemInfoInstant(12345)").unwrap();
+    assert_eq!(item_id, 12345);
+    // Bijou's Belongings.
+    assert_eq!(
+        (item_type.as_str(), item_sub_type.as_str()),
+        ("Quest", "Quest")
+    );
 }
 
 #[test]
-fn test_c_item_every_item_of_the_client_exists_and_no_other() {
+fn test_c_item_every_positive_id_exists_and_only_a_row_is_cached() {
     let env = env();
     let (exists, cached): (bool, bool) = env
         .eval("return C_Item.DoesItemExistByID(224116), C_Item.IsItemDataCachedByID(224116)")
         .unwrap();
-    assert!(exists && cached);
-    let (exists, cached): (bool, bool) = env
-        .eval("return C_Item.DoesItemExistByID(999999999), C_Item.IsItemDataCachedByID(999999999)")
-        .unwrap();
-    assert!(!exists && !cached);
+
+    assert!(exists, "the client does not look in its data");
+    // Runed Null Stone Rod is a Retail item.
+    let has_data = cfg!(any(feature = "client-retail", feature = "client-ptr"));
+    assert_eq!(cached, has_data);
 }
 
 #[test]
 fn test_c_item_get_item_info_instant_by_link() {
     let env = env();
     let item_id: i64 = env
-        .eval(r#"return C_Item.GetItemInfoInstant("|cffffffff|Hitem:19019::::::::80:::::|h[Test]|h|r")"#)
+        .eval(r#"return C_Item.GetItemInfoInstant("|cffffffff|Hitem:12345::::::::80:::::|h[Test]|h|r")"#)
         .unwrap();
-    assert_eq!(item_id, 19019);
+    assert_eq!(item_id, 12345);
 }
 
 #[test]
@@ -170,7 +174,7 @@ fn test_c_item_get_item_max_stack_size_by_id() {
 }
 
 #[test]
-fn test_c_item_get_item_max_stack_size_by_id_synthetic_item() {
+fn test_c_item_get_item_max_stack_size_by_id_of_a_missing_item_is_nil() {
     let env = env();
     let stack_size: Option<i32> = env
         .eval("return C_Item.GetItemMaxStackSizeByID(999999999)")
@@ -178,13 +182,15 @@ fn test_c_item_get_item_max_stack_size_by_id_synthetic_item() {
     assert_eq!(stack_size, None);
 }
 
+/// 12.2 raises the usage error.
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
-fn test_c_item_get_item_max_stack_size_invalid_item_returns_numeric_fallback() {
+fn test_c_item_get_item_max_stack_size_without_an_item_is_nil() {
     let env = env();
-    let stack_size: i32 = env
+    let stack_size: Option<i32> = env
         .eval("return C_Item.GetItemMaxStackSizeByID(nil)")
         .unwrap();
-    assert_eq!(stack_size, 0);
+    assert_eq!(stack_size, None);
 }
 
 #[test]
@@ -387,11 +393,12 @@ fn test_c_item_get_item_name_by_id() {
 #[test]
 fn test_c_item_get_item_name_by_id_unknown() {
     let env = env();
-    let name: Option<String> = env.eval("return C_Item.GetItemNameByID(42)").unwrap();
+    let name: Option<String> = env.eval("return C_Item.GetItemNameByID(99999999)").unwrap();
     assert_eq!(name, None);
 }
 
 /// Levels that raidbots published for links of patch 12.0.
+#[cfg(feature = "retail-12-2-0")]
 #[test]
 fn an_item_link_has_the_level_of_its_bonus_ids() {
     let env = env();
@@ -589,12 +596,11 @@ fn test_c_item_get_item_class_info_retail_battle_pets() {
     assert_eq!(name, "Battle Pets");
 }
 
-// Every item of the build is known, so 42 is no item and gives no level.
 #[test]
 fn test_c_item_get_detailed_item_level_info_of_a_number_that_is_no_item() {
     let env = env();
     let results: i32 = env
-        .eval("return select('#', C_Item.GetDetailedItemLevelInfo(42))")
+        .eval("return select('#', C_Item.GetDetailedItemLevelInfo(99999999))")
         .unwrap();
     assert_eq!(results, 0);
 }
@@ -751,13 +757,7 @@ fn item_use_spell_installed_trinket_consumer_records_real_use_and_passive_result
     )
     .unwrap();
 
-    let item = |item_id| EquippedItem {
-        item_id,
-        owned_identity: None,
-        enchant_id: 0,
-        gem_ids: [0; 3],
-        applied_transmog: None,
-    };
+    let item = |item_id| EquippedItem::new(item_id);
     env.state()
         .borrow_mut()
         .player

@@ -1,6 +1,7 @@
 //! Quad vertex format and batching for GPU rendering.
 
 use iced::Rectangle;
+use sim_widget::widget::MASK_TEXTURE_LIMIT;
 use std::sync::{Arc, Mutex};
 
 const FLOAT2: wgpu::VertexFormat = wgpu::VertexFormat::Float32x2;
@@ -75,14 +76,18 @@ pub struct QuadVertex {
     pub mask_tex_index: i32,
     /// Mask texture UV coordinates (remapped to atlas during prepare).
     pub mask_tex_coords: [f32; 2],
-    /// The same for a second mask on the texture.
-    pub second_mask_tex_index: i32,
-    pub second_mask_tex_coords: [f32; 2],
-    /// Size in texels and edges (`texture_edge_bits`) of the texture and its masks.
+    /// `mask_tex_index` of the second and third mask of the region.
+    pub extra_mask_tex_index: [i32; EXTRA_MASKS],
+    /// `mask_tex_coords` of the second and third mask of the region.
+    pub extra_mask_tex_coords: [[f32; 2]; EXTRA_MASKS],
+    /// Size in texels and edges (`texture_edge_bits`) of the texture.
     pub tex_extent: u32,
-    pub mask_extent: u32,
-    pub second_mask_extent: u32,
+    /// The same for each mask.
+    pub mask_extents: [u32; MASK_TEXTURE_LIMIT],
 }
+
+/// Masks beyond the first one.
+pub const EXTRA_MASKS: usize = MASK_TEXTURE_LIMIT - 1;
 
 impl QuadVertex {
     /// A vertex without texture and masks, for the fields that a caller leaves out.
@@ -95,19 +100,32 @@ impl QuadVertex {
         local_uv: [0.0; 2],
         mask_tex_index: -1,
         mask_tex_coords: [0.0; 2],
-        second_mask_tex_index: -1,
-        second_mask_tex_coords: [0.0; 2],
+        extra_mask_tex_index: [-1; EXTRA_MASKS],
+        extra_mask_tex_coords: [[0.0; 2]; EXTRA_MASKS],
         tex_extent: 0,
-        mask_extent: 0,
-        second_mask_extent: 0,
+        mask_extents: [0; MASK_TEXTURE_LIMIT],
     };
+
+    /// Texture index, UV and extent of the mask in `slot`, 0 being the first mask.
+    pub fn mask_mut(&mut self, slot: usize) -> (&mut i32, &mut [f32; 2], &mut u32) {
+        let extent = &mut self.mask_extents[slot];
+        match slot.checked_sub(1) {
+            None => (&mut self.mask_tex_index, &mut self.mask_tex_coords, extent),
+            Some(extra) => (
+                &mut self.extra_mask_tex_index[extra],
+                &mut self.extra_mask_tex_coords[extra],
+                extent,
+            ),
+        }
+    }
 
     /// Vertex buffer layout for wgpu.
     pub fn desc() -> wgpu::VertexBufferLayout<'static> {
         // Field offsets in bytes (all f32=4 bytes, i32=4, u32=4):
         // position(8) tex_coords(8) color(16) tex_index(4) flags(4)
         // local_uv(8) mask_tex_index(4) mask_tex_coords(8)
-        // second_mask_tex_index(4) second_mask_tex_coords(8) extents(12)
+        // extra_mask_tex_index(8) extra_mask_tex_coords(16)
+        // tex_extent(4) mask_extents(12)
         const ATTRIBUTES: &[wgpu::VertexAttribute] = &[
             vertex_attribute(0, 0, FLOAT2),                         // position
             vertex_attribute(8, 1, FLOAT2),                         // tex_coords
@@ -117,9 +135,9 @@ impl QuadVertex {
             vertex_attribute(40, 5, FLOAT2),                        // local_uv
             vertex_attribute(48, 6, wgpu::VertexFormat::Sint32),    // mask_tex_index
             vertex_attribute(52, 7, FLOAT2),                        // mask_tex_coords
-            vertex_attribute(60, 8, wgpu::VertexFormat::Sint32),    // second_mask_tex_index
-            vertex_attribute(64, 9, FLOAT2),                        // second_mask_tex_coords
-            vertex_attribute(72, 10, wgpu::VertexFormat::Uint32x3), // extents
+            vertex_attribute(60, 8, wgpu::VertexFormat::Sint32x2),  // extra_mask_tex_index
+            vertex_attribute(68, 9, wgpu::VertexFormat::Float32x4), // extra_mask_tex_coords
+            vertex_attribute(84, 10, wgpu::VertexFormat::Uint32x4), // tex_extent, mask_extents
         ];
 
         wgpu::VertexBufferLayout {
@@ -151,10 +169,10 @@ pub struct TextureRequest {
     pub vertex_start: u32,
     /// Number of vertices using this texture.
     pub vertex_count: u32,
+    /// Which mask of the vertices a mask request resolves; 0 for the others.
+    pub mask_slot: usize,
     /// Request-local load state shared across cloned batches.
     pub handle: TextureRequestHandle,
-    /// Which of a texture's masks this is, for mask requests.
-    pub mask_slot: u8,
 }
 
 impl TextureRequest {
@@ -164,12 +182,12 @@ impl TextureRequest {
             path: path.into(),
             vertex_start,
             vertex_count,
-            handle: TextureRequestHandle::default(),
             mask_slot: 0,
+            handle: TextureRequestHandle::default(),
         }
     }
 
-    pub fn with_mask_slot(mut self, slot: u8) -> Self {
+    pub fn with_mask_slot(mut self, slot: usize) -> Self {
         self.mask_slot = slot;
         self
     }
@@ -180,8 +198,8 @@ impl TextureRequest {
             path: self.path.clone(),
             vertex_start,
             vertex_count: self.vertex_count,
-            handle: self.handle.clone(),
             mask_slot: self.mask_slot,
+            handle: self.handle.clone(),
         }
     }
 }

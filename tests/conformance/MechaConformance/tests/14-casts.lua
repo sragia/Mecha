@@ -66,7 +66,7 @@ C.inferred("casts.instant", "wiki:UNIT_SPELLCAST_SUCCEEDED", function()
 	local order, payload = casting(function()
 		cast(spell.id)
 	end)
-	C.eq(order, "SENT SUCCEEDED SPELL_UPDATE_COOLDOWN ACTIONBAR_UPDATE_COOLDOWN", "events")
+	C.eq(order, "SENT SUCCEEDED ACTIONBAR_UPDATE_COOLDOWN SPELL_UPDATE_COOLDOWN", "events")
 	local unit, name, guid, id = unpack(payload.UNIT_SPELLCAST_SENT)
 	C.eq(unit, "player", "unit")
 	C.eq(type(name), "string", "type of the target")
@@ -122,7 +122,7 @@ C.documented("casts.charges", "doc:SpellDocumentation.lua GetSpellCharges", func
 	local order = casting(function()
 		cast(spell.id)
 	end)
-	C.eq(order, "SENT SUCCEEDED SPELL_UPDATE_CHARGES SPELL_UPDATE_COOLDOWN ACTIONBAR_UPDATE_COOLDOWN", "events")
+	C.eq(order, "SENT SUCCEEDED ACTIONBAR_UPDATE_COOLDOWN SPELL_UPDATE_CHARGES SPELL_UPDATE_COOLDOWN", "events")
 	local info = C_Spell.GetSpellCharges(spell.id)
 	C.eq(info.currentCharges, 1, "charges after a cast")
 	C.eq(info.cooldownStartTime, GetTime(), "start of the recharge")
@@ -136,7 +136,7 @@ C.documented("casts.charges", "doc:SpellDocumentation.lua GetSpellCharges", func
 	order = casting(function()
 		Mecha.AdvanceTime(info.cooldownStartTime + info.cooldownDuration - GetTime() + 0.1)
 	end)
-	C.eq(order, "SPELL_UPDATE_CHARGES SPELL_UPDATE_COOLDOWN ACTIONBAR_UPDATE_COOLDOWN", "events of the recharge")
+	C.eq(order, "ACTIONBAR_UPDATE_COOLDOWN SPELL_UPDATE_CHARGES SPELL_UPDATE_COOLDOWN", "events of the recharge")
 	C.eq(C_Spell.GetSpellCharges(spell.id).currentCharges, 1, "charges after the recharge")
 end)
 
@@ -159,7 +159,7 @@ C.documented("casts.by-key", BUTTON .. "ActionButtonDown", function()
 	local order = casting(function()
 		Mecha.PressKey(GetBindingKey("ACTIONBUTTON" .. spell.slot))
 	end)
-	C.eq(order, "SENT SUCCEEDED SPELL_UPDATE_COOLDOWN ACTIONBAR_UPDATE_COOLDOWN", "events")
+	C.eq(order, "SENT SUCCEEDED ACTIONBAR_UPDATE_COOLDOWN SPELL_UPDATE_COOLDOWN", "events")
 	C.eq(C_Spell.GetSpellCooldown(spell.id).duration > 1.5, true, "cooldown")
 end)
 
@@ -167,7 +167,7 @@ C.documented("casts.set-cooldown", "doc:SpellDocumentation.lua GetSpellCooldown"
 	local spell = withCooldown()
 	C.eq(casting(function()
 		Mecha.SetCooldown(spell.id, 20)
-	end), "SPELL_UPDATE_COOLDOWN ACTIONBAR_UPDATE_COOLDOWN", "events")
+	end), "ACTIONBAR_UPDATE_COOLDOWN SPELL_UPDATE_COOLDOWN", "events")
 	C.eq(C_Spell.GetSpellCooldown(spell.id).duration, 20, "duration")
 	Mecha.SetCooldown(spell.id, 0)
 	C.eq(C_Spell.GetSpellCooldown(spell.id).duration, 0, "duration after the end")
@@ -187,7 +187,7 @@ C.inferred("casts.with-a-cast-bar", EVENTS .. "UNIT_SPELLCAST_START", function()
 	local order = casting(function()
 		cast(id)
 	end)
-	C.eq(order, "SENT START SPELL_UPDATE_COOLDOWN ACTIONBAR_UPDATE_COOLDOWN", "events of the start")
+	C.eq(order, "SENT START ACTIONBAR_UPDATE_COOLDOWN SPELL_UPDATE_COOLDOWN", "events of the start")
 	C.eq(select(9, UnitCastingInfo("player")), id, "UnitCastingInfo")
 	order = casting(function()
 		Mecha.AdvanceTime(C_Spell.GetSpellInfo(id).castTime / 1000 + 0.1)
@@ -211,6 +211,65 @@ C.inferred("casts.channel", EVENTS .. "UNIT_SPELLCAST_CHANNEL_START", function()
 		Mecha.AdvanceTime(4.6)
 	end), "CHANNEL_STOP", "events of the end")
 	C.eq(UnitChannelInfo("player"), nil, "UnitChannelInfo after the channel")
+end)
+
+-- The example paladin: Judgment generates Holy Power, Shield of the Righteous costs three.
+local JUDGMENT, SHIELD = 275779, 53600
+local HOLY_POWER = Enum.PowerType.HolyPower
+
+C.inferred("casts.power", "doc:UnitDocumentation.lua UNIT_POWER_UPDATE", function()
+	target()
+	C.secure("A_Admin.SetPlayerPower(0, 5, 9)")
+	Mecha.AdvanceTime(0.1)
+	local heard, frame = {}, CreateFrame("Frame")
+	frame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+	frame:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+	frame:SetScript("OnEvent", function(_, event, _, power)
+		-- Judgment costs mana, which comes back by itself.
+		if power == "HOLY_POWER" then
+			heard[#heard + 1] = event
+		end
+	end)
+	cast(JUDGMENT)
+	C.eq(UnitPower("player", HOLY_POWER), 1, "Holy Power after Judgment")
+	C.eq(table.concat(heard, ", "), "UNIT_POWER_FREQUENT, UNIT_POWER_UPDATE", "events of Holy Power")
+	Mecha.AdvanceTime(1.6)
+	cast(SHIELD)
+	C.eq(UnitPower("player", HOLY_POWER), 0, "Mecha.Cast gives the missing power, and the cast takes it")
+	frame:UnregisterAllEvents()
+end)
+
+C.inferred("casts.without-the-power", BUTTON .. "ACTION_USABLE_CHANGED", function()
+	target()
+	C.secure("A_Admin.SetPlayerPower(0, 5, 9)")
+	Mecha.AdvanceTime(0.1)
+	local shield = spellOnBar("a cost in Holy Power", function(id)
+		return id == SHIELD
+	end)
+	local usable, noPower = C_ActionBar.IsUsableAction(shield.slot)
+	C.eq(usable, false, "usable without power")
+	C.eq(noPower, true, "the power is what is missing")
+	local order, payload = casting(function()
+		Mecha.PressKey(GetBindingKey("ACTIONBUTTON" .. shield.slot))
+	end)
+	C.eq(order, "FAILED UI_ERROR_MESSAGE", "events")
+	C.eq(payload.UI_ERROR_MESSAGE[2], ERR_OUT_OF_HOLY_POWER, "red text")
+
+	local changes
+	local frame = CreateFrame("Frame")
+	frame:RegisterEvent("ACTION_USABLE_CHANGED")
+	frame:SetScript("OnEvent", function(_, _, list)
+		changes = list
+	end)
+	C.secure("A_Admin.SetPlayerPower(3, 5, 9)")
+	Mecha.AdvanceTime(0.1)
+	frame:UnregisterAllEvents()
+	local told
+	for _, change in ipairs(changes or {}) do
+		told = change.slot == shield.slot and change or told
+	end
+	C.eq(told and told.usable, true, "the button is told that the spell is usable")
+	C.eq((C_ActionBar.IsUsableAction(shield.slot)), true, "usable with power")
 end)
 
 C.done()

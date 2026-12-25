@@ -30,9 +30,9 @@ use crate::widget::Frame;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
-// R88h198: these native setters show an active timer and hide the child on Clear.
-const UPDATE_COOLDOWN_VISIBILITY: bool =
-    matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever);
+// R88h198: these native setters show an active timer and hide the child on Clear. Wrath shows and
+// hides the widget in Lua. See `docs/specs/toy-cooldown-visibility.md`.
+const UPDATE_COOLDOWN_VISIBILITY: bool = !matches!(ACTIVE, ClientProfile::Wrath);
 
 /// `GetTime()`.
 fn clock(state: &LuaState) -> LuaResult<f64> {
@@ -163,7 +163,7 @@ pub(super) fn set_from_duration_object(state: &mut LuaState) -> LuaResult<u32> {
     if matches!(stack_val(state, 3), Val::Bool(false)) {
         // A public readout would distinguish a secret zero from a nonzero input.
         if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut_visual(id) {
-            frame.secret_timing |= secret && ACTIVE == ClientProfile::Retail;
+            frame.secret_timing |= secret && ACTIVE.uses_retail_model();
         }
         return Ok(0);
     }
@@ -179,7 +179,7 @@ fn read_duration_object(
 ) -> LuaResult<Option<[f64; 3]>> {
     // INFERRED (R88h192, R88h207 pending): only native duration objects can
     // transfer secret timing to the Retail widget. Lua getters remain guarded.
-    if secret && ACTIVE == ClientProfile::Retail {
+    if secret && ACTIVE.uses_retail_model() {
         let timing = read_cooldown_widget_timing(state)?;
         return Ok((timing[1] != 0.0).then_some(timing));
     }

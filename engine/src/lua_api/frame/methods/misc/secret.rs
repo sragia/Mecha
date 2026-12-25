@@ -3,6 +3,7 @@
 //! Explicit masks track declarations. Forever's context-access query uses the
 //! ObjectSecurity mask for its return, but does not enforce other methods.
 
+use crate::lua_api::frame::methods::methods_helpers::frame_blocks_protected_state;
 #[cfg(any(feature = "forbidden-aspects", not(feature = "retail-12-0-5")))]
 use crate::lua_api::methods::borrow_state_mut;
 use crate::lua_api::methods::{borrow_state, frame_id_from_stack};
@@ -60,7 +61,7 @@ pub fn add_secret_aspect(state: &mut LuaState) -> LuaResult<u32> {
         .widgets
         .get_mut(id)
         .ok_or_else(|| runtime_error("invalid frame"))?;
-    #[cfg(all(feature = "client-retail", feature = "retail-12-1-0"))]
+    #[cfg(all(feature = "retail-12-1-5", feature = "retail-12-1-0"))]
     if frame.prevent_secret_values {
         // VERIFIED WM61 S6: Retail prevention blocks a new recorded aspect mark.
         return Ok(0);
@@ -141,15 +142,13 @@ pub fn is_preventing_secret_values(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// IsProtected() -> broad, explicit
 pub fn is_protected(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let (protected, explicit) = {
         let sim = borrow_state(state)?;
         (
-            crate::lua_api::frame::methods::methods_helpers::frame_blocks_protected_state(
-                &sim.widgets,
-                id,
-            ),
+            frame_blocks_protected_state(&sim.widgets, id),
             sim.widgets.get(id).is_some_and(|frame| frame.is_protected),
         )
     };

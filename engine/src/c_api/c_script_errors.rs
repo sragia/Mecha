@@ -6,7 +6,7 @@
 
 use super::helpers::{bad_argument, register_namespace_function_with_flags};
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
-use crate::lua_api::methods::{borrow_state_mut, create_string, val_to_string};
+use crate::lua_api::methods::{borrow_state_mut, create_string, table_set_num, val_to_string};
 use crate::lua_bridge::stack_val;
 use rilua::table_security::{is_secret_value, unwrap_secret, wrap_secret};
 use rilua::vm::state::LuaState;
@@ -49,6 +49,14 @@ impl QueuedScriptError {
         Self::of_client(ErrorType::Lua, message)
     }
 
+    /// The error of a `secureexecuterange` callback, whose text has the stack in it. INFERRED:
+    /// the type. "Warnings have no separate callstack data" (`Blizzard_ScriptErrorsFrame.lua`).
+    pub(crate) fn callback(text: String, is_secret: bool) -> Self {
+        let mut entry = Self::lua(text);
+        entry.message.secret = is_secret;
+        entry
+    }
+
     fn of_client(error_type: ErrorType, message: String) -> Self {
         let plain = |text| ErrorText {
             text,
@@ -76,11 +84,32 @@ fn add(state: &mut LuaState) -> LuaResult<u32> {
         locals: read_text(state, 3)?,
         message,
     };
+    if let Some(captured) = borrow_state_mut(state)?.captured_errors.last_mut() {
+        captured.push(error.message.text);
+        return Ok(0);
+    }
     if !error.message.secret {
         crate::lua_api::script_helpers::report_script_error(state, &error.message.text);
     }
     borrow_state_mut(state)?.script_errors.push(error);
     Ok(0)
+}
+
+/// `A_Admin.CaptureScriptErrors(on)`: from `true` on, errors that skip the error handler go to a
+/// list instead of the log and the queue. `false` returns the list. Calls can be nested.
+pub(crate) fn capture(state: &mut LuaState) -> LuaResult<u32> {
+    if stack_val(state, 1).is_truthy() {
+        borrow_state_mut(state)?.captured_errors.push(Vec::new());
+        return Ok(0);
+    }
+    let captured = borrow_state_mut(state)?.captured_errors.pop();
+    let list = state.gc.alloc_table(rilua::vm::table::Table::new());
+    state.push(Val::Table(list));
+    for (index, text) in captured.unwrap_or_default().iter().enumerate() {
+        let text = create_string(state, text);
+        table_set_num(state, list, (index + 1) as f64, text);
+    }
+    Ok(1)
 }
 
 fn read_text(state: &LuaState, index: i32) -> LuaResult<Option<ErrorText>> {

@@ -2,9 +2,9 @@
 
 use crate::lua_api::globals::group_queries::{unit_exists_in_state, visible_party_member};
 use crate::lua_api::globals::real::heal_prediction::{PredictedValues, store_unit_values};
+use crate::lua_api::globals::unit_api::is_absent;
 #[cfg(not(feature = "retail-12-2-0"))]
 use crate::lua_api::globals::unit_stats::secondary_power_max;
-use crate::lua_api::globals::unit_api::is_absent;
 use crate::lua_api::methods::{borrow_state, create_string, val_to_string};
 use crate::lua_api::state_types::SecondaryPowerState;
 use crate::lua_bridge::stack_val;
@@ -31,6 +31,11 @@ pub(super) fn lookup_unit_vitals(state: &LuaState, unit: &str) -> UnitVitals {
     if matches!(unit, "pet" | "vehicle") && is_absent(&sim, unit) {
         return absent_vitals();
     }
+    if unit == "pet"
+        && let Some(vitals) = &sim.pet.vitals
+    {
+        return pet_vitals(vitals);
+    }
     if matches!(unit, "player" | "self" | "pet" | "vehicle") {
         return player_vitals(&sim.player);
     }
@@ -54,6 +59,18 @@ fn player_vitals(player: &crate::lua_api::state::PlayerState) -> UnitVitals {
         power_max: player.power_max,
         power_type: player.power_type,
         power_type_name: power_type_name(player.power_type).to_string(),
+        present: true,
+    }
+}
+
+fn pet_vitals(pet: &crate::lua_api::state::PetVitals) -> UnitVitals {
+    UnitVitals {
+        health: pet.health,
+        health_max: pet.health_max,
+        power: pet.power,
+        power_max: pet.power_max,
+        power_type: pet.power_type,
+        power_type_name: power_type_name(pet.power_type).to_string(),
         present: true,
     }
 }
@@ -240,7 +257,7 @@ fn unit_power_max(state: &mut LuaState) -> LuaResult<u32> {
 /// `UnitPercentHealthFromGUID(guid)`: health fraction (0..1) of the visible unit with
 /// that GUID; nil when no unit token resolves to it. Original consumer:
 /// Blizzard_GameTooltip GameTooltipUnitHealthBarMixin:UpdateUnitHealth.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn unit_percent_health_from_guid(state: &mut LuaState) -> LuaResult<u32> {
     let guid = val_to_string(state, stack_val(state, 1)).unwrap_or_default();
     let unit = guid_unit_token(state, &guid);
@@ -254,7 +271,7 @@ fn unit_percent_health_from_guid(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn guid_unit_token(state: &LuaState, guid: &str) -> Option<String> {
     let sim = borrow_state(state).ok()?;
     let fixed = ["player", "target", "focus", "mouseover"].map(String::from);
@@ -455,7 +472,7 @@ fn unit_power_type(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn unit_power_bar_id(state: &mut LuaState) -> LuaResult<u32> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     let id = {
         let unit =
             val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
@@ -466,7 +483,7 @@ fn unit_power_bar_id(state: &mut LuaState) -> LuaResult<u32> {
         )?
         .unwrap_or_default()
     };
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     let id = 0;
     state.push(Val::Num(f64::from(id)));
     Ok(1)
@@ -522,7 +539,6 @@ struct CastInfoSnapshot {
     spell_id: u32,
     num_empower_stages: u32,
     not_interruptible: bool,
-    #[cfg(feature = "player-cast-durations")]
     delay_time: f64,
 }
 
@@ -565,7 +581,10 @@ fn extract_cast_info(
     let Some((cast, interruptible)) = current else {
         return Ok(None);
     };
-    let Some(spell_subtext) = read_cast_subtext(&sim, cast) else {
+    if hides_ended_cast(slot) && sim.clock_elapsed().as_secs_f64() >= cast.end_time() {
+        return Ok(None);
+    }
+    let Some(spell_subtext) = read_cast_subtext(cast) else {
         return Ok(None);
     };
     Ok(Some(CastInfoSnapshot {
@@ -578,20 +597,24 @@ fn extract_cast_info(
         spell_id: cast.spell_id,
         num_empower_stages: cast.empower_stage_count() as u32,
         not_interruptible: !interruptible,
-        #[cfg(feature = "player-cast-durations")]
         delay_time: cast.delay_time,
     }))
 }
 
-fn read_cast_subtext(
-    sim: &crate::lua_api::SimState,
-    cast: &crate::lua_api::game_data::CastingState,
-) -> Option<&'static str> {
+fn is_classic_channel(slot: CastSlot) -> bool {
+    matches!(slot, CastSlot::Channeling) && !crate::client_profile::ACTIVE.shares_retail_12_api()
+}
+
+/// The query gives nothing after the end time, also before the end event. VERIFIED for
+/// Mists channels (clean room request 106), INFERRED for Era and Anniversary channels.
+fn hides_ended_cast(slot: CastSlot) -> bool {
+    is_classic_channel(slot)
+        || crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath
+}
+
+fn read_cast_subtext(cast: &crate::lua_api::game_data::CastingState) -> Option<&'static str> {
     if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath {
         return Some("");
-    }
-    if sim.clock_elapsed().as_secs_f64() >= cast.end_time() {
-        return None;
     }
     crate::spells::get_spell(cast.spell_id).map(|spell| spell.subtext)
 }
@@ -631,10 +654,19 @@ fn cast_icon(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> Val {
     create_string(state, &cast_info.icon_path)
 }
 
-fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot) {
+/// The text of the cast bar. The CHANNELING global is VERIFIED for one branch of the Mists
+/// client (clean room request 106) and INFERRED for the other Classic clients. Display
+/// overrides are not modeled.
+fn display_text(state: &mut LuaState, cast_info: &CastInfoSnapshot, slot: CastSlot) -> Val {
+    if is_classic_channel(slot) {
+        return crate::c_api::global_val(state, "CHANNELING");
+    }
+    create_string(state, &cast_info.spell_name)
+}
+
+fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot, slot: CastSlot) {
     let spell_name_val = create_string(state, &cast_info.spell_name);
-    // INFERRED: display-override and localized-channel inputs are not modeled.
-    let spell_name_display_val = create_string(state, &cast_info.spell_name);
+    let spell_name_display_val = display_text(state, cast_info, slot);
     let icon_path_val =
         if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
             let filename = legacy_cast_icon_filename(&cast_info.icon_path);
@@ -655,36 +687,24 @@ fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot) {
 }
 
 fn push_cast_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 {
-    push_common_cast_fields(state, cast_info);
+    push_common_cast_fields(state, cast_info, CastSlot::Casting);
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
         state.push(Val::Num(cast_info.cast_id as f64));
         state.push(Val::Bool(false));
         return 9;
     }
-    #[cfg(feature = "player-cast-durations")]
-    {
-        let guid = crate::lua_api::spellcast_events::cast_guid(cast_info.cast_id);
-        let value = create_string(state, &guid);
-        state.push(value);
-    }
-    #[cfg(not(feature = "player-cast-durations"))]
-    state.push(Val::Num(cast_info.cast_id as f64));
+    let guid = crate::lua_api::spellcast_events::cast_guid(cast_info.cast_id);
+    let guid = create_string(state, &guid);
+    state.push(guid);
     state.push(Val::Bool(cast_info.not_interruptible));
     state.push(Val::Num(cast_info.spell_id as f64));
-    #[cfg(feature = "player-cast-durations")]
-    {
-        state.push(Val::Num(cast_info.cast_id as f64));
-        state.push(Val::Num(cast_info.delay_time * 1000.0));
-        11
-    }
-    #[cfg(not(feature = "player-cast-durations"))]
-    {
-        9
-    }
+    state.push(Val::Num(cast_info.cast_id as f64));
+    state.push(Val::Num(cast_info.delay_time * 1000.0));
+    11
 }
 
 fn push_channel_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 {
-    push_common_cast_fields(state, cast_info);
+    push_common_cast_fields(state, cast_info, CastSlot::Channeling);
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
         state.push(Val::Bool(false));
         return 8;
@@ -693,15 +713,8 @@ fn push_channel_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 
     state.push(Val::Num(cast_info.spell_id as f64));
     state.push(Val::Bool(cast_info.num_empower_stages > 0));
     state.push(Val::Num(cast_info.num_empower_stages as f64));
-    #[cfg(feature = "player-cast-durations")]
-    {
-        state.push(Val::Num(cast_info.cast_id as f64));
-        11
-    }
-    #[cfg(not(feature = "player-cast-durations"))]
-    {
-        10
-    }
+    state.push(Val::Num(cast_info.cast_id as f64));
+    11
 }
 
 // ── Registration ─────────────────────────────────────────────────────────────
@@ -726,7 +739,7 @@ pub(super) fn register_spell_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
     LuaApiMut::register_function(lua, "UnitHealthPercent", unit_health_percent)?;
     LuaApiMut::register_function(lua, "UnitPower", unit_power)?;
     LuaApiMut::register_function(lua, "UnitPowerMax", unit_power_max)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     LuaApiMut::register_function(
         lua,
         "UnitPercentHealthFromGUID",

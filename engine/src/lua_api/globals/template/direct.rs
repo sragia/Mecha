@@ -36,6 +36,9 @@ pub(super) fn set_single_anchor(
                 return;
             }
         };
+    if let Some(key) = unresolved_relative.as_ref() {
+        *state.deferred_anchor_keys.entry(key.clone()).or_default() += 1;
+    }
     if anchor_would_create_cycle(state, frame_id, relative_to_id) {
         return;
     }
@@ -49,7 +52,7 @@ pub(super) fn set_single_anchor(
     );
 }
 
-fn warn_anchor_binding_failure(state: &mut SimState, frame_id: u64, reason: &str) {
+pub(crate) fn warn_anchor_binding_failure(state: &mut SimState, frame_id: u64, reason: &str) {
     let name = state
         .widgets
         .get(frame_id)
@@ -59,7 +62,7 @@ fn warn_anchor_binding_failure(state: &mut SimState, frame_id: u64, reason: &str
 }
 
 fn anchor_binding(
-    state: &SimState,
+    state: &mut SimState,
     frame_id: u64,
     anchor: &AnchorXml,
     frame_name: &str,
@@ -77,11 +80,17 @@ fn anchor_binding(
     if !starts_with_parent_key(key) {
         return Err(format!("anchored to itself: {key}"));
     }
-    let target = navigate_relative_key(state, frame_id, key).or(parent_id);
-    Ok((target, None))
+    let target = navigate_relative_key(state, frame_id, key);
+    if target.is_none() {
+        *state
+            .anchor_parent_fallbacks
+            .entry(key.to_string())
+            .or_default() += 1;
+    }
+    Ok((target.or(parent_id), None))
 }
 
-fn starts_with_parent_key(key: &str) -> bool {
+pub(crate) fn starts_with_parent_key(key: &str) -> bool {
     let bytes = key.as_bytes();
     bytes.len() >= 7
         && bytes[0] == b'$'
@@ -153,14 +162,9 @@ fn update_anchor_dependents(
     point: AnchorPoint,
     new_target: Option<u64>,
 ) {
-    if let Some(frame) = state.widgets.get(frame_id)
-        && let Some(old_anchor) = frame.anchors.iter().find(|a| a.point == point)
-        && let Some(old_target) = old_anchor.relative_to_id
-    {
-        state
-            .widgets
-            .remove_anchor_dependent(old_target as u64, frame_id);
-    }
+    state
+        .widgets
+        .release_anchor_point_dependency(frame_id, point);
     if let Some(rel_id) = new_target {
         state.widgets.add_anchor_dependent(rel_id, frame_id);
     }

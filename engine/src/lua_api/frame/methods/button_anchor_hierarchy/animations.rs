@@ -1,8 +1,10 @@
 //! Animation group and animation creation/control methods.
 
 use crate::lua_api::animation::AnimationTarget;
+use crate::lua_api::globals::template::direct::starts_with_parent_key;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, extract_frame_slot_zero_id, frame_id_from_stack, frame_ref,
+    borrow_state, borrow_state_mut, extract_frame_id, extract_frame_slot_zero_id,
+    frame_id_from_stack, frame_ref, table_get,
 };
 use crate::lua_api::script_helpers::{
     get_scripts_for_dispatch, run_script_entry, run_script_state,
@@ -15,15 +17,16 @@ mod alpha;
 mod creation;
 mod fields;
 mod flipbook;
-mod motion;
+mod line_runtime;
 mod ownership;
 mod parent;
 mod path;
+mod path_runtime;
 mod play;
 mod radial_progress;
 mod runtime;
-mod sampling;
 mod templates;
+mod texture_shift;
 mod transforms;
 mod vertex_color;
 
@@ -57,9 +60,10 @@ pub(crate) use runtime::{
 use alpha::release_group_alpha;
 use fields::{push_anim_field, with_animation_state_mut};
 use flipbook::apply_group_flipbook_state;
-use motion::apply_group_motion_state;
+use path_runtime::apply_group_motion_state;
 use radial_progress::apply_group_radial_progress;
 use runtime::sync_action_bar_busy_for_group;
+use texture_shift::apply_group_texture_shift;
 use vertex_color::apply_group_vertex_color_state;
 
 // ── Resolve helpers ───────────────────────────────────────────────────────────
@@ -84,33 +88,83 @@ pub(super) fn resolve_anim_target_id(
     match target {
         AnimationTarget::Owner => Some(owner_id),
         AnimationTarget::Object(id) => sim.widgets.get(*id).map(|_| *id),
-        AnimationTarget::ChildKey(keys) => keys
-            .split('.')
-            .try_fold(owner_id, |id, key| region_at_key(sim, id, key)),
+        AnimationTarget::ChildKey(key) => last_region_on_path(sim, owner_id, key),
+        AnimationTarget::TargetKey { animation_id, key } => {
+            last_region_on_path(sim, *animation_id, key)
+        }
         AnimationTarget::Name(name) => sim.widgets.get_id_by_name(name),
     }
 }
 
-/// One step of a path like `Toast.Text` or `$parent.Glow`.
-fn region_at_key(sim: &crate::lua_api::SimState, id: u64, key: &str) -> Option<u64> {
-    let region = sim.widgets.get(id)?;
-    if key.eq_ignore_ascii_case("$parent") {
-        return region.parent_id;
+/// Walk a dotted key: `$parent` is the parent, any other segment a field. A missing field
+/// stops at the last object, a missing parent gives no target. Only a region is a target.
+fn last_region_on_path(sim: &crate::lua_api::SimState, start: u64, key: &str) -> Option<u64> {
+    let mut current = start;
+    for segment in key.split('.') {
+        let object = sim.widgets.get(current)?;
+        if starts_with_parent_key(segment) {
+            current = object.parent_id?;
+        } else if let Some(child_id) = object.children_keys.get(segment) {
+            current = *child_id;
+        } else {
+            break;
+        }
     }
-    let child = region.children_keys.get(key).copied();
-    child.or_else(|| find_child_by_key(sim, region, key))
+    is_animation_target(sim, current).then_some(current)
 }
 
-fn find_child_by_key(
-    sim: &crate::lua_api::SimState,
-    owner: &crate::widget::Frame,
-    key: &str,
-) -> Option<u64> {
-    owner.children.iter().copied().find(|child_id| {
-        sim.widgets.get(*child_id).is_some_and(|child| {
-            child.parent_key.as_deref() == Some(key) || child.name.as_deref() == Some(key)
-        })
-    })
+/// Read the key paths of a group again from the Lua fields. A second assignment to a field does
+/// not call `__newindex`, so `children_keys` can still hold the first object.
+fn refresh_target_paths(state: &mut LuaState, animation_or_group_id: u64) -> LuaResult<()> {
+    let paths = group_target_paths(&*borrow_state(state)?, animation_or_group_id);
+    for (start, key) in paths {
+        refresh_path_fields(state, start, &key)?;
+    }
+    Ok(())
+}
+
+fn group_target_paths(sim: &crate::lua_api::SimState, id: u64) -> Vec<(u64, String)> {
+    let group = resolve_animation_group_id(sim, id).and_then(|id| sim.animation_groups.get(&id));
+    let Some(group) = group else {
+        return Vec::new();
+    };
+    let path = |target: &AnimationTarget| match target {
+        AnimationTarget::ChildKey(key) => Some((group.owner_frame_id, key.clone())),
+        AnimationTarget::TargetKey { animation_id, key } => Some((*animation_id, key.clone())),
+        AnimationTarget::Owner | AnimationTarget::Name(_) | AnimationTarget::Object(_) => None,
+    };
+    group
+        .animations
+        .iter()
+        .filter_map(|a| path(&a.target))
+        .collect()
+}
+
+fn refresh_path_fields(state: &mut LuaState, start: u64, key: &str) -> LuaResult<()> {
+    let mut current = start;
+    for segment in key.split('.') {
+        let next = if starts_with_parent_key(segment) {
+            let sim = borrow_state(state)?;
+            sim.widgets.get(current).and_then(|object| object.parent_id)
+        } else {
+            refresh_child_key(state, current, segment)?
+        };
+        let Some(next) = next else { break };
+        current = next;
+    }
+    Ok(())
+}
+
+fn refresh_child_key(state: &mut LuaState, parent_id: u64, key: &str) -> LuaResult<Option<u64>> {
+    let parent = frame_ref(state, parent_id)?;
+    let field = table_get(state, parent, key);
+    let child_id = extract_frame_id(state, field);
+    if let Some(child_id) = child_id
+        && let Some(parent) = borrow_state_mut(state)?.widgets.get_mut(parent_id)
+    {
+        parent.children_keys.insert(key.to_string(), child_id);
+    }
+    Ok(child_id)
 }
 
 // ── Animation group queries ───────────────────────────────────────────────────
@@ -163,14 +217,14 @@ pub(super) fn get_animations(state: &mut LuaState) -> LuaResult<u32> {
 
 pub(super) fn get_animation_target(state: &mut LuaState) -> LuaResult<u32> {
     let animation_frame_id = frame_id_from_stack(state, 1)?;
+    refresh_target_paths(state, animation_frame_id)?;
     let target_id = animation_target_for_frame(&*borrow_state(state)?, animation_frame_id);
     match target_id {
         Some(id) => {
             let target = frame_ref(state, id)?;
             state.push(target);
         }
-        None if uses_verified_animation_contract() => state.push(Val::Nil),
-        None => return Ok(0),
+        None => state.push(Val::Nil),
     }
     Ok(1)
 }
@@ -195,8 +249,8 @@ pub(super) fn set_animation_target(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn uses_verified_animation_contract() -> bool {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever)
+    use crate::client_profile::ACTIVE;
+    ACTIVE.shares_retail_12_api()
 }
 
 fn read_animation_target(state: &LuaState) -> LuaResult<u64> {
@@ -279,9 +333,10 @@ pub(super) fn animation_group_stop(state: &mut LuaState) -> LuaResult<u32> {
         };
         refresh_active_animation_group(&mut sim, group_id);
         release_group_alpha(&mut sim, group_id);
-        apply_group_flipbook_state(&mut sim, group_id);
+        // VERIFIED (clean-room 136): the last sampled FlipBook cell stays.
         apply_group_motion_state(&mut sim, group_id);
         apply_group_radial_progress(&mut sim, group_id);
+        apply_group_texture_shift(&mut sim, group_id);
         sync_action_bar_busy_for_group(&mut sim, group_id);
         notification
     };

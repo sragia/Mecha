@@ -298,6 +298,18 @@ pub(crate) fn describe_running_stack(state: &LuaState) -> Vec<String> {
     describe_levels(stack, &stack.levels_from(state.ci))
 }
 
+/// The visible stack from the innermost call of a native function outwards.
+pub(crate) fn describe_stack_from(state: &LuaState, native: &str) -> Vec<String> {
+    let stack = ThreadStack::running(state);
+    let mut frames = (1..=state.ci).rev();
+    let frame = frames.find(|frame| {
+        matches!(stack.closure(*frame), Some(Closure::Rust(closure)) if closure.name == native)
+    });
+    frame.map_or_else(Vec::new, |frame| {
+        describe_levels(stack, &stack.levels_from(frame))
+    })
+}
+
 /// The same around the running native function.
 pub(crate) fn describe_callers(state: &LuaState) -> Vec<String> {
     let stack = ThreadStack::running(state);

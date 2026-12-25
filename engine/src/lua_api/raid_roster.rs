@@ -207,7 +207,7 @@ fn build_member(sim: &SimState, index: usize, row: RosterRow) -> PartyMember {
         raid_subgroup: None,
         map_position: None,
         faction_group: None,
-        #[cfg(feature = "client-retail")]
+        #[cfg(feature = "retail-12-1-5")]
         pvp: None,
         name: name.to_owned(),
         name_cached: true,

@@ -1,11 +1,11 @@
 //! `C_SpellBook` surface backed by spellbook data and `SimState`.
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 mod supplemental;
 
 use crate::c_api::ensure_namespace;
 use crate::c_api::helpers::{bad_argument, parse_numeric_string, read_untainted_signed32_argument};
-use crate::lua_api::globals::spellbook_data;
+use crate::lua_api::globals::{combat_verbs, spellbook_data};
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_string_static,
     create_table_with_capacity, table_set_static,
@@ -49,7 +49,7 @@ pub(crate) fn register_c_spell_book(state: &mut LuaState) -> LuaResult<()> {
     register_spell_book_item_actions(state, table_ref)?;
     register_spell_book_state_queries(state, table_ref)?;
     register_catalog_projections(state, table_ref)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     supplemental::register(state, table_ref)?;
     #[cfg(modern_retail_api)]
     register_profile_spell_queries(state, table_ref)?;
@@ -493,11 +493,7 @@ fn register_retail_spell_book_item_actions(
     table_ref: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> LuaResult<()> {
     // Forever SpellBookDocumentation.lua declares these three blocks byte-identically.
-    if !matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if !crate::client_profile::ACTIVE.shares_retail_12_api() {
         return Ok(());
     }
     table_set_rust_fn_static(
@@ -561,11 +557,11 @@ fn register_spell_book_owned_state_queries(
         state,
         table_ref,
         "HasPetSpells",
-        c_spell_book_has_pet_spells,
+        crate::lua_api::globals::real::pet_spell_book::has_pet_spells,
     )?;
     // R88m.4: no Retail-selected original consumer of this census-absent
     // alias. Native publication outside the census remains UNKNOWN.
-    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Retail {
+    if !crate::client_profile::ACTIVE.uses_retail_model() {
         table_set_rust_fn_static(
             state,
             table_ref,
@@ -746,6 +742,8 @@ fn c_spell_book_get_spell_book_item_charges(state: &mut LuaState) -> LuaResult<u
         slot.map_or(Val::Nil, Val::Num),
         bank.map_or(Val::Nil, Val::Num),
     );
+    // VERIFIED on Retail and INFERRED on PTR and Forever: slot 0, a slot after the end of the
+    // book (answer 159) and a spell without charges (answer 158) give no value.
     super::charge_state::push_charge_info(state, spell_id)
 }
 
@@ -864,9 +862,7 @@ mod cooldown_query {
     }
 
     pub(super) fn get_loss_of_control(state: &mut LuaState) -> LuaResult<u32> {
-        let (slot, bank) = if crate::client_profile::ACTIVE
-            == crate::client_profile::ClientProfile::Retail
-        {
+        let (slot, bank) = if crate::client_profile::ACTIVE.uses_retail_model() {
             let (slot, bank) =
                 read_spell_book_item_arguments(state, LOSS_OF_CONTROL_API, LOSS_OF_CONTROL_USAGE)?;
             (Val::Num(f64::from(slot)), Val::Num(f64::from(bank)))
@@ -876,7 +872,7 @@ mod cooldown_query {
                 authenticate_book_selector(state, 2, LOSS_OF_CONTROL_API)?,
             )
         };
-        if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
+        if crate::client_profile::ACTIVE.uses_retail_model() {
             return get_retail_loss_of_control(state, slot, bank);
         }
         let Some(spell_id) = cooldown_spell_for_book_entry(state, slot, bank) else {
@@ -892,10 +888,8 @@ mod cooldown_query {
     any(feature = "profile-retail", feature = "client-ptr")
 )))]
 mod cooldown_query {
-    use super::{
-        FromStack, LuaResult, LuaState, Val, create_table, spellbook_data, table_set_static,
-    };
-    use crate::lua_api::methods::table_set;
+    use super::{FromStack, LuaResult, LuaState, Val, spellbook_data, table_set_static};
+    use crate::lua_api::methods::{create_table, table_set};
 
     #[cfg(feature = "client-wowforever")]
     pub(super) fn get(state: &mut LuaState) -> LuaResult<u32> {
@@ -979,15 +973,11 @@ fn c_spell_book_get_spell_book_item_texture(state: &mut LuaState) -> LuaResult<u
     Ok(1)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) fn register_admin(
     builder: crate::lua_bridge::TableBuilder,
 ) -> LuaResult<crate::lua_bridge::TableBuilder> {
-    if matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
         let builder = supplemental::register_admin(builder)?;
         builder
             .set_function("SetSpellTradeSkillLink", set_spell_trade_skill_link)?
@@ -1001,7 +991,7 @@ pub(crate) fn register_admin(
     }
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn set_spell_trade_skill_link(state: &mut LuaState) -> LuaResult<u32> {
     let id =
         read_untainted_u32_argument(state, 1, "A_Admin.SetSpellTradeSkillLink", "spellID, link")?;
@@ -1022,7 +1012,7 @@ fn set_spell_trade_skill_link(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn set_spell_book_override_observation(state: &mut LuaState) -> LuaResult<u32> {
     let read_id = |index| match stack_val(state, index) {
         Val::Num(value)
@@ -1049,7 +1039,7 @@ fn set_spell_book_override_observation(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn set_spell_book_item_auto_cast(state: &mut LuaState) -> LuaResult<u32> {
     let (slot, bank) = read_spell_book_item_arguments(
         state,
@@ -1097,11 +1087,7 @@ fn c_spell_book_get_spell_book_item_auto_cast(state: &mut LuaState) -> LuaResult
 }
 
 fn supports_spell_book_auto_cast() -> bool {
-    matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    )
+    crate::client_profile::ACTIVE.shares_retail_12_api()
 }
 
 pub(super) fn read_auto_cast_flags(
@@ -1261,7 +1247,7 @@ fn c_spell_book_find_spell_override_by_id(state: &mut LuaState) -> LuaResult<u32
     // determines one signed number or one nil. Supplied observations come before
     // the player's spells, and are not inferred from identifier aliases or the
     // distinct C_Spell override query.
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     let spell_id = {
         let sim = borrow_state(state)?;
         let supplied = sim.spellbook_override_observations.get(&spell_id).copied();
@@ -1340,7 +1326,7 @@ fn push_bank_membership(
                 sim.known_spells.contains(&spell_id)
                     || player_has(&sim, spell_id, include_overrides)
             }
-            PET_SPELL_BANK => sim.pet_spells.contains(&spell_id),
+            PET_SPELL_BANK => sim.pet.spell(spell_id).is_some(),
             _ => false,
         }
     };
@@ -1400,13 +1386,16 @@ fn c_spell_book_find_spell_book_slot_for_spell(state: &mut LuaState) -> LuaResul
 
 fn c_spell_book_cast_spell_book_item(state: &mut LuaState) -> LuaResult<u32> {
     let slot = i32::from_stack(state, 1)?;
-    if borrow_state(state)?.casting.is_some() {
-        return Ok(0);
-    }
     let Some((_, entry, _)) = spellbook_data::player_slot(state, slot) else {
         return Ok(0);
     };
-    crate::lua_api::globals::combat_verbs::execute_spell_by_id(state, entry.spell_id)?;
+    let spell_id = entry.spell_id;
+    // `targetSelf`: `SpellBookDocumentation.lua`.
+    if matches!(stack_val(state, 3), Val::Bool(true)) {
+        combat_verbs::execute_spell_on_unit(state, spell_id, "player")?;
+    } else {
+        combat_verbs::execute_spell_by_id(state, spell_id)?;
+    }
     Ok(0)
 }
 
@@ -1489,18 +1478,6 @@ fn set_skill_line_spec_fields(
     table_set_static(state, info, "isGuild", Val::Bool(false));
 }
 
-fn c_spell_book_has_pet_spells(state: &mut LuaState) -> LuaResult<u32> {
-    let count = borrow_state(state)?.pet_spells.len();
-    if count == 0 {
-        return Ok(0);
-    }
-    state.push(Val::Num(count as f64));
-    // The end of the name of a text such as `PET_TYPE_PET`.
-    let token = create_string(state, "PET");
-    state.push(token);
-    Ok(2)
-}
-
 pub(crate) fn get_flyout_info(state: &mut LuaState) -> LuaResult<u32> {
     let flyout_id = u32::from_stack(state, 1)?;
     let Some(flyout) = spell_flyout_info(state, flyout_id)? else {
@@ -1513,7 +1490,7 @@ pub(crate) fn get_flyout_info(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 // Retail 70688: compare the first slot ID, independent of override and known state.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) fn flyout_has_spell(state: &mut LuaState) -> LuaResult<u32> {
     let id = u32::from_stack(state, 1)?;
     let spell = u32::from_stack(state, 2)?;
@@ -1526,11 +1503,9 @@ pub(crate) fn flyout_has_spell(state: &mut LuaState) -> LuaResult<u32> {
             state.push(Val::Bool(found));
             Ok(1)
         }
-        None if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail => {
-            Err(rilua::runtime_error(format!(
-                "Error: No flyout found for ID={id}"
-            )))
-        }
+        None if crate::client_profile::ACTIVE.uses_retail_model() => Err(rilua::runtime_error(
+            format!("Error: No flyout found for ID={id}"),
+        )),
         None => Ok(0),
     }
 }

@@ -19,7 +19,7 @@
 pub(crate) mod relationships;
 
 #[cfg(any(
-    feature = "client-retail",
+    feature = "retail-12-1-5",
     feature = "client-wowforever",
     feature = "client-wrath"
 ))]
@@ -48,7 +48,7 @@ const LE_PARTY_CATEGORY_INSTANCE: i32 = 2;
 pub fn register_all(state: &mut LuaState) {
     register_group_status(state);
     #[cfg(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     ))]
@@ -57,7 +57,7 @@ pub fn register_all(state: &mut LuaState) {
     register_unit_relationships(state);
     #[cfg(feature = "client-wowforever")]
     set_global(state, "UnitInAnyGroup", relationships::unit_in_any_group);
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     set_global(
         state,
         "UnitInAnyGroup",
@@ -82,11 +82,7 @@ fn register_group_status(state: &mut LuaState) {
     set_global(state, "GetRaidRosterInfo", get_raid_roster_info);
     set_global(state, "IsInGroup", is_in_group);
     set_global(state, "IsInRaid", is_in_raid);
-    if matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
         set_global(state, "IsChatChannelRaid", is_chat_channel_raid);
     }
     set_global(state, "IsPartyLFG", is_party_lfg);
@@ -97,7 +93,7 @@ fn register_group_status(state: &mut LuaState) {
     set_global(state, "IsPartyWorldPVP", always_false);
     set_global(state, "GroupHasOfflineMember", group_has_offline_member);
     #[cfg(not(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     )))]
@@ -408,7 +404,7 @@ fn player_as_raid_member(st: &crate::lua_api::state::SimState) -> PartyMember {
         raid_subgroup: st.player_raid_subgroup,
         map_position: None,
         faction_group: None,
-        #[cfg(feature = "client-retail")]
+        #[cfg(feature = "retail-12-1-5")]
         pvp: None,
         name: st.player.name.clone(),
         // INFERRED: the local player's name is already cached.
@@ -553,7 +549,7 @@ fn raid_standing(
 }
 
 #[cfg(not(any(
-    feature = "client-retail",
+    feature = "retail-12-1-5",
     feature = "client-wowforever",
     feature = "client-wrath"
 )))]
@@ -620,7 +616,7 @@ fn unit_has_lfg_random_cooldown(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn unit_exists(state: &mut LuaState) -> LuaResult<u32> {
-    let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
+    let unit = super::unit_misc::read_unit_name_token(state)?;
     let exists = unit_exists_in_state(&*borrow_state(state)?, &unit);
     state.push(Val::Bool(exists));
     Ok(1)
@@ -735,7 +731,8 @@ pub(crate) fn unit_name_for(state: &mut LuaState, unit: &str) -> LuaResult<Strin
     let name = {
         let st = borrow_state(state)?;
         match canonical_unit(&st, unit) {
-            "player" | "pet" | "vehicle" => st.player.name.clone(),
+            "player" | "vehicle" => st.player.name.clone(),
+            "pet" => super::unit_api::pet_name(&st),
             "npc" => st.merchant_npc_name(),
             "questnpc" => {
                 if st.gossip.active {
@@ -766,7 +763,8 @@ fn unit_level(state: &mut LuaState) -> LuaResult<u32> {
         match canonical_unit(&st, &unit) {
             // INFERRED: the number of a unit without a level.
             absent if is_absent(&st, absent) => 0,
-            "player" | "pet" | "vehicle" => st.player.level,
+            "pet" => (st.pet.vitals.as_ref()).map_or(st.player.level, |pet| pet.level),
+            "player" | "vehicle" => st.player.level,
             other => (unit_record(&st, other).map(|unit| unit.level))
                 .or_else(|| visible_party_member(&st, other).map(|member| member.level))
                 // INFERRED: an arena is for characters of the highest level.

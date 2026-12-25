@@ -423,6 +423,9 @@ fn fire_login_sequence(env: &WowLuaEnv, skip_is_logged_in: bool) {
 fn fire_loaded_events(env: &WowLuaEnv) {
     use crate::client_profile::{ACTIVE, ClientProfile};
 
+    // VERIFIED on Retail (clean room 121), INFERRED on the others: the UI loader sends the
+    // windows, without colors, before VARIABLES_LOADED and PLAYER_LOGIN.
+    fire_simple_event(env, "UPDATE_CHAT_WINDOWS");
     if ACTIVE == ClientProfile::Wrath {
         if let Err(error) = env.register_account_variables_callback() {
             log_with_timestamp(env, &format!("Error firing VARIABLES_LOADED: {error}"));
@@ -435,7 +438,7 @@ fn fire_loaded_events(env: &WowLuaEnv) {
     }
     fire_simple_event(env, "VARIABLES_LOADED");
     // INFERRED order: the working map is ready before world entry.
-    if ACTIVE == ClientProfile::Retail {
+    if ACTIVE.uses_retail_model() {
         fire_simple_event(env, "BINDINGS_LOADED");
     }
 }
@@ -574,6 +577,9 @@ fn apply_glue_screen_visibility(env: &WowLuaEnv, screen: ScreenKind) {
 /// Fire PLAYER_ENTERING_WORLD, before 12.2 after TIME_PLAYED_MSG. The client of 12.2 only
 /// sends that one when somebody asks for it.
 fn fire_world_enter_sequence(env: &WowLuaEnv) {
+    if has_chat_cache(env) {
+        fire_chat_settings(env);
+    }
     if !crate::client_profile::is_active_retail_12_2_0() {
         log_with_timestamp(
             env,
@@ -631,15 +637,39 @@ fn fire_post_login_events(env: &WowLuaEnv) {
     fire("ACTIONBAR_UPDATE_STATE");
     fire("ACTIONBAR_UPDATE_COOLDOWN");
     fire("UPDATE_BONUS_ACTIONBAR");
+    send_login_shapeshift_forms(env);
     fire("PLAYER_CAN_GLIDE_CHANGED");
     fire("PLAYER_IS_GLIDING_CHANGED");
     fire("UPDATE_BINDINGS");
-    fire_chat_settings(env);
+    if !has_chat_cache(env) {
+        fire_chat_settings(env);
+    }
     finish_post_login_events(env);
 }
 
+/// The login fills the form list, so the event follows world entry; a UI reload keeps
+/// the list and a character without forms gets none. VERIFIED order on Mists and Retail,
+/// INFERRED on the other clients. The client sends `SPELLS_CHANGED` before it; the
+/// simulator has no login `SPELLS_CHANGED`.
+fn send_login_shapeshift_forms(env: &WowLuaEnv) {
+    let changed = {
+        let state = env.state().borrow();
+        !state.ui_reloaded && !state.shapeshift_forms.is_empty()
+    };
+    if changed {
+        fire_simple_event(env, "UPDATE_SHAPESHIFT_FORMS");
+    }
+}
+
+/// The simulator has no chat cache file. Only a UI reload keeps the windows and the colors.
+fn has_chat_cache(env: &WowLuaEnv) -> bool {
+    env.state().borrow().ui_reloaded
+}
+
 /// Chat windows, then every chat-type color. The window event registers the model's
-/// message groups. VERIFIED order; INFERRED point in the login sequence.
+/// message groups. VERIFIED on Retail and Mists (clean room 121), INFERRED on the others:
+/// the order, and with a chat cache a time before PLAYER_ENTERING_WORLD. Without a cache the
+/// native time is UNKNOWN; the time after UPDATE_BINDINGS is INFERRED.
 fn fire_chat_settings(env: &WowLuaEnv) {
     use crate::lua_api::globals::chat_window_verbs::chat_colors;
     log_with_timestamp(env, "[Startup] Firing UPDATE_CHAT_WINDOWS and chat colors");
@@ -737,11 +767,7 @@ fn fire_unit_aura(env: &WowLuaEnv) {
 /// This safety net shows each member frame individually with pcall wrappers.
 pub fn refresh_party_frames(env: &WowLuaEnv) {
     fire_simple_event(env, "GROUP_ROSTER_UPDATE");
-    if matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
         // INFERRED R88g8 (native evidence pending): GROUP_ROSTER_UPDATE can load RaidUI.
         fire_simple_event(env, "RAID_ROSTER_UPDATE");
     }

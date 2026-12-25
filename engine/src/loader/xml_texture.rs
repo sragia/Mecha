@@ -5,7 +5,7 @@ use crate::xml::collect_texture_mixins;
 
 use super::helpers::{
     emit_region_parent_refs, emit_region_size, escape_lua_string, lua_frame_ref_by_id,
-    lua_table_field_ref,
+    resolve_masked_texture_key,
 };
 use super::helpers_anim::generate_animation_group_code;
 use super::xml_lua_args::XmlLuaArgs;
@@ -208,7 +208,7 @@ fn emit_gradient_code(texture: &crate::xml::TextureXml) -> String {
     )
 }
 
-fn emit_tiling_flags_code(texture: &crate::xml::TextureXml) -> String {
+fn emit_tiling_flags_code(texture: &crate::xml::TextureXml, is_line: bool) -> String {
     let mut code = String::new();
     if texture.wants_horiz_tile() {
         code.push_str("\n        tex:SetHorizTile(true)\n        ");
@@ -216,18 +216,19 @@ fn emit_tiling_flags_code(texture: &crate::xml::TextureXml) -> String {
     if texture.wants_vert_tile() {
         code.push_str("\n        tex:SetVertTile(true)\n        ");
     }
-    if texture.set_all_points == Some(true) {
+    // A Line takes it with its anchors.
+    if texture.set_all_points == Some(true) && !is_line {
         code.push_str("\n        tex:SetAllPoints(true)\n        ");
     }
     code
 }
 
 /// Generate Lua code for texture visual properties (color, tiling, parentKey).
-fn generate_texture_visual_code(texture: &crate::xml::TextureXml) -> String {
+fn generate_texture_visual_code(texture: &crate::xml::TextureXml, is_line: bool) -> String {
     let mut code = String::new();
     code.push_str(&emit_color_code(texture));
     code.push_str(&emit_gradient_code(texture));
-    code.push_str(&emit_tiling_flags_code(texture));
+    code.push_str(&emit_tiling_flags_code(texture, is_line));
     let mut calls = texture.draw_options().lua_calls("tex");
     calls.extend(texture.attribute_lua_calls("tex"));
     for call in calls {
@@ -242,16 +243,22 @@ fn generate_texture_visual_code(texture: &crate::xml::TextureXml) -> String {
 }
 
 /// Generate Lua Mixin() calls for texture mixins (from inherits and direct mixin attr).
-fn generate_mixin_code(texture: &crate::xml::TextureXml) -> String {
+fn generate_mixin_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaArgs) -> String {
     let mixins = collect_texture_mixins(texture);
     if mixins.is_empty() {
         return String::new();
     }
     let mut code = String::new();
+    let inherited = collect_texture_mixins(&crate::xml::TextureXml {
+        mixin: None,
+        ..texture.clone()
+    });
     for m in &mixins {
-        code.push_str(&format!(
-            "\n        if {} then Mixin(tex, {}) end\n        ",
-            m, m
+        code.push_str(&super::helpers::region_mixin_code(
+            "tex",
+            m,
+            inherited.contains(m),
+            args,
         ));
     }
     code
@@ -310,22 +317,34 @@ fn emit_texture_visibility(texture: &crate::xml::TextureXml) -> String {
     code
 }
 
-fn emit_masked_textures(texture: &crate::xml::TextureXml, is_mask: bool) -> String {
-    if !is_mask {
+/// Mask the textures that the `childKey` paths name. The `pcall` covers only
+/// the lookup, which raises when a frame inside the path is missing.
+fn emit_masked_textures(
+    texture: &crate::xml::TextureXml,
+    is_mask: bool,
+    args: &mut XmlLuaArgs,
+) -> String {
+    let Some(masked) = texture.masked_textures.as_ref().filter(|_| is_mask) else {
         return String::new();
-    }
+    };
     let mut code = String::new();
-    if let Some(ref masked) = texture.masked_textures {
-        for entry in &masked.entries {
-            if let Some(ref key) = entry.child_key {
-                let parent_field = lua_table_field_ref("parent", key);
-                code.push_str(&format!(
-                    r#"
-        if {parent_field} then {parent_field}:AddMaskTexture(tex) end
+    for key in masked
+        .entries
+        .iter()
+        .filter_map(|entry| entry.child_key.as_deref())
+    {
+        let path = resolve_masked_texture_key(key);
+        let warn = args.bind_unresolved_mask_warning();
+        let key = escape_lua_string(key);
+        code.push_str(&format!(
+            r#"
+        do
+            local __found, __masked = pcall(function() return {path} end)
+            if __found and __masked then __masked:AddMaskTexture(tex)
+            else {warn}(tex, "{key}") end
+        end
         "#,
-                ));
-            }
-        }
+        ));
     }
     code
 }
@@ -352,8 +371,12 @@ pub(super) fn build_texture_lua(
         args,
     );
     append_texture_properties(&mut code, texture, is_mask, is_line, args);
-    append_texture_anchors(&mut code, texture, subst_parent_name, draw_layer, args);
-    append_texture_finalize(&mut code, texture, is_mask);
+    if is_line {
+        append_line_anchors(&mut code, texture, subst_parent_name, args);
+    } else {
+        append_texture_anchors(&mut code, texture, subst_parent_name, draw_layer, args);
+    }
+    append_texture_finalize(&mut code, texture, is_mask, args);
     code
 }
 
@@ -364,18 +387,23 @@ fn append_texture_properties(
     is_line: bool,
     args: &mut XmlLuaArgs,
 ) {
-    code.push_str(&generate_mixin_code(texture));
+    code.push_str(&generate_mixin_code(texture, args));
     code.push_str(&emit_line_thickness(texture, is_line));
     code.push_str(&generate_texture_source_code(texture, is_mask, args));
     if let Some(scale) = texture.scale {
         code.push_str(&format!("tex:SetScale({scale})\n"));
     }
-    code.push_str(&generate_texture_visual_code(texture));
+    code.push_str(&generate_texture_visual_code(texture, is_line));
 }
 
-fn append_texture_finalize(code: &mut String, texture: &crate::xml::TextureXml, is_mask: bool) {
+fn append_texture_finalize(
+    code: &mut String,
+    texture: &crate::xml::TextureXml,
+    is_mask: bool,
+    args: &mut XmlLuaArgs,
+) {
     code.push_str(&emit_texture_visibility(texture));
-    code.push_str(&emit_masked_textures(texture, is_mask));
+    code.push_str(&emit_masked_textures(texture, is_mask, args));
     code.push_str(&super::xml_frame_codegen::generate_key_values_code(
         texture.key_values.as_ref(),
         "tex",
@@ -394,7 +422,7 @@ fn append_texture_finalize(code: &mut String, texture: &crate::xml::TextureXml, 
 
 /// Apply a resolved template to the existing region `tex` of the frame `parent`. The
 /// loader's default position is for elements in XML: a region that Lua creates has no
-/// anchors unless its template declares them.
+/// anchors, and a line no ends, unless its template declares them.
 pub(super) fn append_template_code(
     code: &mut String,
     texture: &crate::xml::TextureXml,
@@ -403,10 +431,17 @@ pub(super) fn append_template_code(
     args: &mut XmlLuaArgs,
 ) {
     append_texture_properties(code, texture, is_mask, is_line, args);
-    if texture.anchors.is_some() {
+    if is_line {
+        append_line_layout(code, texture, parent_name, args);
+        for (is_start, end) in line_ends(texture) {
+            if end.is_some() {
+                code.push_str(&line_end_code(is_start, end, parent_name, args));
+            }
+        }
+    } else if texture.anchors.is_some() {
         append_texture_anchors(code, texture, parent_name, "", args);
     }
-    append_texture_finalize(code, texture, is_mask);
+    append_texture_finalize(code, texture, is_mask, args);
 }
 
 const IMMEDIATE_TEXTURE_ONLOAD_LUA: &str = r#"
@@ -436,6 +471,73 @@ fn append_texture_anchors(
             code.push_str("\n        tex:SetAllPoints(true)\n        ");
         }
     }
+}
+
+/// The main layout and both ends of a `<Line>`, which come from `<StartAnchor>` and
+/// `<EndAnchor>`.
+fn append_line_anchors(
+    code: &mut String,
+    texture: &crate::xml::TextureXml,
+    parent_name: &str,
+    args: &mut XmlLuaArgs,
+) {
+    append_line_layout(code, texture, parent_name, args);
+    for (is_start, end) in line_ends(texture) {
+        code.push_str(&line_end_code(is_start, end, parent_name, args));
+    }
+}
+
+/// VERIFIED (clean-room 157): `<Anchors>`, or `setAllPoints="true"` without
+/// them, anchor the main layout of a `<Line>`. Neither sets an end, and no
+/// anchor is implied.
+fn append_line_layout(
+    code: &mut String,
+    texture: &crate::xml::TextureXml,
+    parent_name: &str,
+    args: &mut XmlLuaArgs,
+) {
+    if let Some(anchors) = &texture.anchors {
+        let anchors = normalize_published_texture_self_key(texture, anchors);
+        code.push_str(&args.line_anchor_code(&anchors, "tex", parent_name));
+    } else if texture.set_all_points == Some(true) {
+        let set_all_points = args.bind_line_all_points();
+        code.push_str(&format!("\n        {set_all_points}(tex, true)\n        "));
+    }
+}
+
+/// The declared ends of a line, each with whether it is the start.
+fn line_ends(texture: &crate::xml::TextureXml) -> [(bool, Option<&crate::xml::AnchorXml>); 2] {
+    [
+        (true, texture.start_anchor.as_ref()),
+        (false, texture.end_anchor.as_ref()),
+    ]
+}
+
+fn line_end_code(
+    is_start: bool,
+    end: Option<&crate::xml::AnchorXml>,
+    parent_name: &str,
+    args: &mut XmlLuaArgs,
+) -> String {
+    let finish = args.bind_line_end();
+    let Some(end) = end else {
+        return format!("\n        {finish}(tex, {is_start})\n        ");
+    };
+    let point = end.relative_point.as_deref().or(end.point.as_deref());
+    let point = args.bind_string(point.unwrap_or("TOPLEFT"));
+    let (x, y) = super::helpers::resolve_anchor_offset(end);
+    // A bare `$parent` is the parent, named or not.
+    let relative_to = end.relative_to.as_deref().map(|name| match name {
+        "$parent" => name.to_string(),
+        _ => name
+            .replace("$parent", parent_name)
+            .replace("$Parent", parent_name),
+    });
+    let relative_to = args.bind_region_name(relative_to.as_deref());
+    let relative_key = args.bind_region_name(end.relative_key.as_deref());
+    format!(
+        "\n        {finish}(tex, {is_start}, {point}, {x}, {y}, {relative_to}, {relative_key})\n        "
+    )
 }
 
 // Anonymous button background/highlight layers act as the button skin.

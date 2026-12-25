@@ -666,7 +666,7 @@ fn assert_primary_profession_actions(env: &WowLuaEnv) {
     assert!(professions_primary_spell_button_is_shown(env, "SpellButton1"));
     assert!(professions_primary_spell_button_has_texture(env, "SpellButton1"));
     assert_eq!(professions_primary_spell_button_spell_id(env, "SpellButton1"), 2018);
-    if cfg!(feature = "client-retail") {
+    if cfg!(feature = "retail-12-1-5") {
         assert!(!professions_primary_spell_button_is_shown(env, "SpellButton2"));
     } else {
         assert!(professions_primary_spell_button_is_shown(env, "SpellButton2"));
@@ -919,6 +919,25 @@ fn micro_menu_guild_button_loads_and_opens_panel() {
             assert!(frame_is_shown(env, "GuildFrame"));
             return;
         }
+        // `useClassicGuildUI` 1 replaces the guild button with the socials button
+        // (`Classic/MainMenuBarMicroButtons.lua:348,446`).
+        if cfg!(any(feature = "client-era", feature = "client-anniversary")) {
+            assert!(!frame_is_shown(env, "GuildMicroButton"));
+            assert!(frame_is_shown(env, "SocialsMicroButton"));
+            click_button(env, "SocialsMicroButton").expect("socials button click");
+            env.exec(
+                r#"
+                assert(FriendsFrame:IsShown(), "the socials button opens the friends panel")
+                assert(FriendsFrameTab3:IsShown(), "the guild tab is available")
+                FriendsFrameTab3:Click()
+                assert(PanelTemplates_GetSelectedTab(FriendsFrame) == FRIEND_TAB_GUILD)
+                assert(GuildFrame:IsVisible(), "the guild tab shows the guild frame")
+                assert(not (CommunitiesFrame and CommunitiesFrame:IsShown()))
+                "#,
+            )
+            .unwrap();
+            return;
+        }
         // Click may error in post-show setup; we only care that the frame exists
         let _ = click_button(env, "GuildMicroButton");
         assert!(
@@ -991,7 +1010,7 @@ fn load_performance_bar_tooltip(env: &WowLuaEnv) {
     .expect("original PerformanceBar tooltip should load");
 }
 
-#[cfg(not(all(feature = "client-retail", feature = "retail-12-1-5")))]
+#[cfg(not(feature = "retail-12-1-5"))]
 #[test]
 fn performance_bar_fallbacks_preserve_other_profile_values() {
     let env = WowLuaEnv::new().expect("lua env should initialize");

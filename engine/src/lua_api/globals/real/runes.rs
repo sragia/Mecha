@@ -9,6 +9,9 @@ use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
 const DEATH_KNIGHT: i32 = 6;
 const RUNE_COUNT: usize = 6;
 const PARALLEL_RECHARGES: usize = 3;
+/// Enum.PowerType.Runes.
+#[cfg(feature = "retail-12-2-0")]
+const RUNES: i32 = 5;
 
 #[derive(Clone, Copy)]
 struct Recharge {
@@ -148,6 +151,8 @@ pub(crate) fn spend_rune(state: &mut LuaState) -> LuaResult<u32> {
         // INFERRED (R88h142): haste scales the supplied recharge rate at spend time.
         let rate = 1.0 + sim.player.stats.haste_pct().max(0.0) / 100.0;
         sim.runes.schedule(index, now, base_duration / rate)?;
+        #[cfg(feature = "retail-12-2-0")]
+        sync_pool(&mut sim);
     }
     dispatch_update(state, index, false)?;
     Ok(0)
@@ -160,7 +165,10 @@ pub(crate) fn expire_runes(state: &mut LuaState) -> LuaResult<()> {
             return Ok(());
         }
         let now = sim.clock_elapsed().as_secs_f64();
-        sim.runes.clear_due(now)
+        let due = sim.runes.clear_due(now);
+        #[cfg(feature = "retail-12-2-0")]
+        sync_pool(&mut sim);
+        due
     };
     for (index, ready) in due.into_iter().enumerate() {
         if ready {
@@ -168,6 +176,45 @@ pub(crate) fn expire_runes(state: &mut LuaState) -> LuaResult<()> {
         }
     }
     Ok(())
+}
+
+/// A spell takes the runes that are ready, the first ones first. INFERRED: the order.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn spend_ready_runes(
+    state: &mut LuaState,
+    count: i32,
+    base_duration: f64,
+) -> LuaResult<()> {
+    expire_runes(state)?;
+    let spent = {
+        let mut sim = borrow_state_mut(state)?;
+        if sim.player.class_index != DEATH_KNIGHT {
+            return Ok(());
+        }
+        let now = sim.clock_elapsed().as_secs_f64();
+        let rate = 1.0 + sim.player.stats.haste_pct().max(0.0) / 100.0;
+        let is_ready = |index: &usize| sim.runes.slots[*index].is_none();
+        let ready = (0..RUNE_COUNT).filter(is_ready);
+        let spent: Vec<usize> = ready.take(count.max(0) as usize).collect();
+        for index in &spent {
+            sim.runes.schedule(*index, now, base_duration / rate)?;
+        }
+        sync_pool(&mut sim);
+        spent
+    };
+    for index in spent {
+        dispatch_update(state, index, false)?;
+    }
+    Ok(())
+}
+
+/// The power of type Runes is the number of runes that are ready.
+#[cfg(feature = "retail-12-2-0")]
+fn sync_pool(sim: &mut crate::lua_api::state::SimState) {
+    let ready = sim.runes.slots.iter().filter(|slot| slot.is_none()).count();
+    if let Some(pool) = sim.player.secondary_powers.get_mut(&RUNES) {
+        pool.current = ready as i32;
+    }
 }
 
 fn dispatch_update(state: &mut LuaState, index: usize, ready: bool) -> LuaResult<()> {

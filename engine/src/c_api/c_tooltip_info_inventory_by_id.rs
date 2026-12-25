@@ -33,7 +33,6 @@
 use crate::c_api::item_spell::item_guid_for_bag_slot;
 use crate::c_api::tooltip_data::unknown_getter_failure;
 use crate::c_api::tooltip_getter_args::signed;
-use crate::items;
 use crate::lua_api::globals::missing_surface::tooltip_info::tooltip_for_item_context_with_socket_projection;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, table_get, table_set, val_to_string,
@@ -95,11 +94,7 @@ pub(crate) fn register(state: &mut LuaState, namespace: GcRef<Table>) -> LuaResu
 }
 
 pub(crate) fn register_admin(builder: TableBuilder) -> LuaResult<TableBuilder> {
-    if !matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if !crate::client_profile::ACTIVE.shares_retail_12_api() {
         return Ok(builder);
     }
     builder.set_function(
@@ -226,7 +221,7 @@ fn get_inventory_item_by_id(state: &mut LuaState) -> LuaResult<u32> {
     let Some(instance) = find_instance(state, item_id) else {
         return unknown_getter_failure();
     };
-    let Some(item) = items::get_item(item_id) else {
+    let Some(item) = borrow_state(state)?.item_info(item_id) else {
         return unknown_getter_failure();
     };
     let tooltip = tooltip_for_item_context_with_socket_projection(

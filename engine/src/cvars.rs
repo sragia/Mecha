@@ -293,12 +293,7 @@ impl CVarStorage {
     /// Names exposed as CVar console records in the active native profile.
     pub fn console_keys(&self) -> Vec<String> {
         let keys = self.all_keys();
-        if !matches!(
-            crate::client_profile::ACTIVE,
-            crate::client_profile::ClientProfile::Retail
-                | crate::client_profile::ClientProfile::Ptr
-                | crate::client_profile::ClientProfile::WowForever
-        ) {
+        if sim_data_profile::cvar_profile::CVARS.is_empty() {
             return keys;
         }
         let registered = self.registered_defaults.read().unwrap();
@@ -381,11 +376,7 @@ fn insert_social_ui_cvar(
     defaults: &mut HashMap<String, String>,
     original_names: &mut HashMap<String, String>,
 ) {
-    if !matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
+    if !crate::client_profile::ACTIVE.shares_retail_12_api() {
         return;
     }
     let social_ui = u8::from(crate::client_profile::LIVE_CHARACTER);
@@ -415,23 +406,69 @@ fn parse_default_cvars() -> (
     insert_profile_cvars(&mut defaults, &mut original_names);
     insert_script_bucket_cvars(&mut defaults, &mut original_names);
     remove_profile_cvars(&mut defaults, &mut original_names);
+    #[cfg(classic_client_api)]
+    remove_classic_absent_cvars(&mut defaults, &mut original_names);
     (defaults, original_names, no_default)
+}
+
+#[cfg(any(
+    classic_client_api,
+    not(any(
+        feature = "retail-12-0-0",
+        feature = "retail-12-0-7",
+        feature = "retail-12-1-0"
+    ))
+))]
+const CLASSIC_ABSENT_CVARS: &[&str] = &[
+    "showingamenavigation",
+    "empowertapcontrols",
+    "actionbuttonusekeyheldspell",
+];
+
+/// Classic GlobalStrings have no name for these settings, and the Settings code
+/// skips a row whose CVar is absent. INFERRED: the classic clients lack them.
+#[cfg(classic_client_api)]
+fn remove_classic_absent_cvars(
+    defaults: &mut HashMap<String, String>,
+    original_names: &mut HashMap<String, String>,
+) {
+    for key in CLASSIC_ABSENT_CVARS {
+        defaults.remove(*key);
+        original_names.remove(*key);
+    }
 }
 
 fn apply_profile_cvars(
     defaults: &mut HashMap<String, String>,
     original_names: &mut HashMap<String, String>,
 ) {
-    // Wowless fills only keys without stronger curated or profile evidence.
+    // Wowless fills only keys without stronger curated or profile evidence,
+    // and on the Classic clients it also replaces the Retail values of the YAML.
     for (&name, metadata) in sim_data_profile::cvar_profile::CVARS.entries() {
         let key = name.to_lowercase();
         original_names
             .entry(key.clone())
             .or_insert_with(|| name.to_owned());
-        defaults
-            .entry(key)
-            .or_insert_with(|| metadata.default.unwrap_or_default().to_owned());
+        match metadata.default {
+            Some(default) if native_default_replaces_yaml(&key) => {
+                defaults.insert(key, default.to_owned());
+            }
+            _ => {
+                defaults
+                    .entry(key)
+                    .or_insert_with(|| metadata.default.unwrap_or_default().to_owned());
+            }
+        }
     }
+}
+
+/// Values that the simulator chooses for all clients: no tutorial popups and
+/// unlocked action bars. `lastCharacterGuid` is a login value of the capture.
+const SIMULATOR_CVAR_CHOICES: &[&str] = &["lastcharacterguid", "lockactionbars", "showtutorials"];
+
+/// `cvars.yaml` holds Retail values, so a Classic capture is stronger evidence.
+fn native_default_replaces_yaml(key: &str) -> bool {
+    cfg!(classic_client_api) && !SIMULATOR_CVAR_CHOICES.contains(&key)
 }
 
 fn profile_no_default_keys(curated: &HashMap<String, String>) -> HashSet<String> {
@@ -490,8 +527,11 @@ fn insert_retail_fog_cvars(
         "volumeFogUse16BitTexture",
     ] {
         // Fog defaults documented by the 11.2.0 page; other zeros are inferred.
+        // A default from the profile capture is newer evidence and stays.
         let key = name.to_lowercase();
-        defaults.insert(key.clone(), "0".to_owned());
+        defaults
+            .entry(key.clone())
+            .or_insert_with(|| "0".to_owned());
         original_names.insert(key, name.to_owned());
     }
 }
@@ -852,8 +892,12 @@ fn is_profile_removed_cvar_key(key: &str) -> bool {
     feature = "retail-12-0-7",
     feature = "retail-12-1-0"
 )))]
-fn is_profile_removed_cvar_key(_key: &str) -> bool {
-    false
+fn is_profile_removed_cvar_key(key: &str) -> bool {
+    // A stored override must not bring back a CVar the client lacks.
+    cfg!(classic_client_api)
+        && CLASSIC_ABSENT_CVARS
+            .iter()
+            .any(|absent| absent.eq_ignore_ascii_case(key))
 }
 
 #[cfg(feature = "retail-12-0-0")]

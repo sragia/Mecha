@@ -836,6 +836,27 @@ mod key_dispatch_tests {
             "Ctrl+Q physical-key fallback should map to CTRL-Q"
         );
     }
+
+    #[test]
+    fn operating_system_repeat_maps_to_key_repeat() {
+        let event = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Character("a".into()),
+            modified_key: iced::keyboard::Key::Character("a".into()),
+            physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyA),
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::empty(),
+            text: Some("a".into()),
+            repeat: true,
+        });
+
+        let message = message_from_keyboard_event(&event, iced::event::Status::Ignored)
+            .expect("a repeat should dispatch");
+
+        assert!(
+            matches!(message, Message::KeyRepeat(key, Some(text)) if key == "A" && text == "a"),
+            "an operating-system repeat must not look like a new press"
+        );
+    }
 }
 
 fn frame_should_be_hidden_in_sidebar(frame: &wow_ui_sim::widget::Frame) -> bool {

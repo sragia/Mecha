@@ -203,7 +203,7 @@ fn pet_action_cursor_projects_the_packed_word_category() {
                 ..Default::default()
             };
         }
-        sim.pet_spells.clear();
+        sim.pet.spells.clear();
     }
     env.exec(
         r#"

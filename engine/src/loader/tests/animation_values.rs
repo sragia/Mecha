@@ -84,10 +84,11 @@ fn a_flipbook_shows_the_cells_of_its_sheet_and_stays_at_the_last_one() {
         let id = state.widgets.get_id_by_name("AnimatedRegion").unwrap();
         state.widgets.get(id).unwrap().tex_coords.unwrap()
     };
-    assert_eq!(shown_after("group:Play()"), (0.25, 0.5, 0.0, 0.5));
-    let last = (0.0, 0.25, 0.5, 1.0);
+    // The cells are those of the whole file, whatever the region showed of it.
+    assert_eq!(shown_after("group:Play()"), (0.5, 1.0, 0.0, 0.5));
+    let last = (0.0, 0.5, 0.5, 1.0);
     assert_eq!(shown_after(""), last);
     assert_eq!(shown_after("assert(not group:IsPlaying())"), last);
     // The cell is not taken for the sheet.
-    assert_eq!(shown_after("group:Play()"), (0.25, 0.5, 0.0, 0.5));
+    assert_eq!(shown_after("group:Play()"), (0.5, 1.0, 0.0, 0.5));
 }

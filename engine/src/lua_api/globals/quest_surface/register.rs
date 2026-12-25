@@ -48,13 +48,13 @@ pub const QUEST_LOG_METHODS: &[(&str, SurfaceFn)] = &[
     ),
     ("IsFailed", return_false),
     ("IsQuestDisabledForSession", return_false),
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     // Camelot QuestLogDocumentation.lua:840; Retail uses supplied share flags.
     (
         "IsPushableQuest",
         crate::c_api::c_quest_log::share::is_pushable_quest,
     ),
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     ("IsPushableQuest", return_false),
     ("IsRepeatableQuest", return_false),
     ("IsImportantQuest", return_false),
@@ -119,12 +119,12 @@ const LIVE_QUEST_GLOBALS: &[(&str, SurfaceFn)] = &[
     ("GetTaskInfo", get_task_info),
     ("IsQuestCompletable", is_quest_completable),
     ("CompleteQuest", complete_quest),
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     (
         "ShowQuestComplete",
         crate::c_api::quest_readiness::show_remote_completion,
     ),
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     ("ShowQuestOffer", show_quest_offer),
 ];
 
@@ -144,6 +144,9 @@ pub const GLOBAL_QUEST_FUNCTIONS: &[(&str, SurfaceFn)] = &[
     ("GetAbandonQuestItems", get_abandon_quest_items),
     ("GetAbandonQuestName", get_abandon_quest_name),
     ("GetQuestLogIndexByID", get_quest_log_index_by_id),
+    // The Classic `WatchFrame.lua` passes a quest log index.
+    #[cfg(classic_client_api)]
+    ("GetQuestLogIsAutoComplete", get_quest_log_is_auto_complete),
     ("GetQuestLogPushable", get_quest_log_pushable),
     ("GetQuestLogRequiredMoney", get_required_money),
     ("GetQuestLogSelection", get_quest_log_selection),
@@ -220,6 +223,8 @@ pub const GLOBAL_QUEST_FUNCTIONS: &[(&str, SurfaceFn)] = &[
     ("IsQuestWatched", is_quest_watched),
     ("IsQuestSequenced", is_quest_sequenced),
     ("IsUnitOnQuest", is_unit_on_quest),
+    // Wrath registers its own two map quest functions (`wrath_globals/world_trade.rs`).
+    #[cfg(not(feature = "client-wrath"))]
     (
         "QuestPOIGetQuestIDByVisibleIndex",
         quest_poi_get_quest_id_by_visible_index,
@@ -230,6 +235,7 @@ pub const GLOBAL_QUEST_FUNCTIONS: &[(&str, SurfaceFn)] = &[
     ("GetQuestLogCriteriaSpell", get_quest_log_criteria_spell),
     ("GetQuestProgressBarPercent", get_quest_progress_bar_percent),
     ("GetCriteriaSpell", get_criteria_spell),
+    #[cfg(not(feature = "client-wrath"))]
     ("QuestMapUpdateAllQuests", quest_map_update_all_quests),
     (
         "QuestMapFrame_GetFocusedQuestID",
@@ -239,14 +245,14 @@ pub const GLOBAL_QUEST_FUNCTIONS: &[(&str, SurfaceFn)] = &[
         "GetQuestLogSpecialItemInfo",
         get_quest_log_special_item_info,
     ),
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     ("UseQuestLogSpecialItem", use_quest_log_special_item),
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     (
         "IsQuestLogSpecialItemInRange",
         is_quest_log_special_item_in_range,
     ),
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     (
         "GetQuestLogSpecialItemCooldown",
         get_quest_log_special_item_cooldown,
@@ -325,6 +331,10 @@ fn register_classic_globals(lua: &mut rilua::Lua) -> crate::Result<()> {
     super::wrath_gossip::register_all(lua)?;
     #[cfg(feature = "client-wrath")]
     crate::lua_api::globals::real::wrath_quest_dialog::register_all(lua)?;
+    #[cfg(classic_client_api)]
+    for (name, func) in super::handlers::classic_rows::LEGACY_READS {
+        LuaApiMut::register_function(lua, name, *func)?;
+    }
     #[cfg(feature = "client-wrath")]
     for (name, func) in super::wrath_quest_log::LEGACY_READS {
         LuaApiMut::register_function(lua, name, *func)?;
@@ -362,7 +372,8 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
         }
     } else if matches!(
         crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Era
+        crate::client_profile::ClientProfile::Mists
+            | crate::client_profile::ClientProfile::Era
             | crate::client_profile::ClientProfile::Anniversary
     ) {
         LuaApiMut::register_function(
@@ -371,6 +382,12 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
             get_quest_background_material,
         )?;
     }
+    #[cfg(classic_client_api)]
+    LuaApiMut::register_function(
+        lua,
+        "IsActiveQuestLegendary",
+        super::legacy_globals::is_active_quest_legendary,
+    )?;
     let state = lua.state_mut();
     register_quest_info_handlers(state)?;
     register_task_quest_handlers(state)?;

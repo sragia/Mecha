@@ -417,18 +417,29 @@ fn test_unit_creature_id_target_from_guid() {
 // UnitLevel / UnitEffectiveLevel
 // ============================================================================
 
+/// Forever, Era and Anniversary end at level 60, below the usual seeded level.
+const SEEDED_PLAYER_LEVEL: i32 = if cfg!(any(
+    feature = "client-wowforever",
+    feature = "client-era",
+    feature = "client-anniversary"
+)) {
+    60
+} else {
+    70
+};
+
 #[test]
 fn test_unit_level() {
     let env = env();
     let level: i32 = env.eval("return UnitLevel('player')").unwrap();
-    assert_eq!(level, 70);
+    assert_eq!(level, SEEDED_PLAYER_LEVEL);
 }
 
 #[test]
 fn test_unit_effective_level() {
     let env = env();
     let level: i32 = env.eval("return UnitEffectiveLevel('player')").unwrap();
-    assert_eq!(level, 70);
+    assert_eq!(level, SEEDED_PLAYER_LEVEL);
 }
 
 // ============================================================================
@@ -818,18 +829,25 @@ const FULL_MANA: i32 = if cfg!(feature = "client-retail") {
     100_000
 };
 
+/// On 12.2 mana comes back by itself, so a character starts with all of it.
+const START_MANA: i32 = if cfg!(feature = "retail-12-2-0") {
+    FULL_MANA
+} else {
+    FULL_MANA / 2
+};
+
 #[test]
 fn test_unit_power() {
     let env = env();
     let power: i32 = env.eval("return UnitPower('player')").unwrap();
-    assert_eq!(power, FULL_MANA / 2);
+    assert_eq!(power, START_MANA);
 }
 
 #[test]
 fn test_unit_power_with_type() {
     let env = env();
     let power: i32 = env.eval("return UnitPower('player', 0)").unwrap();
-    assert_eq!(power, FULL_MANA / 2);
+    assert_eq!(power, START_MANA);
 }
 
 #[test]
@@ -889,7 +907,7 @@ fn test_unit_threat_situation() {
 #[test]
 fn test_unit_detailed_threat_situation() {
     let modeled = cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     ));
     let supply = if modeled {

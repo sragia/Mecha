@@ -72,7 +72,7 @@ fn get_item_link_by_guid(state: &mut LuaState) -> LuaResult<u32> {
     let link = resolved_guid(state)?.and_then(|(bag, slot, item_id)| {
         let sim = borrow_state(state).ok()?;
         let supplied = sim.bag_items.get(&(bag, slot))?.hyperlink.clone();
-        supplied.or_else(|| item_link_for_id(item_id))
+        supplied.or_else(|| item_link_for_id(&sim, item_id))
     });
     let value = link.map_or(Val::Nil, |link| create_string(state, &link));
     state.push(value);
@@ -134,11 +134,11 @@ fn set_script_lock(state: &mut LuaState, slot: ItemSlot, locked: bool) -> LuaRes
 }
 
 fn reserve_cursor_for_script_lock(sim: &mut SimState, slot: ItemSlot) -> bool {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     return crate::c_api::scenario_observations::mount_equipment::reserve_cursor_for_lock(
         sim, slot,
     );
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     {
         #[cfg(feature = "client-wowforever")]
         reserve_cursor_item(sim, slot);

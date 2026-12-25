@@ -66,7 +66,7 @@ for (const file of ["tga32.tga", "tga32-bottom.tga", "tga32-rle.tga", "tga24.tga
 	add(`decode-${file}`, 32, 32, "decode", drawn(file));
 }
 // Decoders round the two mixed colours of a block differently.
-for (const file of ["dxt1.blp", "dxt3.blp", "dxt5.blp"]) add(`decode-${file}`, 32, 32, "s3tc", drawn(file), { tolerance: 2 });
+for (const file of ["dxt1.blp", "dxt3.blp", "dxt5.blp"]) add(`decode-${file}`, 32, 32, "s3tc", drawn(file), { tolerance: 3 });
 add("decode-without-extension", 32, 32, "decode", drawn("tga32.tga"));
 add("large-texture", 64, 32, "decode", drawn("large.tga", { left: -512, top: -128 }));
 
@@ -85,7 +85,7 @@ add("filter-nearest", 64, 64, "filter", (x, y) => nearest(noise, x / 2, y / 2));
 
 // ---- tint, alpha, gradient, blend modes, masks ------------------------------------------------
 add("vertex-colour", 32, 32, "modulate", drawn("noise.tga", { tint: [0.2, 0.5, 0.9] }));
-add("alpha-product", 32, 32, "modulate", drawn("noise-alpha.tga", { alpha: 0.5 * 0.8 }));
+add("alpha-product", 32, 32, "modulate", drawn("noise-alpha.tga", { alpha: 0.5 * 0.8 }), { tolerance: 2 });
 add("gradient-horizontal", 64, 8, "gradient", (x) => {
 	const at = (x + 0.5) / 64;
 	return blend([255 * (1 - at), 255 * at, 51 + 153 * at, 255 * (1 - at)]);

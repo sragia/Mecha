@@ -5,7 +5,7 @@ use crate::c_api::c_tooltip_info_hyperlink::parse::KeystoneLink;
 use crate::c_api::item_spell::item_guid_for_bag_slot;
 use crate::c_api::tooltip_getter_args;
 use crate::client_profile::{ACTIVE, ClientProfile};
-use crate::items::{self, ItemInfo};
+use crate::items::ItemInfo;
 use crate::lua_api::globals::missing_surface::tooltip_info::{
     append_line, build_item_interaction_cleansing_tooltip, build_quest_party_progress_tooltip,
     build_unresolved_conversion_item_tooltip, format_global_text, global_text, item_quality_color,
@@ -205,7 +205,7 @@ fn conversion_item_interaction_tooltip(
 
 fn item_interaction_source_is_owned(state: &LuaState, input: &ItemInteractionTooltipInput) -> bool {
     if let Some(item_id) = input.selected_item_id {
-        return items::get_item(item_id).is_some();
+        return borrow_state(state).is_ok_and(|sim| sim.item_info(item_id).is_some());
     }
     input
         .selected_item_guid
@@ -378,7 +378,7 @@ fn get_possession(state: &mut LuaState) -> LuaResult<u32> {
 fn first_possession_spell_id(state: &LuaState) -> LuaResult<Option<u32>> {
     let sim = borrow_state(state)?;
     Ok(match ACTIVE {
-        ClientProfile::Retail => sim.possession_spell_id,
+        ClientProfile::Retail | ClientProfile::Ptr => sim.possession_spell_id,
         // GetPossessInfo(1) reads this slot on Forever, not the Retail writer.
         #[cfg(feature = "client-wowforever")]
         ClientProfile::WowForever => sim.action_bar_state.possess_slots[0]
@@ -393,7 +393,7 @@ fn publish_quest_log_special_item(state: &mut LuaState) -> LuaResult<u32> {
     // context, cache IDs and the selected object because native writers are unknown.
     // INFERRED for Forever: its declared getter shape can use these supplied records.
     let quest_index = tooltip_getter_args::round7_signed(state, 1, QUEST_SPECIAL_USAGE)?;
-    if !matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if !ACTIVE.shares_retail_12_api() {
         return no_values();
     }
     let Some((quest_id, is_not_ready)) = quest_cache_lookup_for_index(state, quest_index) else {
@@ -500,7 +500,7 @@ fn publish_quest_party_progress(state: &mut LuaState) -> LuaResult<u32> {
     let omit_title = tooltip_getter_args::round7_optional_bool(state, 2, QUEST_PARTY_USAGE)?;
     let ignore_active_player =
         tooltip_getter_args::round7_optional_bool(state, 3, QUEST_PARTY_USAGE)?;
-    if !matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if !ACTIVE.shares_retail_12_api() {
         return no_values();
     }
     let snapshot = borrow_state(state)?
@@ -529,7 +529,7 @@ fn get_recipe_rank_info(state: &mut LuaState) -> LuaResult<u32> {
     let recipe_id = tooltip_getter_args::round7_signed(state, 1, RECIPE_RANK_USAGE)?;
     let rank = tooltip_getter_args::round7_signed(state, 2, RECIPE_RANK_USAGE)?;
     // INFERRED for Forever: its declared getter shape can use the supplied cache.
-    if !matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if !ACTIVE.shares_retail_12_api() {
         return no_values();
     }
     let Some(data) =
@@ -603,7 +603,7 @@ fn build_runeforge_result_data(
 }
 
 fn get_slotted_keystone(state: &mut LuaState) -> LuaResult<u32> {
-    if ACTIVE != ClientProfile::Retail {
+    if !ACTIVE.uses_retail_model() {
         return no_values();
     }
     let Some((guid, selected_item_id, input)) = selected_keystone(state)? else {
@@ -1071,7 +1071,7 @@ fn item_for_owned_guid(state: &LuaState, guid: &str) -> Option<(u32, &'static It
     {
         return None;
     }
-    Some((item_id, items::get_item(item_id)?))
+    Some((item_id, sim.item_info(item_id)?))
 }
 
 fn no_values() -> LuaResult<u32> {

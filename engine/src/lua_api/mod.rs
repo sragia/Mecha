@@ -8,7 +8,6 @@ pub(crate) mod callstack;
 pub mod cast_completion;
 #[cfg(feature = "retail-12-0-5")]
 mod cast_success;
-#[cfg(feature = "player-cast-durations")]
 pub(crate) mod channeling;
 pub mod chat_init;
 pub(crate) mod client_events;
@@ -66,6 +65,9 @@ mod reload_factory_tests;
 pub(crate) mod rot_damage;
 pub(crate) mod script_helpers;
 #[cfg(feature = "retail-12-2-0")]
+pub(crate) mod secret_boundary;
+#[cfg(not(feature = "retail-12-2-0"))]
+#[path = "open_boundary.rs"]
 pub(crate) mod secret_boundary;
 #[cfg(feature = "retail-12-2-0")]
 pub(crate) mod secret_events;

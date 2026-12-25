@@ -1,7 +1,5 @@
 //! `CreateFrameWithOptions` adapter for Retail, PTR and Forever. Lifecycle and validation assumptions: docs/specs/create-frame-with-options.md.
 use super::helpers::table_get_str;
-#[cfg(feature = "retail-12-2-0")]
-use super::parse_create_frame_args;
 use super::{
     CreateFrameArgs, InitialFrameFlags, create_frame_from_args, resolve_runtime_widget_type,
 };
@@ -27,24 +25,6 @@ pub(super) fn create_frame_with_options(state: &mut LuaState) -> LuaResult<u32> 
     if wants_forbidden && !rilua::api::state_is_secure(state) {
         return Err(runtime_error(FORBIDDEN_FROM_TAINTED));
     }
-    create_frame_from_args(state, args)
-}
-
-/// `CreateFrame` for a frame that addons cannot touch. Blizzard_EnvironmentCleanup takes this
-/// function out of the global environment. INFERRED: tainted code gets the same refusal as from
-/// `CreateFrameWithOptions`.
-#[cfg(feature = "retail-12-2-0")]
-pub(super) fn create_forbidden_frame(state: &mut LuaState) -> LuaResult<u32> {
-    if !rilua::api::state_is_secure(state) {
-        return Err(runtime_error(
-            "CreateForbiddenFrame(): Cannot create a forbidden frame from a tainted context.",
-        ));
-    }
-    let mut args = parse_create_frame_args(state)?;
-    args.initial_flags = Some(InitialFrameFlags {
-        hidden: false,
-        forbidden: true,
-    });
     create_frame_from_args(state, args)
 }
 

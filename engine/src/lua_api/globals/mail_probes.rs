@@ -4,9 +4,7 @@
 //! - `HasNewMail()` / `C_Mail.HasNewMail()` — true when any inbox message is
 //!   still unread.
 
-use crate::client_profile::{ACTIVE, ClientProfile};
-use crate::items;
-use crate::lua_api::globals::missing_surface::item_link_for_id;
+use crate::client_profile::ACTIVE;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_string_static, create_table,
 };
@@ -101,8 +99,8 @@ fn latest_three_senders(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn register_unread_senders(lua: &mut rilua::Lua) -> crate::Result<()> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    use crate::client_profile::ACTIVE;
+    if ACTIVE.shares_retail_12_api() {
         LuaApiMut::register_function(lua, "GetLatestThreeSenders", latest_three_senders)?;
     }
     Ok(())
@@ -149,28 +147,24 @@ fn send_mail_attachment_at(
         .map(|draft| draft.projection())
 }
 
-fn icon_for_item(item_id: u32) -> f64 {
-    items::get_item(item_id)
-        .map(|item| {
-            if item.icon_file_data_id == 0 {
-                134400.0
-            } else {
-                item.icon_file_data_id as f64
-            }
-        })
-        .unwrap_or(134400.0)
+fn icon_for_item(state: &LuaState, item_id: u32) -> f64 {
+    let icon = borrow_state(state)
+        .ok()
+        .and_then(|sim| sim.item_icon(item_id));
+    f64::from(icon.unwrap_or(134400))
 }
 
 fn push_mail_attachment(
     state: &mut LuaState,
     attachment: crate::lua_api::state_types::MailAttachment,
 ) -> LuaResult<u32> {
-    let item = items::get_item(attachment.item_id);
+    let item = borrow_state(state)?.item_info(attachment.item_id);
     let name = item.map(|row| row.name).unwrap_or("Unknown");
     let name = create_string_static(state, name);
     state.push(name);
     state.push(Val::Num(attachment.item_id as f64));
-    state.push(Val::Num(icon_for_item(attachment.item_id)));
+    let icon = icon_for_item(state, attachment.item_id);
+    state.push(Val::Num(icon));
     state.push(Val::Num(attachment.count as f64));
     state.push(Val::Num(
         item.map(|row| row.quality as f64)
@@ -186,8 +180,7 @@ fn get_inbox_num_items(state: &mut LuaState) -> LuaResult<u32> {
     Ok(2)
 }
 
-const MAINLINE_INBOX_HEADER: bool =
-    matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever);
+const MAINLINE_INBOX_HEADER: bool = ACTIVE.shares_retail_12_api();
 
 fn get_inbox_header_info(state: &mut LuaState) -> LuaResult<u32> {
     let raw_index = Option::<f64>::from_stack(state, 1)?.unwrap_or(0.0);
@@ -205,7 +198,10 @@ fn get_inbox_header_info(state: &mut LuaState) -> LuaResult<u32> {
 fn push_inbox_attachment_preview(state: &mut LuaState, first: Option<&MailAttachment>) {
     let quantity = first.map_or(Val::Nil, |item| Val::Num(f64::from(item.count)));
     state.push(quantity);
-    let link = first.and_then(|item| item_link_for_id(item.item_id));
+    let link = first.and_then(|item| {
+        let sim = borrow_state(state).ok()?;
+        item.link(&sim)
+    });
     let value = link.map_or(Val::Nil, |link| create_string(state, &link));
     state.push(value);
 }
@@ -214,7 +210,7 @@ fn push_inbox_header(state: &mut LuaState, mail: &MailMessage) {
     let package_icon = mail
         .items
         .first()
-        .map(|attachment| Val::Num(icon_for_item(attachment.item_id)))
+        .map(|attachment| Val::Num(icon_for_item(state, attachment.item_id)))
         .unwrap_or(Val::Nil);
     state.push(package_icon);
     state.push(Val::Num(mail.stationery_icon as f64));
@@ -264,7 +260,8 @@ fn get_inbox_item_link(state: &mut LuaState) -> LuaResult<u32> {
     let Some(attachment) = attachment_at(state, mail_index, attachment_index) else {
         return Ok(0);
     };
-    match item_link_for_id(attachment.item_id) {
+    let link = attachment.link(&*borrow_state(state)?);
+    match link {
         Some(link) => {
             let link = create_string(state, &link);
             state.push(link);
@@ -302,16 +299,16 @@ fn get_inbox_text(state: &mut LuaState) -> LuaResult<u32> {
     state.push(empty_subject);
     state.push(Val::Bool(!MAINLINE_INBOX_HEADER || mail.can_copy_text()));
     state.push(Val::Bool(mail.buyer_invoice.is_some()));
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     let is_crafting_order = mail.crafting_order.is_some();
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     let is_crafting_order = false;
     state.push(Val::Bool(is_crafting_order));
     Ok(6)
 }
 
 fn get_inbox_invoice_info(state: &mut LuaState) -> LuaResult<u32> {
-    if ACTIVE != ClientProfile::Retail {
+    if !ACTIVE.uses_retail_model() {
         return Ok(0);
     }
     let index = Option::<f64>::from_stack(state, 1)?.unwrap_or(0.0);
@@ -327,7 +324,10 @@ fn get_inbox_invoice_info(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn push_buyer_invoice(state: &mut LuaState, invoice: BuyerInvoice) {
-    let item_name = items::get_item(invoice.item_id).map_or("Unknown", |item| item.name);
+    let item_name = borrow_state(state)
+        .ok()
+        .and_then(|sim| sim.item_info(invoice.item_id))
+        .map_or("Unknown", |item| item.name);
     let kind = create_string_static(state, "buyer");
     let name = create_string_static(state, item_name);
     state.push(kind);
@@ -380,10 +380,11 @@ fn push_wrath_send_mail_item(
         state.push(Val::Num(0.0));
         return Ok(3);
     };
-    let item = items::get_item(attachment.item_id);
+    let item = borrow_state(state)?.item_info(attachment.item_id);
     let name = create_string_static(state, item.map(|row| row.name).unwrap_or("Unknown"));
     state.push(name);
-    state.push(Val::Num(icon_for_item(attachment.item_id)));
+    let icon = icon_for_item(state, attachment.item_id);
+    state.push(Val::Num(icon));
     state.push(Val::Num(attachment.count as f64));
     state.push(Val::Num(
         item.map(|row| row.quality as f64)
@@ -397,7 +398,8 @@ fn get_send_mail_item_link(state: &mut LuaState) -> LuaResult<u32> {
     let Some(attachment) = send_mail_attachment_at(state, raw_index) else {
         return Ok(0);
     };
-    match item_link_for_id(attachment.item_id) {
+    let link = attachment.link(&*borrow_state(state)?);
+    match link {
         Some(link) => {
             let link = create_string(state, &link);
             state.push(link);

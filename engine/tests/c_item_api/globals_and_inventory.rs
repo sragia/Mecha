@@ -34,6 +34,10 @@ fn test_legacy_get_item_info() {
     };
     let name: String = env.eval(&format!("return {function}(6948)")).unwrap();
     assert_eq!(name, "Hearthstone");
+    let values: i32 = env
+        .eval(&format!("return select('#', {function}(99999999))"))
+        .unwrap();
+    assert_eq!(values, 0, "an ID without a row gives nothing");
 }
 
 #[test]
@@ -121,16 +125,10 @@ fn test_get_inventory_slot_info_bag_slots() {
 }
 
 fn expected_first_bag_slot() -> i32 {
-    if cfg!(any(
-        feature = "client-retail",
-        feature = "client-ptr",
-        feature = "client-wowforever"
-    )) {
-        29
-    } else if cfg!(feature = "client-wrath") {
+    // Vendor `CONTAINER_BAG_OFFSET` + 1: 19 on Wrath, 30 on the other clients.
+    if cfg!(feature = "client-wrath") {
         20
     } else {
-        // FrameXML `CONTAINER_BAG_OFFSET = 30`; clean-room VERIFIED on Mists.
         31
     }
 }
@@ -189,7 +187,7 @@ fn test_get_inventory_item_texture_bag_slots() {
         .unwrap();
     }
     let has_tex: bool = env
-        .eval(r#"return GetInventoryItemTexture("player", 1) ~= nil"#)
+        .eval(r#"return GetInventoryItemTexture("player", 16) ~= nil"#)
         .unwrap();
     assert!(has_tex, "Equipped slot should return a texture");
     let is_nil: bool = env
@@ -206,7 +204,7 @@ fn test_get_inventory_item_link_empty_slot() {
         .unwrap();
     assert!(is_nil, "Empty slot should return nil");
     let has_link: bool = env
-        .eval(r#"return GetInventoryItemLink("player", 1) ~= nil"#)
+        .eval(r#"return GetInventoryItemLink("player", 16) ~= nil"#)
         .unwrap();
     assert!(has_link, "Equipped slot should return a link");
 }

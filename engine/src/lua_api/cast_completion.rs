@@ -2,7 +2,7 @@
 
 use super::SimState;
 use super::game_data::CastingState;
-use super::globals::combat_verbs;
+use super::globals::combat_verbs::{self, recovery::CooldownNotice};
 use super::methods::{borrow_state, borrow_state_mut, create_string};
 use super::script_helpers::fire_named_event_state;
 use rilua::vm::state::LuaState;
@@ -21,19 +21,47 @@ mod interrupted_tests;
 #[path = "cast_completion/tests.rs"]
 mod tests;
 
-/// Ends a cast whose time is over. Runs in every frame, so that a cast also ends without a window.
+/// Ends a cast whose time is over, gives charges back, and starts a cast that waited for its
+/// cooldown. Runs in every frame, so that this also happens without a window.
 pub(crate) fn tick(state: &mut LuaState) -> LuaResult<()> {
     // Taken with its recipient before a callback can start the next one.
     let completed = take_completed_cast(&mut *borrow_state_mut(state)?);
-    let Some(cast) = completed else {
-        return Ok(());
-    };
+    match completed {
+        Some(cast) => complete(state, &cast)?,
+        None => update_cooldowns(state, None)?,
+    }
+    combat_verbs::run_queued_cast(state)
+}
+
+fn complete(state: &mut LuaState, cast: &CastingState) -> LuaResult<()> {
     publish_completed(state, cast.cast_id, cast.spell_id);
+    // Some channeled spells have a cast time too (Mind Control).
+    combat_verbs::start_spell_channel(state, cast)?;
+    update_cooldowns(state, Some(cast.spell_id))?;
+    // The action button of the spell is no longer the current one.
     #[cfg(feature = "retail-12-2-0")]
-    combat_verbs::cast_rules::finish_timed_cast(state, cast.spell_id)?;
+    fire_named_event_state(state, "ACTIONBAR_UPDATE_STATE", &[]);
     let recipient = cast.target.as_ref().map(|target| target.guid.as_str());
     combat_verbs::dispatch_spell_effect(state, cast.spell_id, recipient)?;
     complete_spec_change(state)
+}
+
+/// Give back the charges whose recovery ended, start the cooldowns of the completed cast, and send
+/// one notice for both.
+///
+/// INFERRED: the cooldown of a spell with a cast time starts when the cast is complete (clean room
+/// answer 147, item 6).
+fn update_cooldowns(state: &mut LuaState, completed_spell: Option<u32>) -> LuaResult<()> {
+    let mut notice = CooldownNotice::default();
+    {
+        let mut sim = borrow_state_mut(state)?;
+        notice.recover_charges(&mut sim);
+        if let Some(spell_id) = completed_spell {
+            notice.start_spell_cooldowns(&mut sim, spell_id);
+        }
+    }
+    notice.publish(state);
+    Ok(())
 }
 
 /// The same for callers without the Lua state at hand; a tick before the end does nothing.
@@ -54,7 +82,14 @@ fn extract_completed_cast(state: &std::rc::Rc<std::cell::RefCell<SimState>>) -> 
     take_completed_cast(&mut state.borrow_mut()).map(|cast| (cast.cast_id, cast.spell_id))
 }
 
-/// UNIT_SPELLCAST_STOP and UNIT_SPELLCAST_SUCCEEDED.
+/// The end events of a completed cast. The Classic order is INFERRED from Mists (clean room
+/// request 106, item 6). The order of Retail, PTR and Forever is not traced.
+const COMPLETION_EVENTS: [&str; 2] = if crate::client_profile::ACTIVE.shares_retail_12_api() {
+    ["UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED"]
+} else {
+    ["UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_STOP"]
+};
+
 fn publish_completed(state: &mut LuaState, cast_id: u32, spell_id: u32) {
     let args = super::spellcast_events::build_player_cast_event_args(
         "UNIT_SPELLCAST_STOP",
@@ -62,8 +97,9 @@ fn publish_completed(state: &mut LuaState, cast_id: u32, spell_id: u32) {
         spell_id,
         |text| create_string(state, text),
     );
-    fire_named_event_state(state, "UNIT_SPELLCAST_STOP", &args);
-    fire_named_event_state(state, "UNIT_SPELLCAST_SUCCEEDED", &args);
+    for event in COMPLETION_EVENTS {
+        fire_named_event_state(state, event, &args);
+    }
     if super::globals::profession_data::get_recipe(spell_id as i32).is_some() {
         fire_named_event_state(state, "UPDATE_TRADESKILL_CAST_STOPPED", &[Val::Bool(false)]);
     }

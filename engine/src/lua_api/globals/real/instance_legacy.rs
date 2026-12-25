@@ -4,7 +4,9 @@
 //! and 250→17 is VERIFIED for Forever (R88gb) and INFERRED for Retail.
 
 use super::global_observations::can_reset_instances;
-use crate::client_profile::{ACTIVE, ClientProfile};
+use crate::client_profile::ACTIVE;
+#[cfg(feature = "client-wowforever")]
+use crate::client_profile::ClientProfile;
 use crate::lua_api::methods::borrow_state;
 use rilua::vm::state::LuaState;
 use rilua::{Lua, LuaApiMut, LuaResult, Val};
@@ -14,7 +16,7 @@ const DEFAULT_DUNGEON_DIFFICULTY_ID: i32 = 1;
 pub(crate) fn register_all(lua: &mut Lua) -> LuaResult<()> {
     // PTR keeps its temporary Lua GetBaseDifficultyID fallback; only
     // GetDungeonDifficultyID is restored for PTR (InstanceDocumentation.lua:85).
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if ACTIVE.shares_retail_12_api() {
         LuaApiMut::register_function(
             lua,
             "GetBaseDifficultyID",
@@ -22,10 +24,10 @@ pub(crate) fn register_all(lua: &mut Lua) -> LuaResult<()> {
         )?;
     }
     LuaApiMut::register_function(lua, "GetDungeonDifficultyID", get_dungeon_difficulty_id)?;
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if ACTIVE.shares_retail_12_api() {
         register_selection(lua)?;
     }
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     LuaApiMut::register_function(lua, "ResetInstances", reset_instances)?;
     Ok(())
 }
@@ -113,7 +115,7 @@ fn queue_forever_raid_difficulty(state: &mut LuaState, id: i32, legacy: bool) ->
 }
 
 // Forever InstanceDocumentation.lua:195 and GameDialogDefs.lua:654–660.
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn reset_instances(state: &mut LuaState) -> LuaResult<u32> {
     let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
     if can_reset_instances(&sim) && !sim.world.in_instance {

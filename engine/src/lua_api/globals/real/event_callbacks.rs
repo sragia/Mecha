@@ -1,14 +1,14 @@
 //! Environment-local ordinary global event callbacks.
 //!
-//! W25–26: Retail and Forever share frame eligibility. Only MINIMAP_PING and
+//! W25–26: Retail, PTR and Forever share frame eligibility. Only MINIMAP_PING and
 //! COMBAT_LOG_EVENT_UNFILTERED use the host restriction gate (cleanroom
 //! answer 2026-12-16): a denied registration returns one false and stores
 //! nothing, so it never delivers. Other restricted callback events refuse tainted
 //! callers the same way; secure callers get true and receive them (item 59).
 //! Duplicate adds return one false (INFERRED in answer-9); a missing removal
 //! returns no value, because answer-9 leaves that outcome unknown and unknown
-//! native behavior must stay failing rather than invent a false. PTR keeps its
-//! base arities: register legacy-true, unregister zero results.
+//! native behavior must stay failing rather than invent a false. PTR uses the
+//! same model (INFERRED).
 //!
 //! 12.2 (measured by wowless in 12.2.0.71569): a tainted caller gets false for every
 //! restricted event, both ways, and every other call returns true. A function container

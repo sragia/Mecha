@@ -155,7 +155,7 @@ pub(super) fn unit_is_pvp(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(in crate::lua_api::globals) fn is_flagged_for_pvp(sim: &SimState, unit: &str) -> bool {
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     let is_pvp = visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
     #[cfg(feature = "client-wowforever")]
     let is_pvp = unit == "player" && sim.player.pvp_actual;
@@ -163,7 +163,7 @@ pub(in crate::lua_api::globals) fn is_flagged_for_pvp(sim: &SimState, unit: &str
     #[cfg(feature = "client-wrath")]
     let is_pvp = unit == "player" && sim.player.pvp_enabled;
     #[cfg(not(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever",
         feature = "client-wrath"
     )))]
@@ -236,7 +236,7 @@ fn unit_grouped(sim: &SimState, guid: &str, category: Option<i32>) -> bool {
 
 // R88h232 VERIFIED (70688 preparation): explicit category is exclusive;
 // without a category, instance precedes home. Identity can exist without a unit.
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 pub(super) fn retail_unit_in_any_group(state: &mut LuaState) -> LuaResult<u32> {
     use super::{LE_PARTY_CATEGORY_HOME as HOME, LE_PARTY_CATEGORY_INSTANCE as INSTANCE};
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
@@ -257,7 +257,7 @@ pub(super) fn retail_unit_in_any_group(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-#[cfg(feature = "client-retail")]
+#[cfg(feature = "retail-12-1-5")]
 fn retail_unit_grouped(
     sim: &SimState,
     guid: Option<&str>,
@@ -281,7 +281,7 @@ fn retail_unit_grouped(
         })
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn local_group_contains(sim: &SimState, guid: &str) -> bool {
     if !sim.party_group_active {
         return false;
@@ -420,16 +420,16 @@ fn faction_group_for_unit(
         unit @ ("player" | "pet" | "vehicle") => {
             unit_exists_in_state(st, unit).then(|| player_faction.to_owned())
         }
-        #[cfg(feature = "client-retail")]
+        #[cfg(feature = "retail-12-1-5")]
         other => visible_party_member(st, other).map(|member| {
             member
                 .faction_group
                 .clone()
                 .unwrap_or_else(|| player_faction.to_owned())
         }),
-        #[cfg(not(feature = "client-retail"))]
+        #[cfg(not(feature = "retail-12-1-5"))]
         other if visible_party_member(st, other).is_some() => Some(player_faction.to_owned()),
-        #[cfg(not(feature = "client-retail"))]
+        #[cfg(not(feature = "retail-12-1-5"))]
         _ => None,
     }
 }
@@ -464,7 +464,7 @@ pub(crate) fn is_group_leader(st: &crate::lua_api::state::SimState, unit: &str) 
         false
     } else if matches!(canonical_unit(st, unit), "player" | "pet" | "vehicle") {
         st.party_leader_index.is_none()
-    } else if let Some(idx) = active_group_member_index(st, unit) {
+    } else if let Some(idx) = active_group_member_index(st, canonical_unit(st, unit)) {
         st.party_leader_index == Some(idx)
     } else {
         false
@@ -606,12 +606,12 @@ pub(super) fn unit_is_ghost(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn player_is_ghost(st: &SimState) -> bool {
     st.death_release.is_ghost
 }
 
-#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 fn player_is_ghost(_st: &SimState) -> bool {
     false
 }

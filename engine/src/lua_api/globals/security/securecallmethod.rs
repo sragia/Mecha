@@ -1,11 +1,11 @@
 //! `securecallmethod(obj, name, ...)` — calls `obj[name](obj, ...)` via
-//! `securecall`. Permissive stub: ignores taint, delegates to the global
-//! `securecall` wrapper.
+//! `securecall`: the method is looked up without its metatable.
 
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
-use crate::lua_api::script_helpers::{call_error_handler_state, run_script_state};
+use crate::lua_api::globals::utility_system_spell::call_with_secure_taint;
+use crate::lua_api::script_helpers::call_error_handler_state;
 
 pub(super) fn securecallmethod(state: &mut LuaState) -> LuaResult<u32> {
     let Some((obj, obj_ref, method_name, nargs)) = parse_securecallmethod_args(state)? else {
@@ -75,17 +75,11 @@ fn gather_self_and_extra_args(state: &LuaState, obj: Val, nargs: usize) -> Vec<V
         .collect()
 }
 
-/// Invoke the method and report failures through the error handler.
+/// Invoke the method as `securecall` does.
 fn dispatch_securecall(state: &mut LuaState, method: Val, args: &[Val]) -> LuaResult<u32> {
     if method == Val::Nil {
         call_error_handler_state(state, "attempt to call a nil value");
-        state.push(Val::Nil);
-        return Ok(1);
+        return Ok(0);
     }
-    let results = run_script_state(state, method, args).unwrap_or_else(|| vec![Val::Nil]);
-    let count = results.len() as u32;
-    for value in results {
-        state.push(value);
-    }
-    Ok(count)
+    Ok(call_with_secure_taint(state, method, args))
 }

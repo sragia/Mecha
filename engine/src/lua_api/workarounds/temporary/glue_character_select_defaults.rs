@@ -4,7 +4,7 @@
 //! simulator has a full account/character-service state model. Keep those
 //! defaults explicit here until that backing model owns them.
 
-#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 const SPECIALIZATION_INFO_DEFAULT_LUA: &str = r#"
 if GetSpecializationInfoForSpecID == nil then
   function GetSpecializationInfoForSpecID(_specID)
@@ -13,7 +13,7 @@ if GetSpecializationInfoForSpecID == nil then
 end
 "#;
 
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 const CHARACTER_UNDELETE_DEFAULT_LUA: &str = r#"
 if GetCharacterUndeleteStatus == nil then
   function GetCharacterUndeleteStatus()
@@ -22,7 +22,7 @@ if GetCharacterUndeleteStatus == nil then
 end
 "#;
 
-#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 const LEGACY_CHARACTER_DISPLAY_DEFAULTS_LUA: &str = r#"
 if IsCharacterTimerunning == nil then
   function IsCharacterTimerunning(_characterIndex)
@@ -37,7 +37,7 @@ if ShouldShowExpansionUpgradeBanner == nil then
 end
 "#;
 
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(feature = "retail-12-1-5"))]
 const LEGACY_CHARACTER_GROUPS_LUA: &str = r#"
 if GetCharacterListGroupsInfo == nil then
   function GetCharacterListGroupsInfo()
@@ -79,7 +79,7 @@ if GetCharacterListUpdate == nil then
 end
 "#;
 
-#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 const NATIVE_GLUE_CHARACTER_SELECT_DEFAULTS_LUA: &str = r#"
 local __wow_char_select_model_frame_name = nil
 local __wow_char_select_map_scene_frame_name = nil
@@ -112,17 +112,42 @@ if GetActiveTimerunningSeasonID == nil then
 end
 "#;
 
+/// Client queries that `Blizzard_GlueXML/Classic` makes at login. INFERRED: no
+/// server or subscription model, so the maximum expansion is the client's own.
+const CLASSIC_GLUE_DEFAULTS_LUA: &str = r#"
+if IsNavBarEnabled == nil then
+  function IsNavBarEnabled() return true end
+end
+if IsWowTokenLimitedModeEnabled == nil then
+  function IsWowTokenLimitedModeEnabled() return false end
+end
+if GetMaximumExpansionLevel == nil then
+  function GetMaximumExpansionLevel() return __WOW_EXPANSION_LEVEL__ end
+end
+"#;
+
+fn apply_classic_glue_defaults(lua: &mut rilua::Lua) -> crate::Result<()> {
+    let profile = crate::client_profile::ACTIVE;
+    if !profile.has_classic_glue() {
+        return Ok(());
+    }
+    let level = profile.current_expansion_level().to_string();
+    lua.exec(&CLASSIC_GLUE_DEFAULTS_LUA.replace("__WOW_EXPANSION_LEVEL__", &level))?;
+    Ok(())
+}
+
 pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    apply_classic_glue_defaults(lua)?;
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     lua.exec(SPECIALIZATION_INFO_DEFAULT_LUA)?;
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     lua.exec(LEGACY_CHARACTER_GROUPS_LUA)?;
     lua.exec(GLUE_CHARACTER_SELECT_DEFAULTS_LUA)?;
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     lua.exec(LEGACY_CHARACTER_DISPLAY_DEFAULTS_LUA)?;
-    #[cfg(not(feature = "client-retail"))]
+    #[cfg(not(feature = "retail-12-1-5"))]
     lua.exec(CHARACTER_UNDELETE_DEFAULT_LUA)?;
-    #[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
     lua.exec(NATIVE_GLUE_CHARACTER_SELECT_DEFAULTS_LUA)?;
     Ok(())
 }

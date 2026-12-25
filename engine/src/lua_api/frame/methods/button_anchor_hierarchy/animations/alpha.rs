@@ -4,7 +4,7 @@
 //! the last one the region's own, but only when the group has reached its end: Blizzard's pulses
 //! have this setting and are simply stopped, after which their glow must be gone (`readyLoopAnim` of
 //! the warlock's soul shards).
-use super::sampling::deciding_animations;
+use super::vertex_color::GroupTimeline;
 use crate::lua_api::SimState;
 use crate::lua_api::animation::AnimationType;
 
@@ -14,11 +14,13 @@ pub(super) fn apply_group_alpha(sim: &mut SimState, group_id: u64) {
     };
     let ended = !group.playing && !group.paused;
     let keeps_alpha = ended && group.set_to_final_alpha;
-    let alphas: Vec<_> = deciding_animations(sim, group, AnimationType::Alpha)
+    let timeline = GroupTimeline::new(group);
+    let alphas: Vec<_> = timeline
+        .started_by_target(sim, AnimationType::Alpha)
         .into_iter()
-        .filter_map(|(target, sample)| {
-            let sample = sample?;
-            let alpha = sample.between(sample.animation.from_alpha, sample.animation.to_alpha);
+        .filter_map(|(target, started)| {
+            let current = started.last()?;
+            let alpha = timeline.between(current, current.from_alpha, current.to_alpha);
             Some((target, alpha as f32))
         })
         .collect();

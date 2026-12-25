@@ -4,6 +4,8 @@ mod actions;
 mod default_keys;
 #[path = "keybindings_c_api.rs"]
 mod keybindings_c_api;
+#[path = "keybindings_named_actions.rs"]
+mod named_actions;
 mod press;
 mod text;
 
@@ -115,10 +117,12 @@ fn get_binding_key_for_action(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 /// `GetBindingAction(key [, checkOverride, context])`: an empty string for a key without a
-/// command. INFERRED: without a context, the bindings that work everywhere.
+/// command. Only the boolean `true` as `checkOverride` includes overrides (VERIFIED on Retail,
+/// docs/specs/override-bindings.md). INFERRED: without a context, the bindings that work
+/// everywhere.
 pub fn get_binding_action(state: &mut LuaState) -> LuaResult<u32> {
     let key = string_argument(state, 1)?;
-    let check_override = bool::from_stack(state, 2)?;
+    let check_override = matches!(stack_val(state, 2), Val::Bool(true));
     let context = Option::<i32>::from_stack(state, 3)?.unwrap_or(NO_CONTEXT);
     let action = {
         let sim = borrow_state(state)?;
@@ -144,7 +148,8 @@ pub fn get_binding(state: &mut LuaState) -> LuaResult<u32> {
             .map(|(action, category)| (action.to_string(), category.map(str::to_owned)));
         row
     };
-    let (action, category) = row.map_or((None, None), |(action, category)| (Some(action), category));
+    let (action, category) =
+        row.map_or((None, None), |(action, category)| (Some(action), category));
     push_opt_string(state, action.as_deref());
     push_opt_string(state, category.as_deref());
     let keys = push_keys(state, &action.unwrap_or_default(), with_gamepad)?;
@@ -186,10 +191,21 @@ fn bind_key(state: &mut LuaState, action: &str, context: Option<i32>) -> LuaResu
     true.into_stack(state)
 }
 
+/// The target argument of the spell, item and macro setters: a number is stored as its
+/// "%.14g" text.
+fn binding_target(state: &LuaState, index: i32) -> LuaResult<String> {
+    let value = stack_val(state, index);
+    if matches!(value, Val::Num(_)) {
+        // `Val`'s Display uses Lua's %.14g number formatting.
+        return Ok(value.to_string());
+    }
+    string_argument(state, index)
+}
+
 /// The command of a binding that names its target, such as `SPELL Fireball`, from the
 /// arguments at `index`.
 fn target_command(state: &LuaState, kind: &str, index: i32) -> LuaResult<Option<String>> {
-    let target = string_argument(state, index)?;
+    let target = binding_target(state, index)?;
     if target.is_empty() {
         return Ok(None);
     }
@@ -197,7 +213,11 @@ fn target_command(state: &LuaState, kind: &str, index: i32) -> LuaResult<Option<
         return Ok(Some(format!("{kind} {target}")));
     }
     let button = string_argument(state, index + 1)?;
-    let button = if button.is_empty() { "LeftButton" } else { &button };
+    let button = if button.is_empty() {
+        "LeftButton"
+    } else {
+        &button
+    };
     Ok(Some(format!("CLICK {target}:{button}")))
 }
 

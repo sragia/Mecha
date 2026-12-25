@@ -1,6 +1,6 @@
 # The engine of Mecha
 
-A fork of [Osso/wow-ui-sim](https://github.com/Osso/wow-ui-sim) (GPL-3.0) at commit db4ac923, changed to behave like the
+A fork of [Osso/wow-ui-sim](https://github.com/Osso/wow-ui-sim) (GPL-3.0), merged up to commit 6afb4353, changed to behave like the
 WoW client 12.2.0. It holds the Lua API, the loader for .toc and XML, layout, the renderer and the game window. The Lua VM is
 `../vendor/rilua`. What the parts of Mecha promise each other is in `../docs/ARCHITECTURE.md`, taint and secret values are in
 `../docs/SECRETS.md`. `docs/` here comes from upstream and describes the base; where it disagrees with the code, trust the code.

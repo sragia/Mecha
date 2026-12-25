@@ -31,7 +31,6 @@ type GlueCharacterSelectProbe = (
     bool,
     bool,
     bool,
-    f64,
     String,
     f64,
     f64,
@@ -105,13 +104,12 @@ fn assert_glue_session(probe: &GlueRuntimeProbe) {
 fn assert_glue_background(probe: &GlueRuntimeProbe) {
     let (_, _, _, _, _, _, _, _, login_background, min_expansion_level_type, server_name_type, ..) =
         probe;
-    // R88ad.9: Retail has no native background objects here, so the
+    // R88ad.9: Retail and PTR have no native background objects here, so the
     // low-resolution ID wins; other profiles keep the bootstrap default.
-    let retail =
-        wow_ui_sim::client_profile::ACTIVE == wow_ui_sim::client_profile::ClientProfile::Retail;
+    let retail = wow_ui_sim::client_profile::ACTIVE.uses_retail_model();
     assert_eq!(*login_background, if retail { 7.0 } else { 42.0 });
     assert_eq!(min_expansion_level_type, "number");
-    // R88ad.8: Retail publishes zero values while the connection flag is clear.
+    // R88ad.8: Retail and PTR publish zero values while the connection flag is clear.
     assert_eq!(server_name_type, if retail { "none" } else { "nil" });
 }
 
@@ -122,8 +120,8 @@ fn assert_glue_location(probe: &GlueRuntimeProbe) {
     assert!(*player_location_valid);
     assert_eq!(
         *adventure_guide_available,
-        wow_ui_sim::client_profile::ACTIVE != wow_ui_sim::client_profile::ClientProfile::Retail,
-        "Retail waits for the original Game helper; other profiles retain bootstrap"
+        !wow_ui_sim::client_profile::ACTIVE.uses_retail_model(),
+        "Retail and PTR wait for the original Game helper; other profiles retain bootstrap"
     );
 }
 
@@ -139,6 +137,7 @@ fn assert_glue_utilities(probe: &GlueRuntimeProbe) {
     let difficulty_fallback_gated = matches!(
         wow_ui_sim::client_profile::ACTIVE,
         wow_ui_sim::client_profile::ClientProfile::Retail
+            | wow_ui_sim::client_profile::ClientProfile::Ptr
             | wow_ui_sim::client_profile::ClientProfile::WowForever
     );
     assert_eq!(dungeon_normal_name.is_some(), !difficulty_fallback_gated);
@@ -154,6 +153,13 @@ fn assert_glue_utilities(probe: &GlueRuntimeProbe) {
     assert!(!*has_talent_toggle);
 }
 
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+#[test]
+fn four_warband_groups_are_the_default_maximum() {
+    let groups: f64 = env().eval("return GetMaxWarbandGroupCount()").unwrap();
+    assert_eq!(groups, 4.0);
+}
+
 #[test]
 fn glue_character_select_helpers_exist_with_safe_defaults() {
     let env = env();
@@ -161,7 +167,6 @@ fn glue_character_select_helpers_exist_with_safe_defaults() {
         set_model_frame_ok,
         set_map_scene_ok,
         set_world_frame_ok,
-        max_groups,
         timerunning_season_kind,
         min_render_scale,
         max_render_scale,
@@ -188,7 +193,6 @@ fn glue_character_select_helpers_exist_with_safe_defaults() {
             return setModelFrameOK,
                    setMapSceneOK,
                    setWorldFrameOK,
-                   GetMaxWarbandGroupCount(),
                    type(GetActiveTimerunningSeasonID()),
                    GetMinRenderScale(),
                    GetMaxRenderScale(),
@@ -204,7 +208,6 @@ fn glue_character_select_helpers_exist_with_safe_defaults() {
     assert!(set_model_frame_ok);
     assert!(set_map_scene_ok);
     assert!(set_world_frame_ok);
-    assert_eq!(max_groups, 4.0);
     assert_eq!(timerunning_season_kind, "nil");
     assert_eq!(min_render_scale, 0.5);
     assert_eq!(max_render_scale, 1.0);

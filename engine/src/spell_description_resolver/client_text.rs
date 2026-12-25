@@ -6,7 +6,7 @@
 //! talents, items and scaling by item level add to a number is left out.
 
 use super::{SimState, aura_is_active, knows_spell, player_attack_power, retail_effects};
-use crate::c_api::spell_cost;
+use crate::c_api::spell_affordability::min_cost_points;
 use sim_data::client_catalog;
 use sim_data::client_spell_texts::{self, SpellEffect, SpellText};
 
@@ -652,7 +652,7 @@ impl<'a> Reader<'a> {
     /// Without the optional part, in the units that the interface shows.
     fn cost(&self, spell: &'static SpellText) -> i32 {
         let first = spell.costs.first();
-        first.map_or(0, |cost| spell_cost::minimum(self.sim, cost))
+        first.map_or(0, |cost| min_cost_points(self.sim, cost))
     }
 
     fn attack_power(&self) -> f64 {

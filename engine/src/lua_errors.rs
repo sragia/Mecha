@@ -7,11 +7,14 @@ use std::collections::BTreeMap;
 
 const ERRORS_BY_ADDON_ENV: &str = "WOW_SIM_LUA_ERRORS_BY_ADDON";
 
-/// A unique Lua error with its occurrence count.
+/// A unique Lua error or warning with its occurrence count.
 #[derive(serde::Serialize)]
 struct LuaError {
     message: String,
     count: usize,
+    /// The client shows this one as a warning (`LUA_WARNING`), not as an error.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    warning: bool,
 }
 
 struct UniqueLuaError {
@@ -92,7 +95,8 @@ pub fn run_lua_errors(
 }
 
 fn final_error_summary_lines(state: &SimState, errors: &[LuaError]) -> Vec<String> {
-    let occurrences: usize = errors.iter().map(|error| error.count).sum();
+    let (warnings, hard_errors): (Vec<_>, Vec<_>) = errors.iter().partition(|error| error.warning);
+    let occurrences: usize = hard_errors.iter().map(|error| error.count).sum();
     let mut owners: BTreeMap<Option<&str>, usize> = BTreeMap::new();
     for record in &state.lua_error_records {
         *owners.entry(record.addon_name.as_deref()).or_default() += 1;
@@ -104,8 +108,9 @@ fn final_error_summary_lines(state: &SimState, errors: &[LuaError]) -> Vec<Strin
         format!("Status: {status}"),
         format!(
             "Lua errors: {} unique, {occurrences} occurrence(s)",
-            errors.len()
+            hard_errors.len()
         ),
+        format!("Lua warnings: {} unique", warnings.len()),
         format!("Attributed owners: {}", owners.len()),
     ];
     lines.extend(
@@ -223,13 +228,19 @@ fn print_intern_stats() {}
 /// Deduplicate collected Lua errors by their first line. Preserves first-seen order.
 fn collect_unique_errors(env: &WowLuaEnv) -> Vec<LuaError> {
     let state = env.state().borrow();
-    unique_error_messages(&state)
+    let errors = unique_error_messages(&state)
         .into_iter()
         .map(|error| LuaError {
             count: state.lua_error_counts.get(&error.key).copied().unwrap_or(0),
             message: error.message,
-        })
-        .collect()
+            warning: false,
+        });
+    let warnings = state.lua_warnings.iter().map(|(message, count)| LuaError {
+        count: *count,
+        message: format_error_for_display(message),
+        warning: true,
+    });
+    errors.chain(warnings).collect()
 }
 
 pub fn grouped_errors_by_addon(state: &SimState) -> BTreeMap<String, Vec<String>> {
@@ -251,17 +262,16 @@ pub fn grouped_errors_by_addon(state: &SimState) -> BTreeMap<String, Vec<String>
 }
 
 pub(crate) fn suppressed_error_summary_lines(state: &SimState) -> Vec<String> {
-    unique_error_messages(state)
-        .into_iter()
-        .filter_map(|error| {
-            let count = state.lua_error_counts.get(&error.key).copied().unwrap_or(0);
-            (count > 1).then(|| {
-                format!(
-                    "Lua error suppressed {} additional times: {}",
-                    count - 1,
-                    error.message
-                )
-            })
+    let errors = unique_error_messages(state).into_iter().map(|error| {
+        let count = state.lua_error_counts.get(&error.key).copied();
+        (error.message, count.unwrap_or(0))
+    });
+    errors
+        .chain(state.lua_warnings.iter().cloned())
+        .filter(|(_, count)| *count > 1)
+        .map(|(message, count)| {
+            let again = count - 1;
+            format!("Lua error suppressed {again} additional times: {message}")
         })
         .collect()
 }

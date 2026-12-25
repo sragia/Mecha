@@ -2,12 +2,12 @@
 //!
 //! INFERRED: which of them share a line, and that the charges come after them.
 
-use super::super::super::combat_verbs::cooldown_seconds;
 use super::{format_global_numeric, format_global_pair, format_global_text, global_text};
-use crate::c_api::{character_spells, spell_cost};
+use crate::c_api::spell_affordability::{cost_applies, min_cost_points};
 use crate::lua_api::methods::borrow_state;
 use crate::spell_description_resolver::grouped;
-use crate::spell_power::{get_spell_power, power_type_name};
+use crate::spell_power::{get_spell_power, power_type_name, units_per_point};
+use crate::spell_recovery::{base_cooldown_ms, charges_of};
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
 use sim_data::client_catalog::{self, SpellTimes};
@@ -69,12 +69,9 @@ fn costs(state: &mut LuaState, spell_id: u32) -> LuaResult<Option<String>> {
     for cost in get_spell_power(spell_id).unwrap_or_default() {
         let (applies, amount) = {
             let sim = borrow_state(state)?;
-            (
-                spell_cost::applies(&sim, cost),
-                spell_cost::minimum(&sim, cost),
-            )
+            (cost_applies(&sim, cost), min_cost_points(&sim, cost))
         };
-        let per_second = cost.cost_per_sec / spell_cost::units(cost) as f32;
+        let per_second = cost.cost_per_sec / units_per_point(cost.power_type) as f32;
         if !applies || (amount == 0 && per_second == 0.0) {
             continue;
         }
@@ -133,16 +130,15 @@ fn cast(state: &mut LuaState, times: SpellTimes) -> LuaResult<String> {
 
 /// `12 sec cooldown`; of a spell with several charges `12 sec recharge` and `Max 2 Charges`.
 fn recast(state: &mut LuaState, spell_id: u32) -> LuaResult<(Option<String>, Option<String>)> {
-    let (charges, cooldown) = {
-        let sim = borrow_state(state)?;
-        let charges = character_spells::of(&sim).charges(spell_id);
-        (
-            charges.filter(|(most, _)| *most > 1),
-            cooldown_seconds(&sim, spell_id),
-        )
-    };
-    let (key, seconds) = match charges {
-        Some((_, recharge)) => ("SPELL_RECAST_TIME_CHARGES", recharge),
+    let charges = charges_of(&*borrow_state(state)?, spell_id);
+    let recharge = charges.as_ref().map_or(0.0, |charges| charges.seconds);
+    let most = charges
+        .map(|charges| charges.max_charges)
+        .filter(|most| *most > 1);
+    // A spell with a single charge is ready when that one is back.
+    let cooldown = (f64::from(base_cooldown_ms(spell_id).0) / 1000.0).max(recharge);
+    let (key, seconds) = match most {
+        Some(_) => ("SPELL_RECAST_TIME_CHARGES", recharge),
         None => ("SPELL_RECAST_TIME", cooldown),
     };
     let (unit, length) = match seconds {
@@ -154,8 +150,8 @@ fn recast(state: &mut LuaState, spell_id: u32) -> LuaResult<(Option<String>, Opt
     let time = (seconds > 0.0)
         .then(|| format_global_numeric(state, &format!("{key}_{unit}"), seconds / length))
         .transpose()?;
-    let most = charges
-        .map(|(most, _)| format_global_numeric(state, "SPELL_MAX_CHARGES", f64::from(most)))
+    let most = most
+        .map(|most| format_global_numeric(state, "SPELL_MAX_CHARGES", f64::from(most)))
         .transpose()?;
     Ok((time, most))
 }

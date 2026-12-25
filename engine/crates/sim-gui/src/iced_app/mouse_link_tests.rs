@@ -118,3 +118,19 @@ fn links_are_off_until_a_frame_turns_them_on() {
     app.handle_mouse_move(ON_LINK);
     assert_eq!(log(&app), "OnEnter");
 }
+
+#[test]
+fn a_link_that_appears_under_a_resting_mouse_gets_it() {
+    let mut app = app_with_boxes();
+    let exec = |app: &mut App, code: &str| {
+        app.env.borrow().exec(code).expect(code);
+        app.flush_post_script_updates();
+    };
+    exec(&mut app, "Box:EnableMouse(false); Box:Hide()");
+    app.handle_mouse_move(ON_LINK);
+    assert_eq!(log(&app), "");
+    exec(&mut app, "Box:Show()");
+    assert_eq!(log(&app), "OnHyperlinkEnter test:1");
+    exec(&mut app, "Box:Hide()");
+    assert_eq!(log(&app), "OnHyperlinkLeave ");
+}

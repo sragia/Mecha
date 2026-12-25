@@ -15,6 +15,7 @@ use crate::lua_api::methods::{
     create_string_bytes, extract_frame_id,
 };
 use crate::lua_api::state::SimState;
+use crate::lua_api::warnings::{self, CallbackError};
 use rilua::table_security::host_secret_payload;
 use rilua::vm::closure::{Closure, RustClosure};
 use rilua::vm::state::{DEFAULT_WATCHDOG_DISPATCH_INTERVAL, LuaState, MAXCCALLS};
@@ -160,10 +161,17 @@ fn run_script(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-/// Report an error that the running native function does not pass on. The functions that
-/// failed have to be on the stack, and they stay there.
+/// Report the error of a `secureexecuterange` callback, which the error handler does not get.
+/// The functions that failed have to be on the stack, and they stay there.
 pub(crate) fn report_contained_error(state: &mut LuaState, error: &LuaError) {
-    deliver_script_error(state, error).report(state);
+    let (value, message) = read_error(state, error);
+    let error = CallbackError {
+        report: with_stack(state, &message),
+        callers: callstack::describe_stack_from(state, "secureexecuterange"),
+        is_secret: host_secret_payload(state, value) != value,
+        message,
+    };
+    warnings::report_callback_error(state, error);
 }
 
 fn take_error_value(state: &mut LuaState, error: &LuaError) -> Val {
@@ -344,7 +352,7 @@ fn call_error_handler_with(state: &mut LuaState, value: Val, message: &str, heig
     end_handling(state, previous_height);
     if let Some(message) = failure {
         log_error(state, &message);
-        crate::lua_api::warnings::queue_lua_error_state(state, message);
+        warnings::queue_lua_error_state(state, message);
     }
 }
 

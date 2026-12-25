@@ -238,9 +238,8 @@ fn editbox_exposes_backing_fontstring_region() {
     assert!(same_as_text_key);
 }
 
-post_wrath_ui_fixture! {
-// Mists has no selected Mainline ReputationFrame.xml consumer in its pinned cache.
-#[cfg(not(feature = "client-mists"))]
+// Only Mainline and Camelot ReputationFrame.xml create `filterDropdown`; no Classic cache does.
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn reputation_filter_dropdown_opens_with_blizzard_menu_renderer() {
     let env = env();
@@ -328,6 +327,8 @@ fn t_invert_inverts_array_and_hash_entries() {
     assert_eq!(inv_foo, "foo", "hash entries invert value->key");
 }
 
+// Wrath has no Blizzard_SharedXMLBase and no EnumUtil.
+#[cfg(not(feature = "client-wrath"))]
 fn shared_xml_base_env() -> wow_ui_sim::lua_api::WowLuaEnv {
     use crate::common::blizzard_addon_harness::{
         blizzard_ui_dir, load_blizzard_addon_closure_into_env, new_blizzard_addon_env,
@@ -338,6 +339,7 @@ fn shared_xml_base_env() -> wow_ui_sim::lua_api::WowLuaEnv {
     env
 }
 
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn enum_util_make_enum_returns_valid_enum() {
     // Direct consequence of tInvert working: MakeEnum now yields a real
@@ -445,38 +447,53 @@ fn player_is_timerunning_returns_false() {
     assert!(!t);
 }
 
-/// Retail and Forever read Classic's cap from the Rust client model
-/// (d1bdbb7f54, EXPANSION_LEVEL_CAPS (0, 60)).
-fn expansion_zero_max_level() -> f64 {
-    if cfg!(any(
-        feature = "client-retail",
-        feature = "client-wowforever"
-    )) {
-        60.0
-    } else {
-        80.0
-    }
-}
-
-/// Retail/Forever model IsThreatWarningEnabled from the threatWarning CVar
+/// Retail/PTR/Forever model IsThreatWarningEnabled from the threatWarning CVar
 /// (default 2: group or instance) and the default party fixture is a group
 /// (b929905c1d, INFERRED R88dz). Other profiles keep the disabled stub.
 fn threat_warning_enabled_by_default() -> bool {
     cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     ))
 }
 
-/// Server, client display and account expansion. Forever keeps a compatibility value.
+/// Client display and account expansion.
 fn client_expansion_level() -> f64 {
     use wow_ui_sim::client_profile::{ACTIVE, ClientProfile};
     match ACTIVE {
         ClientProfile::Retail | ClientProfile::Ptr => 11.0,
-        ClientProfile::WowForever => 10.0,
+        ClientProfile::WowForever => 0.0,
         ClientProfile::Mists => 4.0,
         ClientProfile::Wrath => 2.0,
         ClientProfile::Era | ClientProfile::Anniversary => 0.0,
+    }
+}
+
+/// (level, release type, logo) of records in the export of each client.
+fn client_display_logos() -> &'static [(u32, u32, i32)] {
+    use wow_ui_sim::client_profile::{ACTIVE, ClientProfile};
+    match ACTIVE {
+        ClientProfile::Retail | ClientProfile::Ptr => &[(0, 1, 538639), (11, 1, 7242277)],
+        ClientProfile::WowForever => &[(0, 1, 8205333)],
+        ClientProfile::Mists => &[(0, 1, 4527367), (4, 1, 7229969), (4, 2, 7118960)],
+        ClientProfile::Era | ClientProfile::Anniversary => &[(0, 1, 4527367), (0, 2, 4527368)],
+        ClientProfile::Wrath => &[],
+    }
+}
+
+#[test]
+fn expansion_display_logo_comes_from_the_client_export() {
+    let env = env();
+    for &(level, release, logo) in client_display_logos() {
+        let call = format!("return GetExpansionDisplayInfo({level}, {release}).logo");
+        assert_eq!(env.eval::<i32>(&call).unwrap(), logo, "{call}");
+    }
+    if let Some(&(level, _, logo)) = client_display_logos().first() {
+        // The omitted release type is 1; an absent level has no record.
+        let call = format!("return GetExpansionDisplayInfo({level}).logo");
+        assert_eq!(env.eval::<i32>(&call).unwrap(), logo, "{call}");
+        env.exec("assert(GetExpansionDisplayInfo(99) == nil)")
+            .unwrap();
     }
 }
 
@@ -502,15 +519,22 @@ fn startup_expansion_and_threat_stubs_return_safe_values() {
         env.eval(STARTUP_EXPANSION_AND_THREAT_PROBE).unwrap();
     assert_eq!(result.0, 0.0);
     let display = client_expansion_level();
-    let cap = if cfg!(feature = "client-retail") {
+    let cap = if cfg!(any(feature = "retail-12-1-5", feature = "client-mists")) {
         90.0
+    } else if cfg!(any(
+        feature = "client-wowforever",
+        feature = "client-era",
+        feature = "client-anniversary"
+    )) {
+        60.0
     } else {
         80.0
     };
-    assert_eq!(result.1, display);
+    let server = f64::from(wow_ui_sim::client_profile::ACTIVE.current_expansion_level());
+    assert_eq!(result.1, server);
     assert_eq!(result.2, display);
     assert_eq!(result.3, display);
-    assert_eq!(result.4, expansion_zero_max_level());
+    assert_eq!(result.4, 60.0, "Classic cap");
     assert_eq!(result.5, cap);
     assert!(
         result.6,
@@ -584,7 +608,7 @@ fn startup_color_and_event_toast_globals_are_seeded() {
 
 fn expected_toast_override() -> &'static str {
     if cfg!(any(
-        feature = "client-retail",
+        feature = "retail-12-1-5",
         feature = "client-wowforever"
     )) {
         "absent"

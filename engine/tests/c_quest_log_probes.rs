@@ -3,15 +3,16 @@
 //! Covers all 17 ported C_QuestLog methods against the seeded
 //! `SimState.quest_log_entries` store.
 
+use wow_ui_sim::client_profile::ClientProfile;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
-const TEST_QUEST_MAP: i32 = if cfg!(feature = "client-wowforever") { 1436 } else { 2248 };
+const TEST_QUEST_MAP: i32 = crate::quest_scenario::HOME_MAP;
 
 fn env() -> WowLuaEnv {
     let env = WowLuaEnv::new().expect("WowLuaEnv init");
-    #[cfg(feature = "client-wowforever")]
-    crate::quest_scenario::supply(&env);
-    env.exec(&format!("TEST_QUEST_MAP={TEST_QUEST_MAP}")).unwrap();
+    crate::quest_scenario::supply_where_no_world_quests_ship(&env);
+    env.exec(&format!("TEST_QUEST_MAP={TEST_QUEST_MAP}"))
+        .unwrap();
     env
 }
 
@@ -44,7 +45,9 @@ fn get_num_quest_log_entries_reflects_state_mutation() {
 #[test]
 fn get_max_num_quests_can_accept_returns_classic_limit() {
     let env = env();
-    let max_quests: i32 = env.eval("return C_QuestLog.GetMaxNumQuestsCanAccept()").unwrap();
+    let max_quests: i32 = env
+        .eval("return C_QuestLog.GetMaxNumQuestsCanAccept()")
+        .unwrap();
     assert_eq!(max_quests, 25);
 }
 
@@ -70,7 +73,12 @@ fn get_info_exposes_header_at_first_index() {
             "#,
         )
         .unwrap();
-    assert_eq!(title, if cfg!(feature = "client-wowforever") { "Westfall" } else { "Khaz Algar" });
+    let expected = match wow_ui_sim::client_profile::ACTIVE {
+        ClientProfile::WowForever => "Westfall",
+        ClientProfile::Era | ClientProfile::Anniversary | ClientProfile::Mists => "Elwynn Forest",
+        _ => "Khaz Algar",
+    };
+    assert_eq!(title, expected);
     assert_eq!(quest_id, 0);
     assert!(is_header);
 }
@@ -98,6 +106,24 @@ fn get_info_fields_match_entry() {
     assert_eq!(title, "Defending the Gates");
     assert_eq!(level, 80);
     assert!(is_complete);
+}
+
+/// The shipped Era, Anniversary and Mists log: two quests of level 80 or the level cap, no world quest.
+#[cfg(classic_client_api)]
+#[test]
+fn the_classic_log_has_no_world_quest_and_no_level_above_the_cap() {
+    let env = WowLuaEnv::new().expect("WowLuaEnv init");
+    let level = 80_i32.min(wow_ui_sim::client_profile::DEFAULT_MAX_PLAYER_LEVEL);
+    env.exec(&format!("QUEST_LEVEL={level}")).unwrap();
+    env.exec(
+        r#"
+        local shown, total = C_QuestLog.GetNumQuestLogEntries()
+        assert(shown == 3 and total == 2, shown .. '/' .. total)
+        for index = 2, shown do assert(C_QuestLog.GetInfo(index).level == QUEST_LEVEL) end
+        assert(not C_QuestLog.IsWorldQuest(90101) and not C_TaskQuest.IsActive(90101))
+        "#,
+    )
+    .unwrap();
 }
 
 // ── GetLogIndexForQuestID ─────────────────────────────────────────────────────
@@ -484,11 +510,14 @@ fn suggested_group_size_apis_return_number_not_nil() {
 #[test]
 fn quest_reward_globals_are_present_and_numeric_safe() {
     let env = env();
-    let (total_xp, base_xp, offer_ok): (i32, Option<i32>, bool) = env
-        .eval(QUEST_REWARD_GLOBALS_PROBE).unwrap();
+    let (total_xp, base_xp, offer_ok): (i32, Option<i32>, bool) =
+        env.eval(QUEST_REWARD_GLOBALS_PROBE).unwrap();
     assert_eq!(total_xp, 0);
     // Mainline QuestUtils.lua:771–772 compares the second XP value numerically.
-    if cfg!(any(feature = "client-retail", feature = "client-wowforever")) {
+    if cfg!(any(
+        feature = "retail-12-1-5",
+        feature = "client-wowforever"
+    )) {
         assert_eq!(base_xp, Some(0));
     }
     assert!(offer_ok);

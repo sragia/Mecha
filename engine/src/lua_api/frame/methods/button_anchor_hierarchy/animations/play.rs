@@ -1,7 +1,10 @@
 //! Playback state is committed before dispatching reentrant OnPlay handlers.
+use super::alpha::apply_group_alpha;
+use super::runtime::sync_animation_elapsed;
 use super::{
-    apply_group_flipbook_state, apply_group_vertex_color_state, refresh_active_animation_group,
-    resolve_animation_group_id, sync_action_bar_busy_for_group,
+    apply_group_flipbook_state, apply_group_motion_state, apply_group_radial_progress,
+    apply_group_texture_shift, apply_group_vertex_color_state, refresh_active_animation_group,
+    refresh_target_paths, resolve_animation_group_id, sync_action_bar_busy_for_group,
 };
 use crate::lua_api::methods::{borrow_state_mut, frame_id_from_stack, frame_ref};
 use crate::lua_api::script_helpers::{
@@ -14,6 +17,7 @@ use rilua::{LuaResult, Val};
 pub(crate) fn animation_group_play(state: &mut LuaState) -> LuaResult<u32> {
     let caller_id = frame_id_from_stack(state, 1)?;
     let (reverse, offset) = playback_arguments(state);
+    refresh_target_paths(state, caller_id)?;
     let notification = start_group(state, caller_id, reverse, offset)?;
     if let Some(frame_id) = notification {
         let frame = frame_ref(state, frame_id)?;
@@ -32,6 +36,7 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_gro
 ) -> LuaResult<u32> {
     let caller_id = frame_id_from_stack(state, 1)?;
     let (reverse, offset) = playback_arguments(state);
+    refresh_target_paths(state, caller_id)?;
     {
         let mut sim = borrow_state_mut(state)?;
         let group_id = resolve_animation_group_id(&sim, caller_id);
@@ -72,11 +77,12 @@ fn start_group(
         .map(|group| update_group_playback(group, reverse, offset))
         .unwrap_or(None);
     refresh_active_animation_group(&mut sim, group_id);
-    super::alpha::apply_group_alpha(&mut sim, group_id);
+    apply_group_alpha(&mut sim, group_id);
     apply_group_flipbook_state(&mut sim, group_id);
     apply_group_vertex_color_state(&mut sim, group_id);
-    super::apply_group_motion_state(&mut sim, group_id);
-    super::apply_group_radial_progress(&mut sim, group_id);
+    apply_group_motion_state(&mut sim, group_id);
+    apply_group_radial_progress(&mut sim, group_id);
+    apply_group_texture_shift(&mut sim, group_id);
     sync_action_bar_busy_for_group(&mut sim, group_id);
     Ok(notification)
 }
@@ -92,9 +98,9 @@ fn update_group_playback(
     if started && !resuming {
         // INFERRED (R88g7): offset is elapsed timeline time; reverse mirrors it.
         group.elapsed = animation_group_start_elapsed(group, offset, reverse);
-        for animation in &mut group.animations {
-            animation.elapsed = 0.0;
-        }
+        // VERIFIED (clean-room 136): reverse play starts with every animation at
+        // progress 1.
+        sync_animation_elapsed(group);
     }
     group.playing = true;
     group.paused = false;

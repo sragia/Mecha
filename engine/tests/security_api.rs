@@ -1,5 +1,6 @@
 //! Tests for security API functions (security_api.rs) and Elune taint tracking.
 
+use crate::common::restricted_addon_env;
 use wow_ui_sim::lua_api::WowLuaEnv;
 #[cfg(feature = "client-retail")]
 use wow_ui_sim::lua_api::state::PowerRegen;
@@ -144,7 +145,8 @@ fn test_securecmdoptionparse_single_option() {
 #[test]
 fn secure_cmd_option_empty_input_returns_two_values() {
     let env = env();
-    env.exec(r#"
+    env.exec(
+        r#"
         local function check(...)
             assert(select('#', ...) == 2)
             local value, unit = ...
@@ -152,7 +154,9 @@ fn secure_cmd_option_empty_input_returns_two_values() {
         end
         check(SecureCmdOptionParse(''))
         check(SecureCmdOptionParse(' '))
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
 }
 
 // ============================================================================
@@ -298,6 +302,48 @@ fn test_secureexecuterange() {
     assert_eq!(total, 60);
 }
 
+#[test]
+fn secureexecuterange_raises_callback_errors_as_warnings() {
+    let env = env();
+    env.exec(
+        r#"
+        WARNINGS, HANDLED = {}, 0
+        local visited = 0
+        seterrorhandler(function() HANDLED = HANDLED + 1 end)
+        local listener = CreateFrame("Frame")
+        -- 12.2 sends the messages as SCRIPT_ERROR(type, message, stack, locals).
+        local isWarning = C_EventUtils.IsEventValid("LUA_WARNING")
+        listener:RegisterEvent(isWarning and "LUA_WARNING" or "SCRIPT_ERROR")
+        listener:SetScript("OnEvent", function(_, _, ...)
+            WARNINGS[#WARNINGS + 1] = select(isWarning and 1 or 2, ...)
+        end)
+        secureexecuterange({ 1, 2, 3 }, function(key)
+            visited = visited + 1
+            if key == 1 then error("first entry failed", 0) end
+            if key == 2 then local missing; missing() end
+        end)
+        assert(visited == 3, visited)
+        assert(#WARNINGS == 0, "queued, not synchronous")
+        "#,
+    )
+    .unwrap();
+    env.fire_on_update(0.01).unwrap();
+    env.exec(
+        r#"
+        assert(HANDLED == 0, HANDLED)
+        assert(#WARNINGS == 2, #WARNINGS)
+        assert(WARNINGS[1]:find("first entry failed\n|cffffd200Stack:|r\n", 1, true) == 1, WARNINGS[1])
+        assert(WARNINGS[2]:find("attempt to call"), WARNINGS[2])
+        "#,
+    )
+    .unwrap();
+
+    let state = env.state().borrow();
+    assert_eq!(state.lua_warnings[0], ("first entry failed".to_string(), 1));
+    assert_eq!(state.lua_warnings.len(), 2);
+    assert!(state.lua_error_records.is_empty());
+}
+
 // ============================================================================
 // issecure / issecurevariable
 // ============================================================================
@@ -373,21 +419,17 @@ fn addon_tainted_global_helper_taints_blizzard_call_path() {
 }
 
 // ============================================================================
-// SecureHandler stubs
+// SecureHandler functions (vendor SecureHandlers.lua)
 // ============================================================================
 
 #[test]
-fn test_secure_handler_stubs_exist() {
-    let env = env();
+fn test_secure_handler_functions_exist() {
+    let env = restricted_addon_env();
     for func in &[
         "SecureHandlerSetFrameRef",
         "SecureHandlerExecute",
         "SecureHandlerWrapScript",
         "SecureHandlerUnwrapScript",
-        "RegisterStateDriver",
-        "UnregisterStateDriver",
-        "RegisterAttributeDriver",
-        "UnregisterAttributeDriver",
     ] {
         let is_func: bool = env
             .eval(&format!("return type({}) == 'function'", func))
@@ -398,12 +440,12 @@ fn test_secure_handler_stubs_exist() {
 
 #[test]
 fn test_secure_handlers_store_frame_refs_and_execute_snippets() {
-    let env = env();
+    let env = restricted_addon_env();
     let (ran_original, updated_attribute, stored_ref): (bool, bool, bool) = env
         .eval(
             r#"
-            local frame = CreateFrame("Frame")
-            local ref = CreateFrame("Frame")
+            local frame = CreateFrame("Frame", nil, nil, "SecureHandlerBaseTemplate")
+            local ref = CreateFrame("Frame", "SecurityFrameRefTarget")
             local originalRan = false
 
             frame:SetAttribute("testAttr", "before")
@@ -412,13 +454,15 @@ fn test_secure_handlers_store_frame_refs_and_execute_snippets() {
 
             SecureHandlerSetFrameRef(frame, "target", ref)
             SecureHandlerExecute(frame, "self:SetAttribute('testAttr', 'after')")
-            SecureHandlerWrapScript(frame, "OnShow", "self:SetAttribute('wrapped', true)")
+            SecureHandlerWrapScript(frame, "OnShow", frame, "self:SetAttribute('wrapped', true)")
 
             frame:Show()
 
+            SecureHandlerExecute(frame,
+                "self:SetAttribute('refName', self:GetFrameRef('target'):GetName())")
             return originalRan,
                 frame:GetAttribute("testAttr") == "after",
-                SecureHandlerGetFrameRef(frame, "target") == ref
+                frame:GetAttribute("refName") == "SecurityFrameRefTarget"
             "#,
         )
         .unwrap();
@@ -435,12 +479,13 @@ fn test_secure_handlers_store_frame_refs_and_execute_snippets() {
 
 #[test]
 fn test_secure_handler_unwrap_script_restores_original_handler() {
-    let env = env();
+    let env = restricted_addon_env();
     let order: String = env
         .eval(
             r#"
             local frame = CreateFrame("Button", "SecurityUnwrapScriptButton", UIParent)
-            local header = CreateFrame("Frame", "SecurityUnwrapScriptHeader", UIParent)
+            local header = CreateFrame(
+                "Frame", "SecurityUnwrapScriptHeader", UIParent, "SecureHandlerBaseTemplate")
             local log = {}
 
             frame:SetScript("OnClick", function()
@@ -683,37 +728,79 @@ fn test_can_change_protected_state_matches_lockdown_rules() {
     assert!(!protected, "protected frame should be blocked");
     assert!(!parent, "ancestor of protected frame should be blocked");
     assert!(
-        !anchored,
-        "frame anchored to protected relation should be blocked"
+        anchored,
+        "a frame anchored TO a protected frame is not protected"
     );
 }
 
 #[test]
-fn test_can_change_protected_state_allows_secure_and_out_of_combat_calls() {
+fn test_can_change_protected_state_reports_lockdown_to_secure_callers() {
     let env = env();
-    let (secure_in_combat, insecure_out_of_combat): (bool, bool) = env
+    let (secure_in_combat, plain_in_combat, insecure_out_of_combat): (bool, bool, bool) = env
         .eval(
             r#"
             local frame = CreateFrame("Frame", "CanChangeSecureProtected", UIParent)
+            local plain = CreateFrame("Frame", "CanChangeSecurePlain", UIParent)
             A_Admin.SetFrameProtected("CanChangeSecureProtected", true)
 
             A_Admin.SetInCombat(true)
             local secureInCombat = frame:CanChangeProtectedState()
+            local plainInCombat = plain:CanChangeProtectedState()
+            frame:SetSize(40, 20)
+            assert(frame:GetWidth() == 40, "secure callers still change the frame")
 
             A_Admin.SetInCombat(false)
             forceinsecure()
             local insecureOutOfCombat = frame:CanChangeProtectedState()
 
-            return secureInCombat, insecureOutOfCombat
+            return secureInCombat, plainInCombat, insecureOutOfCombat
             "#,
         )
         .unwrap();
 
-    assert!(secure_in_combat, "secure callers should bypass lockdown");
+    assert!(!secure_in_combat, "lockdown covers secure callers too");
+    assert!(plain_in_combat, "plain frames stay changeable");
     assert!(
         insecure_out_of_combat,
         "insecure callers should be allowed outside combat"
     );
+}
+
+#[test]
+fn test_can_change_attribute_matches_set_attribute() {
+    let env = env();
+    env.exec(
+        r#"
+        local parent = CreateFrame("Frame", "AttributeParent", UIParent)
+        CreateFrame("Frame", "AttributeProtected", parent)
+        CreateFrame("Frame", "AttributePlain", UIParent)
+        A_Admin.SetFrameProtected("AttributeProtected", true)
+
+        function AttributeAnswers(value)
+            local answers = {}
+            for _, frame in ipairs({ AttributePlain, AttributeProtected, AttributeParent }) do
+                local answer = frame:CanChangeAttribute()
+                frame:SetAttribute("probe", value)
+                frame:SetAttributeNoHandler("quiet", value)
+                assert((frame:GetAttribute("probe") == value) == answer)
+                assert((frame:GetAttribute("quiet") == value) == answer)
+                answers[#answers + 1] = tostring(answer)
+            end
+            return table.concat(answers, ",")
+        end
+        "#,
+    )
+    .unwrap();
+    let answers = |code: &str| -> String { env.eval(code).unwrap() };
+
+    let secure_in_combat = answers("A_Admin.SetInCombat(true); return AttributeAnswers(1)");
+    let tainted_in_combat = answers("forceinsecure(); return AttributeAnswers(2)");
+    let tainted_after_combat =
+        answers("A_Admin.SetInCombat(false); forceinsecure(); return AttributeAnswers(3)");
+
+    assert_eq!(secure_in_combat, "true,true,true");
+    assert_eq!(tainted_in_combat, "true,false,false");
+    assert_eq!(tainted_after_combat, "true,true,true");
 }
 
 // ============================================================================
@@ -920,14 +1007,6 @@ fn test_secure_map_rejects_secret_keys_and_values() {
     env.exec(SECURE_MAP_SECURITY_PROBE).unwrap();
 }
 
-// R88ae.3 verifies that Retail loadstring functions are not secret.
-fn tainted_loadstring_is_secret() -> bool {
-    let profile = wow_ui_sim::client_profile::ACTIVE;
-    profile.uses_secret_values()
-        && profile != wow_ui_sim::client_profile::ClientProfile::Retail
-        && profile != wow_ui_sim::client_profile::ClientProfile::WowForever
-}
-
 // ============================================================================
 // issecretvalue / canaccessvalue / canaccessallvalues / canaccesstable
 // ============================================================================
@@ -951,11 +1030,8 @@ fn test_issecretvalue_tainted() {
             "#,
         )
         .unwrap();
-    assert_eq!(
-        result,
-        tainted_loadstring_is_secret(),
-        "profile-specific loadstring secrecy"
-    );
+    // R88ae.3 verifies it on Retail; PTR uses the same model. Classic has no secrets.
+    assert!(!result, "a tainted loadstring closure is not secret");
 }
 
 #[test]
@@ -977,9 +1053,8 @@ fn test_canaccessvalue_tainted() {
             "#,
         )
         .unwrap();
-    assert_eq!(
+    assert!(
         result,
-        !tainted_loadstring_is_secret(),
         "WM91: a nonsecret loadstring closure remains accessible"
     );
 }
@@ -1005,9 +1080,8 @@ fn test_canaccessallvalues_one_tainted() {
             "#,
         )
         .unwrap();
-    assert_eq!(
+    assert!(
         result,
-        !tainted_loadstring_is_secret(),
         "WM91: nonsecret loadstring closures do not deny bulk access"
     );
 }

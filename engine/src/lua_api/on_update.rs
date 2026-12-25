@@ -105,13 +105,10 @@ fn publish_host_deadlines(state: &mut LuaState) -> crate::Result<()> {
     super::world_units::tick(state)?;
     super::cast_completion::tick(state)?;
     #[cfg(feature = "retail-12-2-0")]
-    {
-        super::globals::combat_verbs::cast_rules::tick(state)?;
-        crate::c_api::c_damage_meter::fights::tick(state)?;
-    }
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    crate::c_api::c_damage_meter::fights::tick(state)?;
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     super::globals::admin_encounter::expire_loot_rolls(state)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     super::globals::real::runes::expire_runes(state)?;
     Ok(())
 }
@@ -121,15 +118,16 @@ fn begin_tick(state: &mut LuaState, elapsed: f64) -> crate::Result<()> {
     process_quest_special_item_cache_updates(state)?;
     publish_recipe_list_update(state)?;
     super::globals::real::loot_specialization::apply_pending(state)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     crate::c_api::c_spell::range_check::tick(state)?;
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     crate::c_api::class_talent_configs::publish_created_loadout(state)?;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-1-5")]
     super::globals::real::essence::tick(state, elapsed)?;
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "retail-12-2-0")]
+    super::globals::real::player_power::tick(state, elapsed)?;
+    #[cfg(feature = "retail-12-1-5")]
     super::globals::real::vehicle_seats::pitch::tick(state, elapsed)?;
-    #[cfg(feature = "player-cast-durations")]
     super::channeling::tick(state)?;
     super::frame::methods::widgets::tick_moving_status_bars(state, elapsed)?;
     #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
@@ -140,6 +138,7 @@ fn begin_tick(state: &mut LuaState, elapsed: f64) -> crate::Result<()> {
     }
     super::frame::methods::widgets::auto_focus_new_editboxes(state)?;
     super::editbox_update::flush_state(state)?;
+    super::mouseover::tick(state)?;
     super::script_helpers::reconcile_on_update_runtime_cache_if_dirty(state);
     Ok(())
 }
@@ -156,7 +155,7 @@ fn take_recipe_list_update(state: &LuaState) -> crate::Result<bool> {
     let filter = std::mem::take(&mut sim.crafting.recipe_filter_update_pending);
     let bag = std::mem::take(&mut sim.crafting.recipe_bag_update_pending);
     // Only the existing Retail filter notification clears the rank tooltip cache.
-    if filter && crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
+    if filter && crate::client_profile::ACTIVE.uses_retail_model() {
         sim.recipe_rank_tooltip_cache.clear();
     }
     Ok(filter || bag)

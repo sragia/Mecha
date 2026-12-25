@@ -4,7 +4,6 @@
 //! The file is compressed in blocks. A block is unpacked when one of its spells is asked for the
 //! first time, and kept.
 
-use crate::spell_power::SpellPowerCost;
 use std::io::Read;
 use std::sync::OnceLock;
 
@@ -31,6 +30,22 @@ pub struct SpellText {
     pub max_targets: u16,
     pub effects: Box<[SpellEffect]>,
     pub costs: Box<[SpellPowerCost]>,
+}
+
+/// A row of the table SpellPower. The amounts are in the units of the table: 15 rage is 150.
+#[derive(Clone, Copy, Debug)]
+pub struct SpellPowerCost {
+    pub spell_id: u32,
+    pub power_type: i8,
+    pub mana_cost: i32,
+    /// A percentage of the base mana.
+    pub cost_pct: f32,
+    /// A percentage of the maximum power.
+    pub cost_max_pct: f32,
+    pub cost_per_sec: f32,
+    /// The cost counts only with this aura on the player.
+    pub required_aura_id: u32,
+    pub optional_cost: i32,
 }
 
 /// A row of the table SpellEffect.
@@ -157,7 +172,7 @@ impl Source<'_> {
             stacks,
             max_targets,
             effects: (0..effects).map(|_| self.effect()).collect(),
-            costs: (0..costs).map(|_| self.cost()).collect(),
+            costs: (0..costs).map(|_| self.cost(id)).collect(),
             description: self.text(),
             aura_description: self.text(),
             variables: self.text(),
@@ -192,8 +207,9 @@ impl Source<'_> {
         }
     }
 
-    fn cost(&mut self) -> SpellPowerCost {
+    fn cost(&mut self, spell_id: u32) -> SpellPowerCost {
         SpellPowerCost {
+            spell_id,
             mana_cost: self.i32(),
             cost_pct: self.f32(),
             cost_max_pct: self.f32(),

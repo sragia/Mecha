@@ -57,7 +57,6 @@ fn key_blizzard_panels_registered() {
                 {"FriendsFrame", "left"},
                 {"GameMenuFrame", "center"},
                 {"HelpFrame", "center"},
-                {"ProfessionsBookFrame", "left"},
                 {"PVEFrame", "left"},
                 {"MailFrame", "left"},
                 {"MerchantFrame", "left"},
@@ -67,6 +66,8 @@ fn key_blizzard_panels_registered() {
                 {"QuestFrame", "left"},
                 {"CommunitiesFrame", "left"},
             }
+            -- The Classic clients have the spellbook instead of the professions book.
+            table.insert(expected, {SpellBookFrame and "SpellBookFrame" or "ProfessionsBookFrame", "left"})
             local missing = {}
             for _, pair in ipairs(expected) do
                 local name, area = pair[1], pair[2]
@@ -565,6 +566,8 @@ fn show_ui_panel_is_function() {
     }
 }
 
+// Wrath FrameXML has UIPanelWindows but no RegisterUIPanel.
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn register_ui_panel_populates_uipanel_windows_without_overwriting() {
     test_timeout! {

@@ -14,6 +14,9 @@
 mod carried_relocation;
 mod retail_relocation;
 
+pub(super) use carried_relocation::stow_equipped_item;
+pub(super) use retail_relocation::{ChangedSlots, equip_from_source, publish_changes};
+
 use crate::c_api::item_location::ItemSlot;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::state::SimState;
@@ -96,7 +99,7 @@ fn snapshot_equipped_items(sim: &mut crate::lua_api::state::SimState) -> SavedIt
         saved.ids.insert(slot, item.item_id);
         saved.locations.insert(slot, i64::from(slot));
     }
-    if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+    if ACTIVE.shares_retail_12_api() {
         for &slot in saved.ids.keys() {
             if let Some(identity) =
                 super::item_equip::ensure_identity(sim, ItemSlot::Equipment(slot))
@@ -117,25 +120,35 @@ fn apply_equipment_set(state: &mut LuaState, set_id: i32) -> LuaResult<bool> {
         set.clone()
     };
 
-    if ACTIVE == ClientProfile::Retail {
+    if ACTIVE.uses_retail_model() {
         return retail_relocation::equip_owned_set(state, &set);
     }
     carried_relocation::equip_carried_set(state, &set)
 }
 
 fn finish_set(sim: &mut SimState, set_id: i32) {
-    // Forever (ui63b): applying a saved set must not clear supplied
-    // dodge/parry/defense inputs, mirroring the equip path.
+    recompute_equipment_stats(sim);
+    sim.equipment_manager.last_used_set_id = Some(set_id);
+}
+
+/// The character statistics follow the equipped items.
+pub(super) fn recompute_equipment_stats(sim: &mut SimState) {
+    // Forever (ui63b): a change of equipment must not clear supplied
+    // dodge/parry/defense inputs.
     #[cfg(feature = "client-wowforever")]
-    sim.player
-        .stats
-        .recompute_preserving_defense_inputs(&sim.player.equipped_items, sim.player.class_index);
+    sim.player.stats.recompute_preserving_defense_inputs(
+        &sim.player.equipped_items,
+        &sim.item_overrides,
+        sim.player.class_index,
+    );
     #[cfg(not(feature = "client-wowforever"))]
     {
-        sim.player.stats =
-            CharacterStats::compute(&sim.player.equipped_items, sim.player.class_index);
+        sim.player.stats = CharacterStats::compute(
+            &sim.player.equipped_items,
+            &sim.item_overrides,
+            sim.player.class_index,
+        );
     }
-    sim.equipment_manager.last_used_set_id = Some(set_id);
 }
 
 // ── mutation surface ────────────────────────────────────────────────
@@ -373,7 +386,8 @@ pub(crate) fn owned_set_availability(
     sim: &SimState,
     set: &EquipmentSet,
 ) -> Option<SetAvailability> {
-    matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever)
+    ACTIVE
+        .shares_retail_12_api()
         .then(|| classify_saved_instances(sim, set))
 }
 

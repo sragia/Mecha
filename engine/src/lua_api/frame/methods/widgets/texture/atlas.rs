@@ -61,6 +61,13 @@ fn apply_atlas_name(
     if let Some(frame) = widgets.get_mut_visual(id) {
         frame.secret_texture = secret;
     }
+    // Every atlas replaces the file size, which can be the layout size of a line.
+    if widgets
+        .get(id)
+        .is_some_and(|frame| frame.texture_source_dimensions.is_some())
+    {
+        widgets.mark_rect_dirty(id);
+    }
     if atlas_name.trim().is_empty() {
         clear_atlas_texture(widgets, id);
         return Ok(false);
@@ -448,10 +455,11 @@ fn store_texture(
     id: u64,
     assignment: TextureAssignment,
 ) {
-    let dimensions = load_texture_dimensions_for_assignment(sim, id, assignment.path.as_deref());
+    let dimensions = load_assignment_dimensions(sim, id, assignment.path.as_deref());
     let Some(frame) = sim.widgets.get_mut(id) else {
         return;
     };
+    let old_dimensions = frame.texture_source_dimensions;
     let had_render_source = texture_has_render_source(frame);
     let has_render_source = assignment.path.is_some() || assignment.file_data_id.is_some();
     // Re-applying the current texture leaves the region as drawn.
@@ -463,6 +471,9 @@ fn store_texture(
         frame.region_order = crate::widget::next_region_order();
     }
     sim.widgets.mark_visual_dirty(id);
+    if old_dimensions != dimensions {
+        sim.widgets.mark_rect_dirty(id);
+    }
     resize_to_source(&mut sim.widgets, id);
     if order_changed {
         sim.invalidate_strata_buckets();
@@ -514,14 +525,18 @@ fn store_texture_source_dimensions(sim: &mut crate::lua_api::state::SimState, fr
     }
 }
 
-fn load_texture_dimensions_for_assignment(
+/// The file size that the region needs: to slice or tile a texture, or as the
+/// layout size of a line.
+fn load_assignment_dimensions(
     sim: &crate::lua_api::state::SimState,
     frame_id: u64,
     path: Option<&str>,
 ) -> Option<(u32, u32)> {
     let frame = sim.widgets.get(frame_id)?;
-    let sliced = frame.texture_slice_margins != (0.0, 0.0, 0.0, 0.0);
-    if !sliced && !frame.horiz_tile && !frame.vert_tile {
+    let is_line = frame.widget_type == crate::widget::WidgetType::Line;
+    let is_sliced = frame.texture_slice_margins != (0.0, 0.0, 0.0, 0.0);
+    let is_tiled = frame.horiz_tile || frame.vert_tile;
+    if !is_line && !is_sliced && !is_tiled {
         return None;
     }
     load_texture_dimensions_from_source(sim, path?)

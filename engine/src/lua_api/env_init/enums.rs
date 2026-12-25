@@ -341,7 +341,7 @@ fn register_enum_compatibility(lua: &mut rilua::Lua) -> crate::Result<()> {
 }
 
 fn register_profile_enum_values(lua: &mut rilua::Lua) -> crate::Result<()> {
-    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     exec_source_in_both_environments(
         lua,
         include_str!("../../c_api/photo_sharing_upload_status.lua"),
@@ -421,6 +421,8 @@ fn register_base_constants(lua: &mut rilua::Lua) -> crate::Result<()> {
     let publish_generated_constants = crate::client_profile::is_active_retail_12_1_5();
     install_lazy_constant_tables(lua, publish_generated_constants)?;
     lua.exec(MISSING_CONSTANTS_LUA)?;
+    #[cfg(feature = "client-mists")]
+    lua.exec(include_str!("../globals/enum_data/mists_constants.lua"))?;
     #[cfg(feature = "client-wowforever")]
     lua.exec(include_str!("../globals/enum_data/forever_constants.lua"))?;
     if crate::client_profile::is_active_retail_12_2_0() {

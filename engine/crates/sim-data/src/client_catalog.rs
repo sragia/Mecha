@@ -162,16 +162,6 @@ pub fn table_item_level(id: u32) -> Option<u16> {
     Some(ITEMS.short(loaded_item(id)? + 42))
 }
 
-/// An item that was asked for by its number before: the client finds no others by name.
-pub fn known_item_named(name: &str) -> Option<u32> {
-    ITEM_ROWS.with_borrow(|rows| {
-        rows.iter()
-            .filter(|(_, item)| item.name.eq_ignore_ascii_case(name))
-            .map(|(id, _)| *id)
-            .min()
-    })
-}
-
 fn loaded_item(id: u32) -> Option<usize> {
     ITEMS.find(id).filter(|at| ITEMS.byte(at + 57) == 1)
 }
@@ -303,12 +293,5 @@ mod tests {
         // 29 in the table, before the item level squish of 12.0.
         assert_eq!((sword.item_level, table_item_level(19019)), (13, Some(29)));
         assert!(item(0).is_none() && item(u32::MAX).is_none());
-    }
-
-    #[test]
-    fn only_items_that_were_seen_are_found_by_name() {
-        assert_eq!(known_item_named("Black Lotus"), None);
-        item(13468);
-        assert_eq!(known_item_named("black lotus"), Some(13468));
     }
 }

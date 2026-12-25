@@ -1,7 +1,7 @@
 //! Auction House visibility for the WoW Token category.
 
 use crate::c_api::ensure_namespace;
-use crate::client_profile::{ACTIVE, ClientProfile};
+use crate::client_profile::ACTIVE;
 #[cfg(any(feature = "client-ptr", feature = "client-wowforever"))]
 use crate::lua_api::WowLuaEnv;
 use crate::lua_api::methods::borrow_state;
@@ -10,8 +10,8 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
 pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
-    if ACTIVE == ClientProfile::Retail {
-        return register_retail_token_sell(state);
+    if ACTIVE.uses_retail_model() {
+        register_retail_token_sell(state)?;
     }
     if !supports_token_ui() {
         return Ok(());
