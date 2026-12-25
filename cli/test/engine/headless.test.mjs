@@ -139,6 +139,8 @@ describe('headless', { ...needsEngine, concurrency: 2 }, () => {
     const failed = await mecha(['lua', 'error("boom")', '--headless']);
     assert.equal(failed.code, 1);
     assert.match(failed.stderr, /boom/);
+    const tainted = await mecha(['lua', 'CreateFrame("Frame", nil, nil, "NoSuchTemplate")', GOOD, '--headless', '--as', 'MechaFixture']);
+    assert.match(tainted.stderr, /Lua Taint: MechaFixture/);
   });
 
   test('tree: a frame, and exit 1 when there is none', async () => {

@@ -44,8 +44,8 @@ export function execSource({ library = true, scenario, code, taintAs, probe, rep
     steps.push(['scenario', `if not Mecha then error("lua/mecha.lua is missing", 0) end Mecha.ApplyScenario(${luaString(scenario)})`]);
   }
   if (code) {
-    const run = `evaluate(${luaString(code)}, function(values) emit({ t = "result", values = values }) end)`;
-    steps.push(['exec', taintAs ? `Mecha.RunTainted(${luaString(taintAs)}, function() ${run} end)` : run]);
+    const owner = taintAs ? luaString(taintAs) : 'nil';
+    steps.push(['exec', `evaluate(${luaString(code)}, function(values) emit({ t = "result", values = values }) end, ${owner})`]);
   }
   if (settle) steps.push(['settle', 'if Mecha then Mecha.FinishAnimations() end']);
   if (extra) steps.push(['extra', extra]);

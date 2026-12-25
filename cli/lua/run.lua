@@ -44,8 +44,9 @@ local function unmodelledCalls()
 	return A_Admin and A_Admin.GetUnmodelledCalls and A_Admin.GetUnmodelledCalls() or {}
 end
 
--- Runs user code like a REPL: an expression's values are the result.
-local function evaluate(code, report)
+-- Runs user code like a REPL: an expression's values are the result. With an owner it is code of
+-- that addon, and errors name it.
+local function evaluate(code, report, owner)
 	local chunk = loadstring("return " .. code, "=lua")
 	if not chunk then
 		chunk = assert(loadstring(code, "=lua"))
@@ -58,7 +59,11 @@ local function evaluate(code, report)
 		return shown
 	end
 	local before = unmodelledCalls()
-	report(collect(chunk()))
+	if owner then
+		report(collect(Mecha.RunTainted(owner, chunk)))
+	else
+		report(collect(chunk()))
+	end
 	-- Whoever asks for a value has to know that it is only a default.
 	for name, call in next, unmodelledCalls() do
 		local line = call.lastCaller and call.lastCaller:match("^lua:(%d+)$")

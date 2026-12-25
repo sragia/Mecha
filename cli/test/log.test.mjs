@@ -44,6 +44,13 @@ test('shows the calls of scripts in a stack and leaves out what says nothing', (
   ]);
 });
 
+test('a stack may start with functions of the client', () => {
+  const error = describeError([
+    "Lua error: bad argument #2 to '?' (Usage: x)", 'Lua Taint: Foo', '[C]: ?', "[C]: in function '?'", "Interface/AddOns/Foo/a.lua:3: in function 'add'",
+  ].join('\n'), stage);
+  assert.deepEqual([error.message, error.addon, error.line], ["bad argument #2 to '?' (Usage: x)\nLua Taint: Foo", 'Foo', 3]);
+});
+
 test('a call without a model is an item of its own, also right after an error', () => {
   const at = 'called from Interface/AddOns/Foo/a.lua';
   const items = parse(`Lua error: Interface/AddOns/Foo/a.lua:3: bad\n[unmodelled] C_X.Y ${at}:7\n[unmodelled] C_Q.Info: isHidden, level ${at}:8\n`);
