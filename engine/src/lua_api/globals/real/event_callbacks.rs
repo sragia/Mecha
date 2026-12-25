@@ -9,14 +9,22 @@
 //! returns no value, because answer-9 leaves that outcome unknown and unknown
 //! native behavior must stay failing rather than invent a false. PTR keeps its
 //! base arities: register legacy-true, unregister zero results.
+//!
+//! 12.2 (measured by wowless in 12.2.0.71569): a tainted caller gets false for every
+//! restricted event, both ways, and every other call returns true. A function container
+//! is registered once and removed by moving the last callback to its place; a function
+//! runs as often as it was registered. INFERRED: removing a function removes one of its
+//! registrations, and an error of one callback goes to the error handler and does not
+//! keep the event from the others.
 
+use crate::client_profile::is_active_retail_12_2_0;
 use crate::event::is_restricted_event;
 use crate::event::valid_events::{STRICT_CALLBACKS, callback_eligible, callback_event_gated};
 use crate::lua_api::methods::{
     borrow_state, create_table, registry_get, registry_table_or_create, table_get, table_set,
     val_to_string,
 };
-use crate::lua_api::script_helpers::protected_call_state;
+use crate::lua_api::script_helpers::{call_error_handler_state, protected_call_state};
 use crate::lua_api::taint::runtime_error_with_taint;
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -89,6 +97,9 @@ fn arguments(state: &mut LuaState, message: &str, unit_form: bool) -> LuaResult<
 }
 
 pub(crate) fn callback_event_restricted(state: &LuaState, event: &str) -> LuaResult<bool> {
+    if is_active_retail_12_2_0() {
+        return Ok(restricted_for_caller(state, event));
+    }
     if !callback_event_gated(event) {
         return Ok(false);
     }
@@ -119,7 +130,7 @@ fn restricted_for_caller(state: &LuaState, event: &str) -> bool {
 }
 
 fn callback_unit_denied(state: &LuaState, event: &str, add: bool) -> LuaResult<bool> {
-    if callback_event_gated(event) {
+    if callback_event_gated(event) || is_active_retail_12_2_0() {
         return callback_event_restricted(state, event);
     }
     Ok(add && restricted_for_caller(state, event))
@@ -221,6 +232,33 @@ fn contains_callback(state: &mut LuaState, registry: Val, key: &str, callback: V
     }
 }
 
+/// The new list after a registration or a removal in 12.2.
+fn update_callbacks(
+    state: &mut LuaState,
+    old: Val,
+    replacement: Val,
+    callback: Val,
+    add: bool,
+) -> LuaResult<()> {
+    let mut callbacks: Vec<_> = (1..)
+        .map(|index| callback_at(state, old, index))
+        .take_while(|callback| !matches!(callback, Val::Nil))
+        .collect();
+    let found = callbacks.iter().position(|existing| *existing == callback);
+    match found {
+        Some(index) if !add => {
+            callbacks.swap_remove(index);
+        }
+        Some(_) if matches!(callback, Val::Userdata(_)) => {}
+        _ if add => callbacks.push(callback),
+        _ => {}
+    }
+    for (index, callback) in callbacks.into_iter().enumerate() {
+        append(state, replacement, index + 1, callback)?;
+    }
+    Ok(())
+}
+
 fn replace_callbacks(
     state: &mut LuaState,
     registry: Val,
@@ -232,7 +270,12 @@ fn replace_callbacks(
     let replacement = create_table(state);
     let saved_top = state.top;
     state.push(replacement);
-    let result = rebuild_callbacks(state, old, replacement, callback, add);
+    let result = if is_active_retail_12_2_0() {
+        // `push_result` reports whether the call changed something; 12.2 returns true.
+        update_callbacks(state, old, replacement, callback, add).map(|()| !add)
+    } else {
+        rebuild_callbacks(state, old, replacement, callback, add)
+    };
     if result.is_ok() {
         table_set(state, registry, key, replacement);
     }
@@ -264,7 +307,10 @@ pub fn unregister_event_callback(state: &mut LuaState) -> LuaResult<u32> {
         return push_denied(state);
     }
     let registry = registry_table_or_create(state, REGISTRY_KEY);
-    if STRICT_CALLBACKS && !contains_callback(state, registry, &event, callback) {
+    if STRICT_CALLBACKS
+        && !is_active_retail_12_2_0()
+        && !contains_callback(state, registry, &event, callback)
+    {
         return Ok(0);
     }
     let existed = replace_callbacks(state, registry, &event, callback, false)?;
@@ -307,11 +353,14 @@ fn update_unit_callback(state: &mut LuaState, add: bool) -> LuaResult<u32> {
     }
     let registry = registry_table_or_create(state, UNIT_REGISTRY_KEY);
     let units = unit_list(state, registry, &event);
-    if STRICT_CALLBACKS && add && contains_callback(state, units, &unit, callback) {
-        return push_result(state, &event, false, false);
-    }
-    if STRICT_CALLBACKS && !add && !contains_callback(state, units, &unit, callback) {
-        return Ok(0);
+    if STRICT_CALLBACKS && !is_active_retail_12_2_0() {
+        let registered = contains_callback(state, units, &unit, callback);
+        if add && registered {
+            return push_result(state, &event, false, false);
+        }
+        if !add && !registered {
+            return Ok(0);
+        }
     }
     let existed = replace_callbacks(state, units, &unit, callback, add)?;
     push_result(state, &event, add != existed, false)
@@ -383,14 +432,19 @@ fn dispatch_snapshot(
         } else {
             protected_call_state(state, callback, args)
         };
-        // Simulator policy: stop this dispatch at the first callback error.
-        result.map_err(|error| {
-            runtime_error(format!(
-                "global callback for {event}: {}",
-                val_to_string(state, error)
-                    .unwrap_or_else(|| format!("{} error", error.type_name()))
-            ))
-        })?;
         index += 1;
+        let Err(error) = result else {
+            continue;
+        };
+        let error =
+            val_to_string(state, error).unwrap_or_else(|| format!("{} error", error.type_name()));
+        if is_active_retail_12_2_0() {
+            call_error_handler_state(state, &error);
+            continue;
+        }
+        // Simulator policy: stop this dispatch at the first callback error.
+        return Err(runtime_error(format!(
+            "global callback for {event}: {error}"
+        )));
     }
 }

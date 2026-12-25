@@ -312,22 +312,21 @@ mod tests {
     fn apply_loaded_snapshot_ignores_binding_rows_for_key_actions() {
         let env = WowLuaEnv::new().expect("env");
         env.exec(BINDING_ROWS_SNAPSHOT).expect("seed snapshot");
-        let original_c: String = env.eval(r#"return GetBindingAction("C")"#).unwrap();
-        assert_eq!(original_c, "TOGGLECHARACTER0");
+        let actions = || -> (String, String, String) {
+            env.eval(r#"return GetBindingAction("C"), GetBindingAction("CTRL-M"), GetBindingAction("S")"#)
+                .expect("read bindings")
+        };
+        let before = actions();
+        assert_eq!(before.0, "TOGGLECHARACTER0");
 
         apply_loaded_snapshot(&env).expect("apply snapshot");
-        let (c_action, map_action, s_action): (String, String, String) = env
-            .eval(r#"return GetBindingAction("C"), GetBindingAction("CTRL-M"), GetBindingAction("S")"#)
-            .expect("read bindings");
-
-        assert_eq!(c_action, "TOGGLEWORLDMAP", "sampled keys are imported");
+        let after = actions();
+        assert_eq!(after.0, "TOGGLEWORLDMAP", "sampled keys are imported");
         assert_eq!(
-            map_action, "",
-            "binding rows are metadata and must not create unsampled key overrides"
-        );
-        assert_eq!(
-            s_action, "TOGGLESPELLBOOK",
-            "binding rows are metadata and must not let contextual housing actions shadow defaults"
+            (after.1, after.2),
+            (before.1, before.2),
+            "binding rows are metadata: they bind no key that was not sampled, and actions of \
+             housing do not shadow the defaults"
         );
     }
 

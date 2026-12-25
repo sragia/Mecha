@@ -2,8 +2,40 @@
 
 use iced::keyboard::key::Named;
 
+/// The client's name of a key event. The number pad has names of its own.
+pub(super) fn wow_key_name(
+    key: &iced::keyboard::Key,
+    physical_key: &iced::keyboard::key::Physical,
+    location: iced::keyboard::Location,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<String> {
+    if location == iced::keyboard::Location::Numpad
+        && let Some(name) = numpad_key_to_wow(key)
+    {
+        return Some(apply_wow_modifiers(name, modifiers));
+    }
+    iced_key_to_wow(key, modifiers).or_else(|| iced_physical_key_to_wow(physical_key, modifiers))
+}
+
+/// Without the number lock these are other keys, such as `HOME`.
+fn numpad_key_to_wow(key: &iced::keyboard::Key) -> Option<String> {
+    let iced::keyboard::Key::Character(sign) = key else {
+        return None;
+    };
+    let name = match sign.as_str() {
+        "." | "," => "DECIMAL",
+        "/" => "DIVIDE",
+        "*" => "MULTIPLY",
+        "-" => "MINUS",
+        "+" => "PLUS",
+        digit if digit.parse::<u8>().is_ok_and(|digit| digit < 10) => digit,
+        _ => return None,
+    };
+    Some(format!("NUMPAD{name}"))
+}
+
 /// Convert an iced keyboard key to a WoW key name string.
-pub(super) fn iced_key_to_wow(
+fn iced_key_to_wow(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<String> {
@@ -17,7 +49,7 @@ pub(super) fn iced_key_to_wow(
 }
 
 /// Convert an iced physical key fallback to a WoW key name string.
-pub(super) fn iced_physical_key_to_wow(
+fn iced_physical_key_to_wow(
     physical_key: &iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<String> {
@@ -48,6 +80,9 @@ fn apply_wow_modifiers(key_name: String, modifiers: iced::keyboard::Modifiers) -
     }
     if modifiers.shift() {
         parts.push("SHIFT");
+    }
+    if modifiers.logo() {
+        parts.push("META");
     }
     parts.push(&key_name);
     parts.join("-")
@@ -83,6 +118,10 @@ const WOW_NAMED_KEYS: &[(Named, &str)] = &[
     (Named::PageUp, "PAGEUP"),
     (Named::PageDown, "PAGEDOWN"),
     (Named::Insert, "INSERT"),
+    (Named::NumLock, "NUMLOCK"),
+    (Named::Pause, "PAUSE"),
+    (Named::PrintScreen, "PRINTSCREEN"),
+    (Named::ScrollLock, "SCROLLLOCK"),
     (Named::F1, "F1"),
     (Named::F2, "F2"),
     (Named::F3, "F3"),
@@ -152,6 +191,35 @@ mod tests {
             ),
             Some("LEFT".to_string())
         );
+    }
+
+    #[test]
+    fn the_number_pad_has_names_of_its_own() {
+        use iced::keyboard::{Location, Modifiers};
+        let unknown = Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified);
+        for (key, location, name) in [
+            (
+                Key::Character("7".into()),
+                Location::Numpad,
+                "SHIFT-NUMPAD7",
+            ),
+            (Key::Character("7".into()), Location::Standard, "SHIFT-7"),
+            (
+                Key::Character(",".into()),
+                Location::Numpad,
+                "SHIFT-NUMPADDECIMAL",
+            ),
+            (
+                Key::Character("-".into()),
+                Location::Numpad,
+                "SHIFT-NUMPADMINUS",
+            ),
+            (Key::Named(Named::Home), Location::Numpad, "SHIFT-HOME"),
+            (Key::Named(Named::Enter), Location::Numpad, "SHIFT-ENTER"),
+        ] {
+            let named = wow_key_name(&key, &unknown, location, Modifiers::SHIFT);
+            assert_eq!(named.as_deref(), Some(name));
+        }
     }
 
     #[test]

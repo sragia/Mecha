@@ -40,13 +40,10 @@ use super::helpers::ensure_namespace;
 use crate::c_api::item_spell::{parse_prefixed_id, spell_link_for_id};
 use crate::lua_api::globals::spellbook_data;
 use crate::lua_api::methods::{
-    borrow_state, create_string, create_string_static, create_table_with_capacity, frame_ref,
+    borrow_state, create_string, create_string_static, create_table_with_capacity,
     table_set_static, val_to_string,
 };
-use crate::lua_api::script_helpers::{
-    call_error_handler_state, get_event_listeners, get_scripts_for_dispatch,
-    protected_lua_pcall_state, run_script_entry,
-};
+use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_api::state_types::CursorInfo;
 use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 use crate::spell_lookup as spells;
@@ -246,6 +243,16 @@ const SPELL_QUERY_METHODS: &[(&str, SpellScriptFn)] = &[
     (
         "GetSpellMaxCumulativeAuraApplications",
         super::c_spell_counts::get_spell_max_cumulative_aura_applications,
+    ),
+    #[cfg(feature = "retail-12-2-0")]
+    (
+        "GetSpellDispelType",
+        super::spell_dispel_types::get_spell_dispel_type,
+    ),
+    #[cfg(feature = "retail-12-2-0")]
+    (
+        "GetSpellDispelTypeInfo",
+        super::spell_dispel_types::get_spell_dispel_type_info,
     ),
     // Forever SpellDocumentation.lua:274,327; registered in Game (R17).
     #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
@@ -791,32 +798,13 @@ fn get_school_string(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-fn fire_cursor_changed(state: &mut LuaState) {
-    for widget_id in get_event_listeners(state, "CURSOR_CHANGED") {
-        let Ok(frame) = frame_ref(state, widget_id) else {
-            continue;
-        };
-        for handler in get_scripts_for_dispatch(state, widget_id, "OnEvent") {
-            if !matches!(handler.handler, Val::Function(_)) {
-                continue;
-            }
-            let event_name = create_string(state, "CURSOR_CHANGED");
-            if let Err(error) = run_script_entry(state, &handler, |state, handler| {
-                protected_lua_pcall_state(state, handler, &[frame, event_name])
-            }) {
-                call_error_handler_state(state, &error);
-            }
-        }
-    }
-}
-
 fn pickup_spell(state: &mut LuaState) -> LuaResult<u32> {
     let Some(spell_id) = Option::<u32>::from_stack(state, 1)? else {
         return Ok(0);
     };
     crate::lua_api::globals::real::cursor_model::place(state, CursorInfo::Spell { spell_id })?;
     if !crate::lua_api::globals::real::cursor_model::modeled() {
-        fire_cursor_changed(state);
+        fire_named_event_state(state, "CURSOR_CHANGED", &[]);
     }
     Ok(0)
 }

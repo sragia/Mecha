@@ -311,8 +311,7 @@ prefork_fixture_case! {
 fn mainline_spellbook_keybind_opens_and_closes_without_runtime_errors(env: &WowLuaEnv) {
     env.state().borrow_mut().lua_errors.clear();
 
-    env.send_key_press("S", None)
-        .expect("first spellbook keybind dispatch succeeds");
+    crate::common::press_command(&env, "TOGGLESPELLBOOK");
     wow_ui_sim::startup::run_extra_update_ticks(&env, 10);
 
     let (spellbook_exists, spellbook_shown): (bool, bool) = env
@@ -326,8 +325,7 @@ fn mainline_spellbook_keybind_opens_and_closes_without_runtime_errors(env: &WowL
     assert!(spellbook_exists, "active profile publishes a spellbook frame");
     assert!(spellbook_shown, "first S press opens the spellbook");
 
-    env.send_key_press("S", None)
-        .expect("second spellbook keybind dispatch succeeds");
+    crate::common::press_command(&env, "TOGGLESPELLBOOK");
     wow_ui_sim::startup::run_extra_update_ticks(&env, 10);
 
     let spellbook_shown: bool = env

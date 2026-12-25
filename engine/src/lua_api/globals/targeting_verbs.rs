@@ -29,11 +29,8 @@
 //! enemy and party input remains separate; empty candidate sets leave selection unchanged.
 
 use crate::lua_api::game_data::PartyMember;
-use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string, frame_ref};
-use crate::lua_api::script_helpers::{
-    call_error_handler_state, get_dispatch_script, get_event_listeners, protected_lua_pcall_state,
-    run_script_entry,
-};
+use crate::lua_api::methods::{borrow_state, borrow_state_mut};
+use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 use rilua::LuaResult;
@@ -166,38 +163,14 @@ fn party_member_to_target_info(m: &PartyMember, guid: String) -> TargetInfo {
 // ── Event helpers ─────────────────────────────────────────────────────────────
 
 fn push_target_changed(state: &mut LuaState) -> LuaResult<()> {
-    fire_event_now(state, "PLAYER_TARGET_CHANGED", &[]);
+    fire_named_event_state(state, "PLAYER_TARGET_CHANGED", &[]);
     sync_target_frame_visibility(state)?;
     crate::lua_api::world_units::refresh(state)
 }
 
 fn push_focus_changed(state: &mut LuaState) -> LuaResult<()> {
-    fire_event_now(state, "PLAYER_FOCUS_CHANGED", &[]);
+    fire_named_event_state(state, "PLAYER_FOCUS_CHANGED", &[]);
     Ok(())
-}
-
-fn fire_event_now(state: &mut LuaState, event_name: &str, args: &[rilua::Val]) {
-    for widget_id in get_event_listeners(state, event_name) {
-        let Some(handler) = get_dispatch_script(state, widget_id, "OnEvent") else {
-            continue;
-        };
-        if !matches!(handler.handler, rilua::Val::Function(_)) {
-            continue;
-        }
-        let Ok(frame) = frame_ref(state, widget_id) else {
-            continue;
-        };
-        let event_name_val = create_string(state, event_name);
-        let mut call_args = Vec::with_capacity(args.len() + 2);
-        call_args.push(frame);
-        call_args.push(event_name_val);
-        call_args.extend_from_slice(args);
-        if let Err(error) = run_script_entry(state, &handler, |state, handler| {
-            protected_lua_pcall_state(state, handler, &call_args)
-        }) {
-            call_error_handler_state(state, &error);
-        }
-    }
 }
 
 fn sync_target_frame_visibility(state: &mut LuaState) -> LuaResult<()> {
@@ -420,7 +393,7 @@ pub fn set_raid_target(state: &mut LuaState) -> LuaResult<u32> {
             icons.insert(target.guid, icon);
         }
     }
-    fire_event_now(state, "RAID_TARGET_UPDATE", &[]);
+    fire_named_event_state(state, "RAID_TARGET_UPDATE", &[]);
     Ok(0)
 }
 

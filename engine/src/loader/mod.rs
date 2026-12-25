@@ -5,6 +5,7 @@ mod addon_order;
 mod addon_saved_variables;
 #[cfg(test)]
 mod addon_saved_variables_tests;
+mod binding_file;
 pub(crate) mod button;
 pub(crate) mod bytecode;
 pub(crate) mod bytecode_cache;

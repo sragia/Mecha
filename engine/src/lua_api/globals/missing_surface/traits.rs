@@ -3,10 +3,10 @@ use crate::c_api::forever_talents::{currency_budget, legacy_tree};
 use crate::c_api::inspect_talents;
 use crate::lua_api::globals::hero_talents;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, create_table,
-    create_table_with_capacity, frame_ref, table_set,
+    borrow_state, borrow_state_mut, create_string, create_table, create_table_with_capacity,
+    table_set,
 };
-use crate::lua_api::script_helpers::{get_dispatch_script, get_event_listeners, run_script_entry};
+use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_api::talent_state;
 use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 use crate::spell_descriptions;
@@ -38,27 +38,12 @@ pub(super) fn register_trait_surfaces(state: &mut LuaState) -> LuaResult<()> {
     Ok(())
 }
 
-fn fire_named_event_with_arg(state: &mut LuaState, event_name: &str, arg: Val) {
-    for widget_id in get_event_listeners(state, event_name) {
-        let Some(handler) = get_dispatch_script(state, widget_id, "OnEvent") else {
-            continue;
-        };
-        let Ok(frame) = frame_ref(state, widget_id) else {
-            continue;
-        };
-        let event_name_val = create_string(state, event_name);
-        let _ = run_script_entry(state, &handler, |state, handler| {
-            call_function_state(state, handler, &[frame, event_name_val, arg])
-        });
-    }
-}
-
 /// Fire `TRAIT_NODE_CHANGED` for `changed_node_id` and nodes that directly
 /// depend on it through incoming edge sources.
 pub(crate) fn fire_trait_node_changed_with_dependents(state: &mut LuaState, changed_node_id: u32) {
     let affected = affected_trait_node_ids(changed_node_id);
     for node_id in affected {
-        fire_named_event_with_arg(state, "TRAIT_NODE_CHANGED", Val::Num(node_id as f64));
+        fire_named_event_state(state, "TRAIT_NODE_CHANGED", &[Val::Num(node_id as f64)]);
     }
 }
 
@@ -85,10 +70,10 @@ pub(crate) fn fire_trait_tree_currency_info_updated_for_node(state: &mut LuaStat
     let Some(tree_id) = TRAIT_NODE_DB.get(&node_id).map(|node| node.tree_id) else {
         return;
     };
-    fire_named_event_with_arg(
+    fire_named_event_state(
         state,
         "TRAIT_TREE_CURRENCY_INFO_UPDATED",
-        Val::Num(tree_id as f64),
+        &[Val::Num(tree_id as f64)],
     );
 }
 

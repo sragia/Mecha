@@ -1,9 +1,51 @@
 //! Normalize visible text and optional inline paint with the same escape scan.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::iter::Peekable;
 use std::str::Chars;
 
 use crate::{consume_escape, consume_plural_escape};
+
+/// What `|KB<COMMAND>|k` shows: the key of a command, or that it has none.
+struct KeyNames {
+    by_command: HashMap<String, String>,
+    unbound: String,
+}
+
+thread_local! {
+    static KEY_NAMES: RefCell<KeyNames> = RefCell::new(KeyNames {
+        by_command: HashMap::new(),
+        unbound: "Not Bound".to_string(),
+    });
+}
+
+/// The names of the keys that are bound now. A text shows the names of the time when it was set.
+pub fn set_key_names(by_command: HashMap<String, String>, unbound: Option<String>) {
+    KEY_NAMES.with_borrow_mut(|names| {
+        names.by_command = by_command;
+        if let Some(unbound) = unbound {
+            names.unbound = unbound;
+        }
+    });
+}
+
+/// Replace `KB<COMMAND>|k` after a `|` by the name of the key. Other text stays as it is.
+pub(crate) fn consume_key_name(chars: &mut Peekable<Chars>, result: &mut String) -> bool {
+    let mut rest = chars.clone();
+    if rest.next() != Some('K') || rest.next() != Some('B') {
+        return false;
+    }
+    let command: String = rest.by_ref().take_while(|ch| *ch != '|').collect();
+    if rest.next() != Some('k') {
+        return false;
+    }
+    KEY_NAMES.with_borrow(|names| {
+        result.push_str(names.by_command.get(&command).unwrap_or(&names.unbound));
+    });
+    *chars = rest;
+    true
+}
 
 #[derive(Clone, Copy)]
 pub struct InlineColorChange {
@@ -73,4 +115,18 @@ fn read_argb(mut digits: impl Iterator<Item = char>) -> Option<[u8; 4]> {
     };
     let alpha = byte()?;
     Some([byte()?, byte()?, byte()?, alpha])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_shows_the_key_of_a_command() {
+        let names = HashMap::from([("JUMP".to_string(), "Spacebar".to_string())]);
+        set_key_names(names, Some("Nothing".to_string()));
+        let text = "|cffffd200(|KBJUMP|k)|r |KBFLY|k |KBJUMP |Kq1|k";
+        let shown = strip_markup(text, None);
+        assert_eq!(shown, "(Spacebar) Nothing |KBJUMP |Kq1|k");
+    }
 }

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 #[cfg(not(target_os = "linux"))]
 use wow_ui_sim::inspector_server_stub::ScreenshotData;
 
+use wow_ui_sim::Modifier;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
 use super::Message;
@@ -65,7 +66,11 @@ impl App {
             }
             Message::WindowFocusChanged(focused) => {
                 self.window_focused.set(focused);
-                Task::none()
+                if focused {
+                    return Task::none();
+                }
+                // The window does not see the release of the keys that are held now.
+                self.send_keys(|env| env.release_keys())
             }
             Message::CanvasEvent(cm) => self.handle_canvas_event(cm),
             Message::ProcessTimers(captured_at) => self.handle_process_timers(captured_at),
@@ -116,10 +121,14 @@ impl App {
             Message::KeyPress(key, text, captured_at) => {
                 self.handle_simple_key_press(&key, text.as_deref(), captured_at)
             }
-            Message::KeyRelease(key) => {
-                self.env.borrow().send_key_up(&key);
-                Task::none()
+            Message::KeyRepeat(key, text) => {
+                self.send_keys(|env| env.send_key_repeat(&key, text.as_deref()))
             }
+            Message::KeyRelease(key) => self.send_keys(|env| {
+                env.send_key_up(&key);
+                Ok(())
+            }),
+            Message::ModifiersChanged(modifiers) => self.handle_modifiers_changed(modifiers),
             message => {
                 self.dispatch_non_key_message(message);
                 Task::none()
@@ -162,14 +171,15 @@ impl App {
             Message::ToggleOptionsModal => self.options_modal_visible = !self.options_modal_visible,
             Message::CloseOptionsModal => self.options_modal_visible = false,
             Message::MovementToggled(field, val) => self.handle_movement_toggled(field, val),
-            Message::ModifiersChanged(modifiers) => self.handle_modifiers_changed(modifiers),
             // Handled before dispatch_non_key_message() or directly in update():
             Message::CloseRequested
             | Message::InitialWindowSized
             | Message::WindowScaleChanged(_)
             | Message::WindowFocusChanged(_)
             | Message::KeyPress(_, _, _)
+            | Message::KeyRepeat(_, _)
             | Message::KeyRelease(_)
+            | Message::ModifiersChanged(_)
             | Message::CanvasEvent(_)
             | Message::ProcessTimers(_) => {
                 unreachable!()
@@ -243,13 +253,41 @@ impl App {
         self.handle_key_press(key, text, captured_at)
     }
 
-    fn handle_modifiers_changed(&self, modifiers: iced::keyboard::Modifiers) {
-        let env = self.env.borrow();
-        let mut state = env.state().borrow_mut();
-        state.modifier_keys.shift = modifiers.shift();
-        state.modifier_keys.control = modifiers.control();
-        state.modifier_keys.alt = modifiers.alt();
-        state.modifier_keys.meta = modifiers.logo();
+    /// The window tells which modifiers are held, not which of their keys changed.
+    fn handle_modifiers_changed(&mut self, modifiers: iced::keyboard::Modifiers) -> Task<Message> {
+        self.send_keys(|env| {
+            for modifier in Modifier::ALL {
+                let held = match modifier {
+                    Modifier::Alt => modifiers.alt(),
+                    Modifier::Ctrl => modifiers.control(),
+                    Modifier::Shift => modifiers.shift(),
+                    Modifier::Meta => modifiers.logo(),
+                };
+                if held {
+                    env.send_key_down(modifier.key(), None)?;
+                } else {
+                    env.send_key_up(modifier.key());
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Send keys to the client and draw what they changed.
+    fn send_keys(
+        &mut self,
+        send: impl FnOnce(&WowLuaEnv) -> wow_ui_sim::Result<()>,
+    ) -> Task<Message> {
+        let result = send(&self.env.borrow());
+        if let Err(error) = result {
+            self.log_messages.push(format!("Key error: {error}"));
+        }
+        self.flush_post_script_updates();
+        if self.key_press_needs_redraw() {
+            request_redraw_task()
+        } else {
+            Task::none()
+        }
     }
 
     // ── Event handlers ──────────────────────────────────────────────────
@@ -303,23 +341,15 @@ impl App {
         captured_at: Instant,
     ) -> Task<Message> {
         let dispatch_started = Instant::now();
-        let env = self.env.borrow();
-        if let Err(e) = env.send_key_down(key, text) {
-            self.log_messages
-                .push(format!("KeyPress({}) error: {}", key, e));
-        }
-        drop(env);
-        wow_ui_sim::logging::eprintln_elapsed(&format!(
-            "[key] {key} app->lua dispatch took {:.1?} ({:.1?} since capture)",
-            dispatch_started.elapsed(),
-            captured_at.elapsed()
-        ));
-        self.flush_post_script_updates();
-        if self.key_press_needs_redraw() {
-            request_redraw_task()
-        } else {
-            Task::none()
-        }
+        self.send_keys(|env| {
+            let result = env.send_key_down(key, text);
+            wow_ui_sim::logging::eprintln_elapsed(&format!(
+                "[key] {key} app->lua dispatch took {:.1?} ({:.1?} since capture)",
+                dispatch_started.elapsed(),
+                captured_at.elapsed()
+            ));
+            result
+        })
     }
 
     fn key_press_needs_redraw(&self) -> bool {

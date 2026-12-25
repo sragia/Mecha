@@ -1,6 +1,8 @@
 //! Explicit host observations for client, session, player and presentation status.
 //! Empty inputs do not assert native login defaults or determine native policy.
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+use crate::lua_api::timer_layout::defer_rust_event;
 use crate::lua_bridge::{FromStack, TableBuilder};
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, RustFn, Val, runtime_error};
@@ -858,10 +860,27 @@ fn player_difficulty_permission_preserves_independent_flags() {
     "#).unwrap();
 }
 
-// INFERRED R88h123: the offline host completes a supplied request synchronously.
-// No response is manufactured before the host supplies played-time observations.
+/// What the simulated character of 12.2 has played, in total and at its level.
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+const PLAYED_SECONDS: (u32, u32) = (864_000, 86_400);
+
+/// 12.2: the server answers later. INFERRED R88h123 for the other clients: the offline host
+/// completes a supplied request synchronously, and there is no answer without supplied values.
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 fn request_time_played(state: &mut LuaState) -> LuaResult<u32> {
+    if crate::client_profile::is_active_retail_12_2_0() {
+        borrow_state_mut(state)?
+            .global_observations
+            .played_seconds
+            .get_or_insert(PLAYED_SECONDS);
+        defer_rust_event(state, answer_time_played, "TIME_PLAYED_MSG")?;
+        return Ok(0);
+    }
+    answer_time_played(state)
+}
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+fn answer_time_played(state: &mut LuaState) -> LuaResult<u32> {
     let played = borrow_state(state)?.global_observations.played_seconds;
     if let Some((total, level)) = played {
         super::super::state_backed_queries::dispatch_event_now(

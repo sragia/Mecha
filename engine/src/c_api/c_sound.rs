@@ -243,10 +243,10 @@ fn play_supplied_vocal_error(state: &mut LuaState) -> LuaResult<u32> {
         if !enabled {
             return Ok(0);
         }
-        sim.vocal_error_sound_kits
-            .get(&voice)
-            .copied()
-            .or_else(|| forever_vocal_kit(voice, sim.player.race_index + 1, sim.player.sex))
+        sim.vocal_error_sound_kits.get(&voice).copied().or_else(|| {
+            let race = crate::lua_api::game_data::race_id(sim.player.race_index);
+            forever_vocal_kit(voice, race as usize, sim.player.sex)
+        })
     };
     match kit {
         Some(kit) => request_sound_kit(state, kit),

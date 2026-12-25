@@ -29,7 +29,9 @@ mod tests;
 pub(crate) use event_dispatch::dispatch_script_state;
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 pub(crate) use event_dispatch::registered_frame_ids;
-pub(crate) use event_dispatch::{dispatch_named_event_handlers, event_matches_unit_filter};
+pub(crate) use event_dispatch::{
+    dispatch_named_event_handlers, event_matches_unit_filter, run_as_frame_owner,
+};
 pub use event_dispatch::{dispatch_on_update, fire_named_event_state, get_event_listeners};
 pub use on_update_cache::{frames_with_on_post_update, reconcile_on_update_runtime_cache_if_dirty};
 pub(crate) use script_taint::get_script_taint;

@@ -378,7 +378,7 @@ pub struct SimState {
         feature = "client-anniversary"
     ))]
     pub classic_professions: crate::c_api::classic_professions::ClassicProfessionState,
-    #[cfg(feature = "client-wowforever")]
+    #[cfg(any(feature = "client-wowforever", feature = "retail-12-2-0"))]
     pub skill_info: crate::c_api::c_skill_info::SkillInfoState,
     pub who_routing: crate::c_api::who_routing::WhoRouting,
     /// `C_LFGListRoles` live and persisted solo roles.
@@ -1031,6 +1031,9 @@ pub struct SimState {
     pub(crate) nearest_target_list: Option<sim_input::NearestTargetList>,
     /// Unit raid target icons keyed by GUID; independent of world markers.
     pub(crate) unit_raid_target_icons: HashMap<String, u8>,
+    pub(crate) camera_zoom: Option<crate::lua_api::globals::camera_zoom::CameraZoom>,
+    /// GUIDs of the creatures that players outside of the group attacked first.
+    pub(crate) tap_denied_units: HashSet<String>,
     /// Modeled setting only; not linked to CVar state or audio playback.
     pub combat_audio_speaker_speed: f64,
     /// Unit tokens are resolved again when the targeting list is scanned.
@@ -1253,9 +1256,9 @@ pub struct SimState {
     pub lua_error_records: Vec<LuaErrorRecord>,
     /// Calls that no engine model answered.
     pub unmodelled_calls: crate::lua_api::manifest_api::UnmodelledCalls,
-    /// `C_ScriptErrors` entries that wait for `SCRIPT_ERROR`.
+    /// Errors and client messages that wait for `SCRIPT_ERROR`.
     #[cfg(feature = "retail-12-2-0")]
-    pub script_errors: std::collections::VecDeque<crate::c_api::c_script_errors::QueuedScriptError>,
+    pub script_errors: Vec<crate::c_api::c_script_errors::QueuedScriptError>,
     pub lua_error_counts: HashMap<String, usize>,
     pub nil_symbol_accesses: Vec<NilSymbolAccess>,
     pub global_publications: HashSet<(u16, String)>,
@@ -1331,7 +1334,6 @@ pub struct SimState {
     pub modifier_keys: ModifierKeys,
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
     pub modified_clicks: HashMap<String, String>,
-    pub pressed_keys: HashSet<String>,
     pub mouse_buttons: MouseButtons,
     /// Accepted `SimulateMouse*` input awaiting the GUI mouse dispatcher.
     #[cfg(feature = "simulated-mouse-input")]

@@ -269,7 +269,7 @@ macro_rules! build_empty_sim_state {
                 feature = "client-anniversary"
             ))]
             classic_professions: Default::default(),
-            #[cfg(feature = "client-wowforever")]
+            #[cfg(any(feature = "client-wowforever", feature = "retail-12-2-0"))]
             skill_info: Default::default(),
             who_routing: Default::default(),
             lfg_list_roles: Default::default(),
@@ -851,6 +851,8 @@ macro_rules! build_empty_sim_state {
             #[cfg(feature = "client-retail")]
             nearest_target_list: None,
             unit_raid_target_icons: HashMap::new(),
+            camera_zoom: None,
+            tap_denied_units: HashSet::new(),
             sound_manager: $runtime.sound_manager,
             host_sound: Default::default(),
             #[cfg(classic_client_api)]
@@ -1072,7 +1074,6 @@ macro_rules! build_empty_sim_state {
             modifier_keys: ModifierKeys::default(),
             #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
             modified_clicks: crate::lua_api::globals::real::modifier_keys::stock_modified_clicks(),
-            pressed_keys: HashSet::new(),
             game_rules: GameRulesState::default(),
             credits: Default::default(),
             discord: DiscordState::default(),

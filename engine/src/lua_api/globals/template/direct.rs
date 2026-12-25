@@ -332,19 +332,6 @@ pub fn set_toplevel(state: &Rc<RefCell<SimState>>, frame_id: u64, toplevel: bool
     state.borrow_mut().set_frame_toplevel(frame_id, toplevel);
 }
 
-/// Set enableMouse directly.
-pub fn enable_mouse(state: &Rc<RefCell<SimState>>, frame_id: u64, enable: bool) {
-    let mut s = state.borrow_mut();
-    let Some(frame) = s.widgets.get_mut(frame_id) else {
-        return;
-    };
-    let took_input = frame.has_hit_grid_input();
-    frame.set_mouse_enabled(enable);
-    if frame.has_hit_grid_input() != took_input {
-        s.queue_hit_grid_eligibility_change(frame_id);
-    }
-}
-
 /// Set hit rect insets directly.
 pub fn set_hit_rect_insets(
     state: &Rc<RefCell<SimState>>,
@@ -561,72 +548,6 @@ pub fn apply_xml_scale(
     }
 }
 
-/// Resolve and apply enableMouse from template chain + instance XML.
-pub fn apply_xml_enable_mouse(
-    state: &Rc<RefCell<SimState>>,
-    frame_id: u64,
-    frame: &FrameXml,
-    inherits: &str,
-) {
-    let mut em = frame.enable_mouse;
-    if em.is_none() && !inherits.is_empty() {
-        for entry in &*crate::xml::get_template_chain(inherits) {
-            if let Some(e) = entry.frame.enable_mouse {
-                em = Some(e);
-            }
-        }
-    }
-    if let Some(enabled) = em {
-        enable_mouse(state, frame_id, enabled);
-    }
-}
-
-/// Apply the motion-only input attribute without changing mouse click input.
-pub(crate) fn apply_xml_enable_mouse_motion(
-    state: &Rc<RefCell<SimState>>,
-    frame_id: u64,
-    frame: &FrameXml,
-    inherits: &str,
-) {
-    let enabled = frame.enable_mouse_motion.or_else(|| {
-        if inherits.is_empty() {
-            return None;
-        }
-        crate::xml::get_template_chain(inherits)
-            .iter()
-            .rev()
-            .find_map(|entry| entry.frame.enable_mouse_motion)
-    });
-    let Some(enabled) = enabled else { return };
-    if let Some(frame) = state.borrow_mut().widgets.get_mut(frame_id) {
-        frame.mouse_motion_enabled = enabled;
-    }
-}
-
-/// An XML wheel script enables wheel input by default. Explicit opt-out leaves
-/// the input flag alone, including when a template already enabled it.
-pub(crate) fn apply_xml_mouse_wheel_script(
-    state: &Rc<RefCell<SimState>>,
-    frame_id: u64,
-    scripts: &crate::xml::ScriptsXml,
-) {
-    let Some(script) = scripts.on_mouse_wheel.last() else {
-        return;
-    };
-    if script.auto_enable_input == Some(false)
-        || crate::loader::helpers::script_clears_handler(script)
-    {
-        return;
-    }
-    let mut state = state.borrow_mut();
-    if let Some(frame) = state.widgets.get_mut(frame_id)
-        && !frame.mouse_wheel_enabled
-    {
-        frame.mouse_wheel_enabled = true;
-        state.queue_hit_grid_eligibility_change(frame_id);
-    }
-}
-
 /// Apply the Button XML motion flag, preserving explicit false overrides.
 pub fn apply_xml_motion_scripts_while_disabled(
     state: &Rc<RefCell<SimState>>,
@@ -669,28 +590,6 @@ pub fn apply_xml_register_for_clicks(
         .collect();
     if let Some(frame) = state.borrow_mut().widgets.get_mut(frame_id) {
         frame.registered_click_buttons = buttons;
-    }
-}
-
-/// Resolve and apply enableKeyboard from template chain + instance XML.
-pub fn apply_xml_enable_keyboard(
-    state: &Rc<RefCell<SimState>>,
-    frame_id: u64,
-    frame: &FrameXml,
-    inherits: &str,
-) {
-    let mut enabled = frame.enable_keyboard;
-    if enabled.is_none() && !inherits.is_empty() {
-        for entry in &*crate::xml::get_template_chain(inherits) {
-            if let Some(template_enabled) = entry.frame.enable_keyboard {
-                enabled = Some(template_enabled);
-            }
-        }
-    }
-    if let Some(enabled) = enabled
-        && let Some(frame) = state.borrow_mut().widgets.get_mut(frame_id)
-    {
-        frame.keyboard_enabled = enabled;
     }
 }
 

@@ -1,0 +1,18 @@
+{
+  "build": "12.2.0.71601",
+  "sources": {
+    "SpellCategories.csv": {
+      "url": "https://wago.tools/db2/SpellCategories/csv?build=12.2.0.71601",
+      "sha256": "68ba0747e9c6c95cfdd92a5fc9464f05a3e7de296ab55bf7225e1539970d5cfb",
+      "kept": "No, 3 MB; tools/gen_spell_dispel_types.py packs its column DispelType"
+    },
+    "SpellDispelType.csv": {
+      "url": "https://wago.tools/db2/SpellDispelType/csv?build=12.2.0.71601",
+      "sha256": "ae1854d80d16d1493e8bf3c12111bbc51723c89397a0763bfc3add9bebe1cb2d",
+      "kept": "No, its rows are the table in src/c_api/spell_dispel_types.rs"
+    }
+  },
+  "sha256": {
+    "SpellDispelTypeSpells.txt": "063f95a9c0cdc8b838549f8da30721d2e421a599842c2feac46ef5a73e8893d8"
+  }
+}

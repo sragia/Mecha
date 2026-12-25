@@ -1,19 +1,27 @@
-//! `C_ScriptErrors`, new in 12.2: `Add` puts an error in a queue, and the client
-//! delivers each entry through `SCRIPT_ERROR` in the order of the calls.
-//! (`ScriptErrorsDocumentation.lua`)
+//! The script error queue, new in 12.2: messages of the client and errors that
+//! `C_ScriptErrors.Add` reports wait in one queue, and `SCRIPT_ERROR` delivers them in the
+//! next frame in the order in which they occurred (`ScriptErrorsDocumentation.lua`;
+//! measured by wowless in 12.2.0.71569, as are the types and the empty texts of the
+//! client's own entries). `LUA_WARNING` of older clients is gone.
 
 use super::helpers::{bad_argument, register_namespace_function_with_flags};
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::{borrow_state_mut, create_string, val_to_string};
-use crate::lua_api::timer_layout::defer_rust_event;
 use crate::lua_bridge::stack_val;
 use rilua::table_security::{is_secret_value, unwrap_secret, wrap_secret};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
 const USAGE: &str = "Usage: C_ScriptErrors.Add(errorMessage [, stack, locals])";
-/// `Enum.ScriptErrorType.Lua`
-const TYPE_LUA: f64 = 1.0;
+/// The client drops the rest of a frame's entries.
+const MAX_ERRORS_PER_FRAME: usize = 200;
+
+/// `Enum.ScriptErrorType`; no client message of the types `Xml` and `Toc` is known.
+#[derive(Clone, Copy, Debug)]
+enum ErrorType {
+    Lua = 1,
+    Runtime = 3,
+}
 
 /// Text of a queued error. A secret text stays secret in the event payload.
 #[derive(Clone, Debug)]
@@ -24,9 +32,35 @@ struct ErrorText {
 
 #[derive(Clone, Debug)]
 pub struct QueuedScriptError {
+    error_type: ErrorType,
     message: ErrorText,
     stack: Option<ErrorText>,
     locals: Option<ErrorText>,
+}
+
+impl QueuedScriptError {
+    /// A message about an addon that is no Lua error, such as an unknown template.
+    pub(crate) fn runtime(message: String) -> Self {
+        Self::of_client(ErrorType::Runtime, message)
+    }
+
+    /// A Lua error that the client itself reports, such as a syntax error in a file.
+    pub(crate) fn lua(message: String) -> Self {
+        Self::of_client(ErrorType::Lua, message)
+    }
+
+    fn of_client(error_type: ErrorType, message: String) -> Self {
+        let plain = |text| ErrorText {
+            text,
+            secret: false,
+        };
+        Self {
+            error_type,
+            message: plain(message),
+            stack: Some(plain(String::new())),
+            locals: Some(plain(String::new())),
+        }
+    }
 }
 
 pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
@@ -37,6 +71,7 @@ fn add(state: &mut LuaState) -> LuaResult<u32> {
     let usage = || bad_argument(1, "Add", USAGE);
     let message = read_text(state, 1)?.ok_or_else(usage)?;
     let error = QueuedScriptError {
+        error_type: ErrorType::Lua,
         stack: read_text(state, 2)?,
         locals: read_text(state, 3)?,
         message,
@@ -44,8 +79,7 @@ fn add(state: &mut LuaState) -> LuaResult<u32> {
     if !error.message.secret {
         crate::lua_api::script_helpers::report_script_error(state, &error.message.text);
     }
-    borrow_state_mut(state)?.script_errors.push_back(error);
-    defer_rust_event(state, deliver_next, "SCRIPT_ERROR")?;
+    borrow_state_mut(state)?.script_errors.push(error);
     Ok(0)
 }
 
@@ -72,14 +106,32 @@ fn push_text(state: &mut LuaState, text: Option<ErrorText>) -> LuaResult<Val> {
     Ok(value)
 }
 
-fn deliver_next(state: &mut LuaState) -> LuaResult<u32> {
-    let Some(error) = borrow_state_mut(state)?.script_errors.pop_front() else {
-        return Ok(0);
-    };
+/// Deliver the entries of the last frame. An entry that a handler adds waits for the next.
+pub(crate) fn deliver(state: &mut LuaState) -> LuaResult<()> {
+    let errors = std::mem::take(&mut borrow_state_mut(state)?.script_errors);
+    for error in errors.into_iter().take(MAX_ERRORS_PER_FRAME) {
+        let saved_top = state.top;
+        let payload = push_payload(state, error);
+        let result =
+            payload.and_then(|payload| dispatch_event_now(state, "SCRIPT_ERROR", &payload));
+        state.top = saved_top;
+        result?;
+    }
+    Ok(())
+}
+
+/// The payload stays on the stack, so that a collection cannot take its texts.
+fn push_payload(state: &mut LuaState, error: QueuedScriptError) -> LuaResult<[Val; 4]> {
     let message = push_text(state, Some(error.message))?;
+    state.push(message);
     let stack = push_text(state, error.stack)?;
+    state.push(stack);
     let locals = push_text(state, error.locals)?;
-    let payload = [Val::Num(TYPE_LUA), message, stack, locals];
-    dispatch_event_now(state, "SCRIPT_ERROR", &payload)?;
-    Ok(0)
+    state.push(locals);
+    Ok([
+        Val::Num(f64::from(error.error_type as u8)),
+        message,
+        stack,
+        locals,
+    ])
 }

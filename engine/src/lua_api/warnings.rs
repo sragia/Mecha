@@ -1,15 +1,45 @@
 //! Client warning queue and nested operation buffering.
+//!
+//! 12.2 has one queue for warnings and Lua errors, in the order in which they occur
+//! (`c_script_errors`).
 
-use crate::lua_api::methods::{create_string, state_handle};
-use crate::lua_api::script_helpers::fire_named_event_state;
+#[cfg(feature = "retail-12-2-0")]
+use crate::c_api::c_script_errors::{self, QueuedScriptError};
+use crate::lua_api::methods::state_handle;
+#[cfg(not(feature = "retail-12-2-0"))]
+use crate::lua_api::{methods::create_string, script_helpers::fire_named_event_state};
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
 
+#[cfg(not(feature = "retail-12-2-0"))]
 const MAX_WARNINGS_PER_FRAME: usize = 100;
 
+#[cfg(feature = "retail-12-2-0")]
+impl crate::lua_api::SimState {
+    pub(crate) fn queue_warning(&mut self, message: impl Into<String>) {
+        self.script_errors
+            .push(QueuedScriptError::runtime(message.into()));
+    }
+
+    pub(crate) fn queue_operation_warning(&mut self, message: impl Into<String>) {
+        self.queue_warning(message);
+    }
+
+    /// Report a Lua error that the client itself found, as a syntax error in a file.
+    pub(crate) fn queue_lua_error(&mut self, message: impl Into<String>) {
+        self.script_errors
+            .push(QueuedScriptError::lua(message.into()));
+    }
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
 impl crate::lua_api::SimState {
     pub(crate) fn queue_warning(&mut self, message: impl Into<String>) {
         self.pending_warnings.push(message.into());
+    }
+
+    pub(crate) fn queue_lua_error(&mut self, message: impl Into<String>) {
+        self.queue_operation_warning(message);
     }
 
     pub(crate) fn queue_operation_warning(&mut self, message: impl Into<String>) {
@@ -18,7 +48,9 @@ impl crate::lua_api::SimState {
             None => self.pending_warnings.push(message.into()),
         }
     }
+}
 
+impl crate::lua_api::SimState {
     pub fn begin_warning_operation(&mut self) {
         self.warning_operations.push(Vec::new());
     }
@@ -43,6 +75,12 @@ pub(crate) fn queue_warning_state(state: &mut LuaState, message: impl Into<Strin
     }
 }
 
+pub(crate) fn queue_lua_error_state(state: &mut LuaState, message: impl Into<String>) {
+    if let Ok(handle) = state_handle(state) {
+        handle.borrow_mut().queue_lua_error(message);
+    }
+}
+
 pub(crate) fn begin_warning_operation_state(state: &mut LuaState) -> LuaResult<()> {
     state_handle(state)?.borrow_mut().begin_warning_operation();
     Ok(())
@@ -53,8 +91,14 @@ pub(crate) fn finish_warning_operation_state(state: &mut LuaState) -> LuaResult<
     Ok(())
 }
 
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn drain_pending_warnings_state(state: &mut LuaState) -> LuaResult<()> {
+    c_script_errors::deliver(state)
+}
+
 /// Deliver at most one client-frame's warnings, then discard the rest of that
 /// frame's queue. Event delivery runs outside any state borrow.
+#[cfg(not(feature = "retail-12-2-0"))]
 pub(crate) fn drain_pending_warnings_state(state: &mut LuaState) -> LuaResult<()> {
     let messages: Vec<String> = {
         let handle = state_handle(state)?;

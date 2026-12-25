@@ -149,24 +149,30 @@ pub(super) fn unit_is_owner_or_controller_of_unit(state: &mut LuaState) -> LuaRe
 /// `UnitIsPVP(unit)` reads supplied Retail roster or Forever player PvP state.
 pub(super) fn unit_is_pvp(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
+    let is_pvp = is_flagged_for_pvp(&*borrow_state(state)?, &unit);
+    state.push(Val::Bool(is_pvp));
+    finish_identity_restricted(state, &[&unit], 1)
+}
+
+pub(in crate::lua_api::globals) fn is_flagged_for_pvp(sim: &SimState, unit: &str) -> bool {
     #[cfg(feature = "client-retail")]
-    let is_pvp = {
-        let sim = borrow_state(state)?;
-        visible_party_member(&sim, &unit).is_some_and(|member| member.pvp.unwrap_or(false))
-    };
+    let is_pvp =
+        visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
     #[cfg(feature = "client-wowforever")]
-    let is_pvp = unit == "player" && borrow_state(state)?.player.pvp_actual;
+    let is_pvp = unit == "player" && sim.player.pvp_actual;
     // The Wrath player frame shows the flag that `SetPVP` controls.
     #[cfg(feature = "client-wrath")]
-    let is_pvp = unit == "player" && borrow_state(state)?.player.pvp_enabled;
+    let is_pvp = unit == "player" && sim.player.pvp_enabled;
     #[cfg(not(any(
         feature = "client-retail",
         feature = "client-wowforever",
         feature = "client-wrath"
     )))]
-    let is_pvp = false;
-    state.push(Val::Bool(is_pvp));
-    finish_identity_restricted(state, &[&unit], 1)
+    let is_pvp = {
+        let _ = (sim, unit);
+        false
+    };
+    is_pvp
 }
 
 /// `UnitRealmRelationship(unit)` — all simulated unit tokens are same-realm.
@@ -403,7 +409,9 @@ fn faction_group_for_unit(
         return Some(target_faction(record.is_enemy, player_faction).to_owned());
     }
     match canonical_unit(st, unit) {
-        "player" | "pet" | "vehicle" => Some(player_faction.to_owned()),
+        unit @ ("player" | "pet" | "vehicle") => {
+            unit_exists_in_state(st, unit).then(|| player_faction.to_owned())
+        }
         #[cfg(feature = "client-retail")]
         other => visible_party_member(st, other).map(|member| {
             member
@@ -423,7 +431,12 @@ fn faction_group_for_unit(
 pub(super) fn unit_can_cooperate(state: &mut LuaState) -> LuaResult<u32> {
     let unit1 = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let unit2 = Option::<String>::from_stack(state, 2)?.unwrap_or_default();
-    let cooperate = is_friendly_unit(state, &unit1)? && is_friendly_unit(state, &unit2)?;
+    let present = {
+        let st = borrow_state(state)?;
+        unit_exists_in_state(&st, &unit1) && unit_exists_in_state(&st, &unit2)
+    };
+    let cooperate =
+        present && is_friendly_unit(state, &unit1)? && is_friendly_unit(state, &unit2)?;
     state.push(Val::Bool(cooperate));
     Ok(1)
 }
@@ -545,7 +558,10 @@ pub(super) fn unit_leads_any_group(state: &mut LuaState) -> LuaResult<u32> {
     finish_identity_restricted(state, &[&unit], 1)
 }
 
-fn is_unit_dead(st: &crate::lua_api::state::SimState, unit: &str) -> bool {
+pub(in crate::lua_api::globals) fn is_unit_dead(
+    st: &crate::lua_api::state::SimState,
+    unit: &str,
+) -> bool {
     match canonical_unit(st, unit) {
         "player" | "pet" | "vehicle" => st.player.health <= 0,
         other => match unit_record(st, other) {

@@ -105,7 +105,6 @@ static GLOBAL_FALSE_STUBS: &[&str] = &[
     "GetCVarBool",
     // GetLFGDungeonEncounterInfo is SimState-backed in
     // battlefield_lfg_probes.rs, not a stub.
-    "HasLFGRestrictions",
     "InActiveBattlefield",
     "InRepairMode",
     #[cfg(not(any(
@@ -132,14 +131,9 @@ static GLOBAL_FALSE_STUBS: &[&str] = &[
     "UnitCanAssist",
     "UnitDistanceSquared",
     "UnitInAura",
-    "UnitIsOtherPlayersPet",
-    "UnitIsBattlePet",
-    "UnitIsBattlePetCompanion",
     "UnitIsOtherPlayersBattlePet",
-    "UnitIsWildBattlePet",
     "UnitIsPVPSanctioned",
     "UnitIsQuestBoss",
-    "UnitIsTapDenied",
     "UnitLeadsAnyGroup",
     "UnitPVPName",
     "UnitPlayerControlled",
@@ -236,7 +230,6 @@ static GLOBAL_ZERO_STUBS: &[&str] = &[
     // UnitXP / UnitXPMax are SimState-backed in unit_stats.rs, not stubs.
     "UnitAttackBothHands",
     "UnitAttackSpeed",
-    "UnitBattlePetLevel",
     "UnitBattlePetType",
     "UnitIsAFK",
     "UnitIsDND",

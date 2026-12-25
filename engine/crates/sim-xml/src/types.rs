@@ -414,15 +414,19 @@ impl FrameXml {
 
     /// Merge all `<Scripts>` blocks in source order.
     pub fn scripts_merged(&self) -> Option<ScriptsXml> {
-        let mut blocks = self.children.iter().filter_map(|c| match c {
-            FrameChildElement::Scripts(s) => Some(s),
-            _ => None,
-        });
+        let mut blocks = self.script_blocks();
         let mut merged = blocks.next()?.clone();
         for block in blocks {
             merged.merge_from(block);
         }
         Some(merged)
+    }
+
+    pub fn script_blocks(&self) -> impl Iterator<Item = &ScriptsXml> {
+        self.children.iter().filter_map(|child| match child {
+            FrameChildElement::Scripts(scripts) => Some(scripts),
+            _ => None,
+        })
     }
 
     pub fn forbidden_aspects(&self) -> Option<&ForbiddenAspectsXml> {

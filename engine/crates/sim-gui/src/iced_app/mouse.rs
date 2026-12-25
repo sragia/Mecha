@@ -545,7 +545,7 @@ impl App {
         let Some(frame) = state.widgets.get(frame_id) else {
             return false;
         };
-        frame_click_registration_matches(frame, button_name, down)
+        frame.takes_click(button_name, down)
     }
 
     fn frame_mouse_on_edge(&self, frame_id: u64, button_name: &str, down: bool) -> bool {
@@ -812,50 +812,6 @@ pub(super) fn mouse_wheel_handler(
         current = frame.parent_id;
     }
     None
-}
-
-pub(crate) fn frame_click_registration_matches(
-    frame: &wow_ui_sim::widget::Frame,
-    button_name: &str,
-    down: bool,
-) -> bool {
-    if frame.registered_click_buttons.is_empty() {
-        return matches!(frame.widget_type, wow_ui_sim::widget::WidgetType::Button)
-            && !down
-            && button_name == "LeftButton";
-    }
-
-    let edge = if down { "Down" } else { "Up" };
-    registration_set_matches(
-        &frame.registered_click_buttons,
-        &format!("{button_name}{edge}"),
-    ) || registration_set_matches(&frame.registered_click_buttons, &format!("Any{edge}"))
-}
-
-pub(crate) fn frame_click_registration_accepts_button(
-    frame: &wow_ui_sim::widget::Frame,
-    button_name: &str,
-) -> bool {
-    if frame.registered_click_buttons.is_empty() {
-        return matches!(frame.widget_type, wow_ui_sim::widget::WidgetType::Button)
-            && button_name == "LeftButton";
-    }
-
-    registration_set_matches(
-        &frame.registered_click_buttons,
-        &format!("{button_name}Down"),
-    ) || registration_set_matches(&frame.registered_click_buttons, &format!("{button_name}Up"))
-        || registration_set_matches(&frame.registered_click_buttons, "AnyDown")
-        || registration_set_matches(&frame.registered_click_buttons, "AnyUp")
-}
-
-fn registration_set_matches(
-    registrations: &std::collections::HashSet<String>,
-    target: &str,
-) -> bool {
-    registrations
-        .iter()
-        .any(|registered| registered.eq_ignore_ascii_case(target))
 }
 
 fn mark_button_state_visuals_dirty(

@@ -16,6 +16,7 @@ mod cast_inputs;
 use std::collections::BTreeSet;
 
 use crate::lua_api::game_data::{AuraIcon, AuraInfo, CastingState, SpellCooldownState};
+use crate::lua_api::key_dispatch::admin as keys;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
 use crate::lua_api::state::DEFAULT_LFG_QUEUE_POP_DELAY_SECONDS;
 use crate::lua_api::state_types::SecondaryPowerState;
@@ -99,11 +100,10 @@ use super::admin_pvp_guild::{
 use super::admin_spec::{reset_talents, set_spec, set_talent_rank, set_talent_selection};
 use super::admin_vault::{clear_vault, set_vault_activity, set_vault_rewards};
 use super::admin_zone_economy::{
-    set_alt_key_down, set_bind_location, set_control_key_down, set_game_time, set_guild_emblem,
-    set_guild_ranks, set_guild_roster, set_in_instance, set_instance_info, set_item_level,
-    set_meta_key_down, set_money, set_mouse_over_frame, set_mouse_position, set_net_stats,
-    set_shift_key_down, set_store_frame_shown, set_sub_zone, set_timerunning_season_id, set_zone,
-    set_zone_pvp,
+    set_bind_location, set_game_time, set_guild_emblem, set_guild_ranks, set_guild_roster,
+    set_in_instance, set_instance_info, set_item_level, set_money, set_mouse_over_frame,
+    set_mouse_position, set_net_stats, set_store_frame_shown, set_sub_zone,
+    set_timerunning_season_id, set_zone, set_zone_pvp,
 };
 
 // ── Entry point ──────────────────────────────────────────────────────────────
@@ -216,6 +216,8 @@ fn register_admin_character_tail(builder: TableBuilder) -> LuaResult<TableBuilde
     let builder = super::real::tabard_vendor::register_admin(builder)?;
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
     let builder = crate::c_api::c_islands_queue::register_admin(builder)?;
+    #[cfg(feature = "retail-12-2-0")]
+    let builder = crate::c_api::c_skill_info::register_admin(builder)?;
     Ok(builder)
 }
 
@@ -864,6 +866,7 @@ fn register_targeting_party(b: TableBuilder) -> LuaResult<TableBuilder> {
         .set_function("SetPartySize", set_party_size)?
         .set_function("SetRaidSize", crate::lua_api::raid_roster::set_raid_size)?
         .set_function("SetUnitTarget", crate::lua_api::raid_roster::set_unit_target)?
+        .set_function("SetUnitTapDenied", super::unit_kinds::set_unit_tap_denied)?
         .set_function(
             "SetPartyMemberInRange",
             crate::lua_api::raid_roster::set_member_in_range,
@@ -932,10 +935,12 @@ fn register_zone_and_economy(b: TableBuilder) -> LuaResult<TableBuilder> {
 fn register_modifier_keys(b: TableBuilder) -> LuaResult<TableBuilder> {
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
     let b = b.set_function("SpendRune", super::real::runes::spend_rune)?;
-    b.set_function("SetShiftKeyDown", set_shift_key_down)?
-        .set_function("SetControlKeyDown", set_control_key_down)?
-        .set_function("SetAltKeyDown", set_alt_key_down)?
-        .set_function("SetMetaKeyDown", set_meta_key_down)?
+    b.set_function("PressKey", keys::admin_press_key)?
+        .set_function("ReleaseKey", keys::admin_release_key)?
+        .set_function("SetShiftKeyDown", keys::admin_set_shift_key_down)?
+        .set_function("SetControlKeyDown", keys::admin_set_control_key_down)?
+        .set_function("SetAltKeyDown", keys::admin_set_alt_key_down)?
+        .set_function("SetMetaKeyDown", keys::admin_set_meta_key_down)?
         .set_function("SetTotem", super::real::totems::admin_set_totem)?
         .set_function(
             "SetActiveRaidMarkers",

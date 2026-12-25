@@ -1018,7 +1018,12 @@ fn secret_aspects(frame: &Frame) -> u32 {
 
 // ── After the call ──────────────────────────────────────────────────────────
 
-fn exit(state: &mut LuaState, boundary: u32, call: BoundaryCall, count: u32) -> LuaResult<u32> {
+fn exit(
+    state: &mut LuaState,
+    boundary: u32,
+    call: BoundaryCall,
+    mut count: u32,
+) -> LuaResult<u32> {
     if matches!(boundary, LIBRARY | LIBRARY_JOIN) {
         for slot in state.top - count as usize..state.top {
             let value = state.stack_get(slot);
@@ -1042,7 +1047,8 @@ fn exit(state: &mut LuaState, boundary: u32, call: BoundaryCall, count: u32) -> 
         if manifest_results::returned_nothing(state, policy.doc, count as usize) {
             return Ok(0);
         }
-        manifest_results::complete(state, &policy.call, &policy.doc.returns, count as usize)?;
+        let returns = &policy.doc.returns;
+        count = manifest_results::complete(state, &policy.call, returns, count as usize)? as u32;
         let results = state.top - count as usize..state.top;
         let labels = labels_results(policy, context)
             || results.into_iter().any(|slot| is_secret_value(state, state.stack_get(slot)));

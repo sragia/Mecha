@@ -164,7 +164,7 @@ fn bound_key_dispatches_lua_code() {
 fn unbound_key_is_silent_no_op() {
     let env = env();
     // A key that has no binding should do nothing and not error.
-    let result = env.send_key_press("F12", None);
+    let result = env.send_key_press("F24", None);
     assert!(result.is_ok(), "unbound key should be a silent no-op");
 }
 

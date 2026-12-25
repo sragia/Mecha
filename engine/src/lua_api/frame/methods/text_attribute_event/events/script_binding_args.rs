@@ -80,6 +80,7 @@ fn build_hooked_script(
     new_rust_script_closure(state, call_hooked_script, "HookScriptComposite", upvalues)
 }
 
+/// INFERRED: the original decides whether a key goes on, as it does without the hook.
 fn call_hooked_script(state: &mut LuaState) -> LuaResult<u32> {
     let upvalues = rust_closure_upvalues(state)?;
     let (old, hook) = (upvalues[0], upvalues[1]);
@@ -88,14 +89,19 @@ fn call_hooked_script(state: &mut LuaState) -> LuaResult<u32> {
     };
     let layout = matches!(upvalues[3], Val::Bool(true));
     let args = current_rust_args(state);
+    let mut result = Val::Nil;
     if hook_component_allowed(state, frame_id as u64, layout, old)? {
-        call_function_state(state, old, &args)?;
+        result = call_function_state(state, old, &args)?;
     }
     if hook_component_allowed(state, frame_id as u64, layout, hook)? {
         let hooker = val_to_string(state, upvalues[4]);
         call_script_hook_protected(state, hook, hooker, &args);
     }
-    Ok(0)
+    if !matches!(result, Val::Bool(_)) {
+        return Ok(0);
+    }
+    state.push(result);
+    Ok(1)
 }
 
 pub(super) fn reject_unsupported_hook_binding(

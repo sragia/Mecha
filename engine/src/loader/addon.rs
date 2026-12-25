@@ -12,14 +12,11 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
 
-use super::addon_saved_variables::{
-    maybe_init_saved_variables, maybe_restore_clobbered_saved_variables,
-};
+use super::addon_saved_variables::maybe_init_saved_variables;
 use super::error::LoadError;
 use super::file_diagnostics::{
     is_recorded_xml_failure, record_file_diagnostic, uses_wrath_file_diagnostics,
 };
-use super::xml_file::load_xml_file;
 use super::{LoadResult, LoadTiming};
 use nil_symbol_reports::{append_nil_symbol_diagnostics, enter_nil_symbol_environment};
 
@@ -380,10 +377,10 @@ fn prepare_saved_variables<'a>(
     if pass == EnvironmentPass::SecureDependency {
         return None;
     }
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
-        saved_vars_mgr
-    } else {
+    if toc.loads_saved_variables_first() {
         maybe_init_saved_variables(env, toc, folder_name, saved_vars_mgr, result)
+    } else {
+        saved_vars_mgr
     }
 }
 
@@ -404,32 +401,13 @@ fn apply_addon_post_load(
     }
     if folder_name == "Blizzard_FrameXML" {
         load_modified_click_defaults(env, toc, result);
-        load_profile_game_bindings(env, toc, ctx, result);
     }
-    finish_bindings_and_saved_variables(env, toc, folder_name, ctx, saved_vars_mgr, result);
-    apply_blizzard_post_load_patches(env, folder_name, result);
-}
-
-fn finish_bindings_and_saved_variables(
-    env: &LoaderEnv<'_>,
-    toc: &TocFile,
-    folder_name: &str,
-    ctx: &AddonContext<'_>,
-    saved_vars_mgr: Option<&mut SavedVariablesManager>,
-    result: &mut LoadResult,
-) {
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::WowForever
-        && folder_name == "Blizzard_PingUI"
-    {
-        load_conventional_bindings(env, toc, ctx, result);
-    }
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
-        load_conventional_bindings(env, toc, ctx, result);
+    super::binding_file::load(env, toc, ctx, result);
+    // Saved values replace what the files of the addon set.
+    if !toc.loads_saved_variables_first() {
         maybe_init_saved_variables(env, toc, folder_name, saved_vars_mgr, result);
-    } else {
-        read_conventional_binding_metadata(env, toc, folder_name, result);
-        maybe_restore_clobbered_saved_variables(env, folder_name, saved_vars_mgr);
     }
+    apply_blizzard_post_load_patches(env, folder_name, result);
 }
 
 fn finish_addon_load(
@@ -1174,75 +1152,6 @@ fn install_legacy_modified_click_defaults(
         table,
     );
     Ok(())
-}
-
-fn load_profile_game_bindings(
-    env: &LoaderEnv<'_>,
-    toc: &TocFile,
-    ctx: &AddonContext<'_>,
-    result: &mut LoadResult,
-) {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    let filename = match ACTIVE {
-        ClientProfile::Retail => "Bindings_Standard.xml",
-        ClientProfile::WowForever => "Bindings_Camelot.xml",
-        _ => return,
-    };
-    let path = toc.addon_dir.join(filename);
-    if let Err(error) = load_xml_file(env, &path, ctx, &mut result.timing, &mut result.warnings) {
-        result.warnings.push(format!("{}: {error}", path.display()));
-    }
-}
-
-fn load_conventional_bindings(
-    env: &LoaderEnv<'_>,
-    toc: &TocFile,
-    ctx: &AddonContext<'_>,
-    result: &mut LoadResult,
-) {
-    let path = toc.addon_dir.join("Bindings.xml");
-    if !path.is_file() || toc.file_paths().contains(&path) {
-        return;
-    }
-    if let Err(error) = load_xml_file(env, &path, ctx, &mut result.timing, &mut result.warnings) {
-        result.warnings.push(format!("{}: {error}", path.display()));
-    }
-}
-
-fn read_conventional_binding_metadata(
-    env: &LoaderEnv<'_>,
-    toc: &TocFile,
-    folder_name: &str,
-    result: &mut LoadResult,
-) {
-    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Retail {
-        return;
-    }
-    let path = toc.addon_dir.join("Bindings.xml");
-    if !path.is_file() || toc.file_paths().contains(&path) {
-        return;
-    }
-    match crate::xml::parse_xml_file(&path) {
-        Ok(ui) => {
-            let contains_bindings = has_named_binding(&ui.elements);
-            if let Some(addon) = env
-                .state()
-                .borrow_mut()
-                .addons
-                .iter_mut()
-                .find(|addon| addon.folder_name == folder_name)
-            {
-                addon.contains_bindings |= contains_bindings;
-            }
-        }
-        Err(error) => result.warnings.push(format!("{}: {error}", path.display())),
-    }
-}
-
-fn has_named_binding(elements: &[crate::xml::XmlElement]) -> bool {
-    elements.iter().any(|element| {
-        matches!(element, crate::xml::XmlElement::Binding(binding) if binding.name.is_some())
-    })
 }
 
 fn loads_file_in_bootstrap_phase(

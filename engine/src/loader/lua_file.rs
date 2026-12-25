@@ -231,6 +231,21 @@ fn execute_compiled_lua_file_with_environment(
     chunk_name: &str,
     use_replay_environment: bool,
 ) -> Result<rilua::Val, LoadError> {
+    let result = run_addon_chunk(state, func, ctx, chunk_name, use_replay_environment);
+    crate::lua_api::editbox_update::flush_state_at_host_boundary(state)
+        .map_err(|error| LoadError::Lua(error.to_string()))?;
+    result
+}
+
+/// Run a chunk with the environment and the taint of its addon. An error goes to the error
+/// handler.
+pub(super) fn run_addon_chunk(
+    state: &mut LuaState,
+    func: rilua::Function,
+    ctx: &AddonContext,
+    chunk_name: &str,
+    use_replay_environment: bool,
+) -> Result<rilua::Val, LoadError> {
     prepare_addon_function_with_environment(state, &func, ctx, use_replay_environment)?;
     let result = if ctx.taint {
         execute_watchdog_addon_file(state, func, ctx, chunk_name)
@@ -239,18 +254,7 @@ fn execute_compiled_lua_file_with_environment(
             exec_addon_func(state, func, ctx)
         })
     };
-    let result = result.map_err(|error| report_lua_execution_error(state, error));
-    crate::lua_api::editbox_update::flush_state_at_host_boundary(state)
-        .map_err(|error| LoadError::Lua(error.to_string()))?;
-    result
-}
-
-pub(crate) fn prepare_addon_function(
-    state: &mut LuaState,
-    func: &rilua::Function,
-    ctx: &AddonContext,
-) -> Result<(), LoadError> {
-    prepare_addon_function_with_environment(state, func, ctx, false)
+    result.map_err(|error| report_lua_execution_error(state, error))
 }
 
 fn prepare_addon_function_with_environment(
@@ -400,7 +404,7 @@ fn report_lua_load_error(state: &mut LuaState, err: impl ToString) -> LoadError 
 }
 
 /// Compile Lua source code into a function.
-fn compile_from_source(
+pub(super) fn compile_from_source(
     lua: &mut LuaState,
     bytes: &[u8],
     chunk_name: &str,
@@ -412,7 +416,7 @@ fn compile_from_source(
         };
         let error = report_lua_load_error(lua, &message);
         if let LoadError::Lua(message) = &error {
-            crate::lua_api::warnings::queue_operation_warning_state(lua, message.clone());
+            crate::lua_api::warnings::queue_lua_error_state(lua, message.clone());
         }
         error
     })

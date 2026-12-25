@@ -1,3 +1,4 @@
+//! The rules of 12.2 that differ are in `event_callbacks_12_2.rs`.
 #![cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
 
 use wow_ui_sim::lua_api::WowLuaEnv;
@@ -398,7 +399,7 @@ fn global_event_callback_unknown_and_bad_arg_errors() {
     .expect("native unknown-event error texts");
 }
 
-#[cfg(not(feature = "client-ptr"))]
+#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
 #[test]
 fn global_event_callback_duplicate_registration_returns_false() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -479,7 +480,7 @@ fn global_event_callback_accepts_lowercase_member_via_uppercase_folding() {
     .expect("lowercase members fold to uppercase before the gate");
 }
 
-#[cfg(not(feature = "client-ptr"))]
+#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
 #[test]
 fn global_event_callback_restricted_member_returns_false() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -498,7 +499,7 @@ fn global_event_callback_restricted_member_returns_false() {
     .expect("restricted members return one false on register");
 }
 
-#[cfg(not(feature = "client-ptr"))]
+#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
 #[test]
 fn restricted_registration_never_delivers() {
     let env = WowLuaEnv::new().expect("create callback environment");
@@ -544,7 +545,7 @@ fn restricted_combat_log_callback_admits_secure_callers_only() {
     .expect("only the secure caller is stored");
 }
 
-#[cfg(not(feature = "client-ptr"))]
+#[cfg(not(any(feature = "client-ptr", feature = "retail-12-2-0")))]
 #[test]
 fn combat_log_callback_denied_under_combat_lockdown() {
     let env = WowLuaEnv::new().expect("create callback environment");

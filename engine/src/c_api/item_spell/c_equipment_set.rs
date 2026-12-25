@@ -22,12 +22,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::c_api::ensure_namespace;
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, create_table, frame_ref,
-    table_set_num, val_to_string,
+    borrow_state, borrow_state_mut, create_string, create_table, table_set_num, val_to_string,
 };
-use crate::lua_api::script_helpers::{
-    get_event_listeners, get_scripts_for_dispatch, run_script_entry,
-};
+use crate::lua_api::script_helpers::fire_named_event_state;
 #[cfg(not(feature = "client-wowforever"))]
 use crate::lua_api::state_types::CharacterStats;
 use crate::lua_api::state_types::{CursorInfo, EquipmentSet};
@@ -84,25 +81,6 @@ fn val_to_optional_string(state: &LuaState, val: Val) -> Option<String> {
         Val::Num(n) => Some(format!("{}", n as i64)),
         _ => None,
     }
-}
-
-fn fire_event(state: &mut LuaState, event_name: &'static str, args: Vec<Val>) -> LuaResult<()> {
-    for widget_id in get_event_listeners(state, event_name) {
-        let Ok(frame) = frame_ref(state, widget_id) else {
-            continue;
-        };
-        let event_val = create_string(state, event_name);
-        let mut call_args = Vec::with_capacity(2 + args.len());
-        call_args.push(frame);
-        call_args.push(event_val);
-        call_args.extend(args.iter().cloned());
-        for handler in get_scripts_for_dispatch(state, widget_id, "OnEvent") {
-            let _ = run_script_entry(state, &handler, |state, handler| {
-                call_function_state(state, handler, &call_args)
-            });
-        }
-    }
-    Ok(())
 }
 
 #[derive(Default)]
@@ -180,7 +158,7 @@ fn c_create_equipment_set(state: &mut LuaState) -> LuaResult<u32> {
         }
         create_saved_set(&mut sim, name, icon);
     }
-    fire_event(state, EQUIPMENT_SETS_CHANGED, Vec::new())?;
+    fire_named_event_state(state, EQUIPMENT_SETS_CHANGED, &[]);
     Ok(0)
 }
 
@@ -224,7 +202,7 @@ fn c_modify_equipment_set(state: &mut LuaState) -> LuaResult<u32> {
         }
     }
     if changed {
-        fire_event(state, EQUIPMENT_SETS_CHANGED, Vec::new())?;
+        fire_named_event_state(state, EQUIPMENT_SETS_CHANGED, &[]);
     }
     Ok(0)
 }
@@ -244,7 +222,7 @@ fn c_delete_equipment_set(state: &mut LuaState) -> LuaResult<u32> {
         }
     }
     if removed {
-        fire_event(state, EQUIPMENT_SETS_CHANGED, Vec::new())?;
+        fire_named_event_state(state, EQUIPMENT_SETS_CHANGED, &[]);
     }
     Ok(0)
 }
@@ -254,7 +232,7 @@ fn c_save_equipment_set(state: &mut LuaState) -> LuaResult<u32> {
     let icon = val_to_optional_string(state, stack_val(state, 2));
     let changed = update_saved_set(&mut *borrow_state_mut(state)?, set_id, icon);
     if changed {
-        fire_event(state, EQUIPMENT_SETS_CHANGED, Vec::new())?;
+        fire_named_event_state(state, EQUIPMENT_SETS_CHANGED, &[]);
     }
     Ok(0)
 }
@@ -294,10 +272,10 @@ fn c_use_equipment_set(state: &mut LuaState) -> LuaResult<u32> {
 pub(crate) fn use_equipment_set_by_id(state: &mut LuaState, set_id: i32) -> LuaResult<bool> {
     let exists = apply_equipment_set(state, set_id)?;
     if exists {
-        fire_event(state, EQUIPMENT_SWAP_PENDING, Vec::new())?;
+        fire_named_event_state(state, EQUIPMENT_SWAP_PENDING, &[]);
         let set = swapped_set_value(state, set_id)?;
-        fire_event(state, EQUIPMENT_SWAP_FINISHED, vec![Val::Bool(true), set])?;
-        fire_event(state, EQUIPMENT_SETS_CHANGED, Vec::new())?;
+        fire_named_event_state(state, EQUIPMENT_SWAP_FINISHED, &[Val::Bool(true), set]);
+        fire_named_event_state(state, EQUIPMENT_SETS_CHANGED, &[]);
     }
     Ok(exists)
 }
@@ -576,7 +554,7 @@ fn c_assign_spec_to_equipment_set(state: &mut LuaState) -> LuaResult<u32> {
         }
     }
     if changed {
-        fire_event(state, EQUIPMENT_SETS_CHANGED, Vec::new())?;
+        fire_named_event_state(state, EQUIPMENT_SETS_CHANGED, &[]);
     }
     Ok(0)
 }
@@ -597,7 +575,7 @@ fn c_unassign_equipment_set_spec(state: &mut LuaState) -> LuaResult<u32> {
         }
     }
     if changed {
-        fire_event(state, EQUIPMENT_SETS_CHANGED, Vec::new())?;
+        fire_named_event_state(state, EQUIPMENT_SETS_CHANGED, &[]);
     }
     Ok(0)
 }

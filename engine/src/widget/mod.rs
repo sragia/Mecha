@@ -15,6 +15,7 @@ use sim_widget::widget::frame_enums;
 mod frame_size;
 use sim_widget::widget::frame_types;
 mod registry;
+mod script_input;
 mod vertex_color;
 
 pub use crate::atlas::NineSliceAtlasInfo;
@@ -33,6 +34,7 @@ pub use frame_types::{RadialProgress, TextSegment, texture_alpha_byte, texture_a
 #[cfg(feature = "client-wrath")]
 pub(crate) use registry::has_queryable_rect;
 pub use registry::{AnchorCyclePath, RenderDirtyBatch, RenderDirtySource, WidgetRegistry};
+pub use script_input::ScriptInput;
 pub use vertex_color::VertexColor;
 pub(crate) use vertex_color::decode_vertex_color_byte;
 pub use wrap_mode::WrapMode;

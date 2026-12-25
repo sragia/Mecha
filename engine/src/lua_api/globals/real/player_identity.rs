@@ -1,5 +1,7 @@
 //! Player identity globals backed by `SimState`.
 
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+use crate::lua_api::game_data::race_id;
 use crate::lua_api::game_data::{RACE_DATA, class_info_by_index};
 #[cfg(feature = "player-cast-durations")]
 use crate::lua_api::globals::targeting_verbs::target_snapshot_for_guid;
@@ -41,12 +43,8 @@ fn get_guild_faction_group(state: &mut LuaState) -> LuaResult<u32> {
         if !sim.player.present {
             return Ok(0);
         }
-        // INFERRED (simulator mapping): race indices select one-based host-table row keys.
-        let race_id = i32::try_from(sim.player.race_index)
-            .ok()
-            .and_then(|index| index.checked_add(1));
-        race_id
-            .and_then(|id| sim.player.guild_faction_group_flags.get(&id).copied())
+        let race = race_id(sim.player.race_index) as i32;
+        (sim.player.guild_faction_group_flags.get(&race).copied())
             .map(faction_group_from_flags)
             .unwrap_or(-1)
     };

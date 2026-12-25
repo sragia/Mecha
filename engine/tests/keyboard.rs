@@ -89,11 +89,11 @@ fn test_enable_keyboard_gates_on_key_down() {
         r#"
         _G.key_fired = false
         local f = CreateFrame("Frame", "KeyGateFrame", UIParent)
-        f:Show()
-        -- keyboard NOT enabled
         f:SetScript("OnKeyDown", function(self, key)
             _G.key_fired = true
         end)
+        -- The script has enabled the keyboard.
+        f:EnableKeyboard(false)
     "#,
     )
     .unwrap();
@@ -329,34 +329,31 @@ fn test_editbox_on_escape_pressed() {
     );
 }
 
+/// A key stops at the edit box with the focus whatever its scripts return.
 #[test]
-fn test_editbox_escape_not_consumed_falls_through() {
+fn test_editbox_keeps_escape_unless_it_propagates() {
     let env = setup_game_menu_env();
 
     env.exec(
         r#"
-        _G.escape_fired = false
-
+        _G.escape_count = 0
         local eb = CreateFrame("EditBox", "FallEditBox", UIParent)
         eb:SetFocus()
-        eb:SetScript("OnEscapePressed", function(self)
-            _G.escape_fired = true
-            -- return nil/false → does not consume
-        end)
+        eb:SetScript("OnEscapePressed", function() _G.escape_count = _G.escape_count + 1 end)
     "#,
     )
     .unwrap();
 
-    env.send_key_press("ESCAPE", None).unwrap();
+    let menu_after_escape = || -> (i64, bool) {
+        env.send_key_press("ESCAPE", None).unwrap();
+        env.eval("return _G.escape_count, GameMenuFrame:IsShown()")
+            .unwrap()
+    };
+    assert_eq!(menu_after_escape(), (1, false));
 
-    let fired: bool = env.eval("return _G.escape_fired").unwrap();
-    assert!(fired, "OnEscapePressed should still fire");
-
-    let menu_shown: bool = env.eval("return GameMenuFrame:IsShown()").unwrap();
-    assert!(
-        menu_shown,
-        "GameMenuFrame should toggle when EditBox doesn't consume Escape"
-    );
+    env.exec("FallEditBox:SetPropagateKeyboardInput(true)")
+        .unwrap();
+    assert_eq!(menu_after_escape(), (2, true));
 }
 
 #[test]
@@ -620,6 +617,8 @@ fn test_f5_targets_party4() {
     assert_eq!(name, "Jaina", "F5 should target party member 4");
 }
 
+/// F6 is the simulator's own choice for the clients whose default keys are not known.
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn test_f6_targets_enemy() {
     let env = WowLuaEnv::new().unwrap();

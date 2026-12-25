@@ -571,14 +571,17 @@ fn apply_glue_screen_visibility(env: &WowLuaEnv, screen: ScreenKind) {
     }
 }
 
-/// Fire TIME_PLAYED_MSG and PLAYER_ENTERING_WORLD.
+/// Fire PLAYER_ENTERING_WORLD, before 12.2 after TIME_PLAYED_MSG. The client of 12.2 only
+/// sends that one when somebody asks for it.
 fn fire_world_enter_sequence(env: &WowLuaEnv) {
-    log_with_timestamp(
-        env,
-        "[Startup] Firing TIME_PLAYED_MSG via RequestTimePlayed",
-    );
-    if let Err(e) = env.call_global("RequestTimePlayed", &[]) {
-        log_with_timestamp(env, &format!("Error calling RequestTimePlayed: {e}"));
+    if !crate::client_profile::is_active_retail_12_2_0() {
+        log_with_timestamp(
+            env,
+            "[Startup] Firing TIME_PLAYED_MSG via RequestTimePlayed",
+        );
+        if let Err(e) = env.call_global("RequestTimePlayed", &[]) {
+            log_with_timestamp(env, &format!("Error calling RequestTimePlayed: {e}"));
+        }
     }
 
     log_with_timestamp(env, "[Startup] Firing PLAYER_ENTERING_WORLD");

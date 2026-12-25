@@ -2,11 +2,12 @@
 
 use crate::c_api::helpers::ensure_namespace;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
+use crate::lua_api::sim_substates::BINDING_CONTEXTS;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
-const LAST_BINDING_CONTEXT: f64 = 9.0;
+const LAST_BINDING_CONTEXT: f64 = (BINDING_CONTEXTS.len() - 1) as f64;
 
 pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
     let ns = ensure_namespace(state, "C_KeyBindings")?;
@@ -21,26 +22,15 @@ pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
 }
 
 fn register_binding_context_enum(state: &mut LuaState) -> LuaResult<()> {
-    let final_context = match crate::client_profile::ACTIVE {
-        crate::client_profile::ClientProfile::Retail => "ReservedFutureFeatureBinding01",
-        crate::client_profile::ClientProfile::WowForever => "GamepadModeInGameCore",
-        _ => return Ok(()),
-    };
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    if !matches!(ACTIVE, ClientProfile::Retail | ClientProfile::WowForever) {
+        return Ok(());
+    }
     let enums = ensure_namespace(state, "Enum")?;
     let contexts = crate::c_api::ensure_namespace_table_field(state, enums, "BindingContext")?;
-    for (name, value) in [
-        ("None", 0.0),
-        ("HousingEditor", 1.0),
-        ("HousingEditorBasicDecorMode", 2.0),
-        ("HousingEditorExpertDecorMode", 3.0),
-        ("HousingEditorCustomizeMode", 4.0),
-        ("HousingEditorCleanupMode", 5.0),
-        ("HousingEditorLayoutMode", 6.0),
-        ("HousingEditorBasicAndExpertDecorMode", 7.0),
-        ("HousingEditorExteriorCustomizationMode", 8.0),
-        (final_context, 9.0),
-    ] {
-        crate::c_api::set_namespace_member(state, Val::Table(contexts), name, Val::Num(value))?;
+    for (value, name) in BINDING_CONTEXTS.into_iter().enumerate() {
+        let value = Val::Num(value as f64);
+        crate::c_api::set_namespace_member(state, Val::Table(contexts), name, value)?;
     }
     Ok(())
 }

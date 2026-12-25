@@ -4,7 +4,7 @@
 //! PlayerInfoDocumentation.lua:11,39,224,248,277,313.
 
 use super::player_location::resolve_player_location;
-use crate::lua_api::game_data::class_info_by_index;
+use crate::lua_api::game_data::{class_info_by_index, race_id};
 use crate::lua_api::globals::{
     group_queries::relationships::unit_is_connected_in_state,
     targeting_verbs::resolve_unit_snapshot, unit_misc::existing_guid_for_unit,
@@ -154,7 +154,7 @@ fn get_name(state: &mut LuaState) -> LuaResult<u32> {
 fn identity(sim: &SimState, location: &ResolvedLocation) -> RemotePlayerIdentity {
     if location.token.as_deref() == Some("player") {
         return RemotePlayerIdentity {
-            race_id: Some((sim.player.race_index + 1) as u32),
+            race_id: Some(race_id(sim.player.race_index)),
             sex: Some(sim.player.sex),
         };
     }
@@ -248,10 +248,10 @@ fn can_use_item(state: &mut LuaState) -> LuaResult<u32> {
 fn is_display_race_native(state: &mut LuaState) -> LuaResult<u32> {
     let native = {
         let sim = borrow_state(state)?;
-        let race_id = (sim.player.race_index + 1) as u32;
+        let race = race_id(sim.player.race_index);
         sim.player
             .displayed_race_id
-            .is_none_or(|displayed| displayed == race_id)
+            .is_none_or(|displayed| displayed == race)
     };
     state.push(Val::Bool(native));
     Ok(1)

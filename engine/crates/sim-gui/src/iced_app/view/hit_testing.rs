@@ -321,7 +321,7 @@ fn frame_has_mouse_button_action(
         return false;
     }
 
-    if crate::iced_app::mouse::frame_click_registration_accepts_button(frame, button_name) {
+    if frame.takes_click(button_name, true) || frame.takes_click(button_name, false) {
         return true;
     }
 

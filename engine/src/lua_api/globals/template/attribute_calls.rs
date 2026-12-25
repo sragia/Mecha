@@ -1,5 +1,6 @@
 //! XML attributes that have the effect of one setter method, such as `movable`.
 
+use super::input_switches::apply_input_switches;
 use crate::lua_api::methods::{
     borrow_state_mut, call_function_state, create_string, frame_ref, native_method, table_get,
 };
@@ -25,6 +26,7 @@ pub(crate) fn apply_element_attributes(
     frame_id: u64,
     frame: &FrameXml,
 ) -> LuaResult<()> {
+    apply_input_switches(&mut *borrow_state_mut(state)?, frame_id, frame);
     // The only one without a setter method.
     if let Some(prevent) = frame.prevent_secret_values
         && let Some(widget) = borrow_state_mut(state)?.widgets.get_mut(frame_id)

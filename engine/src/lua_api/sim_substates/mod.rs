@@ -9,6 +9,7 @@
 mod archaeology;
 mod arrow_callouts;
 mod gardenweald;
+mod keybindings;
 mod quest_log;
 mod viewed_artifact;
 mod wow_labs;
@@ -16,6 +17,10 @@ mod wow_labs;
 pub use archaeology::{ArchaeologyArtifact, ArchaeologyRace, ArchaeologyState, SelectedArtifact};
 pub use arrow_callouts::{ArrowCalloutInfo, ArrowCalloutState};
 pub use gardenweald::GardenwealdState;
+pub use keybindings::{
+    BINDING_CONTEXTS, BindingBody, BindingCommand, BindingRow, HeldBinding, HeldKey, KeyAssignment,
+    Keybindings, NO_CONTEXT,
+};
 #[cfg(feature = "client-wrath")]
 pub use quest_log::WrathQuestRow;
 #[cfg(feature = "client-wrath")]
@@ -34,6 +39,7 @@ pub use wow_labs::{
 };
 
 use crate::c_api::c_voice_chat_devices::VoiceAudioDevice;
+use crate::key_names::Modifier;
 use std::collections::{HashMap, HashSet};
 
 /// Supplied game-clock time, or unknown when no time source is available.
@@ -80,6 +86,30 @@ impl ModifierKeys {
     /// meta — WoW keeps that on its own `IsMetaKeyDown()` probe.
     pub fn any_modifier(&self) -> bool {
         self.shift || self.control || self.alt
+    }
+
+    pub fn is_held(&self, modifier: Modifier) -> bool {
+        match modifier {
+            Modifier::Alt => self.alt,
+            Modifier::Ctrl => self.control,
+            Modifier::Shift => self.shift,
+            Modifier::Meta => self.meta,
+        }
+    }
+
+    pub fn set(&mut self, modifier: Modifier, held: bool) {
+        match modifier {
+            Modifier::Alt => self.alt = held,
+            Modifier::Ctrl => self.control = held,
+            Modifier::Shift => self.shift = held,
+            Modifier::Meta => self.meta = held,
+        }
+    }
+
+    pub fn held(self) -> impl Iterator<Item = Modifier> {
+        Modifier::ALL
+            .into_iter()
+            .filter(move |modifier| self.is_held(*modifier))
     }
 }
 
@@ -844,153 +874,4 @@ pub struct LfgListCounts {
     pub applications_viewed: i32,
     pub applicants_total: i32,
     pub applicants_viewed: i32,
-}
-
-/// A binding body and its original XML source location.
-#[derive(Debug, Clone)]
-pub struct BindingBody {
-    pub function: rilua::Val,
-    pub run_on_up: bool,
-}
-
-/// A command or a header (`HEADER_<name>`) of a binding file.
-#[derive(Debug, Clone)]
-pub struct BindingRow {
-    pub name: String,
-    pub category: Option<String>,
-}
-
-/// Keybinding assignments and loaded XML binding bodies.
-#[derive(Debug, Default, Clone)]
-pub struct Keybindings {
-    pub bodies: std::collections::HashMap<String, BindingBody>,
-    /// Commands and headers of the loaded XML files, in XML order.
-    pub declared_rows: Vec<BindingRow>,
-    pub pending_releases: std::collections::HashMap<String, BindingBody>,
-    /// Explicit active context IDs; no binding priority or routing is inferred.
-    pub active_contexts: std::collections::HashSet<i32>,
-    /// Insertion-ordered base bindings set by `SetBinding(key, action)`.
-    /// Keyed by key name; the value is the bound action. Actions can be
-    /// bound to at most 2 keys (WoW's documented limit).
-    pub base: Vec<(String, String)>,
-    /// Keys explicitly unbound by WTF `NONE` rows or `SetBinding(key, nil)`.
-    /// These shadow simulator defaults during key dispatch.
-    pub unbound: std::collections::HashSet<String>,
-    committed_base: Vec<(String, String)>,
-    committed_unbound: std::collections::HashSet<String>,
-    /// Saved bindings of the character. While they exist, they are the current set.
-    #[cfg(feature = "client-wrath")]
-    character: Option<(Vec<(String, String)>, std::collections::HashSet<String>)>,
-    /// Override bindings set by `SetOverrideBinding(owner, isPriority, key, action)`.
-    /// Stored as a flat list so `ClearOverrideBindings` can drop the
-    /// whole set.
-    pub overrides: Vec<(String, String)>,
-}
-
-#[cfg(feature = "client-wrath")]
-impl Keybindings {
-    pub(crate) fn has_character_set(&self) -> bool {
-        self.character.is_some()
-    }
-
-    pub(crate) fn save_character(&mut self) {
-        self.character = Some((self.base.clone(), self.unbound.clone()));
-    }
-
-    pub(crate) fn delete_character(&mut self) {
-        self.character = None;
-    }
-
-    /// Without character bindings, the account bindings are the start point.
-    pub(crate) fn restore_character(&mut self) {
-        match self.character.clone() {
-            Some((base, unbound)) => (self.base, self.unbound) = (base, unbound),
-            None => self.restore_committed(),
-        }
-    }
-}
-
-impl Keybindings {
-    pub(crate) fn commit_working(&mut self) {
-        self.committed_base.clone_from(&self.base);
-        self.committed_unbound.clone_from(&self.unbound);
-    }
-
-    pub(crate) fn restore_committed(&mut self) {
-        self.base.clone_from(&self.committed_base);
-        self.unbound.clone_from(&self.committed_unbound);
-    }
-
-    /// Return up to 2 keys currently bound to `action`. Overrides take
-    /// precedence over base — an overridden key shadows its base entry.
-    pub fn keys_for_action(&self, action: &str) -> (Option<String>, Option<String>) {
-        let mut found: Vec<String> = self
-            .overrides
-            .iter()
-            .filter(|(_, a)| a == action)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for (k, a) in &self.base {
-            if a == action && self.overrides.iter().all(|(ok, _)| ok != k) {
-                found.push(k.clone());
-            }
-        }
-        let first = found.first().cloned();
-        let second = found.get(1).cloned();
-        (first, second)
-    }
-
-    /// Return the action bound to `key`, preferring an override. Empty
-    /// string when unbound — WoW returns `""` (not nil) for
-    /// `GetBindingAction`.
-    pub fn action_for_key(&self, key: &str) -> String {
-        if let Some((_, a)) = self.overrides.iter().rev().find(|(k, _)| k == key) {
-            return a.clone();
-        }
-        self.base
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, a)| a.clone())
-            .unwrap_or_default()
-    }
-
-    pub fn shadows_default_key(&self, key: &str) -> bool {
-        self.unbound.contains(key) || self.base.iter().any(|(bound_key, _)| bound_key == key)
-    }
-
-    /// Bind `key` to `action`. An empty action unbinds `key`. A second
-    /// key binding to the same action evicts the oldest key still bound
-    /// (WoW's 2-keys-per-action limit).
-    pub fn set(&mut self, key: &str, action: &str) {
-        self.base.retain(|(k, _)| k != key);
-        if action.is_empty() {
-            self.unbound.insert(key.to_string());
-            return;
-        }
-        self.unbound.remove(key);
-        let bound: Vec<usize> = self
-            .base
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, a))| a == action)
-            .map(|(i, _)| i)
-            .collect();
-        if bound.len() >= 2 {
-            self.base.remove(bound[0]);
-        }
-        self.base.push((key.to_string(), action.to_string()));
-    }
-
-    /// Install an override for `key` → `action`. Does NOT touch base.
-    pub fn set_override(&mut self, key: &str, action: &str) {
-        self.overrides.retain(|(k, _)| k != key);
-        if !action.is_empty() {
-            self.overrides.push((key.to_string(), action.to_string()));
-        }
-    }
-
-    /// Drop every override; base bindings unaffected.
-    pub fn clear_overrides(&mut self) {
-        self.overrides.clear();
-    }
 }

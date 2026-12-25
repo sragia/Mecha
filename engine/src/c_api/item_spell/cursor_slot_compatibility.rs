@@ -1,4 +1,4 @@
-//! Retail `C_PaperDollInfo.CanCursorCanGoInSlot` (WM65, WM67).
+//! Retail `C_PaperDollInfo.CanCursorCanGoInSlot` (WM65, WM67), `CursorCanGoInSlot` in 12.2.
 //!
 //! A local compatibility decision, not equip eligibility: it reads no lock,
 //! combat or input-permission state.
@@ -154,9 +154,7 @@ fn read_native_slot(state: &mut LuaState) -> LuaResult<u32> {
             let decremented = (slot - 1.0).trunc() as i64;
             Ok(decremented as u32)
         }
-        _ => Err(rilua::runtime_error(
-            "C_PaperDollInfo.CanCursorCanGoInSlot: expected slotIndex",
-        )),
+        _ => Err(rilua::runtime_error("C_PaperDollInfo: expected slotIndex")),
     }
 }
 

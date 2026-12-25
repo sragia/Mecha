@@ -1,7 +1,7 @@
 //! `C_CreatureInfo` helpers backed by static game data.
 
 use super::ensure_namespace;
-use crate::lua_api::game_data::RACE_DATA;
+use crate::lua_api::game_data::CLIENT_RACES;
 use crate::lua_api::globals::creature_types;
 use crate::lua_api::methods::{
     create_string, create_table, create_table_with_capacity, table_set_static,
@@ -90,7 +90,12 @@ fn c_creature_info_get_class_info(state: &mut LuaState) -> LuaResult<u32> {
 
 fn c_creature_info_get_race_info(state: &mut LuaState) -> LuaResult<u32> {
     let race_id = i32::from_stack(state, 1).unwrap_or(1);
-    let (race_name, client_file, race_id) = creature_race_info_by_id(race_id);
+    let race = CLIENT_RACES.iter().find(|race| race.0 as i32 == race_id);
+    if race.is_none() && crate::client_profile::is_active_retail_12_2_0() {
+        state.push(Val::Nil);
+        return Ok(1);
+    }
+    let (_, race_name, client_file) = race.copied().unwrap_or((0, "Unknown", "Unknown"));
     let info = create_table_with_capacity(state, CREATURE_RACE_INFO_HASH_FIELDS);
     let race_name = create_string(state, race_name);
     let client_file = create_string(state, client_file);
@@ -162,19 +167,6 @@ fn c_creature_info_get_faction_info(state: &mut LuaState) -> LuaResult<u32> {
     table_set_static(state, info, "factionID", Val::Num(faction_id as f64));
     state.push(info);
     Ok(1)
-}
-
-fn creature_race_info_by_id(race_id: i32) -> (&'static str, &'static str, i32) {
-    match race_id {
-        52 | 70 => ("Dracthyr", "Dracthyr", race_id),
-        84 | 85 => ("Earthen", "Earthen", race_id),
-        1..=15 => {
-            let idx = (race_id - 1) as usize;
-            let (race_name, client_file, _) = RACE_DATA[idx];
-            (race_name, client_file, race_id)
-        }
-        _ => ("Unknown", "Unknown", race_id),
-    }
 }
 
 fn creature_faction_info(faction_id: i32) -> Option<(&'static str, &'static str)> {

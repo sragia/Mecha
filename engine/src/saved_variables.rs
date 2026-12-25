@@ -95,6 +95,15 @@ impl WtfConfig {
             .join("bindings-cache.wtf")
     }
 
+    pub fn character_bindings_cache_file(&self) -> PathBuf {
+        self.wtf_path
+            .join("Account")
+            .join(&self.account)
+            .join(&self.realm)
+            .join(&self.character)
+            .join("bindings-cache.wtf")
+    }
+
     pub fn character_click_bindings_cache_file(&self) -> PathBuf {
         self.wtf_path
             .join("Account")
@@ -152,7 +161,6 @@ pub struct SavedVariablesManager {
     registered: HashMap<String, Vec<String>>,
     registered_per_char: HashMap<String, Vec<String>>,
     wtf_config: Option<WtfConfig>,
-    loaded_values: HashMap<String, Vec<(String, Val)>>,
     reload_saved_addons: std::collections::HashSet<String>,
     max_load_bytes: Option<u64>,
     load_results: HashMap<(String, bool), LoadResult>,
@@ -186,7 +194,6 @@ impl SavedVariablesManager {
             registered: HashMap::new(),
             registered_per_char: HashMap::new(),
             wtf_config: None,
-            loaded_values: HashMap::new(),
             reload_saved_addons: std::collections::HashSet::new(),
             max_load_bytes: max_load_bytes_from_env(),
             load_results: HashMap::new(),
@@ -281,7 +288,6 @@ impl SavedVariablesManager {
         });
         self.registered.clear();
         self.registered_per_char.clear();
-        self.loaded_values.clear();
     }
 
     #[cfg(feature = "client-wrath")]
@@ -427,31 +433,8 @@ impl SavedVariablesManager {
         }
     }
 
-    /// Initialize saved variables for an addon before it loads.
+    /// Load the saved variables that an addon declares.
     pub fn init_for_addon(
-        &mut self,
-        state: &mut LuaState,
-        addon_name: &str,
-        saved_vars: &[String],
-        saved_vars_per_char: &[String],
-    ) -> crate::Result<()> {
-        let result = self.load_declared_scopes(state, addon_name, saved_vars, saved_vars_per_char);
-        self.remember_loaded_values(state, addon_name, saved_vars, saved_vars_per_char);
-        result
-    }
-
-    /// Wrath executes each declared scope once after addon code, overwriting defaults.
-    pub(crate) fn load_after_addon_code(
-        &mut self,
-        state: &mut LuaState,
-        addon_name: &str,
-        saved_vars: &[String],
-        saved_vars_per_char: &[String],
-    ) -> crate::Result<()> {
-        self.load_declared_scopes(state, addon_name, saved_vars, saved_vars_per_char)
-    }
-
-    fn load_declared_scopes(
         &mut self,
         state: &mut LuaState,
         addon_name: &str,
@@ -472,24 +455,6 @@ impl SavedVariablesManager {
         } else {
             Err(crate::Error::Other(failures.join("; ")))
         }
-    }
-
-    /// Restore saved-variable globals that addon top-level code clobbered with
-    /// an empty table after the persisted value had already loaded.
-    pub fn restore_clobbered_globals(&mut self, state: &mut LuaState, addon_name: &str) -> usize {
-        let Some(values) = self.loaded_values.get(addon_name).cloned() else {
-            return 0;
-        };
-
-        let mut restored = 0;
-        for (name, loaded_value) in values {
-            let current_value = get_global(state, &name);
-            if should_restore_clobbered_value(state, loaded_value, current_value) {
-                set_global(state, &name, loaded_value);
-                restored += 1;
-            }
-        }
-        restored
     }
 
     /// Seed declared SavedVariables globals with empty tables without touching
@@ -660,21 +625,6 @@ impl SavedVariablesManager {
             self.registered_per_char
                 .insert(addon_name.to_string(), saved_vars_per_char.to_vec());
         }
-    }
-
-    fn remember_loaded_values(
-        &mut self,
-        state: &mut LuaState,
-        addon_name: &str,
-        saved_vars: &[String],
-        saved_vars_per_char: &[String],
-    ) {
-        let values = saved_vars
-            .iter()
-            .chain(saved_vars_per_char.iter())
-            .map(|name| (name.clone(), get_global(state, name)))
-            .collect();
-        self.loaded_values.insert(addon_name.to_string(), values);
     }
 
     fn load_registered_scope(
@@ -982,51 +932,6 @@ fn create_empty_table(state: &mut LuaState) -> Val {
     Val::Table(state.gc.alloc_table(Table::new()))
 }
 
-fn table_has_entries(state: &LuaState, value: Val) -> bool {
-    let Val::Table(table_ref) = value else {
-        return false;
-    };
-    let Some(table) = state.gc.tables.get(table_ref) else {
-        return false;
-    };
-
-    table.array_slice().iter().any(|value| !value.is_nil()) || !table.hash_entries().is_empty()
-}
-
-fn should_restore_clobbered_value(state: &LuaState, loaded_value: Val, current_value: Val) -> bool {
-    // GTFO-style saved variables carry a schema marker and are sometimes
-    // reset to `{}` by top-level addon code before VARIABLES_LOADED.
-    // Require the marker so huge addon-managed caches are not rehydrated
-    // after an intentional empty-table reset.
-    table_has_entries(state, loaded_value)
-        && table_has_string_key(state, loaded_value, b"DataCode")
-        && table_is_empty(state, current_value)
-}
-
-fn table_has_string_key(state: &LuaState, value: Val, key: &[u8]) -> bool {
-    let Val::Table(table_ref) = value else {
-        return false;
-    };
-    let Some(table) = state.gc.tables.get(table_ref) else {
-        return false;
-    };
-
-    table.hash_entries().iter().any(|(entry_key, _)| {
-        let Val::Str(string_ref) = entry_key else {
-            return false;
-        };
-        state
-            .gc
-            .string_arena
-            .get(*string_ref)
-            .is_some_and(|string| string.data() == key)
-    })
-}
-
-fn table_is_empty(state: &LuaState, value: Val) -> bool {
-    matches!(value, Val::Table(_)) && !table_has_entries(state, value)
-}
-
 fn seed_missing_globals(state: &mut LuaState, variable_names: &[String]) {
     for variable_name in variable_names {
         let already_present = !matches!(get_global(state, variable_name), Val::Nil);
@@ -1123,44 +1028,6 @@ mod tests {
             .eval("return BlizzMoveDB.source")
             .expect("probe should run");
         assert_eq!(source, "wtf");
-    }
-
-    #[test]
-    fn saved_variables_restore_after_addon_top_level_defaults() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        fs::write(
-            dir.path().join("GTFO.lua"),
-            "\nGTFOData = { [\"DataCode\"] = \"4\", [\"source\"] = \"saved\" }\n",
-        )
-        .expect("write saved variables");
-
-        let env = WowLuaEnv::new().expect("env");
-        let mut mgr = SavedVariablesManager::with_storage_dir(dir.path().to_path_buf());
-        let saved_vars = ["GTFOData".to_string()];
-
-        {
-            let mut lua = env.rilua_mut();
-            mgr.init_for_addon(lua.state_mut(), "GTFO", &saved_vars, &[])
-                .expect("saved variable init should not fail");
-        }
-
-        env.exec("GTFOData = {}")
-            .expect("addon top-level defaults should run");
-
-        {
-            let mut lua = env.rilua_mut();
-            let restored = mgr.restore_clobbered_globals(lua.state_mut(), "GTFO");
-            assert_eq!(restored, 1);
-        }
-
-        let data_code: String = env
-            .eval("return GTFOData.DataCode")
-            .expect("probe should run");
-        let source: String = env
-            .eval("return GTFOData.source")
-            .expect("probe should run");
-        assert_eq!(data_code, "4");
-        assert_eq!(source, "saved");
     }
 
     #[test]

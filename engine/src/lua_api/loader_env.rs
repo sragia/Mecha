@@ -5,9 +5,6 @@ use super::globals::security::mark_secure_replay_state;
 use super::methods::create_string;
 use crate::Result;
 use crate::lua_api::methods::{call_function_state_multi, create_table};
-use crate::lua_api::script_helpers::{
-    call_error_handler_state, call_frame_handler_state, run_script_entry,
-};
 use crate::lua_bridge::table_set_rust_fn_static;
 use rilua::Val;
 use rilua::vm::closure::RustFn;
@@ -230,71 +227,8 @@ impl<'a> LoaderEnv<'a> {
     }
 
     pub fn fire_event_with_args(&self, event: &str, args: &[Val]) -> Result<()> {
-        let saved_top = self.with_state(|state| {
-            let saved_top = state.top;
-            for value in args {
-                state.push(*value);
-            }
-            Ok::<_, crate::Error>(saved_top)
-        })?;
-        let result = self.fire_rooted_event(event, args);
         self.with_state(|state| {
-            state.top = saved_top;
-            result
-        })
-    }
-
-    fn fire_rooted_event(&self, event: &str, args: &[Val]) -> Result<()> {
-        let listeners = self.with_state(|state| {
-            crate::c_api::restricted_actions::apply_host_event(state, event)?;
-            #[cfg(feature = "retail-12-0-5")]
-            crate::c_api::aura_entry::apply_entry_event(state, event)?;
-            Ok::<Vec<u64>, crate::Error>(crate::lua_api::script_helpers::get_event_listeners(
-                state, event,
-            ))
-        })?;
-        for widget_id in listeners {
-            let result: std::result::Result<(), crate::Error> = self.with_state(|state| {
-                let handlers = crate::lua_api::script_helpers::get_scripts_for_dispatch(
-                    state, widget_id, "OnEvent",
-                );
-                if handlers.is_empty() {
-                    return Ok(());
-                }
-                let frame = crate::lua_api::methods::frame_ref(state, widget_id)?;
-                let event_name = crate::lua_api::methods::create_string(state, event);
-                let mut call_args = Vec::with_capacity(args.len() + 2);
-                call_args.push(frame);
-                call_args.push(event_name);
-                call_args.extend_from_slice(args);
-                for handler in handlers {
-                    let previous_addon = {
-                        let mut sim = self.state.borrow_mut();
-                        let owner = sim
-                            .widgets
-                            .get(widget_id)
-                            .and_then(|frame| frame.owner_addon);
-                        std::mem::replace(&mut sim.executing_addon_index, owner)
-                    };
-                    let result = run_script_entry(state, &handler, |state, handler| {
-                        call_frame_handler_state(state, widget_id, handler, &call_args, Some(event))
-                    });
-                    if let Err(error) = result {
-                        call_error_handler_state(state, &error);
-                    }
-                    self.state.borrow_mut().executing_addon_index = previous_addon;
-                }
-                Ok(())
-            });
-            if let Err(error) = result {
-                self.with_state(|state| {
-                    call_error_handler_state(state, &error.to_string());
-                    Ok::<(), crate::Error>(())
-                })?;
-            }
-        }
-        self.with_state(|state| {
-            crate::c_api::restricted_actions::finish_host_event(state, event)?;
+            super::globals::state_backed_queries::dispatch_event_now(state, event, args)?;
             Ok(())
         })
     }

@@ -62,33 +62,12 @@ pub(crate) fn event_matches_unit_filter(
     Ok(units.contains(&unit))
 }
 
+/// Fire an event from an API function. A failure of the dispatch goes to the error handler.
 pub fn fire_named_event_state(state: &mut LuaState, event_name: &str, args: &[Val]) {
-    let taints = crate::lua_api::taint::clear_active_stack_taint(state);
-    let saved_top = state.top;
-    for value in args {
-        state.push(*value);
-    }
-    for args in crate::lua_api::raid_roster::unit_event_arguments(state, event_name, args) {
-        fire_to_listeners(state, event_name, &args);
-    }
-    state.top = saved_top;
-    crate::lua_api::taint::restore_active_stack_taint(state, taints);
-}
-
-fn fire_to_listeners(state: &mut LuaState, event_name: &str, args: &[Val]) {
-    #[cfg(feature = "retail-12-2-0")]
-    let args = &match crate::lua_api::secret_events::payload(state, event_name, args) {
-        Ok(payload) => payload,
-        Err(error) => {
-            call_error_handler_state(state, &error.to_string());
-            Vec::new()
-        }
-    };
-    for widget_id in get_event_listeners(state, event_name) {
-        if let Err(error) = dispatch_named_event_handlers(state, widget_id, event_name, args) {
-            call_error_handler_state(state, &error.to_string());
-            break;
-        }
+    let result =
+        crate::lua_api::globals::state_backed_queries::dispatch_event_now(state, event_name, args);
+    if let Err(error) = result {
+        call_error_handler_state(state, &error.to_string());
     }
 }
 
@@ -112,15 +91,32 @@ pub(crate) fn dispatch_named_event_handlers(
         return Ok(());
     };
     let call_args = build_event_arguments(state, frame, event_name, args);
-    for handler in handlers {
-        let result = super::run_script_entry(state, &handler, |state, handler| {
-            super::call_frame_handler_state(state, widget_id, handler, &call_args, Some(event_name))
-        });
-        if let Err(error) = result {
-            call_error_handler_state(state, &error);
+    run_as_frame_owner(state, widget_id, |state| {
+        for handler in handlers {
+            let result = super::run_script_entry(state, &handler, |state, handler| {
+                let event = Some(event_name);
+                super::call_frame_handler_state(state, widget_id, handler, &call_args, event)
+            });
+            if let Err(error) = result {
+                call_error_handler_state(state, &error);
+            }
         }
-    }
+    });
     Ok(())
+}
+
+/// Run code of a frame for the frame's addon: errors, new frames and processor time are its own.
+pub(crate) fn run_as_frame_owner(
+    state: &mut LuaState,
+    frame_id: u64,
+    run: impl FnOnce(&mut LuaState),
+) {
+    let owner_addon = handler_owner_addon(state, frame_id);
+    let previous_addon = replace_executing_addon(state, owner_addon);
+    let start = Instant::now();
+    run(state);
+    record_frame_timing(state, owner_addon, &start);
+    replace_executing_addon(state, previous_addon);
 }
 
 fn build_event_arguments(state: &mut LuaState, frame: Val, event: &str, args: &[Val]) -> Vec<Val> {

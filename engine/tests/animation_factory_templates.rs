@@ -256,8 +256,11 @@ fn capture_animation_inheritance_warnings(env: &WowLuaEnv) {
         r#"
       AnimationInheritanceWarnings = {}
       local listener = CreateFrame('Frame')
-      listener:RegisterEvent('LUA_WARNING')
-      listener:SetScript('OnEvent', function(_, _, message)
+      -- 12.2 sends the messages as SCRIPT_ERROR(type, message, stack, locals).
+      local isWarning = C_EventUtils.IsEventValid('LUA_WARNING')
+      listener:RegisterEvent(isWarning and 'LUA_WARNING' or 'SCRIPT_ERROR')
+      listener:SetScript('OnEvent', function(_, _, ...)
+        local message = select(isWarning and 1 or 2, ...)
         if message:find('^Recursively inherited node') or message:find("^Couldn't find inherited node") then
           table.insert(AnimationInheritanceWarnings, message)
         end

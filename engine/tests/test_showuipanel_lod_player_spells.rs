@@ -189,7 +189,7 @@ fn keybind_s_loads_blizzard_player_spells_and_shows_spellbook() {
         assert!(has_toggle, "the spellbook demand-load entry point must exist");
         assert_eq!(action, "TOGGLESPELLBOOK", "S must have its working default");
 
-        env.send_key_press("S", None).expect("S keybind failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
         assert_spellbook_keybind_has_no_errors(&env);
         let (loaded, panel, tab): (bool, bool, bool) = env.eval(r#"
             return C_AddOns.IsAddOnLoaded("Blizzard_PlayerSpells"),

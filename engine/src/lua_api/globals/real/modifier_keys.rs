@@ -54,15 +54,12 @@ pub fn is_key_down(state: &mut LuaState) -> LuaResult<u32> {
     let key = crate::lua_api::key_dispatch::normalized_key_name(&key);
     let down = {
         let sim = borrow_state(state)?;
-        match key.as_str() {
-            "SHIFT" | "LSHIFT" | "RSHIFT" => sim.modifier_keys.shift,
-            "CTRL" | "CONTROL" | "LCTRL" | "RCTRL" => sim.modifier_keys.control,
-            "ALT" | "LALT" | "RALT" => sim.modifier_keys.alt,
-            "META" | "LMETA" | "RMETA" => sim.modifier_keys.meta,
-            "LEFTBUTTON" | "RIGHTBUTTON" | "MIDDLEBUTTON" | "BUTTON4" | "BUTTON5" => {
+        match (crate::key_names::Modifier::from_key(&key), key.as_str()) {
+            (Some(modifier), _) => sim.modifier_keys.is_held(modifier),
+            (None, "LEFTBUTTON" | "RIGHTBUTTON" | "MIDDLEBUTTON" | "BUTTON4" | "BUTTON5") => {
                 sim.mouse_buttons.is_down(Some(&key))
             }
-            _ => sim.pressed_keys.contains(&key),
+            _ => sim.keybindings.held_keys.contains_key(&key),
         }
     };
     state.push(if key.is_empty() {

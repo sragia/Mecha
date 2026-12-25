@@ -51,11 +51,8 @@ fn play_error(state: &mut LuaState) -> LuaResult<u32> {
             return Ok(0);
         }
         let player = &sim.player;
-        let race = player
-            .race_index
-            .checked_add(1)
-            .and_then(|id| u32::try_from(id).ok());
-        race.and_then(|id| pick_kit(voice, id, player.class_index as u32, player.sex))
+        let race = crate::lua_api::game_data::race_id(player.race_index);
+        pick_kit(voice, race, player.class_index as u32, player.sex)
     };
     match kit {
         Some(kit) => super::request_sound_kit(state, kit),

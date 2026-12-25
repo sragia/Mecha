@@ -551,6 +551,11 @@ fn test_c_creature_info_get_race_info_earthen() {
 #[test]
 fn test_c_creature_info_get_race_info_unknown() {
     let env = env();
+    if cfg!(feature = "retail-12-2-0") {
+        env.exec("assert(C_CreatureInfo.GetRaceInfo(9999) == nil)")
+            .expect("a race that does not exist has no information");
+        return;
+    }
     let name: String = env
         .eval("return C_CreatureInfo.GetRaceInfo(9999).raceName")
         .unwrap();

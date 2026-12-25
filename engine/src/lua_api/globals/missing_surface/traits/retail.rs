@@ -6,7 +6,6 @@ use super::*;
 use crate::c_api::trait_rules::{self, Build, Editor, cond_flag, node_type};
 use crate::lua_api::SimState;
 use crate::lua_api::globals::real::player_spells::publish_spell_changes;
-use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_api::talent_state::TalentLoadoutState;
 use crate::traits::TraitNodeInfo;
 use sim_data::trait_rules::{COND_TOOLTIPS, CURRENCY_DISPLAY, ENTRY_CONDS};
@@ -636,15 +635,15 @@ fn changed_nodes(spec: u32, before: &Build<'_>, after: &Build<'_>) -> Changes {
 
 fn publish_changes(state: &mut LuaState, changes: Changes) {
     for node in changes.nodes {
-        fire_named_event_with_arg(state, "TRAIT_NODE_CHANGED", number(node));
+        fire_named_event_state(state, "TRAIT_NODE_CHANGED", &[number(node)]);
     }
     for sub_tree in changes.sub_trees {
-        fire_named_event_with_arg(state, "TRAIT_SUB_TREE_CHANGED", number(sub_tree));
+        fire_named_event_state(state, "TRAIT_SUB_TREE_CHANGED", &[number(sub_tree)]);
     }
-    fire_named_event_with_arg(
+    fire_named_event_state(
         state,
         "TRAIT_TREE_CURRENCY_INFO_UPDATED",
-        number(changes.tree),
+        &[number(changes.tree)],
     );
 }
 

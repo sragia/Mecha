@@ -3,11 +3,14 @@ use super::env_init::record_addon_time;
 use super::handler_timing;
 use super::state::SimState;
 use crate::Result;
+use crate::lua_api::frame::methods::text_attribute_event::callbacks::dispatch_unit_event_callbacks;
+use crate::lua_api::globals::real::modifier_keys::click_script_button;
+use crate::lua_api::globals::state_backed_queries::event_deliveries;
 use crate::lua_api::methods::{
     call_function as call_rilua_function, create_string, frame_ref, val_to_string,
 };
 use crate::lua_api::script_helpers::{
-    ScriptDispatchHandler, call_error_handler_state, event_matches_unit_filter,
+    ScriptBinding, ScriptDispatchHandler, call_error_handler_state, event_matches_unit_filter,
     get_event_listeners, get_script, get_scripts_for_dispatch, report_failed_handler_if_marked,
     run_script_entry,
 };
@@ -333,21 +336,12 @@ impl WowLuaEnv {
             saved_top
         };
         // Individual calls unroot their arguments before invoking error handlers.
-        #[cfg(feature = "retail-12-2-0")]
-        let result = {
-            let calls = super::raid_roster::unit_event_arguments(
-                self.lua.borrow_mut().state_mut(),
-                event,
-                args,
-            );
-            calls.iter().try_for_each(|args| {
-                let payload =
-                    super::secret_events::payload(self.lua.borrow_mut().state_mut(), event, args)?;
-                self.fire_rooted_event(event, &payload)
-            })
-        };
-        #[cfg(not(feature = "retail-12-2-0"))]
-        let result = self.fire_rooted_event(event, args);
+        let deliveries = event_deliveries(self.lua.borrow_mut().state_mut(), event, args);
+        let result = deliveries.map_err(Into::into).and_then(|deliveries| {
+            deliveries
+                .iter()
+                .try_for_each(|args| self.fire_rooted_event(event, args))
+        });
         self.lua.borrow_mut().state_mut().top = saved_top;
         let flush = super::editbox_update::flush_at_host_boundary(self);
         result?;
@@ -480,66 +474,6 @@ impl WowLuaEnv {
         Ok(call_args)
     }
 
-    fn build_script_call_args(
-        &self,
-        lua: &mut rilua::Lua,
-        widget_id: u64,
-        extra_args: Vec<Val>,
-    ) -> Result<Vec<Val>> {
-        let frame = {
-            let state = lua.state_mut();
-            frame_ref(state, widget_id)?
-        };
-        let mut call_args = Vec::with_capacity(extra_args.len() + 1);
-        call_args.push(frame);
-        call_args.extend(extra_args);
-        Ok(call_args)
-    }
-
-    fn call_widget_handler(
-        &self,
-        lua: &mut rilua::Lua,
-        widget_id: u64,
-        addon_idx: Option<u16>,
-        handler_name: &str,
-        handler: &ScriptDispatchHandler,
-        call_args: &[Val],
-    ) {
-        let previous = self.enter_click_context(lua, handler_name, call_args);
-        call_widget_handler_state(
-            lua.state_mut(),
-            &self.state,
-            widget_id,
-            addon_idx,
-            handler_name,
-            handler,
-            call_args,
-        );
-        if let Some(previous) = previous {
-            self.state.borrow_mut().mouse_buttons.script_button = previous;
-        }
-    }
-
-    fn enter_click_context(
-        &self,
-        lua: &mut rilua::Lua,
-        handler_name: &str,
-        call_args: &[Val],
-    ) -> Option<Option<u8>> {
-        let button = super::globals::real::modifier_keys::click_script_button(
-            lua.state_mut(),
-            handler_name,
-            call_args,
-        );
-        button.map(|button| {
-            self.state
-                .borrow_mut()
-                .mouse_buttons
-                .script_button
-                .replace(button)
-        })
-    }
-
     fn event_trace_label(&self, widget_id: u64, event: &str) -> Option<EventTraceLabel> {
         if !event_dispatch_trace_enabled(event) {
             return None;
@@ -586,6 +520,7 @@ impl WowLuaEnv {
         };
         let trace_label = self.event_trace_label(widget_id, event);
         let mut lua = self.lua.borrow_mut();
+        dispatch_unit_event_callbacks(lua.state_mut(), widget_id, event, args);
         if !event_matches_unit_filter(lua.state(), widget_id, event, args)? {
             return Ok(());
         }
@@ -598,8 +533,14 @@ impl WowLuaEnv {
         self.log_event_dispatch(&trace_label, event, "begin");
         let call_args = self.build_event_call_args(&mut lua, widget_id, event, args)?;
         for handler in handlers {
-            self.call_widget_handler(
-                &mut lua, widget_id, addon_idx, "OnEvent", &handler, &call_args,
+            call_widget_handler_state(
+                lua.state_mut(),
+                &self.state,
+                widget_id,
+                addon_idx,
+                "OnEvent",
+                &handler,
+                &call_args,
             );
         }
         self.log_event_dispatch(&trace_label, event, "end");
@@ -632,34 +573,17 @@ impl WowLuaEnv {
         flush
     }
 
+    /// Run a script of a widget. False: it has none.
     pub fn dispatch_script_handler(
         &self,
         widget_id: u64,
         handler_name: &str,
         extra_args: Vec<Val>,
     ) -> Result<bool> {
-        let addon_idx = self.handler_owner_addon(widget_id);
         let mut lua = self.lua.borrow_mut();
-        let handlers = {
-            let state = lua.state_mut();
-            crate::lua_api::script_helpers::get_scripts_for_dispatch(state, widget_id, handler_name)
-        };
-        if handlers.is_empty() {
-            return Ok(false);
-        }
-
-        let call_args = self.build_script_call_args(&mut lua, widget_id, extra_args)?;
-        for handler in handlers {
-            self.call_widget_handler(
-                &mut lua,
-                widget_id,
-                addon_idx,
-                handler_name,
-                &handler,
-                &call_args,
-            );
-        }
-        Ok(true)
+        let state = lua.state_mut();
+        let result = run_script_handler_state(state, widget_id, handler_name, extra_args)?;
+        Ok(result.is_some())
     }
 
     /// Check if a script handler is registered for a widget.
@@ -713,14 +637,9 @@ impl WowLuaEnv {
         Ok(())
     }
 
-    /// Run the click scripts of a mouse click. Retail's secure buttons tell it from a
-    /// key press and from `Button:Click()` by the arguments `isKeyPress` and
-    /// `isSecureAction` (`SecureActionButton_OnClick`, SecureTemplates.lua).
+    /// Run the click scripts of a mouse click.
     pub fn fire_click(&self, frame_id: u64, button: Val, down: bool) -> Result<()> {
-        let mut args = vec![button, Val::Bool(down)];
-        if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
-            args.extend([Val::Bool(false), Val::Bool(true)]);
-        }
+        let args = click_arguments(button, down, false);
         for script in ["PreClick", "OnClick", "PostClick"] {
             self.fire_script_handler(frame_id, script, args.clone())?;
         }
@@ -764,14 +683,35 @@ impl WowLuaEnv {
     }
 }
 
-/// Same binding/filter, budget, error and timing policy as fire_script_handler.
-/// Active loader callers must not acquire the Lua RefCell again.
+/// The arguments of the click scripts after the button itself. Retail's secure buttons tell
+/// the mouse, a key and `Button:Click()` apart by `isKeyPress` and `isSecureAction`
+/// (`SecureActionButton_OnClick`, SecureTemplates.lua).
+pub(crate) fn click_arguments(button: Val, down: bool, is_key_press: bool) -> Vec<Val> {
+    let mut arguments = vec![button, Val::Bool(down)];
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
+        arguments.extend([Val::Bool(is_key_press), Val::Bool(true)]);
+    }
+    arguments
+}
+
+/// Run a script of a widget for its addon, also while Lua runs. Errors go to the error handler.
 pub(crate) fn fire_script_handler_state(
     state: &mut rilua::vm::state::LuaState,
     widget_id: u64,
     handler_name: &str,
     extra_args: Vec<Val>,
 ) -> Result<()> {
+    run_script_handler_state(state, widget_id, handler_name, extra_args).map(|_| ())
+}
+
+/// Like `fire_script_handler_state`, with the first result of the frame's own handler. `None`:
+/// the widget has no such script.
+pub(crate) fn run_script_handler_state(
+    state: &mut rilua::vm::state::LuaState,
+    widget_id: u64,
+    handler_name: &str,
+    extra_args: Vec<Val>,
+) -> Result<Option<Val>> {
     let sim = state
         .app_data::<super::env::WowLuaAppData>()
         .map(|data| Rc::clone(&data.sim_state))
@@ -783,17 +723,21 @@ pub(crate) fn fire_script_handler_state(
         .and_then(|frame| frame.owner_addon);
     let handlers = get_scripts_for_dispatch(state, widget_id, handler_name);
     if handlers.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let frame = frame_ref(state, widget_id)?;
     let mut call_args = Vec::with_capacity(extra_args.len() + 1);
     call_args.push(frame);
     call_args.extend(extra_args);
-    // The shared host policy clears its owner at return, as before. This active
-    // entry point additionally restores the caller's owner after nested loading.
+    // Keep the arguments alive until every handler had them.
+    let saved_top = state.top;
+    for value in &call_args {
+        state.push(*value);
+    }
     let previous_addon = sim.borrow().executing_addon_index;
+    let mut result = Val::Nil;
     for handler in handlers {
-        call_widget_handler_state(
+        let results = call_widget_handler_state(
             state,
             &sim,
             widget_id,
@@ -802,9 +746,13 @@ pub(crate) fn fire_script_handler_state(
             &handler,
             &call_args,
         );
+        if handler.binding == ScriptBinding::Normal {
+            result = results.first().copied().unwrap_or(Val::Nil);
+        }
     }
     sim.borrow_mut().executing_addon_index = previous_addon;
-    Ok(())
+    state.top = saved_top;
+    Ok(Some(result))
 }
 
 fn call_widget_handler_state(
@@ -815,13 +763,21 @@ fn call_widget_handler_state(
     handler_name: &str,
     handler: &ScriptDispatchHandler,
     call_args: &[Val],
-) {
+) -> Vec<Val> {
     let start = Instant::now();
-    sim.borrow_mut().executing_addon_index = addon_idx;
+    let click_button = click_script_button(state, handler_name, call_args);
+    let outer_click = {
+        let mut sim = sim.borrow_mut();
+        sim.executing_addon_index = addon_idx;
+        click_button.map(|button| sim.mouse_buttons.script_button.replace(button))
+    };
     let call_result = run_script_entry(state, handler, |state, handler| {
         call_budgeted_widget_handler(state, widget_id, handler_name, handler, call_args)
     });
-    if let Err(error) = call_result {
+    if let Some(outer_click) = outer_click {
+        sim.borrow_mut().mouse_buttons.script_button = outer_click;
+    }
+    let results = call_result.unwrap_or_else(|error| {
         let source = widget_handler_source_label(state, handler.handler);
         let error = widget_handler_error_message(
             sim,
@@ -832,7 +788,8 @@ fn call_widget_handler_state(
             &error,
         );
         call_error_handler_state(state, &error);
-    }
+        Vec::new()
+    });
     sim.borrow_mut().executing_addon_index = None;
     let elapsed = start.elapsed();
     record_addon_time(sim, addon_idx, &start);
@@ -845,6 +802,7 @@ fn call_widget_handler_state(
         elapsed,
         source.as_deref(),
     );
+    results
 }
 
 fn call_budgeted_widget_handler(

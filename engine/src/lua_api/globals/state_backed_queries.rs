@@ -5,7 +5,7 @@
 //! public query globals still read static Lua bootstrap defaults.
 
 use crate::lua_api::frame::methods::text_attribute_event::callbacks::dispatch_unit_event_callbacks;
-use crate::lua_api::game_data::RACE_DATA;
+use crate::lua_api::game_data::{RACE_DATA, race_id};
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_table, table_set,
 };
@@ -84,29 +84,45 @@ fn register_loot_slot_functions(lua: &mut rilua::Lua) -> crate::Result<()> {
 /// handler runs with its own stored taint. Native evidence (aso, 4.3.4.15595,
 /// `vFrameScript_SignalEvent`): ambient taint is saved, cleared and restored
 /// around dispatch. No Retail 12.x confirmation.
+///
+/// The callbacks of the event run first, then frame by frame its callbacks and its `OnEvent`
+/// scripts. Their errors go to the error handler and are not returned.
 pub(crate) fn dispatch_event_now(
     state: &mut LuaState,
     event_name: &str,
     args: &[Val],
 ) -> LuaResult<()> {
     let taints = crate::lua_api::taint::clear_active_stack_taint(state);
-    #[cfg(feature = "retail-12-2-0")]
-    let result = {
-        let saved_top = state.top;
-        let mut result = Ok(());
-        for args in crate::lua_api::raid_roster::unit_event_arguments(state, event_name, args) {
-            result = result.and_then(|()| {
-                crate::lua_api::secret_events::payload(state, event_name, &args)
-                    .and_then(|args| dispatch_event_clean(state, event_name, &args))
-            });
-        }
-        state.top = saved_top;
-        result
-    };
-    #[cfg(not(feature = "retail-12-2-0"))]
-    let result = dispatch_event_clean(state, event_name, args);
+    let saved_top = state.top;
+    // Keep the arguments alive until every listener had them.
+    for value in args {
+        state.push(*value);
+    }
+    let result = event_deliveries(state, event_name, args).and_then(|deliveries| {
+        deliveries
+            .iter()
+            .try_for_each(|args| dispatch_event_clean(state, event_name, args))
+    });
+    state.top = saved_top;
     crate::lua_api::taint::restore_active_stack_taint(state, taints);
     result
+}
+
+/// The payloads that the client sends for one event: once for each token of the unit, and with
+/// the secrets of 12.2. New values are on the stack; the caller resets its top.
+pub(crate) fn event_deliveries(
+    state: &mut LuaState,
+    event_name: &str,
+    args: &[Val],
+) -> LuaResult<Vec<Vec<Val>>> {
+    #[allow(unused_mut)]
+    let mut deliveries =
+        crate::lua_api::raid_roster::unit_event_arguments(state, event_name, args);
+    #[cfg(feature = "retail-12-2-0")]
+    for args in &mut deliveries {
+        *args = crate::lua_api::secret_events::payload(state, event_name, args)?;
+    }
+    Ok(deliveries)
 }
 
 fn dispatch_event_clean(state: &mut LuaState, event_name: &str, args: &[Val]) -> LuaResult<()> {
@@ -446,7 +462,7 @@ fn unit_race(state: &mut LuaState) -> LuaResult<u32> {
     let english = create_string(state, english);
     state.push(localized);
     state.push(english);
-    state.push(Val::Num((race_index + 1) as f64));
+    state.push(Val::Num(race_id(race_index).into()));
     super::real::unit_secret_predicates::finish_identity_restricted(state, &[&unit], 3)
 }
 

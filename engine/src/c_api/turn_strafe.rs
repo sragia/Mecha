@@ -5,9 +5,10 @@ use rilua::vm::{state::LuaState, table::Table};
 use rilua::{LuaResult, Val, runtime_error};
 
 use crate::client_profile::{ACTIVE, ClientProfile};
+use crate::lua_api::globals::keybindings::bindings_changed;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
 use crate::lua_api::script_helpers::fire_named_event_state;
-use crate::lua_api::sim_substates::Keybindings;
+use crate::lua_api::sim_substates::{Keybindings, NO_CONTEXT};
 use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 
 // Retail KeyBindingsDocumentation.lua:230–241.
@@ -46,12 +47,10 @@ pub(crate) fn register(state: &mut LuaState, namespace: GcRef<Table>) -> LuaResu
 }
 
 fn matches_preset(bindings: &Keybindings, actions: [&str; 2]) -> bool {
-    PRIMARY_KEYS.into_iter().zip(actions).all(|(key, action)| {
-        bindings
-            .base
-            .iter()
-            .any(|(bound, current)| bound == key && current == action)
-    })
+    PRIMARY_KEYS
+        .into_iter()
+        .zip(actions)
+        .all(|(key, action)| bindings.base_action(key, NO_CONTEXT) == Some(action))
 }
 
 // INFERRED from R88h146: compare working base bindings, not transient overrides.
@@ -79,7 +78,7 @@ fn set_style(state: &mut LuaState) -> LuaResult<u32> {
         ));
     };
     if apply_preset(state, actions)? {
-        fire_named_event_state(state, "UPDATE_BINDINGS", &[]);
+        bindings_changed(state)?;
     }
     Ok(0)
 }
@@ -90,7 +89,7 @@ fn apply_preset(state: &LuaState, actions: [&str; 2]) -> LuaResult<bool> {
         return Ok(false);
     }
     for (key, action) in PRIMARY_KEYS.into_iter().zip(actions) {
-        sim.keybindings.set(key, action);
+        sim.keybindings.set(key, action, None);
     }
     Ok(true)
 }

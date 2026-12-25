@@ -654,19 +654,26 @@ fn original_played_command_displays_supplied_played_seconds() {
         FireEvent("UPDATE_CHAT_WINDOWS")
         assert(frame:IsEventRegistered("CHAT_MSG_SAY"))
         assert(frame:IsEventRegistered("TIME_PLAYED_MSG"))
-        local function check(total, level, totalText, levelText)
-            frame:Clear()
-            A_Admin.SetTimePlayed(total, level)
-            SlashCmdList.PLAYED("")
-            assert(frame:GetNumMessages() == 2, "played response must display two lines")
-            assert(frame:GetMessageInfo(1) == format(TIME_PLAYED_TOTAL, totalText))
-            assert(frame:GetMessageInfo(2) == format(TIME_PLAYED_LEVEL, levelText))
+        function CheckPlayed(line, text, ...)
+            local wanted = format(text, format(TIME_DAYHOURMINUTESECOND, ...))
+            assert(DEFAULT_CHAT_FRAME:GetMessageInfo(line) == wanted, wanted)
         end
-        check(90062, 62, format(TIME_DAYHOURMINUTESECOND, 1, 1, 1, 2),
-            format(TIME_DAYHOURMINUTESECOND, 0, 0, 1, 2))
-        check(7265, 125, format(TIME_DAYHOURMINUTESECOND, 0, 2, 1, 5),
-            format(TIME_DAYHOURMINUTESECOND, 0, 0, 2, 5))
     "#).unwrap();
+        for (total, level, total_text, level_text) in [
+            (90062, 62, "1, 1, 1, 2", "0, 0, 1, 2"),
+            (7265, 125, "0, 2, 1, 5", "0, 0, 2, 5"),
+        ] {
+            env.exec(&format!(
+                "DEFAULT_CHAT_FRAME:Clear(); A_Admin.SetTimePlayed({total}, {level}); SlashCmdList.PLAYED('')"
+            )).unwrap();
+            // The server of 12.2 answers later.
+            env.process_timers().unwrap();
+            env.exec(&format!(r#"
+                assert(DEFAULT_CHAT_FRAME:GetNumMessages() == 2, "played response must display two lines")
+                CheckPlayed(1, TIME_PLAYED_TOTAL, {total_text})
+                CheckPlayed(2, TIME_PLAYED_LEVEL, {level_text})
+            "#)).unwrap();
+        }
     });
 }
 

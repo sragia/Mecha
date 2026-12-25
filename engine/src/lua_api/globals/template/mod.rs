@@ -2,6 +2,7 @@
 
 mod attribute_calls;
 pub(crate) mod direct;
+mod input_switches;
 
 pub(crate) use attribute_calls::{apply_element_attributes, apply_template_attributes};
 

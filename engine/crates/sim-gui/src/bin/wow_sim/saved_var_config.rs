@@ -90,17 +90,18 @@ fn selected_name(character: &str) -> (&str, Option<&str>) {
     (character, None)
 }
 
+/// Import the key bindings of the client, unless the session has its own.
 pub fn load_keybindings_from_wtf(env: &WowLuaEnv, saved_vars: Option<&SavedVariablesManager>) {
     let Some(config) = saved_vars.and_then(SavedVariablesManager::wtf_config) else {
         return;
     };
-    match wow_ui_sim::keybinding_cache::load_wtf_account_bindings(config) {
-        Ok(entries) => {
-            let mut state = env.state().borrow_mut();
-            wow_ui_sim::keybinding_cache::apply_bindings_cache(&mut state.keybindings, &entries);
-            logging::println_elapsed(&format!("Loaded {} keybinding(s) from WTF", entries.len()));
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+    let state = &mut *env.state().borrow_mut();
+    if wow_ui_sim::keybinding_cache::has_session(&state.session_wtf_path) {
+        return;
+    }
+    match wow_ui_sim::keybinding_cache::import_wtf(&mut state.keybindings, config) {
+        Ok(0) => {}
+        Ok(count) => logging::println_elapsed(&format!("Loaded {count} keybinding(s) from WTF")),
         Err(error) => {
             logging::println_elapsed(&format!("Failed to load keybindings from WTF: {error}"))
         }

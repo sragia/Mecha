@@ -33,7 +33,7 @@ pub mod c_lore_text;
 pub(crate) mod c_raid_locks;
 pub mod c_recruit_a_friend;
 pub(crate) mod c_reforge;
-#[cfg(feature = "client-wowforever")]
+#[cfg(any(feature = "client-wowforever", feature = "retail-12-2-0"))]
 pub mod c_skill_info;
 #[cfg(feature = "retail-12-2-0")]
 pub mod c_script_errors;
@@ -820,6 +820,8 @@ pub(crate) mod ptr_edit_mode_enums;
 pub(crate) mod seconds_formatter;
 #[cfg(feature = "base-spell-relationships")]
 pub mod spell_base;
+#[cfg(feature = "retail-12-0-5")]
+pub(crate) mod spell_dispel_types;
 #[cfg(feature = "timed-signal-maps")]
 pub mod timed_signal_map;
 pub(crate) mod tooltip_getter_args;

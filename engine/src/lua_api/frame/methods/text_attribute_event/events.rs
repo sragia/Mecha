@@ -1,6 +1,6 @@
 //! Event registration, script handlers, and hlist data structure helpers.
 
-mod mouse_implied;
+mod implied_input;
 mod script_binding_args;
 
 use super::super::forbidden_aspects::{
@@ -13,7 +13,7 @@ use crate::lua_api::script_helpers::{
 };
 use crate::lua_bridge::stack_val;
 use crate::widget::WidgetType;
-use mouse_implied::imply_mouse_enabled_for_mouse_handler;
+use implied_input::enable_input_of_script;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
@@ -78,6 +78,8 @@ pub(super) fn unregister_event(state: &mut LuaState) -> LuaResult<u32> {
     let was_registered = remove_registered_event(state, id, &event)?;
     if was_registered {
         rilua_hlist_unregister_individual(state, id, &event)?;
+        #[cfg(feature = "retail-12-2-0")]
+        super::callbacks::remove_event_callbacks(state, id, Some(&event))?;
     }
     let restricted = crate::event::is_restricted_event(&event);
     state.push(Val::Bool(was_registered && !restricted));
@@ -158,6 +160,8 @@ pub(super) fn unregister_all_events(state: &mut LuaState) -> LuaResult<u32> {
         sim.widgets.unregister_all_event_listeners(id);
     }
     rilua_hlist_unregister_all(state, id)?;
+    #[cfg(feature = "retail-12-2-0")]
+    super::callbacks::remove_event_callbacks(state, id, None)?;
     Ok(0)
 }
 pub(super) fn register_all_events(state: &mut LuaState) -> LuaResult<u32> {
@@ -241,7 +245,9 @@ fn callback_denied(state: &LuaState, event: &str) -> LuaResult<bool> {
 
 fn callback_returns_true(event: &str) -> bool {
     use crate::event::valid_events::STRICT_CALLBACKS;
-    if !crate::event::is_restricted_event(event) {
+    // A refused caller does not get here.
+    if crate::client_profile::is_active_retail_12_2_0() || !crate::event::is_restricted_event(event)
+    {
         return true;
     }
     STRICT_CALLBACKS && crate::event::valid_events::callback_event_gated(event)
@@ -255,7 +261,7 @@ pub(super) fn register_event_callback(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(1);
     };
     let callback = stack_val(state, 3);
-    if !matches!(callback, Val::Function(_)) {
+    if !super::callbacks::is_event_callback(state, callback) {
         state.push(Val::Bool(false));
         return Ok(1);
     }
@@ -279,7 +285,7 @@ pub(super) fn register_unit_event_callback(state: &mut LuaState) -> LuaResult<u3
         return Ok(1);
     };
     let callback = stack_val(state, 3);
-    if !matches!(callback, Val::Function(_)) {
+    if !super::callbacks::is_event_callback(state, callback) {
         state.push(Val::Bool(false));
         return Ok(1);
     }
@@ -348,7 +354,7 @@ fn install_script(
     crate::lua_api::loader_env::apply_loading_scoped_fenv_state(state, &function)
         .map_err(|error| runtime_error(error.to_string()))?;
     set_rilua_script(state, frame_id, handler_name, Val::Function(function_ref));
-    imply_mouse_enabled_for_mouse_handler(state, frame_id, handler_name)
+    enable_input_of_script(state, frame_id, handler_name)
 }
 
 pub(super) fn get_script(state: &mut LuaState) -> LuaResult<u32> {
@@ -404,7 +410,7 @@ pub(super) fn hook_script(state: &mut LuaState) -> LuaResult<u32> {
     match get_rilua_script_binding(state, frame_id, &handler_name, binding) {
         Some(old) => {
             binding_args::chain_hooked_script(state, frame_id, &handler_name, old, hook);
-            imply_mouse_enabled_for_mouse_handler(state, frame_id, &handler_name)?;
+            enable_input_of_script(state, frame_id, &handler_name)?;
         }
         None => install_script(state, frame_id, &handler_name, hook_ref)?,
     }

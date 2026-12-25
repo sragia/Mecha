@@ -77,6 +77,7 @@ fn consume_escape(chars: &mut std::iter::Peekable<std::str::Chars>, result: &mut
         return false;
     };
     match next {
+        'K' => wow_markup::consume_key_name(chars, result),
         'T' | 'A' => skip_delimited_span(chars, if next == 'T' { 't' } else { 'a' }),
         'H' => skip_delimited_span(chars, 'h'),
         'h' | 'r' => {

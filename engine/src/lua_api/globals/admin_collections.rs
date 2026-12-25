@@ -8,10 +8,8 @@
 use super::state_backed_queries::dispatch_event_now;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::event::{Event, EventArg};
-use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, frame_ref,
-};
-use crate::lua_api::script_helpers::{get_scripts_for_dispatch, run_script_entry};
+use crate::lua_api::methods::{borrow_state, borrow_state_mut};
+use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_bridge::FromStack;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
@@ -261,21 +259,11 @@ fn record_achievement_earned(sim: &mut crate::lua_api::state::SimState, id: i32)
 }
 
 fn fire_achievement_earned(state: &mut LuaState, achievement_id: i32) {
-    let listeners = borrow_state(state)
-        .map(|sim| sim.widgets.get_event_listeners("ACHIEVEMENT_EARNED"))
-        .unwrap_or_default();
-    for widget_id in listeners {
-        let Ok(frame) = frame_ref(state, widget_id) else {
-            continue;
-        };
-        let event_name = create_string(state, "ACHIEVEMENT_EARNED");
-        let call_args = [frame, event_name, Val::Num(achievement_id as f64)];
-        for handler in get_scripts_for_dispatch(state, widget_id, "OnEvent") {
-            let _ = run_script_entry(state, &handler, |state, handler| {
-                call_function_state(state, handler, &call_args)
-            });
-        }
-    }
+    fire_named_event_state(
+        state,
+        "ACHIEVEMENT_EARNED",
+        &[Val::Num(f64::from(achievement_id))],
+    );
 }
 
 fn update_collected_set(ids: &mut HashSet<i32>, id: u32, collected: bool) {

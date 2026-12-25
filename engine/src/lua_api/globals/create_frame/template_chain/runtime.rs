@@ -709,7 +709,6 @@ fn apply_widget_properties(
     direct::apply_xml_message_frame_attributes(state, frame_id, frame, inherits);
     direct::apply_xml_orientation(state, frame_id, frame, inherits);
     apply_runtime_child_input_and_layers(state, frame_id, frame, inherits);
-    direct::apply_xml_enable_mouse_motion(state, frame_id, frame, inherits);
 }
 
 fn apply_runtime_child_input_and_layers(
@@ -719,8 +718,6 @@ fn apply_runtime_child_input_and_layers(
     inherits: &str,
 ) {
     use crate::lua_api::globals::template::direct;
-    direct::apply_xml_enable_mouse(state, frame_id, frame, inherits);
-    direct::apply_xml_enable_keyboard(state, frame_id, frame, inherits);
     direct::apply_xml_hit_rect_insets(state, frame_id, frame, inherits);
     direct::apply_xml_clamped_to_screen(state, frame_id, frame, inherits);
     direct::apply_xml_toplevel(state, frame_id, frame, inherits);

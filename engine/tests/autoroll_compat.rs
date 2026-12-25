@@ -194,17 +194,18 @@ fn test_event_utils_rejects_non_event_method_names() {
 fn test_camera_zoom_globals_are_available() {
     let env = WowLuaEnv::new().unwrap();
 
-    let zoom: f64 = env
+    let moved: f64 = env
         .eval(
             r#"
+        local start = GetCameraZoom()
         CameraZoomIn(1)
         CameraZoomOut(1)
-        return GetCameraZoom()
+        return GetCameraZoom() - start
     "#,
         )
         .unwrap();
 
-    assert_eq!(zoom, 0.0);
+    assert_eq!(moved, 0.0);
 }
 
 #[test]

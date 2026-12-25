@@ -380,6 +380,8 @@ fn keybind_f5_targets_party4() {
 
 // ── F6 → TargetUnit('enemy1') ────────────────────────────────────────────
 
+/// The client of 12.2 has nothing on F6.
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn keybind_f6_targets_enemy() {
     test_timeout! {

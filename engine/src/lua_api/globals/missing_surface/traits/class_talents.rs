@@ -397,10 +397,10 @@ pub(super) fn load_talent_config(state: &mut LuaState, config_id: i32) -> LuaRes
     drop(sim);
     #[cfg(feature = "client-retail")]
     crate::lua_api::globals::real::player_spells::publish_spell_changes(state)?;
-    fire_named_event_with_arg(
+    fire_named_event_state(
         state,
         "ACTIVE_COMBAT_CONFIG_CHANGED",
-        Val::Num(config_id.into()),
+        &[Val::Num(config_id.into())],
     );
     Ok(if active == config_id {
         RESULT_NO_CHANGES

@@ -1,7 +1,7 @@
 //! Frame widget - the base container for UI elements.
 
 pub use super::frame_types::*;
-use super::{Anchor, AnchorPoint, WidgetType, next_region_order, next_widget_id};
+use super::{Anchor, AnchorPoint, ScriptInput, WidgetType, next_region_order, next_widget_id};
 use crate::BlendMode;
 use crate::atlas::NineSliceAtlasInfo;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -870,6 +870,15 @@ impl Frame {
         self.mouse_motion_enabled = enable;
     }
 
+    /// A new script switches on the input that it listens to.
+    pub fn enable_input_of(&mut self, input: ScriptInput) {
+        match input {
+            ScriptInput::Mouse => self.set_mouse_enabled(true),
+            ScriptInput::MouseWheel => self.mouse_wheel_enabled = true,
+            ScriptInput::Keyboard => self.keyboard_enabled = true,
+        }
+    }
+
     /// Whether the frame takes part in click or hover hit testing.
     /// INFERRED: either click or motion input qualifies; EditBoxes always do.
     pub fn accepts_mouse(&self) -> bool {
@@ -996,6 +1005,30 @@ impl Frame {
         self.secret_button_enabled = false;
         self.secret_scroll_horizontal = false;
         self.secret_scroll_vertical = false;
+    }
+
+    pub fn is_button(&self) -> bool {
+        matches!(
+            self.widget_type,
+            WidgetType::Button | WidgetType::CheckButton
+        )
+    }
+
+    /// Whether the frame is a button that a mouse button or key clicks on this edge. Without
+    /// `RegisterForClicks`, it is the release of the left button.
+    pub fn takes_click(&self, button: &str, down: bool) -> bool {
+        if !self.is_button() {
+            return false;
+        }
+        if self.registered_click_buttons.is_empty() {
+            return !down && button == "LeftButton";
+        }
+        let edge = if down { "Down" } else { "Up" };
+        let registered = |name: String| {
+            let mut entries = self.registered_click_buttons.iter();
+            entries.any(|entry| entry.eq_ignore_ascii_case(&name))
+        };
+        registered(format!("{button}{edge}")) || registered(format!("Any{edge}"))
     }
 
     /// Whether a StatusBar or Slider runs from bottom to top.

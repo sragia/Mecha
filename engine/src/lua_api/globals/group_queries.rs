@@ -90,6 +90,8 @@ fn register_group_status(state: &mut LuaState) {
         set_global(state, "IsChatChannelRaid", is_chat_channel_raid);
     }
     set_global(state, "IsPartyLFG", is_party_lfg);
+    // INFERRED: the restrictions last as long as the group that the group finder made.
+    set_global(state, "HasLFGRestrictions", is_party_lfg);
     set_global(state, "IsGroupLeader", is_group_leader);
     set_global(state, "IsEveryoneAssistant", is_everyone_assistant);
     set_global(state, "IsPartyWorldPVP", always_false);
@@ -116,7 +118,8 @@ fn register_unit_queries(state: &mut LuaState) {
         "UnitTreatAsPlayerForDisplay",
         unit_treat_as_player_for_display,
     );
-    set_global(state, "UnitSelectionColor", unit_selection_color);
+    super::unit_kinds::register(state);
+    super::camera_zoom::register(state);
     set_global(state, "UnitFactionGroup", relationships::unit_faction_group);
     set_global(state, "UnitInRange", relationships::unit_in_range);
     set_global(
@@ -281,7 +284,7 @@ fn register_unit_liveness(state: &mut LuaState) {
     set_global(state, "UnitIsVisible", relationships::unit_is_visible);
 }
 
-fn set_global(state: &mut LuaState, name: &'static str, func: RustFn) {
+pub(super) fn set_global(state: &mut LuaState, name: &'static str, func: RustFn) {
     let global = state.global;
     let function = make_function(state, name, func);
     table_set(state, Val::Table(global), name, function);
@@ -943,21 +946,6 @@ pub(crate) fn unit_pair(state: &LuaState) -> LuaResult<Pair> {
 fn is_own_side(st: &crate::lua_api::state::SimState, unit: &str) -> bool {
     let unit = canonical_unit(st, unit);
     matches!(unit, "player" | "pet" | "vehicle") || visible_party_member(st, unit).is_some()
-}
-
-fn unit_selection_color(state: &mut LuaState) -> LuaResult<u32> {
-    let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
-    let (r, g, b) = if is_attackable_unit(state, &unit)? {
-        (1.0, 0.0, 0.0)
-    } else if is_friendly_unit(state, &unit)? {
-        (0.0, 1.0, 0.0)
-    } else {
-        (1.0, 1.0, 0.0)
-    };
-    state.push(Val::Num(r));
-    state.push(Val::Num(g));
-    state.push(Val::Num(b));
-    Ok(3)
 }
 
 fn is_friendly_unit(state: &mut LuaState, unit: &str) -> LuaResult<bool> {

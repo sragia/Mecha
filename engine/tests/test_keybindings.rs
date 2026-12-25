@@ -171,20 +171,20 @@ fn keybind_b_opens_bags() {
     }
 }
 
-// ── BACKSPACE → ToggleBackpack() ────────────────────────────────────────
+// ── TOGGLEBACKPACK → ToggleBackpack() ────────────────────────────────────────
 
 #[test]
-fn keybind_backspace_opens_backpack() {
+fn keybind_opens_backpack() {
     test_timeout! {
         let env = setup_settled_env();
         settle_env(&env);
         install_test_error_handler(&env);
         clear_recorded_lua_errors(&env);
-        env.send_key_press("BACKSPACE", None).expect("BACKSPACE keybind failed");
-        assert_no_backpack_open_errors(&env, "BACKSPACE backpack open");
+        common::press_command(&env, "TOGGLEBACKPACK");
+        assert_no_backpack_open_errors(&env, "backpack open");
         assert!(
             bag_id_is_shown(&env, 0),
-            "Backpack should be visible after pressing BACKSPACE; {}",
+            "the backpack should be visible after the key of TOGGLEBACKPACK; {}",
             visible_bag_frames_debug(&env)
         );
     }

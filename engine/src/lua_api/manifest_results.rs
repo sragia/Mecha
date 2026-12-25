@@ -41,15 +41,15 @@ pub(crate) fn returned_nothing(state: &LuaState, doc: &FunctionDoc, count: usize
         && doc.returns.iter().take(count).any(is_never_nil)
 }
 
-/// Complete the `count` results on top of the stack.
+/// Complete the `count` results on top of the stack, and return their new number.
 pub(crate) fn complete(
     state: &mut LuaState,
     name: &str,
     returns: &'static [ValueDoc],
     count: usize,
-) -> LuaResult<()> {
+) -> LuaResult<usize> {
     let Some(manifest) = active() else {
-        return Ok(());
+        return Ok(count);
     };
     let first = state.top - count;
     let mut missing = Vec::new();
@@ -78,10 +78,43 @@ pub(crate) fn complete(
             _ => {}
         }
     }
-    if missing.is_empty() {
-        return Ok(());
+    let count = count + push_rest(state, returns, count, &mut missing)?;
+    if !missing.is_empty() {
+        record_unmodelled(state, &format!("{name}: {}", missing.join(", ")))?;
     }
-    record_unmodelled(state, &format!("{name}: {}", missing.join(", ")))
+    Ok(count)
+}
+
+/// The client returns all documented results together. An older function of the engine
+/// may give only the first ones.
+fn push_rest(
+    state: &mut LuaState,
+    returns: &'static [ValueDoc],
+    count: usize,
+    missing: &mut Vec<&'static str>,
+) -> LuaResult<usize> {
+    let answered =
+        (state.top - count..state.top).any(|slot| !matches!(state.stack_get(slot), Val::Nil));
+    let Some(rest) = returns.get(count..) else {
+        return Ok(0);
+    };
+    if !answered || returns.iter().any(|value| value.stride_index.is_some()) {
+        return Ok(0);
+    }
+    let needed = rest
+        .iter()
+        .rposition(is_never_nil)
+        .map_or(0, |last| last + 1);
+    for value in &rest[..needed] {
+        let default = if is_never_nil(value) {
+            missing.push(value.name.as_str());
+            default_value(state, value, 0)?
+        } else {
+            Val::Nil
+        };
+        state.push(default);
+    }
+    Ok(needed)
 }
 
 fn is_required(value: &ValueDoc) -> bool {

@@ -793,6 +793,23 @@ impl<P: Selection> TocFile<P> {
             .unwrap_or_default()
     }
 
+    /// Whether the saved variables load before the files of the addon instead of after them.
+    pub fn loads_saved_variables_first(&self) -> bool {
+        self.metadata
+            .get("LoadSavedVariablesFirst")
+            .is_some_and(|value| value.trim() == "1")
+    }
+
+    /// The binding file that the TOC names.
+    pub fn bindings_file(&self) -> Option<PathBuf> {
+        let name = self.metadata.get("BindingsFile")?;
+        let name = name
+            .replace("[Family]", P::family_subdir())
+            .replace("[Game]", P::game_subdir());
+        let name = Path::new(name.trim());
+        Some(resolve_path_case_insensitive::<P>(&self.addon_dir, name))
+    }
+
     /// Get absolute paths for all files to load.
     /// Uses case-insensitive matching for compatibility with WoW (Windows/macOS).
     pub fn file_paths(&self) -> Vec<PathBuf> {

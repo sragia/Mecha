@@ -1,10 +1,12 @@
 //! CallbackRegistryMixin equivalents: RegisterCallback, UnregisterCallback, TriggerEvent.
 
+#[cfg(feature = "retail-12-2-0")]
+use crate::lua_api::globals::real::event_callbacks::container_invoker;
 use crate::lua_api::methods::{
     call_function_state, create_table, extract_frame_id, frame_id_from_stack, frame_ref,
     get_or_create_frame_fields, table_get, table_set, val_to_string,
 };
-use crate::lua_api::script_helpers::call_error_handler_state;
+use crate::lua_api::script_helpers::{call_error_handler_state, run_as_frame_owner};
 use crate::lua_bridge::stack_val;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
@@ -210,13 +212,100 @@ pub(crate) fn register_frame_event_callback(
     event: &str,
     func: Val,
 ) -> LuaResult<()> {
+    add_event_callback(state, frame_id, event, func, None)
+}
+
+/// Whether a value can be the callback of an event: a function or, in 12.2, a function
+/// container.
+pub(super) fn is_event_callback(state: &mut LuaState, callback: Val) -> bool {
+    match callback {
+        Val::Function(_) => true,
+        #[cfg(feature = "retail-12-2-0")]
+        _ => container_invoker(state, callback).is_some(),
+        #[cfg(not(feature = "retail-12-2-0"))]
+        _ => false,
+    }
+}
+
+/// A frame of 12.2 keeps every callback of an event. The client registers a function
+/// container once and a function as often as it is given (measured by wowless in
+/// 12.2.0.71569).
+#[cfg(feature = "retail-12-2-0")]
+fn add_event_callback(
+    state: &mut LuaState,
+    frame_id: u64,
+    event: &str,
+    func: Val,
+    unit_filter: Option<&str>,
+) -> LuaResult<()> {
+    let owner = frame_ref(state, frame_id)?;
+    let Some(event_table) = callback_event_table(state, frame_id, event, true)? else {
+        return Ok(());
+    };
+    let mut entries = callback_entries(state, event_table);
+    let registered = matches!(func, Val::Userdata(_))
+        && entries.iter().any(|entry| {
+            callback_entry_fields(state, *entry).is_some_and(|(_, existing)| existing == func)
+                && callback_entry_unit_filter(state, *entry).as_deref() == unit_filter
+        });
+    if !registered {
+        entries.push(Val::Table(build_callback_entry(
+            state,
+            owner,
+            func,
+            unit_filter,
+        )));
+        rewrite_callback_entries(state, event_table, &entries);
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
+fn add_event_callback(
+    state: &mut LuaState,
+    frame_id: u64,
+    event: &str,
+    func: Val,
+    unit_filter: Option<&str>,
+) -> LuaResult<()> {
     let owner = frame_ref(state, frame_id)?;
     if let Some(event_table) = callback_event_table(state, frame_id, event, true)? {
-        let entries = dedup_entries_by_owner(state, event_table, owner);
-        let entry_ref = build_callback_entry(state, owner, func, None);
-        let mut new_entries = entries;
-        new_entries.push(Val::Table(entry_ref));
-        rewrite_callback_entries(state, event_table, &new_entries);
+        let mut entries = dedup_entries_by_owner(state, event_table, owner);
+        entries.push(Val::Table(build_callback_entry(
+            state,
+            owner,
+            func,
+            unit_filter,
+        )));
+        rewrite_callback_entries(state, event_table, &entries);
+    }
+    Ok(())
+}
+
+/// `UnregisterEvent` and `UnregisterAllEvents` (without an event) also remove callbacks
+/// (measured by wowless in 12.2.0.71569).
+#[cfg(feature = "retail-12-2-0")]
+pub(super) fn remove_event_callbacks(
+    state: &mut LuaState,
+    frame_id: u64,
+    event: Option<&str>,
+) -> LuaResult<()> {
+    if let Some(event) = event {
+        if let Some(event_table) = callback_event_table(state, frame_id, event, false)? {
+            rewrite_callback_entries(state, event_table, &[]);
+        }
+        return Ok(());
+    }
+    let Val::Table(frame) = frame_ref(state, frame_id)? else {
+        return Ok(());
+    };
+    let key = state
+        .gc
+        .intern_string_static(FRAME_CALLBACKS_KEY.as_bytes());
+    if let Some(table) = state.gc.tables.get_mut(frame)
+        && matches!(table.get_str(key, &state.gc.string_arena), Val::Table(_))
+    {
+        table.raw_set(Val::Str(key), Val::Nil, &state.gc.string_arena)?;
     }
     Ok(())
 }
@@ -228,15 +317,7 @@ pub(super) fn register_unit_callback(
     func: Val,
     unit_filter: Option<&str>,
 ) -> LuaResult<()> {
-    let owner = frame_ref(state, frame_id)?;
-    if let Some(event_table) = callback_event_table(state, frame_id, event, true)? {
-        let entries = dedup_entries_by_owner(state, event_table, owner);
-        let entry_ref = build_callback_entry(state, owner, func, unit_filter);
-        let mut new_entries = entries;
-        new_entries.push(Val::Table(entry_ref));
-        rewrite_callback_entries(state, event_table, &new_entries);
-    }
-    Ok(())
+    add_event_callback(state, frame_id, event, func, unit_filter)
 }
 
 pub(super) fn unregister_callback(state: &mut LuaState) -> LuaResult<u32> {
@@ -494,7 +575,16 @@ pub(crate) fn dispatch_unit_event_callbacks(
         .flatten()
         .map(|event_table| callback_entries(state, event_table))
         .unwrap_or_default();
-    for entry in callbacks {
+    if callbacks.is_empty() {
+        return;
+    }
+    run_as_frame_owner(state, frame_id, |state| {
+        run_event_callbacks(state, &callbacks, args);
+    });
+}
+
+fn run_event_callbacks(state: &mut LuaState, callbacks: &[Val], args: &[Val]) {
+    for &entry in callbacks {
         let Some((owner, func)) = callback_entry_fields(state, entry) else {
             continue;
         };
@@ -504,10 +594,16 @@ pub(crate) fn dispatch_unit_event_callbacks(
         {
             continue;
         }
-        let mut call_args = Vec::with_capacity(args.len() + 1);
+        let mut call_args = Vec::with_capacity(args.len() + 2);
         call_args.push(owner);
         call_args.extend_from_slice(args);
-        if let Err(error) = call_function_state(state, func, &call_args) {
+        let mut target = func;
+        #[cfg(feature = "retail-12-2-0")]
+        if let Some(invoke) = container_invoker(state, func) {
+            call_args.insert(0, func);
+            target = invoke;
+        }
+        if let Err(error) = call_function_state(state, target, &call_args) {
             call_error_handler_state(state, &error.to_string());
         }
     }

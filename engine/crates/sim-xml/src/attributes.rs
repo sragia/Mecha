@@ -110,8 +110,6 @@ impl FrameXml {
             ("SetIgnoreParentAlpha", self.ignore_parent_alpha),
             ("SetIgnoreParentScale", self.ignore_parent_scale),
             ("SetRoundLayoutToNearestPixel", self.round_layout_to_nearest_pixel),
-            ("SetMouseClickEnabled", self.enable_mouse_clicks),
-            ("EnableMouseWheel", self.enable_mouse_wheel),
         ]);
         calls.list("RegisterForDrag", self.register_for_drag.as_deref());
         calls.list("SetPassThroughButtons", self.pass_through_buttons.as_deref());

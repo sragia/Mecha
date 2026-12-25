@@ -32,29 +32,6 @@ pub(super) fn maybe_init_saved_variables<'a>(
     saved_vars_mgr
 }
 
-pub(super) fn maybe_restore_clobbered_saved_variables(
-    env: &LoaderEnv<'_>,
-    folder_name: &str,
-    saved_vars_mgr: Option<&mut SavedVariablesManager>,
-) {
-    let Some(mgr) = saved_vars_mgr else {
-        return;
-    };
-
-    let restored = env.with_state(|state| {
-        Ok::<usize, crate::Error>(mgr.restore_clobbered_globals(state, folder_name))
-    });
-    if let Ok(count) = restored
-        && count > 0
-    {
-        tracing::debug!(
-            "Restored {} clobbered SavedVariables global(s) for {}",
-            count,
-            folder_name
-        );
-    }
-}
-
 fn init_saved_variables(
     env: &LoaderEnv<'_>,
     toc: &TocFile,
@@ -63,7 +40,7 @@ fn init_saved_variables(
 ) -> Vec<String> {
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
         let loaded = env.with_state(|state| {
-            mgr.load_after_addon_code(
+            mgr.init_for_addon(
                 state,
                 folder_name,
                 &toc.saved_variables(),

@@ -97,16 +97,14 @@ fn validate_instance_id(value: Val) -> LuaResult<i32> {
 }
 
 fn map_dispel_id(dispel_type: Option<&str>) -> LuaResult<f64> {
-    // INFERRED mapping and explicit unknown-string errors, not native evidence.
-    match dispel_type {
-        None => Ok(0.0),
-        Some("Magic") => Ok(1.0),
-        Some("Curse") => Ok(2.0),
-        Some("Disease") => Ok(3.0),
-        Some("Poison") => Ok(4.0),
-        Some("Enrage") => Ok(9.0),
-        Some(unknown) => Err(runtime_error(format!(
-            "{API_NAME}: unknown stored dispel type {unknown:?}"
+    let Some(name) = dispel_type else {
+        return Ok(0.0);
+    };
+    // INFERRED: the error for a name that no type has.
+    match super::spell_dispel_types::id(name) {
+        Some(id) => Ok(id as f64),
+        None => Err(runtime_error(format!(
+            "{API_NAME}: unknown stored dispel type {name:?}"
         ))),
     }
 }

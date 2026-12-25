@@ -70,11 +70,29 @@ pub(crate) fn flush_state_at_host_boundary(state: &mut LuaState) -> crate::Resul
     flush_state_at_host_boundary_with_mode(state, false)
 }
 
+/// After a script that runs for a key: what the script changed. What the key itself changed
+/// follows when the key is done.
+pub(crate) fn flush_during_input(state: &mut LuaState) -> crate::Result<()> {
+    flush_state_at_host_boundary_with_mode(state, true)
+}
+
 fn flush_state_at_host_boundary_with_mode(
     state: &mut LuaState,
     defer_user_input: bool,
 ) -> crate::Result<()> {
-    if !DRAINS_TEXT_AT_HOST_BOUNDARY || state.call_depth != 0 {
+    if state.call_depth != 0 {
+        return Ok(());
+    }
+    deliver_text_changes(state, defer_user_input)
+}
+
+/// A script pressed a key and waits for the result, so the client cannot report it later.
+pub(crate) fn flush_scripted_input(state: &mut LuaState) -> crate::Result<()> {
+    deliver_text_changes(state, false)
+}
+
+fn deliver_text_changes(state: &mut LuaState, defer_user_input: bool) -> crate::Result<()> {
+    if !DRAINS_TEXT_AT_HOST_BOUNDARY {
         return Ok(());
     }
     let sim = state

@@ -5,7 +5,6 @@ use crate::lua_api::globals::font_strings_collection::fonts::set_xml_font_source
 use crate::lua_api::globals::security::{mark_secure_state, secure_replay_env_table};
 use crate::lua_api::methods::{create_string, table_get, table_get_static, table_set_static};
 use crate::lua_api::script_helpers::{call_error_handler_raw_state, call_error_handler_state};
-use crate::lua_api::sim_substates::BindingRow;
 use crate::widget::FontProperties;
 use crate::xml::{
     FrameXml, XmlDiagnosticContext, XmlElement, dynamic_intrinsics_by_top_level,
@@ -265,6 +264,10 @@ fn process_element(
         XmlElement::ScopedModifier(scoped) => {
             process_scoped_modifier(env, scoped, xml_dir, declared_path, ctx, timing, warnings)
         }
+        XmlElement::Binding(binding) => {
+            super::binding_file::declare(env, binding, declared_path, ctx);
+            Ok(0)
+        }
         _ => apply_xml_declaration(env, element, ctx, timing).map(|()| 0),
     }
 }
@@ -291,105 +294,12 @@ fn apply_xml_declaration(
         XmlElement::Texture(texture) => register_virtual_texture(texture),
         XmlElement::FontString(text) => register_virtual_font_string(text),
         XmlElement::AnimationGroup(group) => register_virtual_anim_group(group),
-        XmlElement::Binding(binding) => apply_xml_binding(env, binding, ctx)?,
         XmlElement::ModifiedClick(_) => (),
         _ => {
             process_timed_frame(env, element, ctx, timing)?;
         }
     }
     Ok(())
-}
-
-fn apply_xml_binding(
-    env: &LoaderEnv<'_>,
-    binding: &crate::xml::BindingXml,
-    ctx: &AddonContext<'_>,
-) -> Result<(), LoadError> {
-    let Some(name) = &binding.name else {
-        return Ok(());
-    };
-    if let (Some(body), Some(path)) = (&binding.body, &binding.source_path) {
-        let body = body.trim_start();
-        if !body.is_empty() {
-            let source = format!(
-                "{}{body}",
-                "\n".repeat(binding.source_line.saturating_sub(1))
-            );
-            let chunk_name = format!("@{}", path.display());
-            let function = compile_binding_body(env, &source, &chunk_name, ctx)?;
-            env.state().borrow_mut().keybindings.bodies.insert(
-                name.clone(),
-                crate::lua_api::sim_substates::BindingBody {
-                    function,
-                    run_on_up: binding.run_on_up,
-                },
-            );
-        }
-    }
-    declare_binding_rows(env, binding, name);
-    mark_addon_has_bindings(env, ctx.name);
-    Ok(())
-}
-
-/// Rows of the key binding panel, in XML order. A header row has the name `HEADER_<header>`
-/// (Blizzard_BindingUI.lua:87; measured by wowless in 12.2.0.71569, as is that the first
-/// declaration of a command wins). INFERRED: a preface row follows the header, named as its
-/// global string, and hidden, debug and platform rows are not in the list.
-fn declare_binding_rows(env: &LoaderEnv<'_>, binding: &crate::xml::BindingXml, name: &str) {
-    if binding.hidden || binding.debug || binding.platform.is_some() {
-        return;
-    }
-    let mut state = env.state().borrow_mut();
-    let rows = &mut state.keybindings.declared_rows;
-    if rows.iter().any(|row| row.name == name) {
-        return;
-    }
-    let header = (binding.header.iter()).map(|header| format!("HEADER_{header}"));
-    let preface = (binding.preface.iter()).map(|preface| format!("PREFACE_{preface}"));
-    let names = header.chain(preface).chain([name.to_string()]);
-    rows.extend(names.map(|name| BindingRow {
-        name,
-        category: binding.category.clone(),
-    }));
-}
-
-fn mark_addon_has_bindings(env: &LoaderEnv<'_>, name: &str) {
-    let mut state = env.state().borrow_mut();
-    if let Some(addon) = state
-        .addons
-        .iter_mut()
-        .find(|addon| addon.folder_name == name)
-    {
-        addon.contains_bindings = true;
-    }
-}
-
-fn compile_binding_body(
-    env: &LoaderEnv<'_>,
-    source: &str,
-    chunk_name: &str,
-    ctx: &AddonContext<'_>,
-) -> Result<Val, LoadError> {
-    env.with_state(|state| {
-        let function = LuaApiMut::load_bytes(state, source.as_bytes(), chunk_name)
-            .map_err(|error| LoadError::Lua(error.to_string()))?;
-        super::lua_file::prepare_addon_function(state, &function, ctx)?;
-        let value = Val::Function(function.gc_ref());
-        let roots =
-            crate::lua_api::methods::registry_table_or_create(state, "__binding_body_roots");
-        if let Val::Table(table_ref) = roots {
-            let table = state
-                .gc
-                .tables
-                .get_mut(table_ref)
-                .ok_or_else(|| LoadError::Lua("binding root table unavailable".into()))?;
-            table
-                .raw_set(value, Val::Bool(true), &state.gc.string_arena)
-                .map_err(|error| LoadError::Lua(error.to_string()))?;
-            state.gc.barrier_back(table_ref);
-        }
-        Ok(value)
-    })
 }
 
 fn process_timed_frame(

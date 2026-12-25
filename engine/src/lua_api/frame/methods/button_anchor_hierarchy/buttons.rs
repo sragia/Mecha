@@ -19,7 +19,7 @@ use rilua::{LuaResult, Val, runtime_error};
 
 // ── Button attribute helpers ──────────────────────────────────────────────────
 
-pub(super) fn button_enabled(frame: &crate::widget::Frame) -> bool {
+pub(crate) fn button_enabled(frame: &crate::widget::Frame) -> bool {
     frame
         .attributes
         .get("__enabled")
@@ -251,6 +251,15 @@ fn write_button_state_fields(
         }
     }
     sync_button_slot_visibility(&mut sim, id);
+    Ok(())
+}
+
+/// Show an enabled button as pushed, or as normal again.
+pub(crate) fn set_button_pushed(state: &mut LuaState, id: u64, pushed: bool) -> LuaResult<()> {
+    let enabled = (borrow_state(state)?.widgets.get(id)).is_some_and(button_enabled);
+    if enabled {
+        write_button_state_fields(state, id, pushed, false)?;
+    }
     Ok(())
 }
 

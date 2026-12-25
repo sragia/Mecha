@@ -18,6 +18,7 @@ mod shared;
 mod textures;
 
 pub use buttons::refresh_button_font;
+pub(crate) use buttons::{button_enabled, set_button_pushed};
 pub(crate) use hierarchy::{
     apply_parent_change, create_line, create_mask_texture, create_texture, create_vector_graphics,
 };

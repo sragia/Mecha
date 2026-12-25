@@ -161,6 +161,19 @@ fn run_macro_by_index_sets_running_macro_one_based() {
 }
 
 #[test]
+fn run_macro_runs_every_line_of_the_macro() {
+    let env = env();
+    env.state().borrow_mut().macros.push(MacroInfo {
+        name: "Alpha".into(),
+        icon: String::new(),
+        body: "#showtooltip\n/target player\n/focus player".into(),
+    });
+    env.exec("RunMacro('Alpha')").unwrap();
+    env.exec("assert(UnitIsUnit('target', 'player') and UnitIsUnit('focus', 'player'))")
+        .unwrap();
+}
+
+#[test]
 fn run_macro_by_name_resolves_to_slot() {
     let env = env();
     {

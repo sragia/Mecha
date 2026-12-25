@@ -118,7 +118,7 @@ fn press_spellbook_key(env: &WowLuaEnv) {
             "spellbook starts closed"
         );
     }
-    env.send_key_press("S", None).expect("S keybind failed");
+    common::press_command(env, "TOGGLESPELLBOOK");
     if is_wrath() {
         assert_native_binding_caller(env, 636);
         env.exec(
@@ -465,19 +465,19 @@ fn hidden_talent_dialogs_do_not_emit_quads_after_opening_talents() {
 }
 }
 
-// ── A → ToggleAchievementFrame() ────────────────────────────────────────
+// ── TOGGLEACHIEVEMENT → ToggleAchievementFrame() ────────────────────────────────────────
 
 // Forever Bindings_Camelot.xml has no TOGGLEACHIEVEMENT binding;
 // the Retail binding under test is in Bindings_Standard.xml:1251.
 #[cfg(not(feature = "client-wowforever"))]
 #[test]
-fn keybind_a_opens_achievements() {
+fn keybind_opens_achievements() {
     test_timeout! {
         let env = setup_env();
-        env.send_key_press("A", None).expect("A keybind failed");
+        common::press_command(&env, "TOGGLEACHIEVEMENT");
         assert!(
             frame_is_shown(&env, "AchievementFrame"),
-            "AchievementFrame should be shown after pressing A"
+            "AchievementFrame should be shown after its key"
         );
     }
 }
@@ -510,7 +510,7 @@ fn keybind_l_opens_group_finder() {
             end
             "#
         ).expect("Failed to wrap PVEFrame_ToggleFrame for L keybind test");
-        env.send_key_press("L", None).expect("L keybind failed");
+        common::press_command(&env, "TOGGLEGROUPFINDER");
         let triggered: bool = env
             .eval("return _G.__group_finder_triggered == true")
             .expect("Failed to read L keybind trigger flag");

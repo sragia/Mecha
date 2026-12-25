@@ -1,6 +1,5 @@
 use super::test_support::*;
 use super::*;
-use crate::iced_app::mouse::frame_click_registration_matches;
 use wow_ui_sim::screen::ScreenKind;
 
 fn load_click_xml_addon(app: &App, xml: &str) {
@@ -39,10 +38,10 @@ fn click_edges_during_xml_onload(state: &mut rilua::vm::state::LuaState) -> rilu
         let sim = wow_ui_sim::lua_api::borrow_state(state)?;
         let frame = sim.widgets.get(id).expect("OnLoad frame exists");
         [
-            frame_click_registration_matches(frame, "LeftButton", true),
-            frame_click_registration_matches(frame, "LeftButton", false),
-            frame_click_registration_matches(frame, "RightButton", true),
-            frame_click_registration_matches(frame, "RightButton", false),
+            frame.takes_click("LeftButton", true),
+            frame.takes_click("LeftButton", false),
+            frame.takes_click("RightButton", true),
+            frame.takes_click("RightButton", false),
         ]
     };
     for accepted in edges {

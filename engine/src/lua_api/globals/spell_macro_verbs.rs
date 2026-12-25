@@ -8,8 +8,8 @@
 //! - `PickupPvpTalent(talentId)`   — cursor = Talent(talentId, pvp=true)
 //! - `PickupPetAction(slot)`       — Retail transfers supplied pet action records.
 //! - `PickupMacro(index)`          — cursor = Macro(macro_index)
-//! - `RunMacro(index_or_name)`     — set `running_macro` to the resolved
-//!                                     slot index. Silent no-op for unknown.
+//! - `RunMacro(index_or_name)`     — run the macro and set `running_macro` to
+//!                                     its slot index. Silent no-op for unknown.
 //! - `StopMacro()`                 — clears `running_macro`.
 //! - `EditMacro(index_or_name, name?, icon?, body?)` — update macro
 //!                                     name / icon / body in-place. Auto-
@@ -153,16 +153,17 @@ fn pickup_macro(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-/// `RunMacro(index_or_name)` — flip `running_macro` to the resolved slot.
+/// `RunMacro(index_or_name)` — run the lines of a macro.
 fn run_macro(state: &mut LuaState) -> LuaResult<u32> {
-    let macros = borrow_state_mut(state)?.macros.clone();
+    let macros = borrow_state(state)?.macros.clone();
     let Some(zero_based) = resolve_macro_slot(state, 1, &macros) else {
         return Ok(0);
     };
-    if zero_based >= macros.len() {
+    let Some(info) = macros.get(zero_based) else {
         return Ok(0);
-    }
+    };
     borrow_state_mut(state)?.running_macro = Some((zero_based + 1) as u32);
+    execute_macro_text(state, &info.body)?;
     Ok(0)
 }
 

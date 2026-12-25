@@ -513,6 +513,7 @@ fn append_script_handler_with_options(
     if script.method.is_none()
         && script.function.is_none()
         && script.inherit.is_none()
+        && script.auto_enable_input != Some(false)
         && binding.is_none()
     {
         emit_handler_with_compile_marker(code, target, handler_name, &new_handler);
@@ -558,11 +559,18 @@ fn emit_ordinary(
     match script.inherit.as_deref() {
         Some("prepend") => emit_chained_handler(code, target, handler_name, new_handler, false),
         Some("append") => emit_chained_handler(code, target, handler_name, new_handler, true),
+        // `SetScript` would switch on the input of the script.
+        _ if script.auto_enable_input == Some(false) => {
+            emit_set_script_binding(code, target, handler_name, NORMAL_BINDING, new_handler);
+        }
         _ => code.push_str(&format!(
             "\n        {target}:SetScript(\"{handler_name}\", {new_handler})\n        "
         )),
     }
 }
+
+/// The scripts that `SetScript` sets, between the intrinsic ones.
+const NORMAL_BINDING: u8 = 1;
 
 pub(crate) fn intrinsic_binding_index(order: Option<&str>) -> Option<u8> {
     match order {

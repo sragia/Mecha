@@ -68,12 +68,6 @@ fn apply_xml_setup_properties(
 ) -> Result<(), LoadError> {
     ensure_parent_refs_registered(env, setup, frame_id)?;
     apply_xml_properties_direct(env, frame_id, setup.frame, setup.inherits, setup.parent)?;
-    crate::lua_api::globals::template::direct::apply_xml_enable_mouse_motion(
-        env.state(),
-        frame_id,
-        setup.frame,
-        setup.inherits,
-    );
     apply_intrinsic_property(env, setup.intrinsic_base, frame_id);
     Ok(())
 }
@@ -473,13 +467,8 @@ fn apply_xml_input_properties(
 ) {
     use crate::lua_api::globals::template::direct;
     let state = env.state();
-    direct::apply_xml_enable_mouse(state, frame_id, frame, inherits);
-    if let Some(scripts) = frame.scripts_merged() {
-        direct::apply_xml_mouse_wheel_script(state, frame_id, &scripts);
-    }
     direct::apply_xml_motion_scripts_while_disabled(state, frame_id, frame, inherits);
     direct::apply_xml_register_for_clicks(state, frame_id, frame, inherits);
-    direct::apply_xml_enable_keyboard(state, frame_id, frame, inherits);
     direct::apply_xml_propagate_mouse_input(state, frame_id, frame, inherits);
     direct::apply_xml_propagation_flags(state, frame_id, frame, inherits);
 }

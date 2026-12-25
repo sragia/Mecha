@@ -201,6 +201,8 @@ pub enum Message {
     /// plus optional raw text for character input into focused EditBox and
     /// the event capture timestamp.
     KeyPress(String, Option<String>, Instant),
+    /// A held key repeats: its name and text, as in `KeyPress`.
+    KeyRepeat(String, Option<String>),
     /// Physical key released (unmodified WoW key name).
     KeyRelease(String),
     /// Keyboard modifier state changed.

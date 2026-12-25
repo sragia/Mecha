@@ -56,19 +56,23 @@ fn message_from_keyboard_event(
         return Some(Message::ModifiersChanged(*modifiers));
     }
     if let keyboard::Event::KeyReleased {
-        key, physical_key, ..
+        key,
+        physical_key,
+        location,
+        ..
     } = keyboard_event
     {
         let modifiers = keyboard::Modifiers::empty();
-        let key = super::keybinds::iced_key_to_wow(key, modifiers)
-            .or_else(|| super::keybinds::iced_physical_key_to_wow(physical_key, modifiers))?;
+        let key = super::keybinds::wow_key_name(key, physical_key, *location, modifiers)?;
         return Some(Message::KeyRelease(key));
     }
     let keyboard::Event::KeyPressed {
         key,
         modifiers,
         physical_key,
+        location,
         text,
+        repeat,
         ..
     } = keyboard_event
     else {
@@ -77,23 +81,33 @@ fn message_from_keyboard_event(
 
     // Ctrl+R is a simulator-only shortcut.
     if modifiers.control() && *key == keyboard::Key::Character("r".into()) {
-        return Some(Message::ReloadUI);
+        return (!*repeat).then_some(Message::ReloadUI);
     }
 
-    let wow_key = super::keybinds::iced_key_to_wow(key, *modifiers)
-        .or_else(|| super::keybinds::iced_physical_key_to_wow(physical_key, *modifiers))?;
+    let wow_key = super::keybinds::wow_key_name(key, physical_key, *location, *modifiers)?;
     if !should_dispatch_wow_key(status, &wow_key) {
         return None;
     }
 
-    // Include raw text for character input into focused EditBox.
-    // Skip text when Ctrl/Alt modifiers are held (shortcuts, not typing).
-    let raw_text = if modifiers.control() || modifiers.alt() {
-        None
+    let text = text.as_ref().filter(|_| types_text(*modifiers));
+    let text = text.map(|text| text.to_string());
+    Some(if *repeat {
+        Message::KeyRepeat(wow_key, text)
     } else {
-        text.as_ref().map(|t| t.to_string())
+        Message::KeyPress(wow_key, text, Instant::now())
+    })
+}
+
+/// Option types letters on macOS, AltGr elsewhere, which counts as Ctrl and Alt. Other keys
+/// with Ctrl, Alt or Cmd are shortcuts.
+fn types_text(modifiers: iced::keyboard::Modifiers) -> bool {
+    let types_with_alt = cfg!(target_os = "macos") != modifiers.control();
+    let types = if modifiers.alt() {
+        types_with_alt
+    } else {
+        !modifiers.control()
     };
-    Some(Message::KeyPress(wow_key, raw_text, Instant::now()))
+    types && !modifiers.logo()
 }
 
 fn input_subscription(fixed_display: bool) -> Subscription<Message> {

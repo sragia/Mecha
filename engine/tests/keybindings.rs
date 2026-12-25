@@ -1,10 +1,8 @@
 //! `SetBinding` / `GetBindingKey` / `GetBindingAction` / override
 //! bindings round-trip through `SimState.keybindings`.
 //!
-//! Retail WoW populates its binding registry from `Bindings.xml` at
-//! load; the sim only backs the *user-set* half (what `SetBinding`
-//! writes). `GetBinding(index)` / `GetNumBindings()` iterate over
-//! user-set bindings, not a fixed command registry.
+//! The commands come from the binding files of the interface and of the addons. An
+//! environment without an interface has the simulator's own list of commands instead.
 
 use wow_ui_sim::lua_api::WowLuaEnv;
 
@@ -13,19 +11,17 @@ fn env() -> WowLuaEnv {
 }
 
 #[test]
-fn default_store_reports_empty_lookups() {
+fn unknown_commands_and_free_keys_have_no_binding() {
     let env = env();
-    let (k1, k2, action, num): (Option<String>, Option<String>, String, i64) = env
+    let (keys, action, num): (i64, String, i64) = env
         .eval(
-            r#"
-            local k1, k2 = GetBindingKey("JUMP")
-            local action = GetBindingAction("SPACE")
-            return k1, k2, action, GetNumBindings()
-            "#,
+            r##"
+            local action = GetBindingAction("CTRL-ALT-F12")
+            return select("#", GetBindingKey("NOSUCHCOMMAND")), action, GetNumBindings()
+            "##,
         )
         .unwrap();
-    assert_eq!(k1, None);
-    assert_eq!(k2, None);
+    assert_eq!(keys, 0);
     assert_eq!(action, "");
     if cfg!(feature = "client-wrath") {
         // `FrameXML/Bindings.xml` supplies the Wrath actions; this environment has no UI.
@@ -52,36 +48,18 @@ fn set_binding_round_trips_key_and_action() {
 }
 
 #[test]
-fn two_keys_per_action_both_returned() {
-    let env = env();
-    let (k1, k2): (Option<String>, Option<String>) = env
+fn every_key_of_a_command_is_returned_in_the_order_of_binding() {
+    let keys: String = env()
         .eval(
             r#"
-            SetBinding("SPACE", "JUMP")
-            SetBinding("X", "JUMP")
-            return GetBindingKey("JUMP")
+            SetBinding("SPACE", "TESTCOMMAND")
+            SetBinding("X", "TESTCOMMAND")
+            SetBinding("Y", "TESTCOMMAND")
+            return table.concat({ GetBindingKey("TESTCOMMAND") }, " ")
             "#,
         )
         .unwrap();
-    assert_eq!(k1.as_deref(), Some("SPACE"));
-    assert_eq!(k2.as_deref(), Some("X"));
-}
-
-#[test]
-fn third_key_for_same_action_evicts_oldest() {
-    let env = env();
-    let (k1, k2): (Option<String>, Option<String>) = env
-        .eval(
-            r#"
-            SetBinding("SPACE", "JUMP")
-            SetBinding("X", "JUMP")
-            SetBinding("Y", "JUMP")
-            return GetBindingKey("JUMP")
-            "#,
-        )
-        .unwrap();
-    assert_eq!(k1.as_deref(), Some("X"));
-    assert_eq!(k2.as_deref(), Some("Y"));
+    assert_eq!(keys, "SPACE X Y");
 }
 
 #[test]
@@ -120,9 +98,9 @@ fn get_binding_key_for_action_returns_first_match() {
     let k: Option<String> = env
         .eval(
             r#"
-            SetBinding("SPACE", "JUMP")
-            SetBinding("X", "JUMP")
-            return GetBindingKeyForAction("JUMP")
+            SetBinding("SPACE", "TESTCOMMAND")
+            SetBinding("X", "TESTCOMMAND")
+            return GetBindingKeyForAction("TESTCOMMAND")
             "#,
         )
         .unwrap();
@@ -137,6 +115,7 @@ fn get_num_bindings_counts_user_set_entries() {
     let (base_count, after_count): (i64, i64) = env
         .eval(
             r#"
+            -- Commands that the simulator does not know become rows when they have a key.
             local baseCount = GetNumBindings()
             SetBinding("A", "ACTIONA")
             SetBinding("B", "ACTIONB")
@@ -170,54 +149,66 @@ fn get_binding_returns_1_indexed_pair() {
 }
 
 #[test]
-fn override_shadows_base_for_get_binding_action() {
-    let env = env();
-    let (base_then, override_then): (String, String) = env
+fn an_override_counts_only_for_those_who_ask_for_it() {
+    let (without, with, keys): (String, String, String) = env()
         .eval(
             r#"
-            SetBinding("SPACE", "JUMP")
-            local before = GetBindingAction("SPACE")
-            SetOverrideBinding(nil, false, "SPACE", "TOGGLEAUTORUN")
-            local after = GetBindingAction("SPACE")
-            return before, after
+            SetBinding("SPACE", "TESTCOMMAND")
+            SetOverrideBinding(UIParent, false, "SPACE", "TOGGLEAUTORUN")
+            SetOverrideBinding(UIParent, false, "X", "TESTCOMMAND")
+            return GetBindingAction("SPACE"), GetBindingAction("SPACE", true),
+                table.concat({ GetBindingKey("TESTCOMMAND") }, " ")
             "#,
         )
         .unwrap();
-    assert_eq!(base_then, "JUMP");
-    assert_eq!(override_then, "TOGGLEAUTORUN");
+    assert_eq!(without, "TESTCOMMAND");
+    assert_eq!(with, "TOGGLEAUTORUN");
+    assert_eq!(keys, "SPACE", "an override is no key of its command");
 }
 
 #[test]
-fn clear_overrides_restores_base_bindings() {
-    let env = env();
-    let action: String = env
+fn a_frame_clears_only_its_own_overrides() {
+    let (first, cleared, priority): (String, String, String) = env()
         .eval(
             r#"
-            SetBinding("SPACE", "JUMP")
-            SetOverrideBinding(nil, false, "SPACE", "TOGGLEAUTORUN")
-            ClearOverrideBindings()
-            return GetBindingAction("SPACE")
+            local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+            SetBinding("SPACE", "TESTCOMMAND")
+            SetOverrideBinding(a, true, "SPACE", "FIRST")
+            SetOverrideBinding(b, false, "SPACE", "SECOND")
+            local first = GetBindingAction("SPACE", true)
+            ClearOverrideBindings(a)
+            local second = GetBindingAction("SPACE", true)
+            SetOverrideBinding(b, false, "SPACE")
+            return first, second, GetBindingAction("SPACE", true)
             "#,
         )
         .unwrap();
-    assert_eq!(action, "JUMP");
+    assert_eq!(first, "FIRST", "a priority override wins over a newer one");
+    assert_eq!(cleared, "SECOND");
+    assert_eq!(
+        priority, "TESTCOMMAND",
+        "without a command the override ends"
+    );
 }
 
 #[test]
-fn override_appears_in_get_binding_key() {
-    let env = env();
-    let (k1, k2): (Option<String>, Option<String>) = env
+fn update_bindings_follows_a_change_of_keys_but_not_of_overrides() {
+    let (bound, overridden): (i64, i64) = env()
         .eval(
             r#"
-            SetBinding("SPACE", "JUMP")
-            SetOverrideBinding(nil, false, "X", "JUMP")
-            return GetBindingKey("JUMP")
+            local count = 0
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("UPDATE_BINDINGS")
+            frame:SetScript("OnEvent", function() count = count + 1 end)
+            SetBinding("SPACE", "TESTCOMMAND")
+            local bound = count
+            SetOverrideBinding(frame, false, "SPACE", "OTHERCOMMAND")
+            ClearOverrideBindings(frame)
+            return bound, count
             "#,
         )
         .unwrap();
-    // Overrides take precedence, so X should come first.
-    assert_eq!(k1.as_deref(), Some("X"));
-    assert_eq!(k2.as_deref(), Some("SPACE"));
+    assert_eq!((bound, overridden), (1, 1));
 }
 
 #[test]
@@ -256,7 +247,7 @@ fn set_binding_returns_false_on_empty_key() {
 }
 
 #[test]
-fn save_load_bindings_are_noops_but_do_not_error() {
+fn saving_and_loading_bindings_does_not_error() {
     let env = env();
     let ok: bool = env
         .eval(
@@ -268,6 +259,58 @@ fn save_load_bindings_are_noops_but_do_not_error() {
         )
         .unwrap();
     assert!(ok);
+}
+
+#[cfg(feature = "retail-12-2-0")]
+#[test]
+fn a_character_has_keys_of_its_own_after_saving_them() {
+    let steps: String = env()
+        .eval(
+            r#"
+            local steps = {}
+            local function step()
+                steps[#steps + 1] = GetCurrentBindingSet() .. GetBindingAction("F5", false)
+            end
+            SetBinding("F5", "ACCOUNTCOMMAND")
+            SaveBindings(Enum.BindingSet.Account)
+            step()
+            SetBinding("F5", "CHARACTERCOMMAND")
+            SaveBindings(Enum.BindingSet.Character)
+            step()
+            LoadBindings(Enum.BindingSet.Account)
+            step()
+            LoadBindings(Enum.BindingSet.Current)
+            step()
+            LoadBindings(Enum.BindingSet.Default)
+            step()
+            return table.concat(steps, " ")
+            "#,
+        )
+        .unwrap();
+    assert_eq!(
+        steps,
+        "1ACCOUNTCOMMAND 2CHARACTERCOMMAND 2ACCOUNTCOMMAND 2CHARACTERCOMMAND 2TARGETPARTYMEMBER4"
+    );
+}
+
+#[cfg(feature = "retail-12-2-0")]
+#[test]
+fn a_new_character_has_the_keys_of_the_client() {
+    let keys: String = env()
+        .eval(
+            r#"
+            local keys = {}
+            for _, command in ipairs({ "JUMP", "TOGGLEBACKPACK", "TOGGLEACHIEVEMENT", "OPENCHAT" }) do
+                keys[#keys + 1] = command .. "=" .. tostring((GetBindingKey(command)))
+            end
+            return table.concat(keys, " ")
+            "#,
+        )
+        .unwrap();
+    assert_eq!(
+        keys,
+        "JUMP=SPACE TOGGLEBACKPACK=SHIFT-B TOGGLEACHIEVEMENT=Y OPENCHAT=ENTER"
+    );
 }
 
 #[test]
@@ -434,6 +477,9 @@ const SETTINGS_BINDING_ROWS: &str = r#"
             end
         end
         error('No Settings section for ' .. action)
+    end
+    for _, action in ipairs({ 'OPENCHAT', 'TOGGLEBACKPACK' }) do
+        for _, key in ipairs({ GetBindingKey(action) }) do SetBinding(key) end
     end
     assert(SetBinding('CTRL-F1', 'OPENCHAT'))
     assert(SetBinding('CTRL-F2', 'OPENCHAT'))

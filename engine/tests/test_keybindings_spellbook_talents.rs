@@ -152,8 +152,7 @@ fn spec_selection_accepts_untainted_secret_argument() {
 #[test]
 fn ptr_spellbook_filter_uses_supplied_rank() {
     let env = setup_env();
-    env.send_key_press("S", None)
-        .expect("load spellbook through key binding");
+    common::press_command(&env, "TOGGLESPELLBOOK");
     env.exec(r#"
         A_Admin.SetSpellBookItemLowRank(6603, true)
         assert(SpellBookFrameMixin.ShouldDisplaySpellBookItem(nil, false, false, true, true, 1, 0) == false)
@@ -198,7 +197,7 @@ fn flyout_membership_accepts_untainted_secret_arguments() {
 #[test]
 fn ptr_spellbook_filter_uses_supplied_flyout_membership() {
     let env = setup_env();
-    env.send_key_press("S", None).expect("load spellbook");
+    common::press_command(&env, "TOGGLESPELLBOOK");
     env.state()
         .borrow_mut()
         .spellbook_loose_flyout_members
@@ -229,8 +228,7 @@ fn ptr_item_context_uses_supplied_target_spell() {
 #[test]
 fn ptr_spec_tab_uses_supplied_spec_selection() {
     let env = setup_env();
-    env.send_key_press("S", None)
-        .expect("load player spells through key binding");
+    common::press_command(&env, "TOGGLESPELLBOOK");
     env.exec(
         r#"
         A_Admin.SetSpecSelectionEnabled(true)
@@ -438,7 +436,7 @@ fn keybind_s_opens_spellbook_no_errors() {
         let env = setup_env();
         install_test_error_handler(&env);
 
-        env.send_key_press("S", None).expect("S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
 
         let errors = drain_test_errors(&env);
         assert!(
@@ -462,7 +460,7 @@ fn keybind_s_opens_spellbook_tab_on_first_press() {
         let env = setup_env();
         install_test_error_handler(&env);
 
-        env.send_key_press("S", None).expect("S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
 
         let result: String = env
             .eval(
@@ -517,8 +515,7 @@ fn keybind_s_is_a_single_thin_dispatch_to_toggle_spellbook_frame() {
         )
         .unwrap();
 
-        env.send_key_press("S", None)
-            .expect("S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
 
         let result: (i32, bool, bool) = env
             .eval(
@@ -587,8 +584,7 @@ fn keybind_s_dispatches_directly_to_playerspellsutil_toggle_spellbook_frame() {
         )
         .unwrap();
 
-        env.send_key_press("S", None)
-            .expect("S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
 
         let result: (i32, i32) = env
             .eval(
@@ -633,13 +629,13 @@ fn keybind_s_toggles_spellbook_closed_on_second_press() {
         let env = setup_env();
         install_test_error_handler(&env);
 
-        env.send_key_press("S", None).expect("first S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
         assert!(
             frame_is_shown(&env, "PlayerSpellsFrame"),
             "PlayerSpellsFrame should be shown after the first S press"
         );
 
-        env.send_key_press("S", None).expect("second S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
 
         let errors = drain_test_errors(&env);
         assert!(
@@ -747,7 +743,7 @@ fn spellbook_first_visible_item_icon_matches_spellbook_texture() {
         let env = setup_env();
         install_test_error_handler(&env);
 
-        env.send_key_press("S", None).expect("S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
 
         let result: String = env
             .eval(
@@ -809,7 +805,7 @@ fn spellbook_paging_label_is_formatted_on_first_open() {
         let env = setup_env();
         install_test_error_handler(&env);
 
-        env.send_key_press("S", None).expect("S keybind dispatch failed");
+        common::press_command(&env, "TOGGLESPELLBOOK");
 
         let result: String = env
             .eval(

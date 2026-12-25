@@ -255,6 +255,15 @@ macro_rules! script_handler_fields {
                     .collect()
             }
 
+            /// Visit all scripts, without an order.
+            pub fn for_each(&self, mut visit: impl FnMut(&'static str, &ScriptBodyXml)) {
+                $(
+                    for body in &self.$field {
+                        visit($name, body);
+                    }
+                )+
+            }
+
             pub fn handler_scripts(&self, handler: &str) -> ScriptsXml {
                 let mut out = ScriptsXml::default();
                 match handler {
@@ -446,12 +455,20 @@ pub struct BindingXml {
     pub debug: bool,
     #[serde(rename = "@platform")]
     pub platform: Option<String>,
+    /// Name in `Enum.BindingContext`.
+    #[serde(rename = "@bindingContext")]
+    pub binding_context: Option<String>,
+    /// Names of global strings, separated by commas.
+    #[serde(rename = "@searchTags")]
+    pub search_tags: Option<String>,
+    /// Name in `Enum.CustomBindingType`.
+    #[serde(rename = "@customBindingID")]
+    pub custom_binding_id: Option<String>,
+    /// A key for the command.
+    #[serde(rename = "@default")]
+    pub default: Option<String>,
     #[serde(rename = "$text")]
     pub body: Option<String>,
-    #[serde(skip)]
-    pub source_path: Option<std::path::PathBuf>,
-    #[serde(skip)]
-    pub source_line: usize,
 }
 
 #[derive(Debug, Deserialize, Default, Clone)]

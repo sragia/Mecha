@@ -118,6 +118,27 @@ fn saved_variable_loader_imports_scopes_and_saves_to_simulator_storage() {
     assert_eq!(fs::read(&fixture.account_file).unwrap(), ACCOUNT_INPUT);
 }
 
+/// The files of an addon run before its saved variables are there, unless its .toc asks for them.
+#[test]
+fn saved_variables_come_after_the_files_unless_the_toc_wants_them_first() {
+    let code = "SeenByTheFile = type(FixtureDB); FixtureDB = { from = 'file' }";
+    for (field, seen, kept) in [
+        ("", "nil", "saved"),
+        ("## LoadSavedVariablesFirst: 1\n", "table", "file"),
+    ] {
+        let mut fixture = Fixture::new(code, None, b"FixtureDB = { from = 'saved' }\n");
+        let toc = fs::read_to_string(&fixture.toc).unwrap();
+        fs::write(&fixture.toc, format!("{field}{toc}")).unwrap();
+        let loader = fixture.env.loader_env();
+        load_addon_with_saved_vars(&loader, &fixture.toc, &mut fixture.manager).unwrap();
+        let result: String = fixture
+            .env
+            .eval("return SeenByTheFile .. ' ' .. FixtureDB.from")
+            .unwrap();
+        assert_eq!(result, format!("{seen} {kept}"), "{field}");
+    }
+}
+
 #[test]
 fn saved_variable_loader_keeps_lua_xml_and_xml_onload_diagnostics() {
     let cases = [

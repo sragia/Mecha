@@ -38,20 +38,29 @@ fn load_fixture(env: &WowLuaEnv, fixture: &Fixture) -> LoadResult {
     load_addon(&env.loader_env(), &fixture.toc).expect("load warning fixture")
 }
 
+/// The event of the client's messages and the argument that has the text. 12.2 sends them
+/// with the Lua errors: `SCRIPT_ERROR(type, message, stack, locals)`.
+const MESSAGE_EVENT: (&str, usize) = if cfg!(feature = "retail-12-2-0") {
+    ("SCRIPT_ERROR", 2)
+} else {
+    ("LUA_WARNING", 1)
+};
+
 fn install_collector(env: &WowLuaEnv) {
-    env.exec(
+    let (event, argument) = MESSAGE_EVENT;
+    env.exec(&format!(
         r#"
         C_CVar.SetCVar("enableSourceLocationLookup", "0")
-        CapturedWarnings = {}
+        CapturedWarnings = {{}}
         local collector = CreateFrame("Frame")
-        collector:RegisterEvent("LUA_WARNING")
-        collector:SetScript("OnEvent", function(_, event, message)
-            if event == "LUA_WARNING" then
-                table.insert(CapturedWarnings, message)
+        collector:RegisterEvent("{event}")
+        collector:SetScript("OnEvent", function(_, event, ...)
+            if event == "{event}" then
+                table.insert(CapturedWarnings, (select({argument}, ...)))
             end
         end)
         "#,
-    )
+    ))
     .expect("install warning collector");
 }
 
@@ -784,27 +793,30 @@ const UNKNOWN_ACTOR_SCRIPTS: [&str; 64] = [
     "PreClick",
 ];
 
+/// What one frame delivers at most (measured by wowless).
+const MESSAGES_PER_FRAME: usize = if cfg!(feature = "retail-12-2-0") {
+    200
+} else {
+    100
+};
+
 fn expected_actor_warning_prefix() -> Vec<String> {
-    let mut expected = Vec::new();
-    while expected.len() < 100 {
-        for name in UNKNOWN_ACTOR_SCRIPTS {
-            if expected.len() == 100 {
-                break;
-            }
-            expected.push(format!("ModelSceneActor: Unknown script element {name}"));
-        }
-    }
-    expected
+    let names = UNKNOWN_ACTOR_SCRIPTS.iter().cycle();
+    names
+        .take(MESSAGES_PER_FRAME)
+        .map(|name| format!("ModelSceneActor: Unknown script element {name}"))
+        .collect()
 }
 
 const WARNING_DRAIN_LUA: &str = r#"
         local scene = CreateFrame("ModelScene")
-        scene:CreateActor(nil, "CapTemplate")
-        scene:CreateActor(nil, "CapTemplate")
+        for _ = 1, 4 do
+            scene:CreateActor(nil, "CapTemplate")
+        end
         "#;
 
 #[test]
-fn warning_drain_caps_at_one_hundred_and_discards_the_excess() {
+fn warning_drain_is_capped_and_discards_the_excess() {
     let env = WowLuaEnv::new().expect("Lua environment");
     install_collector(&env);
     let mut scripts = String::new();
@@ -856,13 +868,15 @@ fn xml_frame_creation_keeps_outer_operation_warnings_until_load_finishes() {
     env.state().borrow_mut().begin_warning_operation();
     let _ = load_fixture(&env, &fixture);
     env.state().borrow_mut().finish_warning_operation();
-    assert_eq!(
-        drain_and_capture(&env),
-        vec![
-            "OperationChild: Couldn't find relative frame: MissingInner",
-            "OperationTop: Couldn't find relative frame: MissingOuter",
-        ]
-    );
+    let mut expected = [
+        "OperationChild: Couldn't find relative frame: MissingInner",
+        "OperationTop: Couldn't find relative frame: MissingOuter",
+    ];
+    // 12.2 has one queue, in the order in which things happen (wowless, `errors.lua`).
+    if cfg!(feature = "retail-12-2-0") {
+        expected.reverse();
+    }
+    assert_eq!(drain_and_capture(&env), expected);
 }
 
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]

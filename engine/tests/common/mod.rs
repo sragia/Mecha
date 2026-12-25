@@ -23,6 +23,7 @@ pub(crate) mod prefork_process;
 pub mod secret_results;
 #[cfg(feature = "client-retail")]
 pub mod store_catalog_fixture;
+pub mod test_addon;
 #[cfg(target_os = "linux")]
 mod timeout_reexec;
 pub(crate) mod workload_gate;
@@ -43,6 +44,16 @@ pub fn new_headless_cursor_env() -> WowLuaEnv {
     let fonts = wow_ui_sim::render::font::WowFontSystem::new_without_casc();
     env.set_font_system(std::rc::Rc::new(std::cell::RefCell::new(fonts)));
     env
+}
+
+/// Press the first key of a command: the clients have different default keys.
+#[track_caller]
+pub fn press_command(env: &WowLuaEnv, command: &str) {
+    let key: Option<String> = env
+        .eval(&format!("return (GetBindingKey('{command}'))"))
+        .expect("ask for the key of the command");
+    let key = key.unwrap_or_else(|| panic!("{command} has no key"));
+    env.send_key_press(&key, None).expect("press the key");
 }
 
 /// Expose the active profile's private-aura API route to Lua behavior fixtures.

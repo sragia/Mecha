@@ -3,8 +3,7 @@ use std::collections::HashMap;
 
 /// Canonical allied-race directory consumed by `C_AlliedRaces.GetRaceInfoByID`.
 ///
-/// `raceID` matches the `RACE_DATA` table seeded for `C_CreatureInfo.GetRaceInfo`
-/// in `runtime_surface_bootstrap.lua`. Model IDs are the live Mainline values
+/// `raceID` is the one of `CLIENT_RACES`. Model IDs are the live Mainline values
 /// the `Blizzard_AlliedRacesUI/Blizzard_AlliedRacesFrameUI.lua` actor map uses
 /// (`Actor_X_ModelID` table at the bottom of that file). `race_file_string`
 /// is the lowercased token the consumer joins onto `RACE_INFO_` to look up
@@ -33,7 +32,7 @@ fn canonical_allied_race_seeds() -> Vec<AlliedRaceInfo> {
 
 fn allied_race_lightforged_draenei() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 28,
+        race_id: 30,
         male_model_id: 82_729,
         female_model_id: 82_730,
         achievement_ids: vec![12_245, 11_846],
@@ -50,7 +49,7 @@ fn allied_race_lightforged_draenei() -> AlliedRaceInfo {
 
 fn allied_race_dark_iron_dwarf() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 31,
+        race_id: 34,
         male_model_id: 87_992,
         female_model_id: 87_993,
         achievement_ids: vec![12_241, 12_843],
@@ -67,7 +66,7 @@ fn allied_race_dark_iron_dwarf() -> AlliedRaceInfo {
 
 fn allied_race_void_elf() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 27,
+        race_id: 29,
         male_model_id: 82_736,
         female_model_id: 82_735,
         achievement_ids: vec![12_243, 11_843],
@@ -84,7 +83,7 @@ fn allied_race_void_elf() -> AlliedRaceInfo {
 
 fn allied_race_mechagnome() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 34,
+        race_id: 37,
         male_model_id: 94_370,
         female_model_id: 94_371,
         achievement_ids: vec![13_710, 14_013],
@@ -118,7 +117,7 @@ fn allied_race_vulpera() -> AlliedRaceInfo {
 
 fn allied_race_zandalari_troll() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 29,
+        race_id: 31,
         male_model_id: 89_631,
         female_model_id: 89_632,
         achievement_ids: vec![12_244, 12_775],
@@ -135,7 +134,7 @@ fn allied_race_zandalari_troll() -> AlliedRaceInfo {
 
 fn allied_race_highmountain_tauren() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 26,
+        race_id: 28,
         male_model_id: 82_733,
         female_model_id: 82_731,
         achievement_ids: vec![12_242, 11_851],
@@ -152,7 +151,7 @@ fn allied_race_highmountain_tauren() -> AlliedRaceInfo {
 
 fn allied_race_nightborne() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 25,
+        race_id: 27,
         male_model_id: 82_708,
         female_model_id: 82_709,
         achievement_ids: vec![12_240, 11_842],
@@ -169,7 +168,7 @@ fn allied_race_nightborne() -> AlliedRaceInfo {
 
 fn allied_race_maghar_orc() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 32,
+        race_id: 36,
         male_model_id: 86_343,
         female_model_id: 86_342,
         achievement_ids: vec![12_246, 12_512],
@@ -186,7 +185,7 @@ fn allied_race_maghar_orc() -> AlliedRaceInfo {
 
 fn allied_race_earthen_dwarf() -> AlliedRaceInfo {
     AlliedRaceInfo {
-        race_id: 37,
+        race_id: 85,
         male_model_id: 121_634,
         female_model_id: 121_635,
         achievement_ids: vec![19_017],
