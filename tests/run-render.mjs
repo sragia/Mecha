@@ -20,6 +20,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADDON = "RenderConformance";
 const SIZE = { width: 1600, height: 1200 };
 const TIMEOUT_MS = 60_000;
+/** Without a graphics card, colours are rounded a little differently. */
+const SLACK = process.env.WOW_SIM_SOFTWARE_RENDER === "1" ? 1 : 0;
 
 function fail(message) {
 	console.error(message);
@@ -54,8 +56,11 @@ async function draw(work) {
 	const child = spawn(engine, ["--session-wtf-path", path.join(work, "wtf"),
 		"--exec-lua", "for _, line in ipairs(RenderConformanceReport or {}) do io.stdout:write(line, string.char(10)) end", "screenshot", "--output", file, "--png",
 		"--width", String(SIZE.width), "--height", String(SIZE.height)], { cwd: work, env, stdio: ["ignore", "pipe", "pipe"] });
-	let output = "";
-	child.stdout.setEncoding("utf8").on("data", (d) => (output += d));
+	let [output, report] = ["", ""];
+	child.stdout.setEncoding("utf8").on("data", (d) => {
+		output += d;
+		report += d;
+	});
 	child.stderr.setEncoding("utf8").on("data", (d) => (output += d));
 	const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS);
 	const exit = await new Promise((resolve) => {
@@ -69,9 +74,9 @@ async function draw(work) {
 		return [...own.slice(0, 10), "...", ...lines.slice(-5)].map((l) => l.slice(0, 300)).join("\n");
 	};
 	if (exit !== 0 || !existsSync(file)) throw new Error(`the engine wrote no image (exit ${exit})\n${tail()}`);
-	if (!output.includes("##DONE")) throw new Error(`the test card did not load\n${tail()}`);
+	if (!report.includes("##DONE")) throw new Error(`the test card did not load\n${tail()}`);
 	const drawn = new Map();
-	for (const line of output.split(/\r?\n/)) {
+	for (const line of report.split(/\r?\n/)) {
 		const match = /##CASE\s+(\S+)\s+(.*)/.exec(line);
 		if (match) drawn.set(match[1], match[2]);
 	}
@@ -93,7 +98,7 @@ try {
 	for (const [id, state] of drawn) if (!cases.some((c) => c.id === id)) throw new Error(`${id}: ${state}`);
 	for (const c of selected) {
 		const state = drawn.get(c.id);
-		const message = state === "drawn" ? compareCell(c, pixelsOf(image, c), { scale: 768 / SIZE.height }) : `the card says: ${state}`;
+		const message = state === "drawn" ? compareCell(c, pixelsOf(image, c), { scale: 768 / SIZE.height, slack: SLACK }) : `the card says: ${state}`;
 		results.push({ id: c.id, status: message ? "fail" : "pass", basis: c.basis, evidence: c.evidence, message: message ?? "" });
 	}
 } catch (error) {

@@ -1,8 +1,8 @@
 name: Build
 
-# Builds the engine, tries Mecha with it, and packs both into one folder that runs without Rust. Start it under "Actions" for one
-# system, or push a tag such as v0.2.0 to get a release for all three. In a private repository this uses up the free minutes,
-# Windows two and macOS ten for each, so nothing here starts on its own.
+# Builds the engine, packs Mecha with it into one folder that runs without Rust, and tries that (check.yml). Start it under "Actions"
+# for one system, or push a tag such as v0.2.0 to get a release for all three. In a private repository this uses up the free
+# minutes, Windows two and macOS ten for each, so nothing here starts on its own.
 
 on:
   workflow_dispatch:
@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.system }}
@@ -25,8 +26,6 @@ concurrency:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_RELEASE_DEBUG: 0
-  # Pictures are drawn without a graphics card there.
-  WOW_SIM_SOFTWARE_RENDER: 1
 
 jobs:
   build:
@@ -62,7 +61,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy pkg-config libicu-dev libasound2-dev libudev-dev mesa-vulkan-drivers patchelf
+          sudo apt-get install -qy pkg-config libicu-dev libasound2-dev libudev-dev patchelf
 
       - name: Libraries for macOS
         if: runner.os == 'macOS'
@@ -126,7 +125,6 @@ jobs:
               ;;
           esac
           [ "$RUNNER_OS" = Windows ] || tar -czf dist/mecha-${{ matrix.system }}.tar.gz -C dist mecha
-          node dist/mecha/cli/mecha.mjs setup
 
       - uses: actions/upload-artifact@v7
         with:
@@ -134,25 +132,18 @@ jobs:
           path: ${{ runner.os == 'Windows' && 'dist/mecha' || format('dist/mecha-{0}.tar.gz', matrix.system) }}
           retention-days: 14
 
-      - name: Commands
-        run: |
-          export MECHA_ENGINE="$PWD/dist/mecha/bin/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}"
-          node --test cli/test/engine/headless.test.mjs
-
-      - name: Rules of the client
-        if: ${{ !cancelled() }}
-        run: |
-          export MECHA_ENGINE="$PWD/dist/mecha/bin/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}"
-          node tests/run-conformance.mjs --failures --jobs 2
-
-      - name: Pictures
-        if: ${{ !cancelled() }}
-        run: |
-          export MECHA_ENGINE="$PWD/dist/mecha/bin/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}"
-          node tests/run-render.mjs --failures
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON((github.event_name == 'push' || inputs.system == 'all') && '["windows", "linux", "macos"]' || format('["{0}"]', inputs.system)) }}
+    uses: ./.github/workflows/check.yml
+    with:
+      system: ${{ matrix.system }}
 
   release:
-    needs: build
+    needs: check
     if: github.event_name == 'push'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:

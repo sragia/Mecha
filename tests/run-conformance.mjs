@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Runs tests/conformance/MechaConformance on the engine, one process per test file.
 //
-//   MECHA_ENGINE=/path/to/wow-sim node tests/run-conformance.mjs [--json] [--failures] [--jobs N] [name...]
+//   MECHA_ENGINE=/path/to/wow-sim node tests/run-conformance.mjs [--json] [--failures] [--no-art] [--jobs N] [name...]
 //
-// A name is part of a test file name ("taint") or of a case id. Exit code: 0 all cases passed except
-// the known gaps, 1 others failed, 2 the suite could not run.
+// A name is part of a test file name ("taint") or of a case id. --no-art is for a computer without the game, whose pictures
+// some cases need. Exit code: 0 all cases passed except the known gaps, 1 others failed, 2 the suite could not run.
 import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -23,17 +23,20 @@ const TIMEOUT_MS = 120_000;
 const KNOWN_GAPS = {
 	"taint.local-holding-tainted-value": "a local variable does not keep the taint of its value",
 };
+/** These read the size of a picture of the game. */
+const NEEDS_ART = new Set(["center", "no-anchor", "left-right", "left-right-sliced", "width-only", "texcoord", "atlas"].map((name) => `texture-size.${name}`));
 
 function fail(message) {
 	console.error(message);
 	process.exit(2);
 }
 
-const flags = { json: false, failures: false, jobs: MAX_JOBS };
+const flags = { json: false, failures: false, art: true, jobs: MAX_JOBS };
 const names = [];
 for (let args = process.argv.slice(2), i = 0; i < args.length; i++) {
 	if (args[i] === "--json") flags.json = true;
 	else if (args[i] === "--failures") flags.failures = true;
+	else if (args[i] === "--no-art") flags.art = false;
 	else if (args[i] === "--jobs") flags.jobs = Number(args[++i]);
 	else if (args[i].startsWith("--")) fail(`unknown option ${args[i]}`);
 	else names.push(args[i]);
@@ -76,6 +79,7 @@ async function runFile(file) {
 	const env = { ...process.env, WOW_SIM_NO_SOUND: "1", WOW_SIM_NO_ERROR_DIALOG: "1",
 		WOW_SIM_ADDONS_PATH: addons, WOW_SIM_ADDONS_PATH_EXCLUSIVE: "1" };
 	if (apiManifest) env.WOW_SIM_API_MANIFEST = apiManifest;
+	if (!flags.art) env.WOW_SIM_CASC = "0";
 	const child = spawn(engine, ["--session-wtf-path", path.join(dir, "wtf"), "--exec-lua", `@${MECHA_LUA}`,
 		"run-tests", ADDON], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
 	let output = "";
@@ -124,6 +128,7 @@ try {
 }
 results.sort((a, b) => a.file.localeCompare(b.file));
 
+if (!flags.art) for (const r of results) r.cases = r.cases.filter((c) => !NEEDS_ART.has(c.id));
 const cases = results.flatMap((r) => r.cases);
 const problems = results.flatMap((r) => r.problems.map((message) => ({ file: r.file, message })));
 const count = (list) => {

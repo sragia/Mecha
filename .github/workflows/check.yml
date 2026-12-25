@@ -1,0 +1,97 @@
+name: Check a build
+
+# Tries a packed Mecha on a computer that has only what a person would have: no Rust and no game. Every build ends with this. Under
+# "Actions" it can also be started alone, to try newer tests on the files of an earlier build.
+
+on:
+  workflow_call:
+    inputs:
+      system:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      system:
+        description: System
+        type: choice
+        options: [windows, linux, macos]
+        default: windows
+      run:
+        description: The build, by the number at the end of its address
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # Pictures are drawn without a graphics card there.
+  WOW_SIM_SOFTWARE_RENDER: 1
+
+jobs:
+  check:
+    name: Mecha on ${{ inputs.system }}
+    runs-on: ${{ inputs.system == 'windows' && 'windows-latest' || inputs.system == 'macos' && 'macos-latest' || vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Without the engine: the tests need the files around it.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            api
+            assets
+            cli
+            docs
+            lua
+            panel
+            tests
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Sound, and drawing without a graphics card.
+      - name: Libraries for Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libasound2t64 mesa-vulkan-drivers
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: mecha-${{ inputs.system }}
+          path: dist/mecha
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Blizzard's files
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            echo "MECHA_ENGINE=$PWD/dist/mecha/bin/wow-sim.exe" >> "$GITHUB_ENV"
+          else
+            tar -xzf dist/mecha/*.tar.gz -C dist
+            echo "MECHA_ENGINE=$PWD/dist/mecha/bin/wow-sim" >> "$GITHUB_ENV"
+          fi
+          node dist/mecha/cli/mecha.mjs setup
+
+      - name: Commands
+        run: node --test cli/test/engine/headless.test.mjs
+
+      - name: Rules of the client
+        if: ${{ !cancelled() }}
+        run: node tests/run-conformance.mjs --failures --no-art --jobs 2
+
+      - name: Pictures
+        id: pictures
+        if: ${{ !cancelled() }}
+        run: node tests/run-render.mjs --failures --image card.png
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() && steps.pictures.outcome == 'failure' }}
+        with:
+          name: pictures-${{ inputs.system }}
+          path: card.png
+          retention-days: 14
