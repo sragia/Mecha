@@ -1,10 +1,12 @@
-//! Explicit specialization-specific base spell relationships.
+//! Specialization-specific base spell relationships.
 //!
-//! No live replacement dataset is seeded. An absent relationship means the
-//! supplied spell is its own base, as documented by GetBaseSpell.
+//! Without a supplied relationship the player's own spells decide on Retail
+//! (`spellbook_data::base_spell`). Any other spell is its own base, as documented
+//! by GetBaseSpell.
 
 use std::collections::HashMap;
 
+use crate::lua_api::globals::spellbook_data;
 use crate::lua_api::methods::borrow_state;
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -93,7 +95,12 @@ pub(super) fn get_base_spell(state: &mut LuaState) -> LuaResult<u32> {
         } else {
             requested_spec
         };
-        sim.base_spell_relationships.resolve(spec_id, spell_id)
+        let supplied = sim.base_spell_relationships.resolve(spec_id, spell_id);
+        if supplied == spell_id && requested_spec == 0 {
+            spellbook_data::base_spell(&sim, spell_id)
+        } else {
+            supplied
+        }
     };
     state.push(Val::Num(f64::from(base)));
     Ok(1)

@@ -508,9 +508,10 @@ fn test_c_tooltip_info_get_spell_by_id_resolves_hammer_of_justice_duration() {
 fn test_c_tooltip_info_get_spell_book_item_returns_spell_tooltip_lines() {
     let env = WowLuaEnv::new().unwrap();
     // R81 Q2: supply the actual book selector's final helper outputs.
-    let (_, entry, _) = crate::lua_api::globals::spellbook_data::get_spell_at_slot(1).unwrap();
     {
+        use crate::lua_api::globals::spellbook_data::{player_catalogue, slot_at};
         let mut sim = env.state().borrow_mut();
+        let (_, entry, _) = slot_at(player_catalogue(&sim), 1).unwrap();
         let input = sim.spell_tooltip_inputs.entry(entry.spell_id).or_default();
         input.cost = Some("10% of Base MANA".into());
         input.cast_ms = Some(1500);

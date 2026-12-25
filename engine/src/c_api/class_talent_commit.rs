@@ -25,6 +25,11 @@ pub(crate) fn commit_active_trait_config(state: &mut LuaState) -> LuaResult<u32>
 fn finish_commit(state: &mut LuaState, saved: Option<i32>) -> LuaResult<u32> {
     let committed = commit_working_config(&mut borrow_state_mut(state)?.talents, saved);
     if let Some(config) = committed {
+        #[cfg(feature = "client-retail")]
+        {
+            borrow_state_mut(state)?.sync_spells();
+            crate::lua_api::globals::real::player_spells::publish_spell_changes(state)?;
+        }
         dispatch_event_now(state, "TRAIT_CONFIG_UPDATED", &[Val::Num(config.into())])?;
     }
     state.push(Val::Bool(committed.is_some()));

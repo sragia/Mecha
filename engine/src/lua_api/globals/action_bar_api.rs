@@ -6,7 +6,7 @@ pub use registration::register_all;
 use crate::Result;
 use crate::c_api::action_usability::is_usable_action;
 use crate::c_api::c_action_bar::{
-    action_texture_path, get_action_cooldown, get_action_cooldown_duration,
+    get_action_cooldown, get_action_cooldown_duration, push_action_texture,
 };
 #[cfg(feature = "retail-12-0-5")]
 use crate::c_api::c_action_bar_counts::{get_action_display_count, get_action_use_count};
@@ -412,19 +412,7 @@ fn has_action(state: &mut LuaState) -> LuaResult<u32> {
 
 fn get_action_texture(state: &mut LuaState) -> LuaResult<u32> {
     let slot = stack_slot(state);
-    let texture = {
-        let sim = borrow_state(state)?;
-        slot.and_then(|slot| action_texture_path(&sim, slot))
-    };
-
-    match texture {
-        Some(path) => {
-            let texture = create_string(state, &path);
-            state.push(texture);
-        }
-        None => state.push(Val::Nil),
-    }
-    Ok(1)
+    push_action_texture(state, slot)
 }
 
 fn is_current_action(state: &mut LuaState) -> LuaResult<u32> {

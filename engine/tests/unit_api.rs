@@ -812,25 +812,32 @@ fn test_unit_health_max() {
     assert_eq!(hp, 100000);
 }
 
+/// The mana of a level 70 player: Retail takes it from the client data, by level.
+const FULL_MANA: i32 = if cfg!(feature = "client-retail") {
+    30_000
+} else {
+    100_000
+};
+
 #[test]
 fn test_unit_power() {
     let env = env();
     let power: i32 = env.eval("return UnitPower('player')").unwrap();
-    assert_eq!(power, 50000);
+    assert_eq!(power, FULL_MANA / 2);
 }
 
 #[test]
 fn test_unit_power_with_type() {
     let env = env();
     let power: i32 = env.eval("return UnitPower('player', 0)").unwrap();
-    assert_eq!(power, 50000);
+    assert_eq!(power, FULL_MANA / 2);
 }
 
 #[test]
 fn test_unit_power_max() {
     let env = env();
     let power: i32 = env.eval("return UnitPowerMax('player')").unwrap();
-    assert_eq!(power, 100000);
+    assert_eq!(power, FULL_MANA);
 }
 
 #[test]

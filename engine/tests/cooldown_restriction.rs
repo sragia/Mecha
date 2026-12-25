@@ -13,7 +13,7 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 const QUERIES: [&str; 3] = [
     "C_Spell.GetSpellCharges(19750)",
     "C_ActionBar.GetActionCharges(17)",
-    "C_SpellBook.GetSpellBookItemCharges(5, 0)",
+    "C_SpellBook.GetSpellBookItemCharges(BookSlot, 0)",
 ];
 const PRIVATE_FIELDS: [(&str, f64); 4] = [
     ("currentCharges", 1.0),
@@ -40,8 +40,11 @@ fn seed_charge_fixture(restricted: bool) -> WowLuaEnv {
             },
         );
     }
-    env.exec("assert(C_SpellBook.GetSpellBookItemInfo(5, 0).spellID == 19750)")
-        .expect("actual player spellbook fixture");
+    env.exec(
+        "BookSlot = assert(C_SpellBook.FindSpellBookSlotForSpell(19750))
+        assert(C_SpellBook.GetSpellBookItemInfo(BookSlot, 0).spellID == 19750)",
+    )
+    .expect("actual player spellbook fixture");
     env
 }
 
@@ -131,7 +134,7 @@ fn tainted_public_selectors_receive_opaque_fields_without_clearing_taint() {
             local queries = {
                 function() return C_Spell.GetSpellCharges(19750) end,
                 function() return C_ActionBar.GetActionCharges(17) end,
-                function() return C_SpellBook.GetSpellBookItemCharges(5, 0) end,
+                function() return C_SpellBook.GetSpellBookItemCharges(BookSlot, 0) end,
             }
             for _, query in ipairs(queries) do
                 local info = query()
@@ -169,10 +172,10 @@ fn restriction_never_fabricates_missing_spell_action_or_book_charge_data() {
             assert(C_Spell.GetSpellCharges(99999) == nil, 'unknown spell')
             assert(C_ActionBar.GetActionCharges(17) == nil, 'assigned noncharge spell')
             assert(C_ActionBar.GetActionCharges(99) == nil, 'empty action')
-            assert(C_SpellBook.GetSpellBookItemCharges(5, 0) == nil, 'known book without row')
+            assert(C_SpellBook.GetSpellBookItemCharges(BookSlot, 0) == nil, 'known book without row')
             assert(C_SpellBook.GetSpellBookItemCharges(99999, 0) == nil, 'unknown book slot')
-            assert(C_SpellBook.GetSpellBookItemCharges(5, 1) == nil, 'unmodeled pet bank')
-            assert(C_SpellBook.GetSpellBookItemCharges(5, 99) == nil, 'invalid bank')
+            assert(C_SpellBook.GetSpellBookItemCharges(BookSlot, 1) == nil, 'unmodeled pet bank')
+            assert(C_SpellBook.GetSpellBookItemCharges(BookSlot, 99) == nil, 'invalid bank')
             "#,
         )
         .expect("restriction is not a source of charge records");
@@ -190,7 +193,7 @@ fn restriction_does_not_make_charge_durations_or_their_timing_secret() {
                 for _, query in ipairs({
                     function() return C_Spell.GetSpellChargeDuration(19750) end,
                     function() return C_ActionBar.GetActionChargeDuration(17) end,
-                    function() return C_SpellBook.GetSpellBookItemChargeDuration(5, 0) end,
+                    function() return C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) end,
                 }) do
                     local duration = query()
                     assert(duration ~= nil and not issecretvalue(duration))
@@ -214,12 +217,13 @@ fn restriction_does_not_make_charge_durations_or_their_timing_secret() {
 #[test]
 fn secret_action_and_book_selectors_require_untainted_callers_separately_from_output() {
     let env = seed_charge_fixture(false);
+    let slot: f64 = env.eval("return BookSlot").unwrap();
     {
         let loader = env.loader_env();
         let mut lua = loader.rilua_mut();
         for (name, number) in [
             ("SecretAction", 17.0),
-            ("SecretBookSlot", 5.0),
+            ("SecretBookSlot", slot),
             ("SecretBank", 0.0),
         ] {
             let value = rilua::table_security::wrap_secret(lua.state_mut(), Val::Num(number))
@@ -234,7 +238,7 @@ fn secret_action_and_book_selectors_require_untainted_callers_separately_from_ou
         local queries = {
             function() return C_ActionBar.GetActionCharges(SecretAction) end,
             function() return C_SpellBook.GetSpellBookItemCharges(SecretBookSlot, 0) end,
-            function() return C_SpellBook.GetSpellBookItemCharges(5, SecretBank) end,
+            function() return C_SpellBook.GetSpellBookItemCharges(BookSlot, SecretBank) end,
             function() return C_SpellBook.GetSpellBookItemCharges(SecretBookSlot, SecretBank) end,
         }
         for _, query in ipairs(queries) do

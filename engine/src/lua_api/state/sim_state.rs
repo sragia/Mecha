@@ -555,6 +555,8 @@ pub struct SimState {
     /// Host-supplied SpellLabel IDs keyed by spell; empty when no label records are supplied.
     pub spell_labels: HashMap<i32, HashSet<i32>>,
     pub action_bars: HashMap<u32, u32>,
+    #[cfg(feature = "client-retail")]
+    pub(crate) given_spells: crate::lua_api::globals::real::player_spells::GivenSpells,
     /// Supplied flyout assignments for original Retail action-bar consumers.
     pub action_flyout_ids: HashMap<u32, u32>,
     pub action_collections: HashMap<u32, crate::lua_api::state_types::CollectionAction>,
@@ -2159,8 +2161,7 @@ impl SimState {
         }
         self.player.class_index = class_index;
         self.learn_wrath_class_spells();
-        #[cfg(feature = "client-retail")]
-        crate::lua_api::globals::real::essence::seed_class_pool(&mut self.player);
+        #[cfg(not(feature = "client-retail"))]
         if changed {
             self.select_primary_power_for_class(class_index);
         }
@@ -2189,6 +2190,13 @@ impl SimState {
         changed
     }
 
+    pub fn select_player_race(&mut self, race_index: usize) {
+        self.player.race_index = race_index;
+        self.learn_wrath_class_spells();
+        #[cfg(feature = "client-retail")]
+        self.sync_spells();
+    }
+
     /// The player's specialization; the class's first one while the index names none.
     pub fn player_specialization(&self) -> Option<&'static crate::specializations::SpecInfo> {
         let class = self.player.class_index.max(1) as u32;
@@ -2198,7 +2206,8 @@ impl SimState {
             .or_else(|| crate::specializations::specs_for_class(class).next())
     }
 
-    /// Let the talents follow the player's class, specialization and level.
+    /// Let the talents, spells, powers and action bars follow the player's class, race,
+    /// specialization and level.
     /// Call it after changing one of them; true if the talents changed.
     #[cfg(feature = "client-retail")]
     pub fn sync_talents(&mut self) -> bool {
@@ -2206,7 +2215,9 @@ impl SimState {
             return false;
         };
         let level = self.player.level.max(0) as u32;
-        self.talents.follow_character(spec.id, level)
+        let changed = self.talents.follow_character(spec.id, level);
+        self.sync_spells();
+        changed
     }
 
     /// Wrath: the spellbook follows the class, race and level of the player.
@@ -2216,6 +2227,7 @@ impl SimState {
     }
 
     // INFERRED: retain previously supplied pools when switching display resources.
+    #[cfg(not(feature = "client-retail"))]
     pub(crate) fn select_primary_power_for_class(&mut self, class_index: i32) {
         let resource = crate::lua_api::game_data::non_mana_class_power(class_index);
         let (kind, _, maximum) = resource.unwrap_or((0, "MANA", self.player.power_max));
@@ -2242,6 +2254,7 @@ impl SimState {
         self.player.power_max = pool.max;
     }
 
+    #[cfg(not(feature = "client-retail"))]
     pub(crate) fn select_form_power(&mut self) {
         if self.player.class_index != 11 {
             return;

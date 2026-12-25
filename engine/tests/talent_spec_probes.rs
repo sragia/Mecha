@@ -85,16 +85,22 @@ fn get_num_spell_book_skill_lines_returns_seeded_lines() {
 #[test]
 fn get_spell_book_skill_line_info_returns_class_and_spec_data() {
     let env = env();
-    let (name, offset, num_spells, spec_name, spec_id): (String, i32, i32, String, i32) = env
-        .eval(r#"
+    let (name, spec_name, spec_id): (String, String, i32) = env
+        .eval(
+            r#"
+            local offset = 0
+            for index = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+                local line = C_SpellBook.GetSpellBookSkillLineInfo(index)
+                assert(line.itemIndexOffset == offset and line.numSpellBookItems > 0, line.name)
+                offset = offset + line.numSpellBookItems
+            end
             local class = C_SpellBook.GetSpellBookSkillLineInfo(2)
             local spec = C_SpellBook.GetSpellBookSkillLineInfo(5)
-            return class.name, class.itemIndexOffset, class.numSpellBookItems, spec.name, spec.specID
-        "#)
+            return class.name, spec.name, spec.specID
+        "#,
+        )
         .unwrap();
     assert_eq!(name, "Paladin");
-    assert_eq!(offset, 3);
-    assert_eq!(num_spells, 25);
     assert_eq!(spec_name, "Retribution");
     assert_eq!(spec_id, 70);
 }

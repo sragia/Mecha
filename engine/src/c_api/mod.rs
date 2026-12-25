@@ -581,6 +581,7 @@ pub mod reputation_model;
     feature = "client-wowforever"
 ))]
 pub(crate) mod secure_transfer;
+pub(crate) mod spell_cost;
 #[cfg(modern_retail_api)]
 pub mod spell_reagent_inventory;
 pub mod store_catalog_model;
@@ -721,6 +722,8 @@ pub mod c_wow_token_ui;
 pub mod c_wowtoken_secure;
 pub mod c_xml_util;
 pub(crate) mod c_zone_ability_icon;
+#[cfg(feature = "client-retail")]
+pub(crate) mod character_spells;
 pub mod charge_state;
 pub mod container_actions;
 pub(crate) mod container_inventory;

@@ -419,7 +419,8 @@ fn player_as_raid_member(st: &crate::lua_api::state::SimState) -> PartyMember {
         power: st.player.power,
         power_max: st.player.power_max,
         power_type: st.player.power_type,
-        power_type_name: String::new(),
+        power_type_name: crate::spell_power::power_type_name(st.player.power_type as i8)
+            .to_string(),
         is_leader: st.party_leader_index.is_none(),
         dead_since: None,
         buffs: Vec::new(),

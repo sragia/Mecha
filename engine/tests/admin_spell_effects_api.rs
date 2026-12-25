@@ -3,7 +3,11 @@
 use wow_ui_sim::lua_api::WowLuaEnv;
 
 fn env() -> WowLuaEnv {
-    WowLuaEnv::new().expect("Failed to create Lua environment")
+    let env = WowLuaEnv::new().expect("Failed to create Lua environment");
+    // A talent of the default Retail character replaces Crusader Strike.
+    #[cfg(feature = "client-retail")]
+    env.exec("A_Admin.ResetTalents()").unwrap();
+    env
 }
 
 // ============================================================================

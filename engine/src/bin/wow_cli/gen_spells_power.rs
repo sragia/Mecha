@@ -21,7 +21,9 @@ const POWER_TYPE_NAMES: &[(&'static str, &str)] = &[
     ("11", "MAELSTROM"),
     ("12", "CHI"),
     ("13", "INSANITY"),
+    ("16", "ARCANE_CHARGES"),
     ("17", "FURY"),
+    ("18", "PAIN"),
     ("19", "ESSENCE"),
 ];
 

@@ -109,23 +109,8 @@ fn is_secondary_power_type(power_type: Option<i64>) -> bool {
     )
 }
 
-pub(super) fn power_type_name(power_type: i32) -> &'static str {
-    match power_type {
-        0 => "MANA",
-        1 => "RAGE",
-        2 => "FOCUS",
-        3 => "ENERGY",
-        5 => "RUNES",
-        6 => "RUNIC_POWER",
-        7 => "SOUL_SHARDS",
-        8 => "LUNAR_POWER",
-        9 => "HOLY_POWER",
-        11 => "MAELSTROM",
-        13 => "INSANITY",
-        17 => "FURY",
-        18 => "PAIN",
-        _ => "MANA",
-    }
+fn power_type_name(power_type: i32) -> &'static str {
+    crate::spell_power::power_type_name(power_type as i8)
 }
 
 // ── Unit stat functions ──────────────────────────────────────────────────────
@@ -213,14 +198,8 @@ fn unit_has_power_type(state: &mut LuaState) -> LuaResult<u32> {
     let vitals = lookup_unit_vitals(state, &unit);
     // Capability is inferred from modeled presence, not resource quantities.
     // Pet/vehicle primary vitals alias player, but secondary capabilities do not.
-    let is_player = {
-        let sim = borrow_state(state)?;
-        matches!(
-            crate::lua_api::globals::unit_api::canonical_unit(&sim, &unit),
-            "player" | "self"
-        )
-    };
-    let has_secondary = is_player && lookup_secondary_player_power(state, power_type).is_some();
+    let has_secondary =
+        is_player(state, &unit) && lookup_secondary_player_power(state, power_type).is_some();
     let has_power = vitals.present && (vitals.power_type == power_type || has_secondary);
     state.push(Val::Bool(has_power));
     Ok(1)
@@ -292,7 +271,6 @@ fn unit_power_missing(state: &mut LuaState) -> LuaResult<u32> {
     let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_else(|| "player".to_string());
     let vitals = lookup_unit_vitals(state, &unit);
     let power = requested_power_values(state, &unit, &vitals);
-    // Unmodified resource scaling is unmodeled, as in UnitPower/UnitPowerMax.
     state.push(Val::Num(power.max as f64 - power.current as f64));
     Ok(1)
 }
@@ -306,7 +284,6 @@ fn unit_power_percent(state: &mut LuaState) -> LuaResult<u32> {
     } else {
         0.0
     };
-    // Unmodified resource scaling remains unmodeled.
     let result = evaluate_unit_percent(state, ratio, 4)?;
     state.push(result);
     Ok(1)
@@ -331,7 +308,37 @@ fn requested_power_values(
     unit: &str,
     vitals: &UnitVitals,
 ) -> SecondaryPowerState {
-    power_values(state, unit, vitals, requested_power_type(state))
+    let values = power_values(state, unit, vitals, requested_power_type(state));
+    #[cfg(feature = "client-retail")]
+    if matches!(stack_val(state, 3), Val::Bool(true)) {
+        return unmodified(state, vitals, values);
+    }
+    values
+}
+
+/// The amounts in the units that the client counts in: 30 for three soul shards.
+#[cfg(feature = "client-retail")]
+fn unmodified(
+    state: &LuaState,
+    vitals: &UnitVitals,
+    values: SecondaryPowerState,
+) -> SecondaryPowerState {
+    let kind = requested_power_type(state).map_or(vitals.power_type, |kind| kind as i32);
+    let supplied = borrow_state(state)
+        .expect("sim state should exist")
+        .player
+        .power_display_modifiers
+        .contains_key(&kind);
+    // Whoever supplies the modifier supplies the amounts in those units as well.
+    let units = if supplied {
+        1
+    } else {
+        crate::spell_power::units_per_point(kind as i8)
+    };
+    SecondaryPowerState {
+        current: values.current * units,
+        max: values.max * units,
+    }
 }
 
 /// The power type that a query is about, and how much of it the unit can have.
@@ -368,71 +375,37 @@ fn power_values(
             max: vitals.power_max,
         };
     }
-    if unit == "player"
-        && is_secondary_power_type(Some(requested.into()))
+    let is_player = unit == "player" || cfg!(feature = "client-retail") && is_player(state, unit);
+    // Retail keeps every pool of the player, for example mana next to another primary power.
+    let has_pool =
+        cfg!(feature = "client-retail") || is_secondary_power_type(Some(requested.into()));
+    if is_player
+        && has_pool
         && let Some(power) = lookup_secondary_player_power(state, requested)
     {
         return power;
     }
     #[cfg(feature = "retail-12-2-0")]
     {
-        let sim = borrow_state(state).expect("sim state should exist");
-        let is_player = matches!(
-            crate::lua_api::globals::unit_api::canonical_unit(&sim, unit),
-            "player" | "self"
-        );
-        class_power(is_player.then_some(&sim.player), requested)
+        // Measured: 0, 0 for a type that the character lacks, but a maximum of 100 for the bars
+        // of quests and encounters, also while there is no such bar.
+        let max = if is_player && matches!(requested, 23 | 24) {
+            100
+        } else {
+            0
+        };
+        SecondaryPowerState { current: 0, max }
     }
     #[cfg(not(feature = "retail-12-2-0"))]
     legacy_power(vitals, requested)
 }
 
-/// A power type that is not the unit's primary one and has no modelled amount. The client
-/// answers 0, 0 for a type that the player's class or specialization lacks.
-#[cfg(feature = "retail-12-2-0")]
-fn class_power(
-    player: Option<&crate::lua_api::state::PlayerState>,
-    power_type: i32,
-) -> SecondaryPowerState {
-    const EMPTY: SecondaryPowerState = SecondaryPowerState { current: 0, max: 0 };
-    let Some(player) = player else {
-        return EMPTY;
-    };
-    let max = match power_type {
-        // Measured without such a bar.
-        23 | 24 => 100,
-        // Simulator default of a mana pool.
-        0 if matches!(player.class_index, 2 | 5 | 7..=11 | 13) => 100_000,
-        _ => class_resource_max(player.class_index, player.active_spec_index, power_type),
-    };
-    SecondaryPowerState {
-        current: if power_type == 0 { max } else { 0 },
-        max,
-    }
-}
-
-/// Resources next to the primary one. Measured for a Monk with energy as the primary type
-/// (energy, chi and mana); the probes do not record the specialization, and its role TANK in a
-/// follower dungeon speaks for Brewmaster. The other classes are INFERRED from their class
-/// bars, with maxima without talents.
-#[cfg(feature = "retail-12-2-0")]
-fn class_resource_max(class: i32, spec: i32, power_type: i32) -> i32 {
-    match (class, spec, power_type) {
-        (2, _, 9) => 5,         // Holy Power
-        (4, _, 4) => 5,         // Combo Points
-        (5, 3, 13) => 100,      // Insanity
-        (6, _, 5) => 6,         // Runes
-        (7, 1, 11) => 100,      // Maelstrom
-        (8, 1, 16) => 4,        // Arcane Charges
-        (9, _, 7) => 5,         // Soul Shards
-        (10, 1 | 3, 12) => 4,   // Chi
-        (10 | 11, _, 3) => 100, // Energy
-        (11, _, 1) => 100,      // Rage
-        (11, _, 4) => 5,        // Combo Points
-        (11, 1, 8) => 100,      // Astral Power
-        (13, _, 19) => 5,       // Essence
-        _ => 0,
-    }
+fn is_player(state: &LuaState, unit: &str) -> bool {
+    let sim = borrow_state(state).expect("sim state should exist");
+    matches!(
+        crate::lua_api::globals::unit_api::canonical_unit(&sim, unit),
+        "player" | "self"
+    )
 }
 
 #[cfg(not(feature = "retail-12-2-0"))]

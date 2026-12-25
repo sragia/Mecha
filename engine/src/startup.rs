@@ -408,6 +408,9 @@ fn fire_login_sequence(env: &WowLuaEnv, skip_is_logged_in: bool) {
     fire("UI_SCALE_CHANGED");
     enter_world_with_edit_mode_layouts(env);
 
+    #[cfg(feature = "client-retail")]
+    env.state().borrow_mut().forget_spell_changes();
+
     // In WoW, IsLoggedIn() returns true once the player is logged in.
     // AceAddon-3.0 checks IsLoggedIn() before enabling addons from its queue.
     if !skip_is_logged_in {

@@ -7,14 +7,14 @@ use crate::c_api::ensure_namespace;
 use crate::c_api::helpers::{bad_argument, parse_numeric_string, read_untainted_signed32_argument};
 use crate::lua_api::globals::spellbook_data;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, create_string, create_string_static, create_table,
-    create_table_with_capacity, frame_ref, table_set_num, table_set_static,
+    borrow_state, borrow_state_mut, create_string, create_string_static,
+    create_table_with_capacity, frame_ref, table_set_static,
 };
 use crate::lua_api::script_helpers::{
     call_error_handler_state, get_event_listeners, get_scripts_for_dispatch,
     protected_lua_pcall_state, run_script_entry,
 };
-use crate::lua_api::state::{SpellFlyoutInfo, SpellFlyoutSlot};
+use crate::lua_api::state::{SimState, SpellFlyoutInfo, SpellFlyoutSlot};
 use crate::lua_api::state_types::CursorInfo;
 use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 use crate::spells;
@@ -578,98 +578,6 @@ fn register_spell_flyout_queries(
     Ok(())
 }
 
-fn spell_power_min_cost(player_power_max: f32, cost: &crate::spell_power::SpellPowerCost) -> i32 {
-    if cost.mana_cost > 0 {
-        return cost.mana_cost;
-    }
-    if cost.cost_pct > 0.0 {
-        return (player_power_max * (cost.cost_pct / 100.0)).round() as i32;
-    }
-    0
-}
-
-fn set_spell_power_cost_identity_fields(
-    state: &mut LuaState,
-    info: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
-    cost: &crate::spell_power::SpellPowerCost,
-    power_name: Val,
-) {
-    let info = Val::Table(info);
-    table_set_static(state, info, "type", Val::Num(cost.power_type as f64));
-    table_set_static(state, info, "name", power_name);
-    table_set_static(
-        state,
-        info,
-        "requiredAuraID",
-        Val::Num(cost.required_aura_id as f64),
-    );
-    table_set_static(
-        state,
-        info,
-        "hasRequiredAura",
-        Val::Bool(cost.required_aura_id == 0),
-    );
-}
-
-fn set_spell_power_cost_amount_fields(
-    state: &mut LuaState,
-    info: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
-    cost: &crate::spell_power::SpellPowerCost,
-    min_cost: i32,
-    total_cost: i32,
-) {
-    let info = Val::Table(info);
-    table_set_static(state, info, "cost", Val::Num(total_cost as f64));
-    table_set_static(state, info, "minCost", Val::Num(min_cost as f64));
-    table_set_static(state, info, "costPercent", Val::Num(cost.cost_pct as f64));
-    table_set_static(
-        state,
-        info,
-        "costPerSec",
-        Val::Num(cost.cost_per_sec as f64),
-    );
-}
-
-fn build_spell_power_cost_info(
-    state: &mut LuaState,
-    cost: &crate::spell_power::SpellPowerCost,
-    player_power_max: f32,
-) -> Option<Val> {
-    let Val::Table(info) = create_table(state) else {
-        return None;
-    };
-
-    let min_cost = spell_power_min_cost(player_power_max, cost);
-    let total_cost = min_cost + cost.optional_cost.max(0);
-    let power_name = create_string(state, crate::spell_power::power_type_name(cost.power_type));
-
-    set_spell_power_cost_identity_fields(state, info, cost, power_name);
-    set_spell_power_cost_amount_fields(state, info, cost, min_cost, total_cost);
-
-    Some(Val::Table(info))
-}
-
-fn spell_power_costs_table(state: &mut LuaState, spell_id: u32) -> Option<Val> {
-    let costs = crate::spell_power::get_spell_power(spell_id)?;
-    if costs.is_empty() {
-        return None;
-    }
-
-    let player_power_max = borrow_state(state).ok()?.player.power_max.max(0) as f32;
-    let Val::Table(power_costs) = create_table(state) else {
-        return None;
-    };
-
-    for (index, cost) in costs.iter().enumerate() {
-        let Some(info) = build_spell_power_cost_info(state, cost, player_power_max) else {
-            continue;
-        };
-        table_set_num(state, power_costs, (index + 1) as f64, info);
-    }
-
-    Some(Val::Table(power_costs))
-}
-
 fn fire_cursor_changed(state: &mut LuaState) {
     for widget_id in get_event_listeners(state, "CURSOR_CHANGED") {
         let Ok(frame) = frame_ref(state, widget_id) else {
@@ -719,10 +627,17 @@ fn c_spell_book_get_spell_book_item_type(state: &mut LuaState) -> LuaResult<u32>
         state.push(Val::Nil);
         return Ok(1);
     };
-    state.push(Val::Num(1.0));
-    state.push(Val::Num(entry.spell_id as f64));
+    state.push(Val::Num(item_type(entry)));
+    state.push(Val::Num(entry.action_id as f64));
     state.push(Val::Num(entry.spell_id as f64));
     Ok(3)
+}
+
+/// `Enum.SpellBookItemType`.
+fn item_type(entry: &spellbook_data::SpellBookEntry) -> f64 {
+    const SPELL: f64 = 1.0;
+    const FUTURE_SPELL: f64 = 2.0;
+    if entry.is_future { FUTURE_SPELL } else { SPELL }
 }
 
 #[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
@@ -1355,14 +1270,15 @@ fn c_spell_book_find_spell_override_by_id(state: &mut LuaState) -> LuaResult<u32
         FIND_SPELL_OVERRIDE_USAGE,
     )?;
     // R88m.4: no override link preserves the parsed ID, then Spell membership
-    // determines one signed number or one nil. Supplied observations are not
-    // inferred from identifier aliases or the distinct C_Spell override query.
+    // determines one signed number or one nil. Supplied observations come before
+    // the player's spells, and are not inferred from identifier aliases or the
+    // distinct C_Spell override query.
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
-    let spell_id = borrow_state(state)?
-        .spellbook_override_observations
-        .get(&spell_id)
-        .copied()
-        .unwrap_or(spell_id);
+    let spell_id = {
+        let sim = borrow_state(state)?;
+        let supplied = sim.spellbook_override_observations.get(&spell_id).copied();
+        supplied.unwrap_or_else(|| spellbook_data::override_spell(&sim, spell_id as u32) as i32)
+    };
     state.push(if spells::get_spell(spell_id as u32).is_some() {
         Val::Num(f64::from(spell_id))
     } else {
@@ -1392,8 +1308,9 @@ fn c_spell_book_find_base_spell_by_id(state: &mut LuaState) -> LuaResult<u32> {
         FIND_BASE_SPELL_USAGE,
     )?;
     // R88m.4: the no-link path retains the input before the final record test.
-    // Native selected-context links are not modeled; the separate C_Spell
-    // BaseSpellRelationships fixture is not evidence for this resolver.
+    // The separate C_Spell BaseSpellRelationships fixture is not evidence for
+    // this resolver.
+    let spell_id = spellbook_data::base_spell(&*borrow_state(state)?, spell_id as u32) as i32;
     state.push(if spells::get_spell(spell_id as u32).is_some() {
         Val::Num(f64::from(spell_id))
     } else {
@@ -1408,11 +1325,7 @@ fn c_spell_book_get_spell_book_item_power_cost(state: &mut LuaState) -> LuaResul
         state.push(Val::Nil);
         return Ok(1);
     };
-    match spell_power_costs_table(state, entry.spell_id) {
-        Some(power_costs) => state.push(power_costs),
-        None => state.push(Val::Nil),
-    }
-    Ok(1)
+    super::spell_cost::push_costs(state, entry.spell_id)
 }
 
 fn c_spell_book_get_override_spell(state: &mut LuaState) -> LuaResult<u32> {
@@ -1421,36 +1334,43 @@ fn c_spell_book_get_override_spell(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-fn is_spell_known_or_in_spell_book(state: &mut LuaState) -> LuaResult<u32> {
+/// Pushes whether the spell bank of argument 2 has the spell of argument 1. The host supplies
+/// the pet's spells and may supply more spells of the player.
+fn push_bank_membership(
+    state: &mut LuaState,
+    player_has: fn(&SimState, u32, bool) -> bool,
+) -> LuaResult<u32> {
     const PLAYER_SPELL_BANK: i32 = 0;
     const PET_SPELL_BANK: i32 = 1;
     let spell_id = u32::from_stack(state, 1)?;
     let bank = Option::<i32>::from_stack(state, 2)?.unwrap_or(PLAYER_SPELL_BANK);
-    let present = match bank {
-        PLAYER_SPELL_BANK => {
-            borrow_state(state)?.known_spells.contains(&spell_id)
-                || spellbook_data::player_knows_catalogue_spell(&*borrow_state(state)?, spell_id)
-                || spellbook_data::find_catalogue_slot(
-                    spellbook_data::catalogue_for_lua(state),
-                    spell_id,
-                )
-                .is_some()
+    let include_overrides = Option::<bool>::from_stack(state, 3)?.unwrap_or(true);
+    let present = {
+        let sim = borrow_state(state)?;
+        match bank {
+            PLAYER_SPELL_BANK => {
+                sim.known_spells.contains(&spell_id)
+                    || player_has(&sim, spell_id, include_overrides)
+            }
+            PET_SPELL_BANK => sim.pet_spells.contains(&spell_id),
+            _ => false,
         }
-        PET_SPELL_BANK => borrow_state(state)?.pet_spells.contains(&spell_id),
-        _ => false,
     };
-    // The existing override model is identity-only; both includeOverrides modes
-    // therefore project the same supplied membership.
     state.push(Val::Bool(present));
     Ok(1)
 }
 
+fn is_spell_known_or_in_spell_book(state: &mut LuaState) -> LuaResult<u32> {
+    push_bank_membership(state, |sim, spell_id, include_overrides| {
+        spellbook_data::player_knows_catalogue_spell(sim, spell_id)
+            || spellbook_data::is_in_player_book(sim, spell_id, include_overrides)
+    })
+}
+
 fn c_spell_book_is_spell_known(state: &mut LuaState) -> LuaResult<u32> {
-    let spell_id = u32::from_stack(state, 1)?;
-    let known = borrow_state(state)?.known_spells.contains(&spell_id)
-        || spellbook_data::player_knows_catalogue_spell(&*borrow_state(state)?, spell_id);
-    state.push(Val::Bool(known));
-    Ok(1)
+    push_bank_membership(state, |sim, spell_id, _| {
+        spellbook_data::player_knows_catalogue_spell(sim, spell_id)
+    })
 }
 
 fn c_spell_book_pickup_spell_book_item(state: &mut LuaState) -> LuaResult<u32> {
@@ -1468,13 +1388,26 @@ fn c_spell_book_pickup_spell_book_item(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
+/// `(spellIdentifier, includeHidden, includeFlyouts, includeFutureSpells, includeOffSpec)`.
+/// These lines have neither flyouts nor hidden items: a replaced spell has the slot of the
+/// spell that is in its place.
 fn c_spell_book_find_spell_book_slot_for_spell(state: &mut LuaState) -> LuaResult<u32> {
-    let spell_id = u32::from_stack(state, 1)?;
-    match spellbook_data::find_catalogue_slot(spellbook_data::catalogue_for_lua(state), spell_id) {
-        Some((slot, _spell_bank)) => state.push(Val::Num(slot as f64)),
-        None => state.push(Val::Nil),
-    }
-    Ok(1)
+    let api = "C_SpellBook.FindSpellBookSlotForSpell";
+    let spell_id = super::c_spell::read_catalogue_spell_identifier(state, api)?;
+    let include_future = Option::<bool>::from_stack(state, 4)?.unwrap_or(false);
+    let include_off_spec = Option::<bool>::from_stack(state, 5)?.unwrap_or(false);
+    let lines = spellbook_data::catalogue_for_lua(state);
+    let slot = spell_id.and_then(|id| {
+        spellbook_data::find_slot(lines, id, |line, entry| {
+            (include_off_spec || line.off_spec_id.is_none()) && (include_future || !entry.is_future)
+        })
+    });
+    let Some((slot, bank)) = slot else {
+        return Ok(0);
+    };
+    state.push(Val::Num(f64::from(slot)));
+    state.push(Val::Num(f64::from(bank)));
+    Ok(2)
 }
 
 fn c_spell_book_cast_spell_book_item(state: &mut LuaState) -> LuaResult<u32> {
@@ -1490,11 +1423,7 @@ fn c_spell_book_cast_spell_book_item(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn c_spell_book_is_spell_in_spell_book(state: &mut LuaState) -> LuaResult<u32> {
-    let spell_id = u32::from_stack(state, 1)?;
-    let known = borrow_state(state)?.known_spells.contains(&spell_id)
-        || spellbook_data::player_knows_catalogue_spell(&*borrow_state(state)?, spell_id);
-    state.push(Val::Bool(known));
-    Ok(1)
+    push_bank_membership(state, spellbook_data::is_in_player_book)
 }
 
 fn c_spell_book_get_num_spell_book_skill_lines(state: &mut LuaState) -> LuaResult<u32> {
@@ -1682,15 +1611,15 @@ fn push_empty_flyout_slot(state: &mut LuaState) {
 
 fn spellbook_item_info(state: &mut LuaState, slot: i32) -> Option<Val> {
     let (skill_line_index, entry, skill_line) = spellbook_data::player_slot(state, slot)?;
-    let (name, _, icon_id) =
+    let (name, sub_name, icon_id) =
         spellbook_data::spell_metadata(entry.spell_id).unwrap_or(("Unknown", "", 136243));
     let name_val = create_string_static(state, name);
-    let sub_name_val = create_string_static(state, "");
+    let sub_name_val = create_string_static(state, sub_name);
 
     let info = create_table_with_capacity(state, SPELLBOOK_ITEM_INFO_HASH_FIELDS);
-    table_set_static(state, info, "actionID", Val::Num(entry.spell_id as f64));
+    table_set_static(state, info, "actionID", Val::Num(entry.action_id as f64));
     table_set_static(state, info, "spellID", Val::Num(entry.spell_id as f64));
-    table_set_static(state, info, "itemType", Val::Num(1.0));
+    table_set_static(state, info, "itemType", Val::Num(item_type(entry)));
     table_set_static(state, info, "name", name_val);
     table_set_static(state, info, "subName", sub_name_val);
     table_set_static(state, info, "iconID", Val::Num(icon_id as f64));

@@ -19,6 +19,9 @@ fn env() -> WowLuaEnv {
     let env = WowLuaEnv::new().expect("WowLuaEnv init");
     // Fixtures subtract up to 40 seconds; valid live cooldowns need positive starts.
     env.state().borrow_mut().start_time -= std::time::Duration::from_secs(100);
+    // Where Flash of Light stands in the book is up to the client data.
+    env.exec("BookSlot = assert(C_SpellBook.FindSpellBookSlotForSpell(19750))")
+        .expect("Flash of Light is in the spell book");
     env
 }
 
@@ -31,7 +34,7 @@ fn charge_duration_earlier_profiles_preserve_spell_book_publication_boundaries()
         .exec(
             r#"
             assert(C_Spell.GetSpellChargeDuration(19750) == nil)
-            assert(C_SpellBook.GetSpellBookItemChargeDuration(5, 0) == nil)
+            assert(C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) == nil)
             assert(C_ActionBar.GetActionChargeDuration(99) == nil)
             "#,
         )

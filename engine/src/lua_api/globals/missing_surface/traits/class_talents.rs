@@ -392,7 +392,11 @@ pub(super) fn load_talent_config(state: &mut LuaState, config_id: i32) -> LuaRes
         return Ok(RESULT_NO_CHANGES);
     }
     talents.switch_to_loadout(spec_id, config_id);
+    #[cfg(feature = "client-retail")]
+    sim.sync_spells();
     drop(sim);
+    #[cfg(feature = "client-retail")]
+    crate::lua_api::globals::real::player_spells::publish_spell_changes(state)?;
     fire_named_event_with_arg(
         state,
         "ACTIVE_COMBAT_CONFIG_CHANGED",

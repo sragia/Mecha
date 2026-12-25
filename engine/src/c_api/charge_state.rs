@@ -1,4 +1,5 @@
-//! Explicit spell-keyed charge input; no automatic charge progression.
+//! Spell-keyed charge input; no automatic charge progression. Without input the player's
+//! spells have the maximum and the recharge time of the client data, with all charges ready.
 
 use crate::lua_api::SimState;
 use crate::lua_api::globals::lua_duration_object::push_timed_duration_object_with_rate;
@@ -16,10 +17,34 @@ pub struct SpellChargeState {
 }
 
 pub(crate) fn read_charge_input(sim: &SimState, spell_id: Option<u32>) -> Option<SpellChargeState> {
-    sim.spell_charges
-        .get(&spell_id?)
+    let spell_id = spell_id?;
+    let supplied = sim.spell_charges.get(&spell_id).copied();
+    supplied
+        .or_else(|| ready_charges(sim, spell_id))
         .filter(|charge| charge.max_charges > 0)
-        .copied()
+}
+
+/// Casting does not use up charges here, but a single charge is gone during the cooldown.
+/// INFERRED: with all charges ready the start is 0 and the duration still the recharge time.
+#[cfg(feature = "client-retail")]
+fn ready_charges(sim: &SimState, spell_id: u32) -> Option<SpellChargeState> {
+    let (charges, seconds) = super::character_spells::of(sim).charges(spell_id)?;
+    let now = sim.clock_elapsed().as_secs_f64();
+    let cooldown = sim.spell_cooldowns.get(&spell_id);
+    let cooldown = cooldown.filter(|cooldown| now < cooldown.start + cooldown.duration);
+    let used_up = cooldown.filter(|_| charges == 1);
+    Some(SpellChargeState {
+        current_charges: if used_up.is_some() { 0 } else { charges },
+        max_charges: charges,
+        recharge_start: used_up.map_or(0.0, |cooldown| cooldown.start),
+        recharge_duration: seconds,
+        charge_mod_rate: 1.0,
+    })
+}
+
+#[cfg(not(feature = "client-retail"))]
+fn ready_charges(_sim: &SimState, _spell_id: u32) -> Option<SpellChargeState> {
+    None
 }
 
 pub(crate) fn cooldowns_are_restricted(sim: &SimState) -> bool {

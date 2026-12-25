@@ -30,6 +30,8 @@
 //! `missing_surface` so the real Rust bodies overwrite any pre-existing
 //! stub_nil entries that slipped through the stubs pass.
 
+#[cfg(feature = "client-retail")]
+use crate::c_api::character_spells;
 use crate::lua_api::env::WowLuaAppData;
 use crate::lua_api::game_data::{
     self, CastTargetSnapshot, CastingState, SpellCooldownState, SpellEffectResult, SpellTargetType,
@@ -210,11 +212,32 @@ pub(super) fn resolve_spell_id_by_name(state: &LuaState, name: &str) -> Option<u
     spellbook_data::find_catalogue_spell(spellbook_data::catalogue_for_lua(state), name)
 }
 
-fn instant_spell_cooldown_seconds(spell_id: u32) -> f64 {
+/// Without haste. The recharge time of a single charge is a cooldown; several charges are not
+/// used up.
+fn instant_spell_cooldown_seconds(state: &LuaState, spell_id: u32) -> f64 {
+    #[cfg(feature = "client-retail")]
+    if let Some(numbers) = sim_data::class_spells::NUMBERS.get(&spell_id) {
+        let sim = borrow_state(state).ok();
+        let charges = sim.and_then(|sim| character_spells::of(&sim).charges(spell_id));
+        return match charges {
+            Some((1, seconds)) if numbers.cooldown_ms == 0 => seconds,
+            _ => f64::from(numbers.cooldown_ms) / 1000.0,
+        };
+    }
+    let _ = state;
     match spell_id {
         642 => 300.0,
         _ => 0.0,
     }
+}
+
+fn global_cooldown_seconds(spell_id: u32) -> f64 {
+    #[cfg(feature = "client-retail")]
+    if let Some(numbers) = sim_data::class_spells::NUMBERS.get(&spell_id) {
+        return f64::from(numbers.global_cooldown_ms) / 1000.0;
+    }
+    let _ = spell_id;
+    DEFAULT_GCD_SECONDS
 }
 
 fn spell_can_execute_now(
@@ -267,11 +290,12 @@ fn start_spell_cooldown(state: &mut LuaState, spell_id: u32, duration: f64) {
 fn start_instant_spell_cooldowns(state: &mut LuaState, spell_id: u32) {
     match game_data::spell_target_type(spell_id) {
         SpellTargetType::Harmful | SpellTargetType::Helpful => {
-            start_gcd(state, DEFAULT_GCD_SECONDS)
+            start_gcd(state, global_cooldown_seconds(spell_id))
         }
         SpellTargetType::SelfOnly => {}
     }
-    start_spell_cooldown(state, spell_id, instant_spell_cooldown_seconds(spell_id));
+    let cooldown = instant_spell_cooldown_seconds(state, spell_id);
+    start_spell_cooldown(state, spell_id, cooldown);
     fire_named_event_state(state, "SPELL_UPDATE_COOLDOWN", &[]);
 }
 
@@ -305,6 +329,7 @@ fn execute_spell(
     if let Some(skill_line_id) = spellbook_data::profession_skill_line_for_spell(spell_id) {
         return open_spell_profession(state, spell_id, skill_line_id);
     }
+    let spell_id = spellbook_data::override_spell(&*borrow_state(state)?, spell_id);
 
     if !spell_can_execute_now(state, spell_id, recipient)? {
         crate::logging::eprintln_elapsed(&format!(
@@ -346,7 +371,7 @@ fn start_timed_spell_cast(
 
     let spell_name = spell_name(spell_id);
     let cast = timed_cast_payload(spell_id, &spell_name, cast_time_ms, recipient);
-    start_gcd(state, DEFAULT_GCD_SECONDS);
+    start_gcd(state, global_cooldown_seconds(spell_id));
     let Some(cast_id) = publish_cast(state, cast) else {
         return false;
     };

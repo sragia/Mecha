@@ -2,6 +2,7 @@
 
 use crate::lua_api::game_data::CastingState;
 use crate::lua_api::globals::real::specialization_helpers::push_specialization_identity;
+#[cfg(not(feature = "client-retail"))]
 use crate::lua_api::globals::spellbook_data;
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 use crate::lua_api::methods::table_set;
@@ -1198,7 +1199,7 @@ fn c_spec_get_spells_display(state: &mut LuaState) -> LuaResult<u32> {
         Val::Num(n) => n as i32,
         _ => 0,
     };
-    let Some(spell_ids) = spec_display_spell_ids(spec_id) else {
+    let Some(spell_ids) = spec_display_spell_ids(state, spec_id) else {
         state.push(Val::Nil);
         return Ok(1);
     };
@@ -1298,20 +1299,19 @@ fn push_specialization_info(state: &mut LuaState, spec: &specializations::SpecIn
     state.push(Val::Bool(true));
 }
 
-fn spec_display_spell_ids(spec_id: i32) -> Option<Vec<u32>> {
-    for skill_line_index in 1..=spellbook_data::num_skill_lines() {
-        let skill_line = spellbook_data::get_skill_line(skill_line_index)?;
-        if skill_line.spec_id == Some(spec_id) {
-            return Some(
-                skill_line
-                    .spells
-                    .iter()
-                    .map(|entry| entry.spell_id)
-                    .collect(),
-            );
-        }
-    }
-    None
+#[cfg(feature = "client-retail")]
+fn spec_display_spell_ids(_state: &LuaState, spec_id: i32) -> Option<Vec<u32>> {
+    let spec_id = u32::try_from(spec_id).ok()?;
+    let spells = sim_data::class_spells::SPEC_DISPLAY_SPELLS.get(&spec_id)?;
+    Some(spells.to_vec())
+}
+
+#[cfg(not(feature = "client-retail"))]
+fn spec_display_spell_ids(state: &LuaState, spec_id: i32) -> Option<Vec<u32>> {
+    let line = spellbook_data::catalogue_for_lua(state)
+        .iter()
+        .find(|line| line.spec_id == Some(spec_id))?;
+    Some(line.spells.iter().map(|entry| entry.spell_id).collect())
 }
 
 pub fn player_get_timerunning_season_id(state: &mut LuaState) -> LuaResult<u32> {

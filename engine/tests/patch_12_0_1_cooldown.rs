@@ -8,6 +8,8 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 #[test]
 fn patch_12_0_1_cooldown_charge_formula_and_zero_span() {
     let env = WowLuaEnv::new().unwrap();
+    env.exec("BookSlot = assert(C_SpellBook.FindSpellBookSlotForSpell(19750))")
+        .unwrap();
     env.state().borrow_mut().action_bars.insert(17, 19750);
     // INFERRED: charge progression is a host input, not autonomous spell simulation.
     for (max, current, start, duration, active) in [
@@ -30,7 +32,7 @@ fn patch_12_0_1_cooldown_charge_formula_and_zero_span() {
             for _, query in ipairs({{
                 function() return C_Spell.GetSpellCharges(19750) end,
                 function() return C_ActionBar.GetActionCharges(17) end,
-                function() return C_SpellBook.GetSpellBookItemCharges(5, 0) end,
+                function() return C_SpellBook.GetSpellBookItemCharges(BookSlot, 0) end,
             }}) do
                 local info = query()
                 assert(type(info.isActive) == 'boolean' and info.isActive == {active})
@@ -42,7 +44,7 @@ fn patch_12_0_1_cooldown_charge_formula_and_zero_span() {
             for _, query in ipairs({{
                 function() return C_Spell.GetSpellChargeDuration(19750) end,
                 function() return C_ActionBar.GetActionChargeDuration(17) end,
-                function() return C_SpellBook.GetSpellBookItemChargeDuration(5, 0) end,
+                function() return C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) end,
             }}) do
                 local object = query()
                 assert(object ~= nil and object:IsZero() == {inactive})

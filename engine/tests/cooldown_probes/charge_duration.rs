@@ -1,6 +1,6 @@
 //! Bounded 12.0.5 charge queries: no-data policy is simulator inference.
 //! The patch's max-charge zero-span rule is firm, but needs explicit charge input.
-//! Concrete fixtures use spell 19750, action 17, player book slot 5.
+//! Concrete fixtures use spell 19750, action 17 and `BookSlot`, the spell's slot in the player's book.
 //! No charge state is inferred from the ordinary cooldown seeded below.
 
 use super::{SpellCooldownState, WowLuaEnv, env};
@@ -9,9 +9,9 @@ use wow_ui_sim::c_api::charge_state::SpellChargeState;
 
 fn assert_invalid_spellbook_bank(env: &WowLuaEnv) {
     let assertion = if cfg!(feature = "retail-12-1-5") {
-        "assert(not pcall(C_SpellBook.GetSpellBookItemChargeDuration, 5, 99))"
+        "assert(not pcall(C_SpellBook.GetSpellBookItemChargeDuration, BookSlot, 99))"
     } else {
-        "assert(C_SpellBook.GetSpellBookItemChargeDuration(5, 99) == nil)"
+        "assert(C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 99) == nil)"
     };
     env.exec(assertion).unwrap();
 }
@@ -37,13 +37,13 @@ fn charge_duration_noncharge_spell_does_not_fabricate_recharge_on_any_surface() 
     seed_noncharge_spell_with_cooldown(&env);
     env.exec(
         r#"
-        assert(C_SpellBook.GetSpellBookItemInfo(5, 0).spellID == 19750,
+        assert(C_SpellBook.GetSpellBookItemInfo(BookSlot, 0).spellID == 19750,
             'fixture must resolve the same spell through the book')
         assert(C_Spell.GetSpellChargeDuration(19750) == nil,
             'ordinary cooldown and GCD are not spell charge input')
         assert(C_ActionBar.GetActionChargeDuration(17) == nil,
             'action assignment must not invent charges')
-        assert(C_SpellBook.GetSpellBookItemChargeDuration(5, 0) == nil,
+        assert(C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) == nil,
             'spellbook membership must not invent charges')
         "#,
     )
@@ -78,7 +78,7 @@ fn charge_duration_empty_action_and_unresolved_book_have_no_recharge() {
             'empty action must not fabricate recharge')
         assert(C_SpellBook.GetSpellBookItemChargeDuration(99999, 0) == nil,
             'unresolved book slot must not fabricate recharge')
-        assert(C_SpellBook.GetSpellBookItemChargeDuration(5, 1) == nil,
+        assert(C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 1) == nil,
             'player slot must not resolve through the pet bank')
         "#,
     )
@@ -157,7 +157,7 @@ fn charge_zero_max_input_is_not_a_configured_charge_spell() {
         assert(C_ActionBar.GetActionCharges(17) == nil)
         assert(C_Spell.GetSpellChargeDuration(19750) == nil)
         assert(C_ActionBar.GetActionChargeDuration(17) == nil)
-        assert(C_SpellBook.GetSpellBookItemChargeDuration(5, 0) == nil)
+        assert(C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) == nil)
         "#,
     )
     .expect("zero maximum does not represent a configured charge spell");
@@ -186,7 +186,7 @@ fn charge_duration_active_recharge_uses_shared_interval_rate_and_runtime_clock()
         local producers = {
             function() return C_Spell.GetSpellChargeDuration('FIXTURE HEAL') end,
             function() return C_ActionBar.GetActionChargeDuration(17) end,
-            function() return C_SpellBook.GetSpellBookItemChargeDuration(5, 0) end,
+            function() return C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) end,
         }
         for _, produce in ipairs(producers) do
             local d = produce()
@@ -203,7 +203,7 @@ fn charge_duration_active_recharge_uses_shared_interval_rate_and_runtime_clock()
             assert(elapsed >= before - 12 - 1e-6 and elapsed <= after - 12 + 1e-6)
             assert(remaining >= 32 - after - 1e-6 and remaining <= 32 - before + 1e-6)
         end
-        assert(C_SpellBook.GetSpellBookItemChargeDuration(5, 1) == nil)
+        assert(C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 1) == nil)
         assert(C_ActionBar.GetActionChargeDuration(99) == nil)
         "#,
     )
@@ -220,7 +220,7 @@ fn charge_duration_at_max_is_zero_span_fully_elapsed_at_query_time() {
         local producers = {
             function() return C_Spell.GetSpellChargeDuration(19750) end,
             function() return C_ActionBar.GetActionChargeDuration(17) end,
-            function() return C_SpellBook.GetSpellBookItemChargeDuration(5, 0) end,
+            function() return C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) end,
         }
         for _, produce in ipairs(producers) do
             local before = GetTime()
@@ -279,7 +279,7 @@ fn charge_duration_snapshots_survive_changed_state_alias_mapping_and_clock() {
         r#"
         oldSpellCharge = C_Spell.GetSpellChargeDuration('fixture heal')
         oldActionCharge = C_ActionBar.GetActionChargeDuration(17)
-        oldBookCharge = C_SpellBook.GetSpellBookItemChargeDuration(5, 0)
+        oldBookCharge = C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0)
         oldChargeInfo = C_Spell.GetSpellCharges(19750)
         assert(oldSpellCharge ~= nil and oldBookCharge ~= nil)
         "#,
@@ -327,7 +327,7 @@ fn charge_duration_snapshots_survive_changed_state_alias_mapping_and_clock() {
         assert(info.currentCharges == 3 and info.maxCharges == 4)
         assert(info.cooldownStartTime == 45 and info.cooldownDuration == 30 and info.chargeModRate == 3)
         assert(C_Spell.GetSpellChargeDuration(19750) == nil)
-        assert(C_SpellBook.GetSpellBookItemChargeDuration(5, 0) == nil)
+        assert(C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) == nil)
         "#,
     )
     .expect("new identity/input and clock affect new queries, not existing snapshots");

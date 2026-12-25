@@ -2,11 +2,11 @@
 //! INFERRED: Retail SpellBookDocumentation.lua:23,100,126,511,528,545,596,648,742;
 //! Forever:33,120,146,531,548,565,616,702,807.
 
-use super::{catalog_entry, catalog_spell_id, spell_power_min_cost};
+use super::{catalog_entry, catalog_spell_id};
 use crate::c_api::helpers::set_table_array;
+use crate::c_api::spell_cost::insufficient_power;
 use crate::lua_api::globals::{profession_data, spellbook_data};
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_table};
-use crate::lua_api::state::SimState;
 use crate::lua_bridge::{FromStack, TableBuilder, table_set_rust_fn_static};
 use rilua::vm::{gc::arena::GcRef, state::LuaState, table::Table};
 use rilua::{LuaResult, Val};
@@ -100,7 +100,7 @@ fn is_class_talent(state: &mut LuaState) -> LuaResult<u32> {
     let id = catalog_spell_id(state)?;
     let flag = {
         let sim = borrow_state(state)?;
-        id.is_some_and(|id| sim.spellbook_class_talents.contains(&id))
+        id.is_some_and(|id| spellbook_data::is_class_talent(&sim, id))
     };
     state.push(Val::Bool(flag));
     Ok(1)
@@ -161,7 +161,9 @@ fn is_usable(state: &mut LuaState) -> LuaResult<u32> {
     let (usable, insufficient) = {
         let sim = borrow_state(state)?;
         match entry {
-            Some((_, entry, line)) if !entry.is_passive && line.off_spec_id.is_none() => {
+            Some((_, entry, line))
+                if !entry.is_passive && !entry.is_future && line.off_spec_id.is_none() =>
+            {
                 let insufficient = insufficient_power(&sim, entry.spell_id);
                 (!insufficient, insufficient)
             }
@@ -171,40 +173,4 @@ fn is_usable(state: &mut LuaState) -> LuaResult<u32> {
     state.push(Val::Bool(usable));
     state.push(Val::Bool(insufficient));
     Ok(2)
-}
-
-fn insufficient_power(sim: &SimState, spell_id: u32) -> bool {
-    let Some(costs) = crate::spell_power::get_spell_power(spell_id) else {
-        return false;
-    };
-    costs
-        .iter()
-        .filter(|cost| cost_applies(sim, cost))
-        .any(|cost| {
-            let power_type = i32::from(cost.power_type);
-            let (current, maximum) = power_pool(sim, power_type);
-            current < spell_power_min_cost(maximum as f32, cost)
-        })
-}
-
-fn cost_applies(sim: &SimState, cost: &crate::spell_power::SpellPowerCost) -> bool {
-    cost.required_aura_id == 0
-        || sim
-            .player
-            .buffs
-            .iter()
-            .any(|aura| aura.spell_id as u32 == cost.required_aura_id)
-}
-
-fn power_pool(sim: &SimState, power_type: i32) -> (i32, i32) {
-    if power_type == -2 {
-        return (sim.player.health, sim.player.health_max);
-    }
-    if sim.player.power_type == power_type {
-        return (sim.player.power, sim.player.power_max);
-    }
-    sim.player
-        .secondary_powers
-        .get(&power_type)
-        .map_or((0, 0), |pool| (pool.current, pool.max))
 }

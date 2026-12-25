@@ -487,6 +487,12 @@ fn aura_is_active(sim: &SimState, aura_id: u32) -> bool {
         .iter()
         .any(|aura| aura.spell_id as u32 == aura_id)
         || sim.known_spells.contains(&aura_id)
+        || spellbook_data::has_passive_aura(sim, aura_id)
+}
+
+fn knows_spell(sim: &SimState, spell_id: u32) -> bool {
+    sim.known_spells.contains(&spell_id)
+        || spellbook_data::player_knows_catalogue_spell(sim, spell_id)
 }
 
 fn display_value_token(
@@ -928,9 +934,10 @@ fn evaluate_description_predicate(sim: &SimState, token: &str) -> Option<bool> {
             sim.player
                 .buffs
                 .iter()
-                .any(|aura| aura.spell_id as u32 == id),
+                .any(|aura| aura.spell_id as u32 == id)
+                || spellbook_data::has_passive_aura(sim, id),
         ),
-        "s" => Some(sim.known_spells.contains(&id) || spellbook_data::is_spell_known(id)),
+        "s" => Some(knows_spell(sim, id)),
         _ => None,
     }
 }
@@ -986,7 +993,7 @@ fn replace_spell_conditionals(sim: &SimState, text: &str) -> String {
             rest = &token[digits..];
             continue;
         };
-        if sim.known_spells.contains(&spell_id) || spellbook_data::is_spell_known(spell_id) {
+        if knows_spell(sim, spell_id) {
             out.push_str(true_branch);
         } else {
             out.push_str(false_branch.unwrap_or(""));

@@ -503,6 +503,8 @@ macro_rules! build_empty_sim_state {
             gamepad_stance_slots: HashMap::new(),
             spell_labels: HashMap::new(),
             action_bars: $collections.action_bars,
+            #[cfg(feature = "client-retail")]
+            given_spells: Default::default(),
             action_flyout_ids: HashMap::new(),
             action_collections: HashMap::new(),
             #[cfg(any(feature = "client-ptr", feature = "retail-12-2-0"))]
@@ -2187,6 +2189,8 @@ impl SimState {
         #[cfg(feature = "client-wowforever")]
         self.update_class_stances();
         self.seed_titles();
+        #[cfg(feature = "client-retail")]
+        self.seed_player_spells();
         #[cfg(feature = "client-mists")]
         {
             self.engraving =

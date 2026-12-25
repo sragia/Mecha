@@ -492,8 +492,15 @@ fn mount_journal_visible_rows_project_catalog_metadata() {
 fn spellbook_visible_items_use_distinct_catalog_icons() {
     let env = setup_catalog_projection_ui();
     open_spellbook(&env);
+    // In the default build of Retail, Blessed Hammer has the place of Crusader Strike.
+    env.exec(if cfg!(feature = "client-retail") {
+        "Expected = {[853] = {'Hammer of Justice', 135963}, [19750] = {'Flash of Light', 135907}}"
+    } else {
+        "Expected = {[35395] = {'Crusader Strike', 135891}, [19750] = {'Flash of Light', 135907}}"
+    })
+    .unwrap();
     env.exec(r#"
-        local expected = {[35395] = {'Crusader Strike', 135891}, [19750] = {'Flash of Light', 135907}}
+        local expected = Expected
         local seen = 0
         for _, item in PlayerSpellsFrame.SpellBookFrame.PagedSpellsFrame:EnumerateFrames() do
             if item:IsShown() and item.HasValidData and item:HasValidData() then

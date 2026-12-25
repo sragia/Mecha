@@ -16,6 +16,7 @@ use iced_layout_inspector::server as debug_server;
 #[cfg(not(target_os = "linux"))]
 use wow_ui_sim::inspector_server_stub as debug_server;
 use wow_ui_sim::lua_api::WowLuaEnv;
+use wow_ui_sim::lua_api::globals::spellbook_data::{SkillLineData, player_catalogue};
 use wow_ui_sim::lua_server;
 use wow_ui_sim::render::{GlyphAtlas, WowFontSystem};
 use wow_ui_sim::saved_variables::SavedVariablesManager;
@@ -791,7 +792,9 @@ impl App {
             tex_mgr.preload_talent_textures(790);
             tex_mgr.preload_talent_panel_textures(&class_name);
             if !is_glue_screen {
-                Self::preload_non_glue_textures(&mut tex_mgr, &class_name);
+                let env = env_rc.borrow();
+                let skill_lines = player_catalogue(&env.state().borrow());
+                Self::preload_non_glue_textures(&mut tex_mgr, &class_name, skill_lines);
             }
         }
         drop(tex_mgr);
@@ -801,15 +804,19 @@ impl App {
         (texture_manager, font_system, glyph_atlas)
     }
 
-    fn preload_non_glue_textures(tex_mgr: &mut TextureManager, class_name: &str) {
-        if let Some(skill_line) = wow_ui_sim::lua_api::globals::spellbook_data::get_skill_line(2)
+    fn preload_non_glue_textures(
+        tex_mgr: &mut TextureManager,
+        class_name: &str,
+        skill_lines: &[SkillLineData],
+    ) {
+        if let Some(skill_line) = skill_lines.get(1)
             && skill_line.name != class_name
         {
             tex_mgr.preload_talent_panel_textures(skill_line.name);
         }
         tex_mgr.preload_game_hud_textures();
         tex_mgr.preload_playerspells_runtime_textures();
-        tex_mgr.preload_spellbook_icons();
+        tex_mgr.preload_spellbook_icons(skill_lines);
     }
 
     fn eager_startup_texture_preloads_enabled() -> bool {

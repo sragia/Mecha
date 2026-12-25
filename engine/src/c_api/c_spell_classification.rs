@@ -1,4 +1,6 @@
 //! INFERRED host-declared classifications, not a native spell catalog.
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+use crate::lua_api::globals::spellbook_data;
 use crate::lua_api::methods::borrow_state;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
 use rilua::table_security::{SecretPayloadKind, inspect_host_secret_number, secret_payload_kind};
@@ -101,7 +103,7 @@ fn external_defensive(state: &mut LuaState) -> LuaResult<u32> {
 fn class_talent(state: &mut LuaState) -> LuaResult<u32> {
     let id = super::c_spell::read_catalogue_spell_identifier(state, "C_Spell.IsClassTalentSpell")?;
     let sim = borrow_state(state)?;
-    let value = id.is_some_and(|id| sim.spellbook_class_talents.contains(&id));
+    let value = id.is_some_and(|id| spellbook_data::is_class_talent(&sim, id));
     drop(sim);
     state.push(Val::Bool(value));
     Ok(1)

@@ -5,6 +5,7 @@
 use super::*;
 use crate::c_api::trait_rules::{self, Build, Editor, cond_flag, node_type};
 use crate::lua_api::SimState;
+use crate::lua_api::globals::real::player_spells::publish_spell_changes;
 use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_api::talent_state::TalentLoadoutState;
 use crate::traits::TraitNodeInfo;
@@ -186,27 +187,6 @@ fn next_entry(node: &TraitNodeInfo, info: &NodeState) -> Option<(u32, u32)> {
     Some((entry, info.rank + 1))
 }
 
-fn entries_with_ranks(node: &TraitNodeInfo, build: &Build<'_>) -> Vec<u32> {
-    let rank = build.rank(node);
-    if rank == 0 {
-        return Vec::new();
-    }
-    if node.node_type != node_type::TIERED {
-        let entry = build.selection(node.id);
-        return entry
-            .or(node.entry_ids.first().copied())
-            .into_iter()
-            .collect();
-    }
-    let last = trait_rules::tiered_entry(node, rank).map(|(entry, _)| entry);
-    let count = node
-        .entry_ids
-        .iter()
-        .position(|&entry| Some(entry) == last)
-        .map_or(node.entry_ids.len(), |index| index + 1);
-    node.entry_ids[..count].to_vec()
-}
-
 fn get_node_info(state: &mut LuaState) -> LuaResult<u32> {
     let config = i32::from_stack(state, 1)?;
     let id = i32::from_stack(state, 2)?;
@@ -218,7 +198,7 @@ fn get_node_info(state: &mut LuaState) -> LuaResult<u32> {
     let (info, committed, edges) = {
         let sim = borrow_state(state)?;
         let build = build_for(&sim, config);
-        let committed = entries_with_ranks(node, &committed_build(&sim, config));
+        let committed = committed_build(&sim, config).entries(node);
         (
             node_state(&build, node),
             committed,
@@ -263,7 +243,7 @@ fn push_node_ranks(
     table: Val,
     node: &TraitNodeInfo,
     info: &NodeState,
-    committed: Vec<u32>,
+    committed: Vec<(u32, u32)>,
 ) {
     for (key, value) in [
         ("ranksPurchased", info.purchased),
@@ -276,6 +256,7 @@ fn push_node_ranks(
     }
     let increased = create_table(state);
     table_set(state, table, "entryIDToRanksIncreased", increased);
+    let committed = committed.into_iter().map(|(entry, _)| entry);
     let committed = push_u32_array(state, committed);
     table_set(state, table, "entryIDsWithCommittedRanks", committed);
     if let Some((entry, rank)) = active_entry(node, info) {
@@ -670,6 +651,9 @@ fn publish_changes(state: &mut LuaState, changes: Changes) {
 /// The class, specialization, level or build changed as a whole.
 /// INFERRED: the order of these events.
 pub(crate) fn publish_talent_switch(state: &mut LuaState) {
+    if let Err(error) = publish_spell_changes(state) {
+        eprintln!("Failed to publish the changed spells: {error}");
+    }
     let Ok(config) = borrow_state(state).map(|sim| sim.talents.active_config_id) else {
         return;
     };

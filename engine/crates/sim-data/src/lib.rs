@@ -4,6 +4,9 @@
 //! `rustfmt::skip` keeps cargo fmt from rewriting them; rustfmt also aborts
 //! on `item_spec_inputs.rs` with a terabyte allocation.
 
+#[rustfmt::skip]
+#[path = "../data/class_spells.rs"]
+pub mod class_spells;
 #[path = "../data/currencies.rs"]
 pub mod currencies;
 #[path = "../data/currency_containers.rs"]

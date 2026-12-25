@@ -2,7 +2,7 @@
 
 use super::cooldown_duration::{read_untainted_ignore_gcd, select_cooldown_duration_times};
 use crate::lua_api::globals::lua_duration_object::push_timed_duration_object;
-use crate::lua_api::methods::{borrow_state, create_table_with_capacity, table_set};
+use crate::lua_api::methods::{borrow_state, create_string, create_table_with_capacity, table_set};
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
@@ -159,7 +159,7 @@ pub(crate) fn unregister_action_ui_button(state: &mut LuaState) -> LuaResult<u32
     Ok(0)
 }
 
-pub(crate) fn action_texture_path(sim: &crate::lua_api::SimState, slot: u32) -> Option<String> {
+fn action_texture_path(sim: &crate::lua_api::SimState, slot: u32) -> Option<String> {
     if let Some(macro_id) = sim.action_macros.get(&slot) {
         let index = macro_id.checked_sub(1)? as usize;
         return sim
@@ -188,6 +188,25 @@ pub(crate) fn action_texture_path(sim: &crate::lua_api::SimState, slot: u32) -> 
     }
     let spell = crate::spells::get_spell(*spell_id)?;
     crate::manifest_interface_data::get_texture_path(spell.icon_file_data_id).map(str::to_string)
+}
+
+/// The result of `GetActionTexture`: a path, or the file ID of a spell icon that is newer than
+/// the list of file names.
+pub(crate) fn push_action_texture(state: &mut LuaState, slot: Option<u32>) -> LuaResult<u32> {
+    let (path, icon) = {
+        let sim = borrow_state(state)?;
+        let path = slot.and_then(|slot| action_texture_path(&sim, slot));
+        let spell = slot.and_then(|slot| sim.action_bars.get(&slot));
+        let icon = spell.and_then(|spell| crate::spells::get_spell(*spell));
+        (path, icon.map_or(0, |spell| spell.icon_file_data_id))
+    };
+    let texture = match path {
+        Some(path) => create_string(state, &path),
+        None if icon != 0 => Val::Num(f64::from(icon)),
+        None => Val::Nil,
+    };
+    state.push(texture);
+    Ok(1)
 }
 
 fn collection_action_texture(

@@ -1473,6 +1473,9 @@ pub(crate) fn change_player_class(state: &mut LuaState, class_index: i32) -> Lua
     )) && changed
     {
         // INFERRED host notifications: refresh the original spellbook and stance bar.
+        #[cfg(feature = "client-retail")]
+        super::real::player_spells::publish_spell_changes(state)?;
+        #[cfg(not(feature = "client-retail"))]
         super::state_backed_queries::dispatch_event_now(state, "SPELLS_CHANGED", &[])?;
         publish_class_bar_updates(state)?;
         #[cfg(feature = "client-retail")]
@@ -1504,11 +1507,9 @@ fn publish_class_bar_updates(state: &mut LuaState) -> LuaResult<()> {
 
 fn set_player_race(state: &mut LuaState) -> LuaResult<u32> {
     let race_index = i32::from_stack(state, 1)?;
-    {
-        let mut sim = borrow_state_mut(state)?;
-        sim.player.race_index = race_index as usize;
-        sim.learn_wrath_class_spells();
-    }
+    borrow_state_mut(state)?.select_player_race(race_index as usize);
+    #[cfg(feature = "client-retail")]
+    super::real::player_spells::publish_spell_changes(state)?;
     notify_wrath_spells_changed(state)?;
     Ok(0)
 }
@@ -2005,14 +2006,22 @@ fn set_player_power(state: &mut LuaState) -> LuaResult<u32> {
     let max = i32::from_stack(state, 2)?;
     let power_type = Option::<i32>::from_stack(state, 3)?;
     #[cfg(feature = "client-retail")]
-    if power_type == Some(super::real::essence::POWER_TYPE) {
-        return super::real::essence::supply_pips(state, cur, max);
+    {
+        if power_type == Some(super::real::essence::POWER_TYPE) {
+            return super::real::essence::supply_pips(state, cur, max);
+        }
+        let pool = SecondaryPowerState { current: cur, max };
+        borrow_state_mut(state)?.supply_player_power(power_type, pool);
     }
-    let (power_type, max_changed) = update_player_power(state, cur, max, power_type)?;
-    dispatch_power_events(state, "player", power_type, max_changed)?;
+    #[cfg(not(feature = "client-retail"))]
+    {
+        let (power_type, max_changed) = update_player_power(state, cur, max, power_type)?;
+        dispatch_power_events(state, "player", power_type, max_changed)?;
+    }
     Ok(0)
 }
 
+#[cfg(not(feature = "client-retail"))]
 fn update_player_power(
     state: &LuaState,
     cur: i32,
@@ -2053,9 +2062,7 @@ pub(super) fn dispatch_power_events(
     // INFERRED: mirror supplied Essence's max-before-update policy. Forever's
     // UnitDocumentation declares both payloads; native emission order is unknown.
     let token = match power_type {
-        16 => "ARCANE_CHARGES",
-        18 => "PAIN",
-        -2 | 0..=13 | 17 | 19 => crate::spell_power::power_type_name(power_type as i8),
+        -2 | 0..=13 | 16..=19 => crate::spell_power::power_type_name(power_type as i8),
         _ => return Ok(()),
     };
     let unit = crate::lua_api::methods::create_string(state, unit);
@@ -2066,6 +2073,7 @@ pub(super) fn dispatch_power_events(
     dispatch_event_now(state, "UNIT_POWER_UPDATE", &[unit, token])
 }
 
+#[cfg(not(feature = "client-retail"))]
 fn is_secondary_player_power_type(power_type: i32) -> bool {
     matches!(
         power_type,

@@ -92,5 +92,11 @@ pub(super) fn set_talent_selection(state: &mut LuaState) -> LuaResult<u32> {
 pub(super) fn reset_talents(state: &mut LuaState) -> LuaResult<u32> {
     let mut st = borrow_state_mut(state)?;
     st.talents.set_applied_state(&Default::default());
+    #[cfg(feature = "client-retail")]
+    {
+        st.sync_spells();
+        drop(st);
+        super::real::player_spells::publish_spell_changes(state)?;
+    }
     Ok(0)
 }

@@ -1,0 +1,169 @@
+{
+  "build": "12.2.0.71601",
+  "sources": {
+    "ChrClasses.csv": {
+      "url": "https://wago.tools/db2/ChrClasses/csv?build=12.2.0.71601",
+      "sha256": "0dff5420262b1fcab7635504d60cf73f213651c9dd828797c1520ea411e53296"
+    },
+    "ChrClassesXPowerTypes.csv": {
+      "url": "https://wago.tools/db2/ChrClassesXPowerTypes/csv?build=12.2.0.71601",
+      "sha256": "24c70165da348ea4e4c0c894df3b76162f64bbb2710b839f49f5e0008d69e949"
+    },
+    "PowerType.csv": {
+      "url": "https://wago.tools/db2/PowerType/csv?build=12.2.0.71601",
+      "sha256": "f97e6da96d5666a6798f7e0de8d5d5d94553791a302b64cf684b68247c6f3e40"
+    },
+    "SpecializationSpells.csv": {
+      "url": "https://wago.tools/db2/SpecializationSpells/csv?build=12.2.0.71601",
+      "sha256": "40ead0d9f859538533b369ac37aa4079d8879ecaf3011454f3b461d1934c0a77"
+    },
+    "SpecializationSpellsDisplay.csv": {
+      "url": "https://wago.tools/db2/SpecializationSpellsDisplay/csv?build=12.2.0.71601",
+      "sha256": "25cd0c704c5ece97a25fe9f17941fb6a58861b491222ba15d10a74fcd5fe091a"
+    },
+    "SpellLearnSpell.csv": {
+      "url": "https://wago.tools/db2/SpellLearnSpell/csv?build=12.2.0.71601",
+      "sha256": "3dd44f3206fd698e2a406240b6a923bcf577ae921cb2f93a37f6fd4f443819e6"
+    }
+  },
+  "derived": {
+    "ClassSkillLine.csv": {
+      "rows": "The skill line of each class: category 7, name of the class",
+      "sha256": "736d3c1ec2b1190222b096d23c5d30ddb56b43d83fdd8b9301a68b4fec9bd54f",
+      "inputs": {
+        "SkillLine.csv": {
+          "url": "https://wago.tools/db2/SkillLine/csv?build=12.2.0.71601",
+          "sha256": "ea1765e2940e5c0bafd09e5c47c9ae9ed0f8b60b80afe4400c2cd94d90ccd3e3"
+        },
+        "ChrClasses.csv": {
+          "url": "https://wago.tools/db2/ChrClasses/csv?build=12.2.0.71601",
+          "sha256": "0dff5420262b1fcab7635504d60cf73f213651c9dd828797c1520ea411e53296"
+        }
+      }
+    },
+    "ClassSkillLineAbility.csv": {
+      "rows": "Rows of the class skill lines",
+      "sha256": "410eb12dc8950b41a07dbc5ea568c23e5384429dd130ad64edb7eb3c94accc25",
+      "inputs": {
+        "SkillLineAbility.csv": {
+          "url": "https://wago.tools/db2/SkillLineAbility/csv?build=12.2.0.71601",
+          "sha256": "de7d9e4943302ae6d4a6d6235fc4922435078f081caafd625141f28758d8a5d9"
+        }
+      }
+    },
+    "PlayableRace.csv": {
+      "rows": "Races with a bit in race masks",
+      "sha256": "fb48c69131f8d0bfab7df6b1ad2e2ba26554e23fd427f011f8e74f5746500d1f",
+      "inputs": {
+        "ChrRaces.csv": {
+          "url": "https://wago.tools/db2/ChrRaces/csv?build=12.2.0.71601",
+          "sha256": "da338ff08023e4a1676981c2f6697f459dc5227939f04ae3784e557d55f11cdb"
+        }
+      }
+    },
+    "ClassSpell.csv": {
+      "rows": "Spells that a class line, a specialization, a talent or another such spell gives; rows with DifficultyID 0, indexes resolved, Cooldown is the longer of RecoveryTime and CategoryRecoveryTime, ImplicitTarget is ImplicitTarget_0 of the first effect",
+      "sha256": "ff482fd92ee70b9e78562c620f419a122800dcf1fc448b63074802c1cc78948d",
+      "inputs": {
+        "Spell.csv": {
+          "url": "https://wago.tools/db2/Spell/csv?build=12.2.0.71601",
+          "sha256": "801be49b8887b1631250f187d036a02a78115fd36b1b08858b785cb0e578f12b"
+        },
+        "SpellMisc.csv": {
+          "url": "https://wago.tools/db2/SpellMisc/csv?build=12.2.0.71601",
+          "sha256": "bbc23edee1c4b74af514b606d2d9b8c809d80a62e05946aa0e53194999451303"
+        },
+        "SpellEffect.csv": {
+          "url": "https://wago.tools/db2/SpellEffect/csv?build=12.2.0.71601",
+          "sha256": "a9bc9c28dc3000bdd1c66d6e5901c9a3b35583dcda59e4c8fae81ffc0c14c2b0"
+        },
+        "SpellLevels.csv": {
+          "url": "https://wago.tools/db2/SpellLevels/csv?build=12.2.0.71601",
+          "sha256": "d6c6bc0a43b9041a3cbe3f4f030394059d7a39006ce32d2a7dbf60de92e139b9"
+        },
+        "SpellCastTimes.csv": {
+          "url": "https://wago.tools/db2/SpellCastTimes/csv?build=12.2.0.71601",
+          "sha256": "5f71725c917598e71dfbd408e8f66e8f370952e516f79de9eec96f4720887405"
+        },
+        "SpellRange.csv": {
+          "url": "https://wago.tools/db2/SpellRange/csv?build=12.2.0.71601",
+          "sha256": "129a006c680d2d6c4425d6dc6f8d78705f813a5ca211b5cb52c1247c3d64ecca"
+        },
+        "SpellCooldowns.csv": {
+          "url": "https://wago.tools/db2/SpellCooldowns/csv?build=12.2.0.71601",
+          "sha256": "8457cbccd3c9463e32967ecc4cccb0f5a9cab54c307f2f3837835b5f539c6636"
+        },
+        "SpellCategories.csv": {
+          "url": "https://wago.tools/db2/SpellCategories/csv?build=12.2.0.71601",
+          "sha256": "68ba0747e9c6c95cfdd92a5fc9464f05a3e7de296ab55bf7225e1539970d5cfb"
+        },
+        "SpellCategory.csv": {
+          "url": "https://wago.tools/db2/SpellCategory/csv?build=12.2.0.71601",
+          "sha256": "c87be1136cc7e11d52750241877145b704562dfbacbb7c4f052e9e3918f04c03"
+        },
+        "SpellClassOptions.csv": {
+          "url": "https://wago.tools/db2/SpellClassOptions/csv?build=12.2.0.71601",
+          "sha256": "5dcd957c4c9bbd448b3109f3ff25ef0df10078607ded45b64b0c6129de43f461"
+        }
+      }
+    },
+    "ClassSpellAura.csv": {
+      "rows": "Effects of those spells that change powers, charges or other spells",
+      "sha256": "7f7880149116576ed190cfb9067bda96e416e1a4002a26ecab0abd0fdb55845b",
+      "inputs": {
+        "SpellEffect.csv": {
+          "url": "https://wago.tools/db2/SpellEffect/csv?build=12.2.0.71601",
+          "sha256": "a9bc9c28dc3000bdd1c66d6e5901c9a3b35583dcda59e4c8fae81ffc0c14c2b0"
+        }
+      }
+    },
+    "ClassSpellPower.csv": {
+      "rows": "Costs of those spells",
+      "sha256": "22eb597313537b17227951c0aa16fb52967bbd7fc8e92780c438498ddfcd2a58",
+      "inputs": {
+        "SpellPower.csv": {
+          "url": "https://wago.tools/db2/SpellPower/csv?build=12.2.0.71601",
+          "sha256": "158714000a0c8fee0647db66bd8daf97ab67d2eefad5d6785b761ffac2ea1ab1"
+        }
+      }
+    },
+    "ClassSpellRank.csv": {
+      "rows": "Effect points of talents by rank",
+      "sha256": "da098a841386d7dc4f34b18997e46a49aea60633b1dccf8a53b29fc6aec560b0",
+      "inputs": {
+        "TraitDefinitionEffectPoints.csv": {
+          "url": "https://wago.tools/db2/TraitDefinitionEffectPoints/csv?build=12.2.0.71601",
+          "sha256": "5cf7ac31047d5f89c890e1b154545259b6818bfb41ac85bf321848684aed5267"
+        },
+        "CurvePoint.csv": {
+          "url": "https://wago.tools/db2/CurvePoint/csv?build=12.2.0.71601",
+          "sha256": "bda7fb50e6e662bcfdb612d6f9aaf5a1f4e2c4eb90a156f985596931b5638494"
+        }
+      }
+    },
+    "BaseMana.csv": {
+      "rows": "gametables/basemp.txt (FileDataID 1391664): every class has the same value or none",
+      "sha256": "a435bc26513dbd69a78b901f9a9af551b51efc0b7d3c3af1b198d3ffac65ed84",
+      "inputs": {
+        "basemp.txt": {
+          "url": "https://wago.tools/api/casc/1391664?version=12.2.0.71601",
+          "sha256": "22f09419fd33f6ec964e66fd6731c2d9f4d26277726e3b41f38f3b9bc649bb00"
+        }
+      }
+    }
+  },
+  "outputs": {
+    "crates/sim-data/data/spell_passive.bin": {
+      "tool": "tools/gen_class_spells.py --subset",
+      "sha256": "ff67cfde02c45dde692a2754306a0b4a2803103ea825210226c3586440814e1e",
+      "format": "one bit per spell ID, lowest bit first: SpellMisc.Attributes_0 & 0x40, DifficultyID 0",
+      "inputs": {
+        "SpellMisc.csv": {
+          "url": "https://wago.tools/db2/SpellMisc/csv?build=12.2.0.71601",
+          "sha256": "bbc23edee1c4b74af514b606d2d9b8c809d80a62e05946aa0e53194999451303"
+        }
+      }
+    },
+    "crates/sim-data/data/class_spells.rs": "python3 -I tools/gen_class_spells.py"
+  }
+}

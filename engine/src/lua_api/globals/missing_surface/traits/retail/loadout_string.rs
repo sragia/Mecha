@@ -234,7 +234,11 @@ pub(crate) fn import_admin_loadout(state: &mut LuaState) -> LuaResult<u32> {
     crate::lua_api::globals::admin::change_player_class(state, spec.class_id as i32)?;
     let index = spec.order_index as i32 + 1;
     crate::lua_api::globals::admin_spec::change_specialization(state, index)?;
-    borrow_state_mut(state)?.talents.set_applied_state(&loadout);
+    {
+        let mut sim = borrow_state_mut(state)?;
+        sim.talents.set_applied_state(&loadout);
+        sim.sync_spells();
+    }
     publish_talent_switch(state);
     state.push(Val::Bool(true));
     Ok(1)

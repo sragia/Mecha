@@ -22,6 +22,7 @@ fn uses_target_bound_pool() -> bool {
 
 /// Target-bound simulator policy: power input assigns the pool to the selected target.
 /// Selection changes alone leave UnitPower's snapshot and this assignment untouched.
+#[cfg(not(feature = "client-retail"))]
 pub(crate) fn bind_player_combo_points(sim: &mut SimState) {
     if !uses_target_bound_pool() {
         return;

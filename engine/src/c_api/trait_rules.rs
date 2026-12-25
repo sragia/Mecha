@@ -6,8 +6,10 @@
 //! exported from the live game spend exactly the points of a level 90 character
 //! (34 class, 34 specialization, 13 per hero tree) without one invalid node.
 use crate::lua_api::talent_state::TalentLoadoutState;
-use crate::traits::{TRAIT_COND_DB, TRAIT_ENTRY_DB, TRAIT_NODE_DB, TRAIT_TREE_DB};
-use crate::traits::{TraitCondInfo, TraitEdgeInfo, TraitNodeInfo};
+use crate::traits::{
+    TRAIT_COND_DB, TRAIT_DEFINITION_DB, TRAIT_ENTRY_DB, TRAIT_NODE_DB, TRAIT_TREE_DB,
+};
+use crate::traits::{TraitCondInfo, TraitDefInfo, TraitEdgeInfo, TraitNodeInfo};
 use sim_data::trait_rules::{
     CLASS_TREES, ENTRY_COSTS, LEVEL_SOURCES, NODE_COSTS, SPEC_SETS, STARTER_BUILDS,
 };
@@ -161,6 +163,22 @@ pub(crate) fn entry_sub_tree(entry: u32) -> Option<u32> {
         .get(&entry)
         .map(|entry| entry.sub_tree_id)
         .filter(|&id| id != 0)
+}
+
+/// A talent that a build has.
+pub(crate) struct Talent {
+    pub definition: &'static TraitDefInfo,
+    /// Rank within the entry, from 1.
+    pub rank: u32,
+    pub points: TalentPoints,
+}
+
+/// What pays for a talent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TalentPoints {
+    Class,
+    Specialization,
+    Hero,
 }
 
 /// One set of choices, seen as a character of a specialization and level.
@@ -323,6 +341,63 @@ impl Build<'_> {
 
     pub fn rank(&self, node: &TraitNodeInfo) -> u32 {
         (self.purchased(node.id) + self.granted(node)).min(max_ranks(node))
+    }
+
+    /// Entries of the node that the build has ranks in, with these ranks.
+    pub fn entries(&self, node: &TraitNodeInfo) -> Vec<(u32, u32)> {
+        let rank = self.rank(node);
+        if rank == 0 {
+            return Vec::new();
+        }
+        if node.node_type != node_type::TIERED {
+            let entry = self.selection(node.id).or(node.entry_ids.first().copied());
+            return entry.map(|entry| (entry, rank)).into_iter().collect();
+        }
+        // The ranks of a tiered node fill its entries in order.
+        let mut left = rank;
+        node.entry_ids
+            .iter()
+            .map_while(|&entry| {
+                let ranks = TRAIT_ENTRY_DB.get(&entry)?.max_ranks.min(left);
+                left -= ranks;
+                (ranks > 0).then_some((entry, ranks))
+            })
+            .collect()
+    }
+
+    /// Every talent of the tree that the character has. Granted ranks count like bought ones.
+    /// The first node of each hero tree has a granted rank, but only the chosen tree counts.
+    pub fn talents(&self, tree: u32) -> Vec<Talent> {
+        let Some(tree) = TRAIT_TREE_DB.get(&tree) else {
+            return Vec::new();
+        };
+        let hero = self.active_hero_tree(tree.id);
+        // A class tree lists the points of the class first, then those of the specialization.
+        let class_points = tree.currency_ids.first();
+        let points = |node: &TraitNodeInfo| match node_cost(node.id).first() {
+            _ if node.sub_tree_id != 0 => TalentPoints::Hero,
+            Some((currency, _)) if Some(currency) == class_points => TalentPoints::Class,
+            _ => TalentPoints::Specialization,
+        };
+        tree.node_ids
+            .iter()
+            .filter_map(|id| TRAIT_NODE_DB.get(id))
+            .filter(|node| node.sub_tree_id == 0 || Some(node.sub_tree_id) == hero)
+            .filter(|node| self.is_visible(node))
+            .flat_map(|node| {
+                self.entries(node)
+                    .into_iter()
+                    .map(move |entry| (node, entry))
+            })
+            .filter_map(|(node, (entry, rank))| {
+                let definition = TRAIT_ENTRY_DB.get(&entry)?.definition_id;
+                Some(Talent {
+                    definition: TRAIT_DEFINITION_DB.get(&definition)?,
+                    rank,
+                    points: points(node),
+                })
+            })
+            .collect()
     }
 
     /// Ranks that the character's level opens, for nodes that open rank by rank.

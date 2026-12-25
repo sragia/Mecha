@@ -63,6 +63,8 @@ const MACRO_EDIT_ACTION: &str = r#"
             MacroEditButton:Click()
             assert(MacroPopupFrame:IsVisible())
             MacroPopupFrame.BorderBox.IconSelectorEditBox:SetText(name)
+            -- The icons of the player's spells come first.
+            MacroPopupFrame.IconSelector:ScrollToElementDataIndex(MacroPopupFrame:GetIndexOfIcon(icon))
             for button in MacroPopupFrame.IconSelector:EnumerateButtons() do
                 if tonumber(button:GetIconTexture()) == icon then button:Click(); break end
             end

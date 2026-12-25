@@ -226,11 +226,16 @@ pub fn apply_spell_to_state(
         return Some(SpellEffectResult::PlayerAurasChanged);
     }
 
-    let amount = spell_effect_amount(spell_id);
+    // A spell without a row that has the place of one with a row works like it.
+    let row = match spell_effect_amount(spell_id) {
+        0 => super::globals::spellbook_data::base_spell(&state.borrow(), spell_id),
+        _ => spell_id,
+    };
+    let amount = spell_effect_amount(row);
     if amount == 0 {
         return None;
     }
-    let unit = match (spell_target_type(spell_id), recipient) {
+    let unit = match (spell_target_type(row), recipient) {
         (SpellTargetType::Harmful, Some(guid)) => {
             damage_explicit_unit(&mut state.borrow_mut(), guid, amount)
         }

@@ -1,5 +1,5 @@
-//! INFERRED (R88dy, R88h42): Retail and Forever power display modifiers are
-//! supplied per power type; an unset type keeps the existing default of 1.0.
+//! Units that the client counts per point of a power. Retail has them from its PowerType table.
+//! INFERRED (R88dy, R88h42): a host can supply others, and an unset type is 1 on Forever.
 
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
 use crate::lua_bridge::{FromStack, TableBuilder};
@@ -22,7 +22,7 @@ fn unit_power_display_mod(state: &mut LuaState) -> LuaResult<u32> {
         .power_display_modifiers
         .get(&power_type)
         .copied()
-        .unwrap_or(1.0);
+        .unwrap_or_else(|| crate::spell_power::units_per_point(power_type as i8).into());
     state.push(Val::Num(modifier));
     Ok(1)
 }

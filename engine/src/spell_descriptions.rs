@@ -1,8 +1,11 @@
 //! Profile-aware spell description lookup.
 pub fn get_spell_description(id: u32) -> Option<&'static str> {
-    // Talents that are newer than the shared catalog.
+    // Class and talent spells that are newer than the shared catalog.
     #[cfg(feature = "retail-12-2-0")]
-    if let Some(description) = sim_data::trait_rules::SPELL_DESCRIPTIONS.get(&id) {
+    if let Some(description) = sim_data::trait_rules::SPELL_DESCRIPTIONS
+        .get(&id)
+        .or_else(|| sim_data::class_spells::SPELL_DESCRIPTIONS.get(&id))
+    {
         return Some(description);
     }
     #[cfg(feature = "client-wowforever")]

@@ -231,18 +231,7 @@ fn has_action(state: &mut LuaState) -> LuaResult<u32> {
 
 fn get_action_texture(state: &mut LuaState) -> LuaResult<u32> {
     let slot = stack_u32(state, 1);
-    let texture = {
-        let sim = borrow_state(state)?;
-        slot.and_then(|slot| crate::c_api::c_action_bar::action_texture_path(&sim, slot))
-    };
-    match texture {
-        Some(path) => {
-            let path_val = create_string(state, &path);
-            state.push(path_val);
-        }
-        None => state.push(Val::Nil),
-    }
-    Ok(1)
+    crate::c_api::c_action_bar::push_action_texture(state, slot)
 }
 
 fn get_action_info(state: &mut LuaState) -> LuaResult<u32> {

@@ -200,8 +200,14 @@ fn edit_saved_loadout(
 #[cfg(feature = "client-retail")]
 fn delete_config(state: &mut LuaState) -> LuaResult<u32> {
     let id = i32::from_stack(state, 1)?;
-    let removed = remove_saved_loadout(&mut borrow_state_mut(state)?.talents, id);
+    let removed = {
+        let mut sim = borrow_state_mut(state)?;
+        let removed = remove_saved_loadout(&mut sim.talents, id);
+        sim.sync_spells();
+        removed
+    };
     if removed {
+        crate::lua_api::globals::real::player_spells::publish_spell_changes(state)?;
         dispatch_event_now(state, "TRAIT_CONFIG_DELETED", &[Val::Num(id.into())])?;
     }
     state.push(Val::Bool(removed));

@@ -95,7 +95,8 @@ fn read_count_snapshot(state: &LuaState, slot: u32) -> LuaResult<(Option<u32>, O
     let display_quantity = if spell_id.is_none() {
         ordinary_item_display_quantity(&sim, slot)
     } else {
-        match read_charge_input(&sim, spell_id) {
+        // As in C_Spell.GetSpellDisplayCount: a single charge has no number on the button.
+        match read_charge_input(&sim, spell_id).filter(|charge| charge.max_charges > 1) {
             Some(charge) => Some(charge.current_charges),
             None => use_quantity,
         }

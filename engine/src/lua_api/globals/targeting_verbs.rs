@@ -81,7 +81,8 @@ fn player_target_info(st: &crate::lua_api::state::SimState) -> TargetInfo {
         power: st.player.power,
         power_max: st.player.power_max,
         power_type: st.player.power_type,
-        power_type_name: "MANA".to_string(),
+        power_type_name: crate::spell_power::power_type_name(st.player.power_type as i8)
+            .to_string(),
         is_player: true,
         is_enemy: false,
         guid: super::unit_misc::guid_for_unit(st, "player"),

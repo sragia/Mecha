@@ -8,6 +8,7 @@ fn probe_env() -> WowLuaEnv {
     let env = WowLuaEnv::new().unwrap();
     env.exec(
         r#"
+        BookSlot = assert(C_SpellBook.FindSpellBookSlotForSpell(19750))
         function AddonProbe(body)
             local function run()
                 body()
@@ -37,8 +38,8 @@ fn secrets_publication_cooldown_queries_agree_with_all_three_outputs() {
                    function() return C_Spell.GetSpellCooldown(19750).duration end }},
                 {{ function() return C_Secrets.ShouldActionCooldownBeSecret(17) end,
                    function() return C_ActionBar.GetActionCooldown(17).duration end }},
-                {{ function() return C_Secrets.ShouldSpellBookItemCooldownBeSecret(5, 0) end,
-                   function() return C_SpellBook.GetSpellBookItemCooldown(5, 0).duration end }},
+                {{ function() return C_Secrets.ShouldSpellBookItemCooldownBeSecret(BookSlot, 0) end,
+                   function() return C_SpellBook.GetSpellBookItemCooldown(BookSlot, 0).duration end }},
             }}
             AddonProbe(function()
                 for _, pair in ipairs(pairs) do
@@ -49,7 +50,7 @@ fn secrets_publication_cooldown_queries_agree_with_all_three_outputs() {
                 end
             end)
             assert(not C_Secrets.ShouldSpellBookItemCooldownBeSecret(99999, 0))
-            assert(not C_Secrets.ShouldSpellBookItemCooldownBeSecret(5, 1))
+            assert(not C_Secrets.ShouldSpellBookItemCooldownBeSecret(BookSlot, 1))
             assert(C_Secrets.GetSpellCooldownSecrecy(19750) == Enum.SecrecyLevel.ContextuallySecret)
             "#,
         ))
@@ -265,7 +266,7 @@ fn secrets_publication_selector_authentication_preserves_caller_taint() {
             function() return C_Secrets.GetSpellCooldownSecrecy(secretNumber) end,
             function() return C_Secrets.ShouldActionCooldownBeSecret(secretNumber) end,
             function() return C_Secrets.ShouldSpellAuraBeSecret(secretNumber) end,
-            function() return C_Secrets.ShouldSpellBookItemCooldownBeSecret(5, secretNumber) end,
+            function() return C_Secrets.ShouldSpellBookItemCooldownBeSecret(BookSlot, secretNumber) end,
             function() return C_Secrets.ShouldSpellCooldownBeSecret(secretNumber) end,
             function() return C_Secrets.ShouldTotemSlotBeSecret(secretNumber) end,
             function() return C_Secrets.ShouldTotemSpellBeSecret(secretNumber) end,

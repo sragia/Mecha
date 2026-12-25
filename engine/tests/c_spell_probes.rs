@@ -100,7 +100,13 @@ fn test_get_spell_info_has_required_fields() {
         .unwrap();
     assert!(icon > 0, "iconID should be nonzero, got {icon}");
     assert_eq!(spell_id, 116);
-    assert!((cast_time - 0.0).abs() < 0.001);
+    // Retail has the cast time of the client data, in milliseconds.
+    let expected = if cfg!(feature = "client-retail") {
+        1750.0
+    } else {
+        0.0
+    };
+    assert!((cast_time - expected).abs() < 0.001, "{cast_time}");
 }
 
 #[test]

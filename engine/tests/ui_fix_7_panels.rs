@@ -302,22 +302,25 @@ fn quest_details_display_supplied_portrait_name() {
 }
 
 // Forever selects Camelot spellbook; its default page has three known spells
-// and no next page, not the Retail page-2 unlearned spell consumer.
+// and no next page, not the Retail unlearned spells of a later page.
 #[cfg(feature = "client-retail")]
 const SPELLBOOK_LEVEL: &str = r#"
     PlayerSpellsUtil.ToggleSpellBookFrame()
     local book = PlayerSpellsFrame.SpellBookFrame
     local pc = book.PagedSpellsFrame.PagingControls
     assert(pc.NextPageButton:IsEnabled())
-    pc.NextPageButton:Click()
     local items = {}
-    for _, item in book.PagedSpellsFrame:EnumerateFrames() do
-        if item:IsVisible() and item.HasValidData and item:HasValidData() and item.isUnlearned then
-            items[#items+1] = item
-            if #items == 2 then break end
+    while #items < 2 and pc.NextPageButton:IsEnabled() do
+        pc.NextPageButton:Click()
+        items = {}
+        for _, item in book.PagedSpellsFrame:EnumerateFrames() do
+            if item:IsVisible() and item.HasValidData and item:HasValidData() and item.isUnlearned then
+                items[#items+1] = item
+                if #items == 2 then break end
+            end
         end
     end
-    assert(#items == 2, 'page 2 must have two unlearned spells')
+    assert(#items == 2, 'a later page must have two unlearned spells')
     assert(items[1].spellBookItemInfo.spellID ~= items[2].spellBookItemInfo.spellID)
     for i, target in ipairs(items) do
         local level = UnitLevel('player') + i

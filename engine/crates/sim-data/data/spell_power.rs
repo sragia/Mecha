@@ -5534,7 +5534,9 @@ pub fn power_type_name(power_type: i8) -> &'static str {
         11 => "MAELSTROM",
         12 => "CHI",
         13 => "INSANITY",
+        16 => "ARCANE_CHARGES",
         17 => "FURY",
+        18 => "PAIN",
         19 => "ESSENCE",
         _ => "MANA",
     }
