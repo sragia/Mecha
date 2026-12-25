@@ -333,7 +333,11 @@ do
             elseif not scheduledFields[key] then
                 return false
             end
-            if scheduledFields[key] then schedule.dirty = true end
+            if key == "updateInterval" then schedule.interval = readSetting(schedule.settings, key) end
+            if scheduledFields[key] then
+                schedule.dirty = true
+                schedule.blocked = false
+            end
             return scalarFields[key]
         end,
     })
@@ -352,7 +356,10 @@ do
         -- Native handles survive securecopy(options); configuration tables do not.
         local binding = binding_type.new()
         local settings = createSettings()
-        bindings[binding] = {dirty = true, elapsed = 0, settings = settings}
+        bindings[binding] = {
+            dirty = true, elapsed = 0, settings = settings,
+            interval = readSetting(settings, "updateInterval"),
+        }
         initialize_binding(binding, duration, fontString)
         return binding
     end
@@ -360,14 +367,19 @@ do
 
     -- This closure is retained only in the host registry, not a Lua global.
     -- Cadence uses engine elapsed time; duration objects retain their own clocks.
+    -- Every frame comes here for every countdown, so it first looks whether it is time. The
+    -- schedule carries the taint of whoever configured it: only the protected call may read it.
     local function update_binding(binding, schedule, elapsed)
+        local waited = schedule.elapsed + elapsed
+        schedule.elapsed = waited
+        if schedule.blocked or not schedule.dirty and waited < schedule.interval then return end
         if binding:IsEnabled() and binding:CanUpdateFontString() then
-            schedule.elapsed = schedule.elapsed + elapsed
-            if schedule.dirty or schedule.elapsed >= binding:GetUpdateInterval() then
-                schedule.dirty = false
-                schedule.elapsed = 0
-                binding:UpdateFontString()
-            end
+            schedule.dirty = false
+            schedule.elapsed = 0
+            binding:UpdateFontString()
+        elseif isPatch121 then
+            -- Since 12.1 only a new configuration can change that, and it is dirty again.
+            schedule.blocked = true
         end
     end
     return function(elapsed)

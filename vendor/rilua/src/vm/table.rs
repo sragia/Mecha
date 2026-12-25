@@ -18,6 +18,9 @@
 //! - **Integer-float equivalence**: `t[1]` and `t[1.0]` access the same
 //!   slot. A number qualifies as integer if `n as i64 as f64 == n`.
 
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
 use crate::error::{LuaError, LuaResult, RuntimeError};
 
 use super::gc::arena::{Arena, GcRef};
@@ -174,7 +177,7 @@ pub struct Table {
     /// `__newindex`/`rawset` when the current call frame is tainted.
     /// Uses a separate map instead of per-Node storage to avoid bloating
     /// the hot path — most tables never have any tainted keys.
-    slot_taint: Option<std::collections::HashMap<TaintKey, String>>,
+    slot_taint: Option<Box<SlotTaint>>,
     /// Opt-in table access policy; separate from metamethod cache flags.
     pub(crate) security_flags: u8,
     /// Shallow write protection; unlike GC Frozen, does not pin or skip tracing.
@@ -183,14 +186,47 @@ pub struct Table {
     version: u32,
 }
 
-/// Key type for the per-slot taint map.
+/// Which addon wrote the slots of a table, by key.
 ///
 /// Covers the key types that WoW's taint system tracks: string keys
-/// (the common case) and integer keys (array indices).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum TaintKey {
-    Str(Vec<u8>),
-    Int(i64),
+/// (the common case) and integer keys (array indices). Nearly every table
+/// read of secure code looks here, so a lookup must not copy its key.
+#[derive(Default)]
+struct SlotTaint {
+    strings: HashMap<Vec<u8>, String, BuildHasherDefault<KeyHasher>>,
+    integers: HashMap<i64, String, BuildHasherDefault<KeyHasher>>,
+}
+
+/// A quick hash for short keys (FxHash), eight bytes at a time.
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        // The map takes its bucket from the low bits, and the product mixes the high ones.
+        self.0.rotate_left(26)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        const FACTOR: u64 = 0x517c_c1b7_2722_0a95;
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(FACTOR);
+    }
+
+    fn write_i64(&mut self, word: i64) {
+        self.write_u64(word as u64);
+    }
+
+    fn write_usize(&mut self, word: usize) {
+        self.write_u64(word as u64);
+    }
 }
 
 impl Table {
@@ -325,13 +361,16 @@ impl Table {
     /// Returns whether any key in this table carries taint metadata.
     #[inline]
     pub fn has_slot_taint(&self) -> bool {
-        self.slot_taint.as_ref().is_some_and(|map| !map.is_empty())
+        self.slot_taint
+            .as_ref()
+            .is_some_and(|taint| !taint.strings.is_empty() || !taint.integers.is_empty())
     }
 
     pub fn get_slot_taint_str(&self, key: &[u8]) -> Option<&str> {
         self.slot_taint
             .as_ref()?
-            .get(&TaintKey::Str(key.to_vec()))
+            .strings
+            .get(key)
             .map(std::string::String::as_str)
     }
 
@@ -339,35 +378,39 @@ impl Table {
     pub fn get_slot_taint_int(&self, key: i64) -> Option<&str> {
         self.slot_taint
             .as_ref()?
-            .get(&TaintKey::Int(key))
+            .integers
+            .get(&key)
             .map(std::string::String::as_str)
     }
 
     /// Set the taint tag for a string key.
     pub fn set_slot_taint_str(&mut self, key: &[u8], taint: &str) {
-        self.slot_taint
-            .get_or_insert_with(std::collections::HashMap::new)
-            .insert(TaintKey::Str(key.to_vec()), taint.to_string());
+        // An addon mostly writes its own slots again.
+        if self.get_slot_taint_str(key) != Some(taint) {
+            let slots = self.slot_taint.get_or_insert_default();
+            slots.strings.insert(key.to_vec(), taint.to_string());
+        }
     }
 
     /// Set the taint tag for an integer key.
     pub fn set_slot_taint_int(&mut self, key: i64, taint: &str) {
-        self.slot_taint
-            .get_or_insert_with(std::collections::HashMap::new)
-            .insert(TaintKey::Int(key), taint.to_string());
+        if self.get_slot_taint_int(key) != Some(taint) {
+            let slots = self.slot_taint.get_or_insert_default();
+            slots.integers.insert(key, taint.to_string());
+        }
     }
 
     /// Clear the taint tag for a string key (mark as secure).
     pub fn clear_slot_taint_str(&mut self, key: &[u8]) {
-        if let Some(map) = self.slot_taint.as_mut() {
-            map.remove(&TaintKey::Str(key.to_vec()));
+        if let Some(taint) = self.slot_taint.as_mut() {
+            taint.strings.remove(key);
         }
     }
 
     /// Clear the taint tag for an integer key (mark as secure).
     pub fn clear_slot_taint_int(&mut self, key: i64) {
-        if let Some(map) = self.slot_taint.as_mut() {
-            map.remove(&TaintKey::Int(key));
+        if let Some(taint) = self.slot_taint.as_mut() {
+            taint.integers.remove(&key);
         }
     }
 

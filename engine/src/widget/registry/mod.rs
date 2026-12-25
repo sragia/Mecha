@@ -831,6 +831,14 @@ impl WidgetRegistry {
         !self.pending_layout_ids.is_empty() || !self.rect_dirty_ids.is_empty()
     }
 
+    /// Whether a frame waits for the layout pass of the next tick. Roots that this pass has put
+    /// off stay dirty, so only the number of the others counts.
+    pub(crate) fn has_heartbeat_work(&self) -> bool {
+        debug_assert!(self.heartbeat_deferred_ids.len() <= self.rect_dirty_ids.len());
+        !self.pending_layout_ids.is_empty()
+            || self.rect_dirty_ids.len() != self.heartbeat_deferred_ids.len()
+    }
+
     pub(crate) fn layout_work_count(&self) -> usize {
         self.pending_layout_ids.len() + self.rect_dirty_ids.len()
     }

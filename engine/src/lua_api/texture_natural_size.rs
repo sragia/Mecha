@@ -67,10 +67,10 @@ impl SimState {
     fn knows_texture_file(&self, id: u64, key: &str) -> bool {
         let loading = &self.texture_loading;
         let hidden = loading.named_by_hidden.get(key);
+        // Hundreds of hidden textures may name the same file: look for this one first.
         loading.loaded.contains(key)
             || hidden.is_some_and(|ids| {
-                ids.iter()
-                    .any(|&other| other == id || self.shows_file(other, key))
+                ids.contains(&id) || ids.iter().any(|&other| self.shows_file(other, key))
             })
     }
 

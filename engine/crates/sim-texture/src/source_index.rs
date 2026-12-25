@@ -1,8 +1,13 @@
 //! Reusable directory listings, scoped to one manager's ordered roots and binary profile.
 //! Requests still run the original case-preserving exact probes before indexed CI probes.
-//! Directory misses refresh per search; CPU negatives use validated SourceObservations.
+//! Directory misses refresh per search, unless the listing is settled; CPU negatives use
+//! validated SourceObservations.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+/// The coarsest time stamps, those of FAT, count in steps of two seconds.
+const COARSEST_STAMP: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Default)]
 pub struct SourceIndex {
@@ -32,6 +37,9 @@ impl SourceObservation {
 struct DirectorySnapshot {
     stamp: DirectoryStamp,
     complete: bool,
+    /// The directory was last changed so long before it was read that a later change must show
+    /// in its stamp.
+    settled: bool,
     // Preserve first read_dir match (including directories), just like paths.rs.
     entries: HashMap<String, PathBuf>,
 }
@@ -107,13 +115,20 @@ impl DirectorySearch<'_> {
         }
         let key = name.to_lowercase();
         let found = self.lookup(dir, &key);
-        // A missing name always refreshes once per resolution, even if timestamps
-        // compare equal. Only this synchronous search can reuse negative evidence.
+        // Equal timestamps do not rule out a change right after the listing was read. A
+        // missing name refreshes such a listing once per resolution.
         let absent = found.as_ref().is_none_or(|path| !path.exists());
-        if absent && !self.refreshed.contains(dir) {
+        if absent && !self.is_settled(dir) && !self.refreshed.contains(dir) {
             self.refresh_directory(dir)?;
         }
         self.lookup(dir, &key)
+    }
+
+    fn is_settled(&self, dir: &Path) -> bool {
+        self.index
+            .directories
+            .get(dir)
+            .is_some_and(|snapshot| snapshot.settled)
     }
 
     fn lookup(&self, dir: &Path, key: &str) -> Option<PathBuf> {
@@ -123,7 +138,9 @@ impl DirectorySearch<'_> {
     fn refresh_directory(&mut self, dir: &Path) -> Option<()> {
         self.index.directories.remove(dir);
         self.refreshed.insert(dir.to_path_buf());
+        let read_at = SystemTime::now();
         let stamp = read_source_stamp(dir)?;
+        let settled = unchanged_for(&stamp, read_at).is_some_and(|age| age > COARSEST_STAMP);
         let Some((entries, complete)) = read_directory_entries(dir) else {
             self.index.disallow_negative_cache();
             return None;
@@ -139,11 +156,17 @@ impl DirectorySearch<'_> {
             DirectorySnapshot {
                 stamp,
                 complete,
+                settled,
                 entries,
             },
         );
         Some(())
     }
+}
+
+/// How long before `read_at` the directory was last changed.
+fn unchanged_for(stamp: &DirectoryStamp, read_at: SystemTime) -> Option<Duration> {
+    read_at.duration_since(stamp.modified?).ok()
 }
 
 fn read_directory_entries(dir: &Path) -> Option<(HashMap<String, PathBuf>, bool)> {
@@ -177,4 +200,72 @@ fn read_source_stamp(path: &Path) -> Option<DirectoryStamp> {
             metadata.ctime_nsec(),
         ),
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A folder with one file, last changed the given time ago.
+    fn folder(name: &str, unchanged_for: Duration) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("source-index-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Icon.blp"), []).unwrap();
+        let changed = SystemTime::now() - unchanged_for;
+        std::fs::File::open(&dir)
+            .and_then(|opened| opened.set_modified(changed))
+            .unwrap();
+        dir
+    }
+
+    /// Puts a name into the listing that is not in the folder: it is gone once the folder was
+    /// read again.
+    fn mark(index: &mut SourceIndex, dir: &Path) {
+        let snapshot = index.directories.get_mut(dir).unwrap();
+        snapshot.entries.insert("mark".into(), dir.join("mark"));
+    }
+
+    fn is_marked(index: &SourceIndex, dir: &Path) -> bool {
+        index.directories[dir].entries.contains_key("mark")
+    }
+
+    #[test]
+    fn a_settled_folder_is_read_once_for_many_missing_names() {
+        let dir = folder("settled", Duration::from_secs(60));
+        let mut index = SourceIndex::default();
+        assert_eq!(index.search().read_match(&dir, "missing.blp"), None);
+        mark(&mut index, &dir);
+        assert_eq!(index.search().read_match(&dir, "other.blp"), None);
+        assert!(is_marked(&index, &dir));
+        assert_eq!(
+            index.search().read_match(&dir, "ICON.BLP"),
+            Some(dir.join("Icon.blp"))
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_added_to_a_settled_folder_is_found() {
+        let dir = folder("added", Duration::from_secs(60));
+        let mut index = SourceIndex::default();
+        assert_eq!(index.search().read_match(&dir, "new.blp"), None);
+        std::fs::write(dir.join("New.blp"), []).unwrap();
+        assert_eq!(
+            index.search().read_match(&dir, "new.blp"),
+            Some(dir.join("New.blp"))
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_changed_a_moment_ago_is_read_again_for_a_missing_name() {
+        let dir = folder("fresh", Duration::ZERO);
+        let mut index = SourceIndex::default();
+        assert_eq!(index.search().read_match(&dir, "missing.blp"), None);
+        mark(&mut index, &dir);
+        assert_eq!(index.search().read_match(&dir, "missing.blp"), None);
+        assert!(!is_marked(&index, &dir));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

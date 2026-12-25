@@ -531,10 +531,14 @@ impl SimState {
     /// independent heartbeat roots require effective visibility. Hidden anchor
     /// targets can still resolve when a visible frame needs them.
     pub fn ensure_heartbeat_layout_rects(&mut self) {
+        let profile = crate::client_profile::ACTIVE;
+        self.settle_texture_sizes();
+        if profile.shares_retail_12_api() && !self.widgets.has_heartbeat_work() {
+            return;
+        }
         let Some((mut cache, has_pending)) = self.start_layout_pass() else {
             return;
         };
-        let profile = crate::client_profile::ACTIVE;
         let dirty = if profile.shares_retail_12_api() {
             let (roots, demanded) = self.widgets.select_heartbeat_rect_work();
             if profile.uses_wowless_pass_geometry() {
