@@ -417,10 +417,8 @@ pub(crate) fn spell_metadata(spell_id: u32) -> Option<(&'static str, &'static st
     if let Some((name, icon)) = forever::metadata(spell_id) {
         return Some((name, "", icon));
     }
-    let spell = crate::spells::get_spell(spell_id);
-    #[cfg(feature = "client-retail")]
-    let spell = spell.or_else(|| sim_data::class_spells::SPELLS.get(&spell_id));
-    spell.map(|spell| (spell.name, spell.subtext, spell.icon_file_data_id))
+    crate::spells::get_spell(spell_id)
+        .map(|spell| (spell.name, spell.subtext, spell.icon_file_data_id))
 }
 
 /// Number of skill lines.

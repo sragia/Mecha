@@ -1,0 +1,56 @@
+{
+  "build": "12.2.0.71601",
+  "generator": "tools/gen_spell_texts.py",
+  "sources": {
+    "Spell.csv": {
+      "url": "https://wago.tools/db2/Spell/csv?build=12.2.0.71601",
+      "sha256": "801be49b8887b1631250f187d036a02a78115fd36b1b08858b785cb0e578f12b"
+    },
+    "SpellEffect.csv": {
+      "url": "https://wago.tools/db2/SpellEffect/csv?build=12.2.0.71601",
+      "sha256": "a9bc9c28dc3000bdd1c66d6e5901c9a3b35583dcda59e4c8fae81ffc0c14c2b0"
+    },
+    "SpellMisc.csv": {
+      "url": "https://wago.tools/db2/SpellMisc/csv?build=12.2.0.71601",
+      "sha256": "bbc23edee1c4b74af514b606d2d9b8c809d80a62e05946aa0e53194999451303"
+    },
+    "SpellDuration.csv": {
+      "url": "https://wago.tools/db2/SpellDuration/csv?build=12.2.0.71601",
+      "sha256": "6a4bdc9c245f684abf43ab88743e7ae5b1668d1cadc904027b7296ff2fb5d44f"
+    },
+    "SpellRadius.csv": {
+      "url": "https://wago.tools/db2/SpellRadius/csv?build=12.2.0.71601",
+      "sha256": "d087adfab22062f5fe2bd9c5e78d289906f60e7168bc8941ba1e1205da8c8d30"
+    },
+    "SpellAuraOptions.csv": {
+      "url": "https://wago.tools/db2/SpellAuraOptions/csv?build=12.2.0.71601",
+      "sha256": "d433fd2934e39f599f750bc5ebae223a7610c0c36aaf550ec0329334be95b980"
+    },
+    "SpellProcsPerMinute.csv": {
+      "url": "https://wago.tools/db2/SpellProcsPerMinute/csv?build=12.2.0.71601",
+      "sha256": "18b5d5d4ad4ab3f2644a584e266d7a848f9e3cc6d226fee524a1e7b89d867d69"
+    },
+    "SpellTargetRestrictions.csv": {
+      "url": "https://wago.tools/db2/SpellTargetRestrictions/csv?build=12.2.0.71601",
+      "sha256": "1ca3e86421f2a2ae18fd3fb59ba56c4995dd6ca30df8cb59349f3a7f867de147"
+    },
+    "SpellDescriptionVariables.csv": {
+      "url": "https://wago.tools/db2/SpellDescriptionVariables/csv?build=12.2.0.71601",
+      "sha256": "1383bbaf8e013d7705c2e91084bdee1c4c15305c0a742b2121b0cb154d36c735"
+    },
+    "SpellXDescriptionVariables.csv": {
+      "url": "https://wago.tools/db2/SpellXDescriptionVariables/csv?build=12.2.0.71601",
+      "sha256": "0a6f13e5f768393e7708aeb38fdce5a41b6bf1cee4ce0fedcb13452058045c17"
+    },
+    "SpellPower.csv": {
+      "url": "https://wago.tools/db2/SpellPower/csv?build=12.2.0.71601",
+      "sha256": "158714000a0c8fee0647db66bd8daf97ab67d2eefad5d6785b761ffac2ea1ab1"
+    }
+  },
+  "outputs": {
+    "client_spell_texts.bin": {
+      "rows": 213649,
+      "sha256": "f14f4e043605ec46074abbbff26ce1be54b3bf0550d730630b7913bf935a4c91"
+    }
+  }
+}

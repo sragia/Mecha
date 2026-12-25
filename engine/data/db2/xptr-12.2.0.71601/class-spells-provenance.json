@@ -62,8 +62,8 @@
       }
     },
     "ClassSpell.csv": {
-      "rows": "Spells that a class line, a specialization, a talent or another such spell gives; rows with DifficultyID 0, indexes resolved, Cooldown is the longer of RecoveryTime and CategoryRecoveryTime, ImplicitTarget is ImplicitTarget_0 of the first effect",
-      "sha256": "ff482fd92ee70b9e78562c620f419a122800dcf1fc448b63074802c1cc78948d",
+      "rows": "Spells that a class line, a specialization, a talent or another such spell gives; rows with DifficultyID 0, indexes resolved, Cooldown is the longer of RecoveryTime and CategoryRecoveryTime",
+      "sha256": "823facf1e848b9f5d8c917a2b04ceb597b12dd7955eb028a54235482743e346d",
       "inputs": {
         "Spell.csv": {
           "url": "https://wago.tools/db2/Spell/csv?build=12.2.0.71601",
@@ -114,16 +114,6 @@
         "SpellEffect.csv": {
           "url": "https://wago.tools/db2/SpellEffect/csv?build=12.2.0.71601",
           "sha256": "a9bc9c28dc3000bdd1c66d6e5901c9a3b35583dcda59e4c8fae81ffc0c14c2b0"
-        }
-      }
-    },
-    "ClassSpellPower.csv": {
-      "rows": "Costs of those spells",
-      "sha256": "22eb597313537b17227951c0aa16fb52967bbd7fc8e92780c438498ddfcd2a58",
-      "inputs": {
-        "SpellPower.csv": {
-          "url": "https://wago.tools/db2/SpellPower/csv?build=12.2.0.71601",
-          "sha256": "158714000a0c8fee0647db66bd8daf97ab67d2eefad5d6785b761ffac2ea1ab1"
         }
       }
     },

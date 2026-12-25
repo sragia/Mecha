@@ -45,9 +45,6 @@ AURA_RECHARGE_FLAT = 453         # milliseconds
 AURA_RECHARGE_PERCENT = 454
 AURAS = {*AURA_MAX_POWER, AURA_PRIMARY_POWER, AURA_REPLACE_SPELL, AURA_MAX_CHARGES, AURA_RECHARGE_FLAT, AURA_RECHARGE_PERCENT}
 
-POWER_COLUMNS = ["OrderIndex", "ManaCost", "ManaPerSecond", "PowerCostPct", "PowerCostMaxPct", "PowerType",
-                 "RequiredAuraSpellID", "OptionalCost"]
-
 
 def rows(path, columns=None):
     csv.field_size_limit(1 << 30)
@@ -156,13 +153,10 @@ def subset(exports, csv_dir):
     definitions = talent_definitions(load)
     aura_columns = ["SpellID", "EffectIndex", "EffectAura", "EffectBasePointsF", "EffectMiscValue_0",
                     *[f"EffectSpellClassMask_{i}" for i in range(4)]]
-    effects, targets = defaultdict(list), {}
-    for row in rows(export("SpellEffect.csv"), [*aura_columns, "Effect", "DifficultyID", "ImplicitTarget_0"]):
-        if row["DifficultyID"] == 0:
-            if row["Effect"] == 6 and row["EffectAura"] in AURAS:
-                effects[row["SpellID"]].append(row)
-            if row["EffectIndex"] == 0:
-                targets[row["SpellID"]] = row["ImplicitTarget_0"]
+    effects = defaultdict(list)
+    for row in rows(export("SpellEffect.csv"), [*aura_columns, "Effect", "DifficultyID"]):
+        if row["DifficultyID"] == 0 and row["Effect"] == 6 and row["EffectAura"] in AURAS:
+            effects[row["SpellID"]].append(row)
     wanted = {row["Spell"] for row in abilities if row["AcquireMethod"] in AUTOMATIC}
     specs = {row["ID"] for row in load("ChrSpecialization") if 1 <= row["ClassID"] <= 13}
     for row in full("SpecializationSpells"):
@@ -188,8 +182,7 @@ def subset(exports, csv_dir):
 
     categories, cooldowns, levels, options = map(by_spell, ("SpellCategories", "SpellCooldowns", "SpellLevels", "SpellClassOptions"))
     misc, passive = {}, set()
-    for row in rows(export("SpellMisc.csv"), ["SpellID", "DifficultyID", "Attributes_0", "CastingTimeIndex", "RangeIndex",
-                                              "SchoolMask", "SpellIconFileDataID"]):
+    for row in rows(export("SpellMisc.csv"), ["SpellID", "DifficultyID", "Attributes_0", "CastingTimeIndex", "RangeIndex"]):
         if row["DifficultyID"] == 0:
             if row["SpellID"] in wanted:
                 misc[row["SpellID"]] = row
@@ -199,7 +192,7 @@ def subset(exports, csv_dir):
     ranges = {row["ID"]: row for row in full("SpellRange")}
     charges = {row["ID"]: row for row in full("SpellCategory")}
     out = []
-    for row in rows(export("Spell.csv"), ["ID", "Name_lang", "NameSubtext_lang", "Description_lang"]):
+    for row in rows(export("Spell.csv"), ["ID", "Name_lang"]):
         spell = row["ID"]
         if spell not in wanted:
             continue
@@ -208,28 +201,21 @@ def subset(exports, csv_dir):
         category = categories.get(spell, {}).get("ChargeCategory", 0)
         pool = charges.get(category, {})
         out.append([
-            spell, row["Name_lang"], row["NameSubtext_lang"], row["Description_lang"], m.get("SpellIconFileDataID", 0),
-            m.get("SchoolMask", 1), m.get("Attributes_0", 0), levels.get(spell, {}).get("BaseLevel", 0),
+            spell, row["Name_lang"], m.get("Attributes_0", 0), levels.get(spell, {}).get("BaseLevel", 0),
             max(0, cast.get(m.get("CastingTimeIndex"), 0)), reach.get("RangeMin_0", 0), reach.get("RangeMax_0", 0),
             int(bool(int(reach.get("Flags", 0)) & MELEE)), max(k.get("RecoveryTime", 0), k.get("CategoryRecoveryTime", 0)),
             k.get("StartRecoveryTime", 0), category, pool.get("MaxCharges", 0), pool.get("ChargeRecoveryTime", 0),
-            targets.get(spell, 0),
             o.get("SpellClassSet", 0), *[o.get(f"SpellClassMask_{i}", 0) for i in range(4)],
         ])
     derived("ClassSpell.csv", [
-        "ID", "Name_lang", "NameSubtext_lang", "Description_lang", "SpellIconFileDataID", "SchoolMask", "Attributes_0",
-        "BaseLevel", "CastTime", "RangeMin", "RangeMax", "Melee", "Cooldown", "GlobalCooldown", "ChargeCategory",
-        "MaxCharges", "ChargeRecoveryTime", "ImplicitTarget", "ClassSet", "ClassMask_0", "ClassMask_1", "ClassMask_2", "ClassMask_3"],
+        "ID", "Name_lang", "Attributes_0", "BaseLevel", "CastTime", "RangeMin", "RangeMax", "Melee", "Cooldown", "GlobalCooldown",
+        "ChargeCategory", "MaxCharges", "ChargeRecoveryTime", "ClassSet", "ClassMask_0", "ClassMask_1", "ClassMask_2", "ClassMask_3"],
         sorted(out), "Spells that a class line, a specialization, a talent or another such spell gives; "
-        "rows with DifficultyID 0, indexes resolved, Cooldown is the longer of RecoveryTime and CategoryRecoveryTime, "
-        "ImplicitTarget is ImplicitTarget_0 of the first effect",
+        "rows with DifficultyID 0, indexes resolved, Cooldown is the longer of RecoveryTime and CategoryRecoveryTime",
         "Spell", "SpellMisc", "SpellEffect", "SpellLevels", "SpellCastTimes", "SpellRange", "SpellCooldowns", "SpellCategories",
         "SpellCategory", "SpellClassOptions")
     derived("ClassSpellAura.csv", aura_columns, sorted([e[c] for c in aura_columns] for spell in wanted for e in effects[spell]),
         "Effects of those spells that change powers, charges or other spells", "SpellEffect")
-    derived("ClassSpellPower.csv", ["SpellID", *POWER_COLUMNS],
-            sorted([row["SpellID"], *[row[c] for c in POWER_COLUMNS]] for row in full("SpellPower") if row["SpellID"] in wanted),
-            "Costs of those spells", "SpellPower")
     ranked = [row for row in full("TraitDefinitionEffectPoints") if row["CurveID"]]
     of_definition = {row["ID"]: row["SpellID"] for row in definitions}
     points = grouped(rows(export("CurvePoint.csv"), ["CurveID", "Pos_0", "Pos_1"]), "CurveID")
@@ -286,40 +272,6 @@ def phf_map(name, kind, items):
     return "\n".join(lines + ["};", ""])
 
 
-def catalogued():
-    """Name, icon and target that the shared, older catalogs and the talent rules already have."""
-    pattern = r'(\d+)(?:u32 =>|,)\s*SpellInfo \{\s*name: "((?:[^"\\]|\\.)*)".*?icon_file_data_id: (\d+),.*?implicit_target: (\d+),'
-    spells, described = {}, set()
-    for name, table in (("spells.rs", None), ("trait_rules.rs", "SPELL_DESCRIPTIONS")):
-        source = (DATA / name).read_text()
-        spells.update({int(m[1]): (m[2], int(m[3]), int(m[4])) for m in re.finditer(pattern, source, re.S)})
-        if table:
-            described |= {int(i) for i in re.findall(r"^    (\d+)u32 => ", source.split(f"static {table}")[1], re.M)}
-    described |= {int(i) for i in re.findall(r'(\d+),\s*"', (DATA / "spell_descriptions.rs").read_text())}
-    assert len(spells) > 5_000 and len(described) > 5_000, (len(spells), len(described))
-    return spells, described
-
-
-def catalogued_costs():
-    source = (DATA / "spell_power.rs").read_text()
-    out = {}
-    for m in re.finditer(r"static SPELL_POWER_(\d+): \[SpellPowerCost; \d+\] = \[(.*?)\];", source, re.S):
-        out[int(m[1])] = [tuple(float(v) for v in re.findall(r": (-?[\d.]+?)(?:_f32)?,", cost)) for cost in m[2].split("SpellPowerCost {")[1:]]
-    assert len(out) > 400, len(out)
-    return out
-
-
-def cost_values(row):
-    return tuple(row[c] for c in ("PowerType", "ManaCost", "PowerCostPct", "PowerCostMaxPct", "ManaPerSecond",
-                                  "RequiredAuraSpellID", "OptionalCost"))
-
-
-def cost_literal(row):
-    power, cost, pct, max_pct, per_second, aura, optional = cost_values(row)
-    return (f"SpellPowerCost {{ power_type: {power}, mana_cost: {cost}, cost_pct: {number(pct)}, cost_max_pct: {number(max_pct)}, "
-            f"cost_per_sec: {number(per_second)}, required_aura_id: {aura}, optional_cost: {optional} }}")
-
-
 def rank_points(aura, ranks):
     """Points of each rank. TraitDefinitionEffectPoints: operation 0 sets them, 1 multiplies."""
     base = float(aura["EffectBasePointsF"])
@@ -342,9 +294,6 @@ HEADER = """\
 //! Class, specialization and talent spells of the playable classes, and their powers.
 //! Do not edit: regenerate with tools/gen_class_spells.py.
 //! Source: client {build} (data/db2/xptr-{build}, class-spells-provenance.json).
-
-use crate::spell_power::SpellPowerCost;
-use crate::spells::SpellInfo;
 
 /// What every character of a class has.
 pub struct ClassLine {{
@@ -463,23 +412,6 @@ def generate(csv_dir, out):
         return (f'    PowerBase {{ power: {row["PowerTypeEnum"]}, token: {text(row["NameGlobalStringTag"])}, '
                 f'maximum: {row["MaxBasePower"] // unit}, start: {row["DefaultPower"] // unit}, divisor: {unit} }},')
 
-    shared, described = catalogued()
-    info = []
-    for row in spells:
-        name = text(row["Name_lang"])
-        if shared.get(row["ID"]) != (name[1:-1], row["SpellIconFileDataID"], row["ImplicitTarget"]):
-            info.append((row["ID"], f'SpellInfo {{ name: {name}, subtext: {text(row["NameSubtext_lang"])}, '
-                         f'icon_file_data_id: {row["SpellIconFileDataID"]}, school_mask: {row["SchoolMask"]}, '
-                         f'implicit_target: {row["ImplicitTarget"]}, attributes_9: None }}'))
-    descriptions = [(row["ID"], text(row["Description_lang"])) for row in spells
-                    if row["Description_lang"] and row["ID"] not in described]
-    costs, old_costs = [], catalogued_costs()
-    for spell, items in grouped(sorted(load("ClassSpellPower"), key=lambda r: r["OrderIndex"]), "SpellID").items():
-        if [tuple(map(float, cost_values(r))) for r in items] != old_costs.get(spell):
-            costs.append((spell, listed(map(cost_literal, items))))
-    gone = sorted(s for s in known & set(old_costs) if s not in {r["SpellID"] for r in load("ClassSpellPower")})
-    costs += [(spell, "&[]") for spell in gone]
-
     def value(row):
         flags = (str(bool(row["Attributes_0"] & HIDDEN)).lower(), str(bool(row["Melee"])).lower())
         return (f'numbers({row["BaseLevel"]}, {flags[0]}, {row["CastTime"]}, ({number(row["RangeMin"])}, {number(row["RangeMax"])}), '
@@ -520,14 +452,9 @@ def generate(csv_dir, out):
         f"pub static BASE_MANA: &[i32] = {listed(mana)};\n",
         f"/// ChrRaces: file name of a race to its bits in race masks.\npub static RACE_BITS: &[(&str, u64)] = &[{races}];\n",
         phf_map("NUMBERS", "SpellNumbers", ((row["ID"], value(row)) for row in spells)),
-        "/// Names, descriptions and costs that the older shared catalogs lack or have differently.\n"
-        + phf_map("SPELLS", "SpellInfo", info),
-        phf_map("SPELL_DESCRIPTIONS", "&'static str", descriptions),
-        phf_map("SPELL_POWER", "&'static [SpellPowerCost]", costs),
     ]
     out.write_text("\n".join(parts), encoding="utf-8")
-    print(f"{out}: {len(class_lines)} classes, {len(spec_spells)} specializations, {len(spells)} spells, {len(info)} names, "
-          f"{len(descriptions)} descriptions, {len(costs)} costs ({len(gone)} without a cost now)")
+    print(f"{out}: {len(class_lines)} classes, {len(spec_spells)} specializations, {len(spells)} spells")
 
 
 def main():

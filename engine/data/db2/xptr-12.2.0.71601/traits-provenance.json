@@ -110,23 +110,6 @@
       "sha256": "e19c8cbb7d08b22900c7ffcf4084887ded2e4b8172b86764e39b0e2354e93901"
     }
   },
-  "derived": {
-    "TraitSpells.csv": {
-      "tool": "tools/gen_trait_rules.py --subset-spells Spell.csv SpellMisc.csv",
-      "rows": "Spells that TraitDefinition names; SpellMisc row with DifficultyID 0",
-      "sha256": "60b75c1f0375f351efe5b6259f79d101f03d4458495488072610271fb4c911a0",
-      "inputs": {
-        "Spell.csv": {
-          "url": "https://wago.tools/db2/Spell/csv?build=12.2.0.71601",
-          "sha256": "801be49b8887b1631250f187d036a02a78115fd36b1b08858b785cb0e578f12b"
-        },
-        "SpellMisc.csv": {
-          "url": "https://wago.tools/db2/SpellMisc/csv?build=12.2.0.71601",
-          "sha256": "bbc23edee1c4b74af514b606d2d9b8c809d80a62e05946aa0e53194999451303"
-        }
-      }
-    }
-  },
   "outputs": {
     "crates/sim-data/data/traits.rs": "wow-cli generate traits",
     "crates/sim-data/data/trait_rules.rs": "python3 -I tools/gen_trait_rules.py"

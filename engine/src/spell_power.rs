@@ -7,9 +7,11 @@ pub fn get_spell_power(id: u32) -> Option<&'static [SpellPowerCost]> {
             return Some(costs);
         }
     }
-    #[cfg(feature = "client-retail")]
-    if let Some(costs) = sim_data::class_spells::SPELL_POWER.get(&id) {
-        return Some(costs);
+    // The client's own table; the shared catalog has only a part of an older one.
+    #[cfg(feature = "retail-12-2-0")]
+    if crate::spells::get_spell(id).is_some() {
+        let spell = sim_data::client_spell_texts::get(id)?;
+        return (!spell.costs.is_empty()).then_some(&*spell.costs);
     }
     sim_data::spell_power::get_spell_power(id)
 }

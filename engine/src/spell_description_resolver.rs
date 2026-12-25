@@ -3,6 +3,10 @@
 use crate::lua_api::globals::spellbook_data;
 use crate::lua_api::state::SimState;
 
+#[cfg(feature = "retail-12-2-0")]
+mod client_text;
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) use client_text::grouped;
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 mod effect;
 #[cfg(feature = "client-wowforever")]
@@ -25,6 +29,10 @@ fn spell_description(sim: &SimState, spell_id: u32) -> Option<String> {
         .and_then(|input| input.description.as_ref())
     {
         return Some(description.clone());
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if crate::spells::get_spell(spell_id).is_some() {
+        return Some(client_text::description(sim, spell_id));
     }
     // R88h271 VERIFIED (70707): Holy Shock's English Spell row has no Holy
     // Power clause; its two amounts resolve through forever_effects.
@@ -55,6 +63,10 @@ fn spell_description(sim: &SimState, spell_id: u32) -> Option<String> {
 
 /// Active-aura text is distinct from the cast description where catalogued.
 pub fn resolve_aura_description(sim: &SimState, spell_id: u32) -> String {
+    #[cfg(feature = "retail-12-2-0")]
+    if crate::spells::get_spell(spell_id).is_some() {
+        return client_text::aura_description(sim, spell_id);
+    }
     #[cfg(feature = "client-retail")]
     if let Some(raw) = retail_effects::aura_description(spell_id) {
         let text = select_aura_amount_conditionals(sim, spell_id, raw);

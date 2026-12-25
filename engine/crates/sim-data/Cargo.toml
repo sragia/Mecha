@@ -5,4 +5,5 @@ edition = "2024"
 license = "GPL-3.0-only"
 
 [dependencies]
+flate2 = "1.1.9"
 phf = { version = "0.11", features = ["macros"] }

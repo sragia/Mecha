@@ -5412,6 +5412,7 @@ dependencies = [
 name = "sim-data"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "phf",
 ]
 

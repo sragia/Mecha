@@ -2,12 +2,10 @@
 """Generate the trait rule tables that `wow-cli generate traits` does not cover.
 
 Input: the Trait*, SpecSetMember, SkillLine* and SharedString CSV exports in
-data/db2/xptr-12.2.0.71601 (see traits-provenance.json there) and TraitSpells.csv,
-the rows of Spell and SpellMisc that talents and other traits name.
+data/db2/xptr-12.2.0.71601 (see traits-provenance.json there).
 Output: crates/sim-data/data/trait_rules.rs.
 
     python3 -I tools/gen_trait_rules.py [--csv-dir DIR] [--out FILE]
-    python3 -I tools/gen_trait_rules.py --subset-spells Spell.csv SpellMisc.csv
 """
 import argparse
 import csv
@@ -110,61 +108,6 @@ def cond_tooltips(load):
     return out
 
 
-def trait_spells(load):
-    spells = set()
-    for row in load("TraitDefinition"):
-        spells |= {row["SpellID"], row["OverridesSpellID"], row["VisibleSpellID"]}
-    return spells - {0}
-
-
-def subset_spells(load, spell_csv, misc_csv, out):
-    wanted = trait_spells(load)
-    csv.field_size_limit(1 << 30)
-    misc = {}
-    with open(misc_csv, encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            if row["DifficultyID"] == "0" and int(row["SpellID"]) in wanted:
-                misc[int(row["SpellID"])] = row
-    with open(spell_csv, encoding="utf-8-sig", newline="") as src, open(out, "w", encoding="utf-8", newline="") as dst:
-        writer = csv.writer(dst, lineterminator="\n")
-        writer.writerow(["ID", "Name_lang", "NameSubtext_lang", "Description_lang", "SchoolMask", "SpellIconFileDataID"])
-        for row in csv.DictReader(src):
-            if int(row["ID"]) in wanted:
-                extra = misc.get(int(row["ID"]), {})
-                writer.writerow([row["ID"], row["Name_lang"], row["NameSubtext_lang"], row["Description_lang"],
-                                 extra.get("SchoolMask", 1), extra.get("SpellIconFileDataID", 0)])
-
-
-def known_spells():
-    """Name, icon and description that the shared, older spell catalogs already have."""
-    data = ENGINE / "crates/sim-data/data"
-    source = (data / "spells.rs").read_text()
-    pattern = r'\(\s*(\d+),\s*SpellInfo \{\s*name: "((?:[^"\\]|\\.)*)".*?icon_file_data_id: (\d+),\s*(school_mask.*?),?\s*\}'
-    spells = {int(m[1]): (m[2], int(m[3]), " ".join(m[4].split())) for m in re.finditer(pattern, source, re.S)}
-    described = {int(i) for i in re.findall(r'(\d+),\s*"', (data / "spell_descriptions.rs").read_text())}
-    assert len(spells) > 5_000 and len(described) > 5_000, (len(spells), len(described))
-    return spells, described
-
-
-def spell_supplement(load):
-    spells, described = known_spells()
-    info, descriptions = [], []
-    for row in load("TraitSpells"):
-        spell = row["ID"]
-        name = text(row["Name_lang"])
-        if spell not in described and row["Description_lang"]:
-            descriptions.append(row)
-        icon = row["SpellIconFileDataID"]
-        known = spells.get(spell)
-        if known and known[:2] == (name[1:-1], icon):
-            continue
-        # Only name and icon come from the newer build; the rest is as known.
-        rest = known[2] if known else f'school_mask: {row["SchoolMask"]}, implicit_target: 0, attributes_9: None'
-        subtext = text(row["NameSubtext_lang"])
-        info.append((spell, f"SpellInfo {{ name: {name}, subtext: {subtext}, icon_file_data_id: {icon}, {rest} }}"))
-    return info, descriptions
-
-
 def phf_map(name, kind, items):
     lines = [f"pub static {name}: phf::Map<u32, {kind}> = phf::phf_map! {{"]
     lines += [f"    {k}u32 => {v}," for k, v in sorted(items)]
@@ -182,9 +125,7 @@ def numbers(values):
 HEADER = """\
 //! Trait rules that `traits.rs` leaves out, for the class talent trees and the
 //! other trait systems. Do not edit: regenerate with tools/gen_trait_rules.py.
-//! Source: Trait* and spell tables of client {build} (data/db2/xptr-{build}).
-
-use crate::spells::SpellInfo;
+//! Source: Trait* tables of client {build} (data/db2/xptr-{build}).
 """
 
 
@@ -201,7 +142,6 @@ def generate(csv_dir, out):
         spec_sets[row["SpecSet"]].add(row["ChrSpecializationID"])
     entry_conds = grouped(load("TraitNodeEntryXTraitCond"), "TraitNodeEntryID", "TraitCondID")
     display = {c["ID"]: (c["CurrencyTypesID"], c["Icon"]) for c in load("TraitCurrency") if c["CurrencyTypesID"] or c["Icon"]}
-    info, descriptions = spell_supplement(load)
     builds = starter_builds(load, trees)
     build = csv_dir.name.split("-", 1)[1]
     parts = [
@@ -226,26 +166,16 @@ def generate(csv_dir, out):
         "/// (node, chosen entry or 0, rank to reach). TraitTreeLoadout(Entry).\n"
         + phf_map("STARTER_BUILDS", "&'static [(u32, u32, u32)]",
                   ((k, "&[" + ", ".join(map(str, v)) + "]") for k, v in builds.items())),
-        "/// Talent spells that the shared spell catalog lacks or has with older data.\n"
-        + phf_map("SPELLS", "SpellInfo", info),
-        phf_map("SPELL_DESCRIPTIONS", "&'static str", ((r["ID"], text(r["Description_lang"])) for r in descriptions)),
     ]
     out.write_text("\n".join(parts), encoding="utf-8")
-    print(f"{out}: trees {trees}, {len(costs)} node costs, {len(builds)} starter builds, "
-          f"{len(info)} spells, {len(descriptions)} descriptions")
+    print(f"{out}: trees {trees}, {len(costs)} node costs, {len(builds)} starter builds")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv-dir", type=Path, default=ENGINE / "data/db2/xptr-12.2.0.71601")
     parser.add_argument("--out", type=Path, default=ENGINE / "crates/sim-data/data/trait_rules.rs")
-    parser.add_argument("--subset-spells", nargs=2, type=Path, metavar=("SPELL", "SPELLMISC"))
     args = parser.parse_args()
-    if args.subset_spells:
-        def load(table):
-            return rows(args.csv_dir / f"{table}.csv")
-        subset_spells(load, *args.subset_spells, args.csv_dir / "TraitSpells.csv")
-        return
     generate(args.csv_dir, args.out)
 
 
