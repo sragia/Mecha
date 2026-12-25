@@ -22,7 +22,7 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
 const CLASS_SKILL_LINE_INDEX: i32 = 2;
-const SPELLBOOK_SKILL_LINE_INFO_HASH_FIELDS: usize = 7;
+const SPELLBOOK_SKILL_LINE_INFO_HASH_FIELDS: usize = 8;
 const SPELLBOOK_ITEM_INFO_HASH_FIELDS: usize = 9;
 const FIND_SPELL_OVERRIDE_USAGE: &str =
     "Usage: local overrideSpellID = C_SpellBook.FindSpellOverrideByID(spellID)";
@@ -1569,6 +1569,7 @@ fn set_skill_line_spec_fields(
             .unwrap_or(Val::Nil),
     );
     table_set_static(state, info, "shouldHide", Val::Bool(false));
+    table_set_static(state, info, "isGuild", Val::Bool(false));
 }
 
 fn c_spell_book_has_pet_spells(state: &mut LuaState) -> LuaResult<u32> {

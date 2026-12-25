@@ -165,6 +165,32 @@ fn missing_results_have_the_documented_default_and_are_recorded() {
 }
 
 #[test]
+fn only_an_alternate_power_has_a_color() {
+    check(
+        &environment(),
+        r#"
+        local _, token, r, g, b = addon(function() return UnitPowerType("player") end)
+        assert(type(token) == "string" and r == nil and g == nil and b == nil)
+        assert(not unmodelled("UnitPowerType: rgbX, rgbY, rgbZ"))
+        "#,
+    );
+}
+
+#[test]
+fn nothing_is_an_empty_answer_where_the_documentation_has_no_nil() {
+    check(
+        &environment(),
+        r#"
+        local charges = addon(function() return C_ActionBar.GetActionCharges(120) end)
+        assert(charges.maxCharges == 0 and charges.currentCharges == 0 and charges.isActive == false)
+        assert(addon(function() return C_Spell.GetTargetSpellID() end) == 0)
+        assert(not unmodelled("C_ActionBar.GetActionCharges: chargeInfo"))
+        assert(not unmodelled("C_Spell.GetTargetSpellID: spellID"))
+        "#,
+    );
+}
+
+#[test]
 fn a_function_without_data_answers_with_its_default() {
     check(
         &environment(),

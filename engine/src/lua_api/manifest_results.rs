@@ -17,6 +17,14 @@ use rilua::{LuaResult, Val};
 /// Structures contain structures; the documentation has no deeper real nesting.
 const MAX_DEPTH: u32 = 4;
 
+/// Results that the client leaves nil although the documentation says never (measured):
+/// only an alternate power has a color.
+const NIL_IN_THE_CLIENT: [(&str, &[&str]); 1] = [("UnitPowerType", &["rgbX", "rgbY", "rgbZ"])];
+
+/// Functions whose model answers nil for "none", where the client returns the empty value of
+/// the documented type. The default is the answer there, not a gap.
+const NIL_MEANS_EMPTY: [&str; 2] = ["C_ActionBar.GetActionCharges", "C_Spell.GetTargetSpellID"];
+
 /// Whether `complete` can find anything to do for these results.
 pub(crate) fn needs_completion(returns: &[ValueDoc]) -> bool {
     returns.iter().any(|value| {
@@ -50,11 +58,13 @@ pub(crate) fn complete(
             break;
         }
         match state.stack_get(first + index) {
-            Val::Nil if is_never_nil(value) => {
+            Val::Nil if is_never_nil(value) && !is_nil_in_the_client(name, value) => {
                 let default = default_value(state, value, 0)?;
                 if !matches!(default, Val::Nil) {
                     state.stack_set(first + index, default);
-                    missing.push(value.name.as_str());
+                    if !NIL_MEANS_EMPTY.contains(&name) {
+                        missing.push(value.name.as_str());
+                    }
                 }
             }
             Val::Table(table) if is_nested(value) => {
@@ -83,6 +93,12 @@ fn is_required(value: &ValueDoc) -> bool {
 /// (`GetFileIDFromPath`), whatever the documentation says.
 fn is_never_nil(result: &ValueDoc) -> bool {
     is_required(result) && result.kind != "cstring" && !is_file(result)
+}
+
+fn is_nil_in_the_client(function: &str, result: &ValueDoc) -> bool {
+    NIL_IN_THE_CLIENT
+        .iter()
+        .any(|(name, results)| *name == function && results.contains(&result.name.as_str()))
 }
 
 fn is_file(value: &ValueDoc) -> bool {
