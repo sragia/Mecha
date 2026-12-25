@@ -93,36 +93,12 @@ fn handle_non_positive_scale(state: &mut LuaState, id: u64) -> LuaResult<u32> {
     if is_map_canvas_scroll_child(&sim, id) {
         return Ok(0);
     }
-    Err(runtime_error(non_positive_scale_message(&sim, id)))
-}
-
-fn non_positive_scale_message(sim: &SimState, id: u64) -> String {
-    let frame = sim.widgets.get(id);
-    let frame_name = frame
-        .and_then(|frame| frame.name.as_deref())
-        .unwrap_or("<unnamed>");
-    let frame_type = frame
-        .map(|frame| format!("{:?}", frame.widget_type))
-        .unwrap_or_else(|| "<missing>".to_string());
-    let parent_name = ancestor_name(sim, frame.and_then(|frame| frame.parent_id), "<no-parent>");
-    let grandparent_id = frame
-        .and_then(|frame| frame.parent_id)
-        .and_then(|parent_id| sim.widgets.get(parent_id))
-        .and_then(|parent| parent.parent_id);
-    let grandparent_name = ancestor_name(sim, grandparent_id, "<no-grandparent>");
-    let size = frame
-        .map(|frame| format!("{}x{}", frame.width, frame.height))
-        .unwrap_or_else(|| "<missing>".to_string());
-    format!(
-        "Frame:SetScale(): Scale must be > 0 on {frame_name} [{frame_type}] parent={parent_name} grandparent={grandparent_name} size={size}"
-    )
-}
-
-fn ancestor_name(sim: &SimState, id: Option<u64>, fallback: &str) -> String {
-    id.and_then(|id| sim.widgets.get(id))
-        .and_then(|frame| frame.name.as_deref())
-        .unwrap_or(fallback)
-        .to_string()
+    // VERIFIED: docs/wow-client-diff/WowBehaviorTest.lua.
+    let label = super::identity::object_label(&sim, id);
+    let taint = crate::lua_api::taint::taint_line(state);
+    Err(runtime_error(format!(
+        "{label}:SetScale(): Scale must be > 0{taint}"
+    )))
 }
 
 fn is_map_canvas_scroll_child(sim: &SimState, id: u64) -> bool {

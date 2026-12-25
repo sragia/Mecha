@@ -365,7 +365,7 @@ fn read_optional_area_id(state: &LuaState) -> LuaResult<Option<i32>> {
     }
     #[cfg(feature = "retail-12-1-0")]
     {
-        val_to_i32(value, 1).map(Some)
+        val_to_i32(state, value, 1).map(Some)
     }
     #[cfg(not(feature = "retail-12-1-0"))]
     {
@@ -377,7 +377,7 @@ fn read_scalar_map_id(state: &LuaState) -> LuaResult<i32> {
     #[cfg(feature = "retail-12-1-0")]
     {
         let value = rilua::table_security::unwrap_secret(state, stack_val(state, 1))?;
-        val_to_i32(value, 1)
+        val_to_i32(state, value, 1)
     }
     #[cfg(not(feature = "retail-12-1-0"))]
     {

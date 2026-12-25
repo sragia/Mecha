@@ -89,13 +89,15 @@ fn restore_xml_creation_deferral(state: &mut LuaState, previous: Option<bool>) -
 
 fn create_frame_from_args_inner(state: &mut LuaState, mut args: CreateFrameArgs) -> LuaResult<u32> {
     ensure_untainted_creation_allowed(state, &args.frame_type)?;
-    let (parent_id, parent_explicit) =
-        resolve_parent_id(state, args.parent_val, args.default_parent_allowed)?;
+    let (parent_id, parent_explicit) = resolve_parent_id(state, args.parent_val)?;
     #[cfg(feature = "forbidden-aspects")]
     let parent_val = args.parent_val;
     let runtime_inherits = build_runtime_inherits(&args.frame_type, args.inherits.as_deref());
-    args.name = resolve_frame_name(state, args.name.take(), parent_id, parent_explicit)?;
     let fire_on_load = borrow_state(state)?.suppress_runtime_on_load_depth == 0;
+    if fire_on_load {
+        template_chain::check_templates(state, args.inherits.as_deref())?;
+    }
+    args.name = resolve_frame_name(state, args.name.take(), parent_id, parent_explicit)?;
     let frame_id = register_runtime_frame(state, &args, parent_id, parent_explicit)?;
     if fire_on_load {
         crate::lua_api::globals::real::source_location::record_creation_place(state, frame_id)?;
@@ -143,16 +145,16 @@ pub fn enumerate_frames(state: &mut LuaState) -> LuaResult<u32> {
 pub(crate) use template_chain::{
     apply_child_object_template, apply_runtime_template_chain,
     apply_runtime_template_chain_with_frame_overrides, apply_template_scripts, declaration_source,
-    fire_template_on_load, first_fast_install_miss, has_named_font_global, is_actor_script_handler,
-    replay_runtime_template_parent_links, scripts_support_fast_install, template_source,
-    unknown_child_template, validate_optional_child_template,
+    fire_template_on_load, first_fast_install_miss, has_child_template, has_named_font_global,
+    is_actor_script_handler, replay_runtime_template_parent_links, scripts_support_fast_install,
+    template_source, unknown_child_template, validate_optional_child_template,
+    warn_missing_templates,
 };
 struct CreateFrameArgs {
     frame_type: String,
     widget_type: WidgetType,
     name: Option<String>,
     parent_val: Val,
-    default_parent_allowed: bool,
     inherits: Option<String>,
     id: Option<i32>,
     template_initializer: Val,
@@ -319,7 +321,6 @@ fn parse_create_frame_args(state: &mut LuaState) -> LuaResult<CreateFrameArgs> {
     if let Some(parent_id) = extract_frame_id(state, parent_val) {
         crate::c_api::unit_aura_access::ensure_script_object_accessible(state, parent_id)?;
     }
-    let default_parent_allowed = has_name_slot && state.top.saturating_sub(state.base) == 2;
     let inherits = val_to_string(state, stack_val(state, 4));
     let id = parse_frame_id(stack_val(state, 5));
     let template_initializer = parse_template_initializer(state, stack_val(state, 6))?;
@@ -330,7 +331,6 @@ fn parse_create_frame_args(state: &mut LuaState) -> LuaResult<CreateFrameArgs> {
         widget_type,
         name,
         parent_val,
-        default_parent_allowed,
         inherits,
         id,
         template_initializer,
@@ -377,9 +377,7 @@ fn resolve_runtime_widget_type(state: &LuaState, frame_type: &str) -> LuaResult<
     resolve_runtime_widget_type_for_name(frame_type).map_err(|_| {
         let runtime = crate::xml::runtime();
         if runtime.create_frame_taint {
-            let taint = rilua::api::stack_taint_origin(state)
-                .map(|origin| format!("\nLua Taint: {origin}"))
-                .unwrap_or_default();
+            let taint = crate::lua_api::taint::taint_line(state);
             rilua::runtime_error(format!(
                 "CreateFrame(): Unknown frame type '{frame_type}'{taint}"
             ))
@@ -441,22 +439,15 @@ fn resolve_frame_name(
     ))
 }
 
-fn resolve_parent_id(
-    state: &mut LuaState,
-    parent_val: Val,
-    default_parent_allowed: bool,
-) -> LuaResult<(u64, bool)> {
-    let parent_explicit = !matches!(parent_val, Val::Nil);
-    let parent_id = if parent_explicit {
-        extract_frame_id(state, parent_val)
-            .ok_or_else(|| rilua::runtime_error("CreateFrame parent must be a frame or nil"))?
-    } else if !default_parent_allowed {
-        0
-    } else {
-        let sim = borrow_state(state)?;
-        sim.widgets.get_id_by_name("UIParent").unwrap_or_default()
-    };
-    Ok((parent_id, parent_explicit))
+/// Without a parent the frame has none, with or without a name.
+/// https://warcraft.wiki.gg/wiki/API_CreateFrame
+fn resolve_parent_id(state: &mut LuaState, parent_val: Val) -> LuaResult<(u64, bool)> {
+    if matches!(parent_val, Val::Nil) {
+        return Ok((0, false));
+    }
+    let parent_id = extract_frame_id(state, parent_val)
+        .ok_or_else(|| rilua::runtime_error("CreateFrame parent must be a frame or nil"))?;
+    Ok((parent_id, true))
 }
 
 /// 12.1.0: "Addons no longer create AuraButtons directly." INFERRED: an intrinsic
@@ -672,28 +663,17 @@ mod tests {
     fn create_frame_omitted_parent_is_nil() {
         let env = WowLuaEnv::new().expect("env");
 
-        let parents: (bool, Option<String>) = env
+        let parentless: (bool, bool, bool) = env
             .eval(
                 r#"
-                local omitted = CreateFrame("Frame")
-                local explicitNilName = CreateFrame("Frame", nil)
-                local explicitNilParent = explicitNilName:GetParent()
-
-                return omitted:GetParent() == nil,
-                       explicitNilParent and explicitNilParent:GetName()
+                return CreateFrame("Frame"):GetParent() == nil,
+                       CreateFrame("Frame", nil):GetParent() == nil,
+                       CreateFrame("Frame", "OmittedParentFrame"):GetParent() == nil
             "#,
             )
             .expect("CreateFrame parent defaults should be observable");
 
-        assert!(
-            parents.0,
-            "omitting the parent argument must leave parent nil"
-        );
-        assert_eq!(
-            parents.1.as_deref(),
-            Some("UIParent"),
-            "passing nil as the name still uses the legacy UIParent default"
-        );
+        assert_eq!(parentless, (true, true, true));
     }
 
     #[test]

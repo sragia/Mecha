@@ -1,8 +1,8 @@
 //! Secret-checked argument readers shared by the `C_TooltipInfo` selectors.
 //!
 //! WM94 §1 establishes the numeric parsers: every supplied numeric argument
-//! passes a secret-access check before conversion, signed conversion rejects
-//! non-integers, and unsigned/index conversion rejects negatives.
+//! passes a secret-access check before conversion, and unsigned/index conversion rejects
+//! negatives. Round 7: a fraction is cut off after the range check.
 
 use crate::lua_api::methods::val_to_string;
 use crate::lua_bridge::{stack_val, val_to_i32};
@@ -12,7 +12,8 @@ use rilua::{LuaResult, Val};
 
 /// Signed numeric argument (WM94 §1: `outside of expected range -2147483648 to 2147483647`).
 pub(crate) fn signed(state: &LuaState, position: i32) -> LuaResult<i32> {
-    val_to_i32(unwrap_secret(state, stack_val(state, position))?, position)
+    let value = unwrap_secret(state, stack_val(state, position))?;
+    val_to_i32(state, value, position)
 }
 
 /// Apply the currently modelled AllowedWhenUntainted policy using the

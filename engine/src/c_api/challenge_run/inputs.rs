@@ -43,8 +43,7 @@ pub(super) fn nonnegative(value: f64) -> LuaResult<f64> {
 }
 
 fn map_error(name: &str, error: rilua::LuaError) -> rilua::LuaError {
-    let message = error.to_string().replace(" at argument -1", "");
-    rilua::runtime_error(format!("mapInfo.{name}: {message}"))
+    rilua::runtime_error(format!("mapInfo.{name}: {error}"))
 }
 
 fn map_field<T: FromStack>(state: &mut LuaState, row: Val, name: &str) -> LuaResult<T> {

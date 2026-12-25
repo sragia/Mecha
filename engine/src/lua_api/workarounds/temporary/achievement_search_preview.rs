@@ -52,9 +52,8 @@ pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
 }
 
 /// Re-apply the search-preview repair after Blizzard_AchievementUI loads.
-/// Wired through `apply_blizzard_post_load_patches`; the Lua
-/// `hooksecurefunc(C_AddOns, "LoadAddOn", ...)` route no longer works because
-/// the shared bootstrap hooksecurefunc deliberately refuses that target.
+/// Wired through `apply_blizzard_post_load_patches`, so that `C_AddOns.LoadAddOn` stays the
+/// client's own function.
 pub(crate) fn patch_for_addon_load(env: &crate::lua_api::LoaderEnv<'_>) -> crate::Result<()> {
     env.exec(ACHIEVEMENT_SEARCH_PREVIEW_LUA)
 }

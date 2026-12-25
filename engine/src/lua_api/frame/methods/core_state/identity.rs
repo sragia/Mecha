@@ -180,6 +180,14 @@ pub(crate) fn visible_object_type(frame: &crate::widget::Frame) -> &str {
     own.unwrap_or_else(|| frame.widget_type.as_str())
 }
 
+/// How the client calls an object in its error texts: by its name, or its type.
+pub(crate) fn object_label(sim: &crate::lua_api::state::SimState, id: u64) -> String {
+    let label = sim.widgets.get(id).map_or("Frame", |frame| {
+        visible_name(frame).unwrap_or_else(|| visible_object_type(frame))
+    });
+    label.to_owned()
+}
+
 fn is_internal_generated_name(name: &str) -> bool {
     INTERNAL_GENERATED_NAME_PREFIXES
         .iter()

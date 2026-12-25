@@ -153,6 +153,9 @@ pub struct FrameXml {
     pub parent_partition: Option<String>,
     #[serde(rename = "@inherits")]
     pub inherits: Option<String>,
+    /// Where the element is in its file, for a message about a missing template.
+    #[serde(skip)]
+    pub inherited_node_prefix: Option<String>,
     #[serde(rename = "@mixin")]
     pub mixin: Option<String>,
     #[serde(rename = "@secureMixin", alias = "@securemixin")]

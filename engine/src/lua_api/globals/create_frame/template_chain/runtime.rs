@@ -119,6 +119,7 @@ fn create_template_child_frame(
     else {
         return Ok(None);
     };
+    super::warn_missing_templates(state, frame)?;
     let inherited_chain = super::build_child_inherits(intrinsic, frame.inherits.as_deref());
     let child_name = super::template_child_name(frame.name.as_deref(), subst_parent);
     let child_id =

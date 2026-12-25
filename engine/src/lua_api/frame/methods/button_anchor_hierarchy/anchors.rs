@@ -634,12 +634,7 @@ fn set_point_anchor_from_value(
     let point_name = if value == stack_val(state, 2) {
         String::from_stack(state, 2)?
     } else {
-        val_to_string(state, value).ok_or_else(|| {
-            runtime_error(format!(
-                "expected string, got {} at argument 2",
-                value.type_name()
-            ))
-        })?
+        val_to_string(state, value).ok_or_else(|| rilua::stdlib::type_error(state, 1, "string"))?
     };
     let normalized = normalize_anchor_point_name(&point_name);
     let Some(point) = parse_anchor_point_with_compat_warning(state, normalized) else {

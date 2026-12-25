@@ -92,11 +92,24 @@ pub(super) enum Accepts {
     Table,
 }
 
+/// How the client's function reads a parameter. The engine's function gets the value that way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reads {
+    AsGiven,
+    /// `lua_tonumber`: text that is a number counts.
+    Number,
+    /// `lua_toboolean`: 1 is true.
+    Truth,
+    /// `lua_tostring`: 5 is "5".
+    Text,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct TypeRule {
     pub accepts: Accepts,
     /// Neither `Nilable` nor with a default.
     pub required: bool,
+    pub reads: Reads,
 }
 
 #[derive(Debug)]
@@ -328,7 +341,9 @@ impl Policies {
         let types: Vec<_> = (doc.args.iter().enumerate())
             .map(|(index, value)| type_rule(manifest, object, name, index, value))
             .collect();
-        let checks = |rule: &TypeRule| rule.required || rule.accepts != Accepts::Any;
+        let checks = |rule: &TypeRule| {
+            rule.required || rule.accepts != Accepts::Any || rule.reads != Reads::AsGiven
+        };
         let position = |kinds: &[&str]| {
             doc.args
                 .iter()
@@ -739,10 +754,21 @@ fn type_rule(
             | "SetParent"
             | "SetPoint"
     );
+    let kind = accepts(manifest, &value.kind);
+    // Several methods take other lists of arguments than the documented one, such as
+    // `SetPoint(point, x, y)`. Text at the place of a number is a number in all of them.
+    let reads = match kind {
+        _ if own_rules => Reads::AsGiven,
+        Accepts::Number => Reads::Number,
+        _ if value.kind == "bool" && !(widget && index > 0) => Reads::Truth,
+        _ if value.kind.starts_with("UnitToken") => Reads::Text,
+        _ => Reads::AsGiven,
+    };
     if widget && (index > 0 || own_rules) {
         return TypeRule {
             accepts: Accepts::Any,
             required: false,
+            reads,
         };
     }
     let optional = value.nilable
@@ -753,8 +779,9 @@ fn type_rule(
             "any" | "LuaValueReference" | "LuaValueVariant"
         );
     TypeRule {
-        accepts: accepts(manifest, &value.kind),
+        accepts: kind,
         required: !optional,
+        reads,
     }
 }
 

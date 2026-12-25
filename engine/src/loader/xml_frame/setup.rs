@@ -40,6 +40,10 @@ pub(super) fn setup_frame(
 ) -> Result<u64, LoadError> {
     let setup_start = Instant::now();
     let previous_build_time = timing.frame_code_build_time;
+    env.with_state(|state| {
+        crate::lua_api::globals::create_frame::warn_missing_templates(state, setup.frame)
+    })
+    .map_err(|error| LoadError::Lua(error.to_string()))?;
     let frame_id = match exec_create_frame(env, &setup, timing) {
         Ok(frame_id) => frame_id,
         Err(error) => {

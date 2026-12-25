@@ -41,5 +41,5 @@ fn get_bag_item_child(state: &mut LuaState) -> LuaResult<u32> {
 
 fn authenticated_index(state: &LuaState, position: i32) -> LuaResult<i32> {
     let value = unwrap_secret(state, stack_val(state, position))?;
-    val_to_i32(value, position)
+    val_to_i32(state, value, position)
 }

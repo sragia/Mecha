@@ -409,10 +409,7 @@ fn test_create_frame_default_parent() {
         results.1,
         "a parentless frame must remain visible when UIParent is hidden"
     );
-    assert!(
-        results.2,
-        "the two-argument form must still default to UIParent"
-    );
+    assert!(results.2, "a name alone must not give the frame a parent");
 }
 
 const DEFAULT_PARENT_VISIBILITY: &str = r#"
@@ -427,7 +424,7 @@ const DEFAULT_PARENT_VISIBILITY: &str = r#"
 
             return explicitNilParent:GetParent() == nil,
                    visibleWithoutParent,
-                   twoArgParent:GetParent() == UIParent
+                   twoArgParent:GetParent() == nil
         "#;
 
 // ============================================================================

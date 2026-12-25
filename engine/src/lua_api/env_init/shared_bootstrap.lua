@@ -1028,16 +1028,14 @@ function hooksecurefunc(target, methodName, hook)
   end
 
   if type(object) ~= "table" or type(key) ~= "string" or type(callback) ~= "function" then
-    return
-  end
-
-  if object == C_AddOns and key == "LoadAddOn" then
-    return
+    -- INFERRED: the text of older clients.
+    error('Usage: hooksecurefunc([table,] "function", hookfunc)', 2)
   end
 
   local original = object[key]
   if type(original) ~= "function" then
-    return
+    -- https://wowinterface.com/forums/showthread.php?p=341504
+    error("hooksecurefunc(): " .. key .. " is not a function", 2)
   end
   if __wow_is_unhookable(object, key, original) then
     error("Cannot hook function", 2)

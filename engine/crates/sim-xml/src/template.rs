@@ -23,11 +23,20 @@ pub struct TemplateEntry {
     pub declaration_taint: Option<String>,
 }
 
+/// A name that no frame template has. Another kind of template or a font can still have it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingTemplate {
+    pub name: String,
+    /// The list itself has the name, not a template of it.
+    pub direct: bool,
+}
+
 #[derive(Default)]
 struct TemplateRegistry {
     entries: HashMap<String, Arc<TemplateEntry>>,
     entries_ci: HashMap<String, String>,
     chain_cache: HashMap<String, Arc<Vec<Arc<TemplateEntry>>>>,
+    missing_cache: HashMap<String, Arc<Vec<MissingTemplate>>>,
     lifecycle_cache: HashMap<String, (bool, bool)>,
 }
 
@@ -107,6 +116,7 @@ pub fn register_template_with_local_source(
         );
         registry.entries_ci.insert(lower, name.to_string());
         registry.chain_cache.clear();
+        registry.missing_cache.clear();
         registry.lifecycle_cache.clear();
     });
 }
@@ -321,6 +331,54 @@ pub fn get_template_chain(names: &str) -> Arc<Vec<Arc<TemplateEntry>>> {
     chain
 }
 
+/// The names of a comma-separated list that are no frame template, then those that its
+/// templates inherit.
+pub fn missing_templates(names: &str) -> Arc<Vec<MissingTemplate>> {
+    if let Some(cached) =
+        with_template_registry(|registry| registry.missing_cache.get(names).cloned())
+    {
+        return cached;
+    }
+    let missing = Arc::new(collect_missing_templates(names));
+    with_template_registry_mut(|registry| {
+        registry
+            .missing_cache
+            .insert(names.to_string(), Arc::clone(&missing));
+    });
+    missing
+}
+
+fn collect_missing_templates(names: &str) -> Vec<MissingTemplate> {
+    // A declared literal name can contain whitespace that is not a list separator.
+    let direct = if get_template_arc(names).is_some() {
+        None
+    } else {
+        Some(names)
+    };
+    let mut missing: Vec<MissingTemplate> = Vec::new();
+    let mut add = |name: &str, direct: bool| {
+        let known = get_template_arc(name).is_some()
+            || missing
+                .iter()
+                .any(|entry| entry.name.eq_ignore_ascii_case(name));
+        if !known {
+            missing.push(MissingTemplate {
+                name: name.to_string(),
+                direct,
+            });
+        }
+    };
+    for name in xml_template_names(direct) {
+        add(name, true);
+    }
+    for entry in get_template_chain(names).iter() {
+        for name in xml_template_names(entry.frame.inherits.as_deref()) {
+            add(name, false);
+        }
+    }
+    missing
+}
+
 fn collect_comma_separated_chain(key: &str) -> Vec<Arc<TemplateEntry>> {
     let mut chain: Vec<Arc<TemplateEntry>> = Vec::new();
     let mut visited: HashSet<String> = HashSet::new();
@@ -514,6 +572,7 @@ pub fn clear_templates() {
         registry.entries.clear();
         registry.entries_ci.clear();
         registry.chain_cache.clear();
+        registry.missing_cache.clear();
         registry.lifecycle_cache.clear();
     });
 

@@ -230,16 +230,11 @@ fn read_clock_time(state: &mut LuaState, clock: Val) -> LuaResult<Val> {
 
 fn finite_arg(state: &LuaState, index: i32, default: Option<f64>) -> LuaResult<f64> {
     let value = unwrap_secret(state, stack_val(state, index))?;
-    let number = match (value, default) {
-        (Val::Num(number), _) => number,
-        (Val::Nil, Some(default)) => default,
-        _ => {
-            return Err(rilua::runtime_error(format!(
-                "expected number, got {} at argument {index}",
-                value.type_name()
-            )));
-        }
-    };
+    let given = rilua::stdlib::to_number(state, value);
+    let default = default.filter(|_| matches!(value, Val::Nil));
+    let number = given
+        .or(default)
+        .ok_or_else(|| rilua::stdlib::type_error(state, index as usize - 1, "number"))?;
     if !number.is_finite() {
         return Err(rilua::runtime_error("duration argument must be finite"));
     }

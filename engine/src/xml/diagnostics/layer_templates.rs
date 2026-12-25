@@ -19,6 +19,10 @@ pub(in crate::xml) fn annotate_top_level(
 }
 
 fn annotate_frame(node: &Node, frame: &mut FrameXml, context: XmlDiagnosticContext<'_>) {
+    // INFERRED: the line of the frame itself. The client uses its cursor for regions.
+    if frame.inherits.is_some() {
+        frame.inherited_node_prefix = Some(context.message(node.line, String::new()));
+    }
     // The typed parser drops duplicate Size nodes. Match only tags that can contain layers.
     let mut siblings = node.children.iter();
     let mut next_node = |tag: &str| siblings.find(|node| node.name == tag);
@@ -89,7 +93,11 @@ fn annotate_region(node: &Node, region: &mut LayerElement, context: XmlDiagnosti
 }
 
 pub(crate) fn warn_missing_layer_template(env: &LoaderEnv<'_>, name: &str, prefix: Option<&str>) {
-    let prefix = prefix.unwrap_or_default();
-    let message = format!("{prefix}Couldn't find inherited node: {name}");
+    let message = missing_template_message(name, prefix);
     env.state().borrow_mut().queue_operation_warning(message);
+}
+
+pub(crate) fn missing_template_message(name: &str, prefix: Option<&str>) -> String {
+    let prefix = prefix.unwrap_or_default();
+    format!("{prefix}Couldn't find inherited node: {name}")
 }

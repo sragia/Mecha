@@ -15,15 +15,9 @@ use rilua::vm::state::LuaState;
 
 // ── Buffs ─────────────────────────────────────────────────────────────────────
 
-/// Read a numeric or string icon. Preserve non-numeric texture paths.
+/// The icon of a buff: a file number or a texture path.
 fn icon_string_from_stack(state: &mut LuaState, index: i32) -> LuaResult<String> {
-    let icon = if let Ok(icon) = String::from_stack(state, index) {
-        icon
-    } else {
-        let icon = f64::from_stack(state, index)?;
-        format!("{}", icon as i64)
-    };
-    Ok(icon)
+    String::from_stack(state, index)
 }
 
 /// Fire `UNIT_AURA` for the player with a full-update payload, matching the

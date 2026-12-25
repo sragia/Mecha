@@ -12,18 +12,19 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
 /// Validate one literal template and return its name if it is from the frame registry.
-pub(super) fn resolve_region_frame_template(
-    name: Option<&str>,
-    specialized_exists: impl FnOnce(&str) -> bool,
-) -> LuaResult<Option<&str>> {
+pub(super) fn resolve_region_frame_template<'a>(
+    state: &mut LuaState,
+    name: Option<&'a str>,
+    specialized_exists: impl FnOnce(&mut LuaState, &str) -> bool,
+) -> LuaResult<Option<&'a str>> {
     let Some(name) = name else { return Ok(None) };
-    if specialized_exists(name) {
+    if specialized_exists(state, name) {
         return Ok(None);
     }
     if crate::xml::get_template(name).is_some() {
         return Ok(Some(name));
     }
-    Err(crate::lua_api::globals::create_frame::unknown_child_template(name))
+    Err(crate::lua_api::globals::create_frame::unknown_child_template(state, name))
 }
 
 /// Extract an optional number from the stack, including numeric strings.

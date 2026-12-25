@@ -407,9 +407,8 @@ pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
 }
 
 /// Re-install the simulator Dispatcher surface after Blizzard_Dispatcher
-/// loads. Wired through `apply_blizzard_post_load_patches`; the Lua
-/// `hooksecurefunc(C_AddOns, "LoadAddOn", ...)` route no longer works because
-/// the shared bootstrap hooksecurefunc deliberately refuses that target.
+/// loads. Wired through `apply_blizzard_post_load_patches`, so that `C_AddOns.LoadAddOn` stays
+/// the client's own function.
 pub(crate) fn patch_for_addon_load(env: &crate::lua_api::LoaderEnv<'_>) -> crate::Result<()> {
     if original_dispatcher_is_selected() {
         return Ok(());

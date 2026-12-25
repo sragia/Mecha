@@ -270,7 +270,7 @@ OnEvent, OnUpdate, OnShow, OnHide, OnClick, OnEnter, OnLeave, OnMouseDown, OnMou
 ### CreateFrame
 **File:** `src/lua_api/globals/create_frame.rs:12-48`
 
-1. Parse args; default parent to UIParent
+1. Parse args; without a parent argument the frame has no parent
 2. Register frame, link parent-child, inherit strata/level
 3. Create default children per widget type
 4. Return FrameHandle userdata

@@ -234,9 +234,10 @@ fn resolve_vector_template<'a>(
 ) -> Option<&'a str> {
     let name = graphics.inherits.as_deref()?;
     let found = env.with_state(|state| {
-        crate::lua_api::globals::create_frame::validate_optional_child_template(state, Some(name))
+        let found = crate::lua_api::globals::create_frame::has_child_template(state, name);
+        Ok::<_, rilua::LuaError>(found)
     });
-    if found.is_ok() {
+    if matches!(found, Ok(true)) {
         return Some(name);
     }
     xml::warn_missing_layer_template(env, name, graphics.inherited_node_prefix.as_deref());

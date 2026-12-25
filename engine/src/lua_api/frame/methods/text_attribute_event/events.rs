@@ -3,6 +3,7 @@
 mod implied_input;
 mod script_binding_args;
 
+use super::super::core_state::identity::object_label;
 use super::super::forbidden_aspects::{
     ensure_forbidden_aspect_absent, read_keyboard_input_propagation,
 };
@@ -115,11 +116,7 @@ fn ensure_unregisterable_event(state: &mut LuaState, id: u64, event: &str) -> Lu
         return Ok(());
     }
     let sim = borrow_state(state)?;
-    let frame_name = sim
-        .widgets
-        .get(id)
-        .and_then(|frame| frame.name.clone())
-        .unwrap_or_else(|| "Frame".to_string());
+    let frame_name = object_label(&sim, id);
     Err(runtime_error(format!(
         "{}:UnregisterEvent(): {}:UnregisterEvent(): Attempt to unregister unknown event \"{}\"",
         frame_name, frame_name, event
@@ -142,11 +139,7 @@ fn ensure_registerable_event(state: &mut LuaState, id: u64, event: &str) -> LuaR
             return Ok(());
         }
     }
-    let frame_name = sim
-        .widgets
-        .get(id)
-        .and_then(|frame| frame.name.clone())
-        .unwrap_or_else(|| "Frame".to_string());
+    let frame_name = object_label(&sim, id);
     Err(runtime_error(format!(
         "{}:RegisterEvent(): {}:RegisterEvent(): Attempt to register unknown event \"{}\"",
         frame_name, frame_name, event

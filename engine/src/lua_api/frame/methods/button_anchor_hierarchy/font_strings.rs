@@ -238,7 +238,7 @@ fn resolve_font_string_frame_template<'a>(
     state: &mut LuaState,
     name: Option<&'a str>,
 ) -> LuaResult<Option<&'a str>> {
-    super::shared::resolve_region_frame_template(name, |name| {
+    super::shared::resolve_region_frame_template(state, name, |state, name| {
         crate::xml::get_font_string_template(name).is_some() || has_named_font_global(state, name)
     })
 }

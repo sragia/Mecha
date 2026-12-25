@@ -129,9 +129,8 @@ impl<A: FrameArena + 'static> FrameRef<A> {
 
 impl<A: FrameArena + 'static> FromStack for FrameRef<A> {
     fn from_stack(state: &LuaState, index: i32) -> LuaResult<Self> {
-        let val = stack_val(state, index);
-        let Val::Table(table_ref) = val else {
-            return Err(type_error("frame-backed table", val.type_name(), index));
+        let Val::Table(table_ref) = stack_val(state, index) else {
+            return Err(type_error(state, index, "table"));
         };
 
         let backing = state
@@ -141,7 +140,7 @@ impl<A: FrameArena + 'static> FromStack for FrameRef<A> {
             .and_then(|table| {
                 frame_identity_backing(state, table.get_int(0)).or_else(|| table.backing())
             })
-            .ok_or_else(|| type_error("frame-backed table", "table", index))?;
+            .ok_or_else(|| argument_error(state, index, "object of the client expected"))?;
 
         let frame_ref = Self {
             index: backing.0,
@@ -224,11 +223,10 @@ impl FromStack for bool {
 // ---------------------------------------------------------------------------
 
 impl FromStack for f64 {
+    /// As `luaL_checknumber`: text that is a number counts.
     fn from_stack(state: &LuaState, index: i32) -> LuaResult<Self> {
-        match stack_val(state, index) {
-            Val::Num(n) => Ok(n),
-            got => Err(type_error("number", got.type_name(), index)),
-        }
+        rilua::stdlib::to_number(state, stack_val(state, index))
+            .ok_or_else(|| type_error(state, index, "number"))
     }
 }
 
@@ -242,52 +240,55 @@ impl FromStack for f32 {
 // Integer types
 // ---------------------------------------------------------------------------
 
-/// Shared helper: extract a Lua number and verify it is an exact integer.
-fn num_to_int(val: Val, index: i32) -> LuaResult<i64> {
-    match val {
-        Val::Num(n) => {
-            let i = n as i64;
-            if i as f64 == n {
-                Ok(i)
-            } else {
-                Err(runtime_error(format!(
-                    "expected integer, got non-integer number at argument {index}"
-                )))
-            }
-        }
-        got => Err(type_error("number", got.type_name(), index)),
+/// A whole number as the client's functions read it: the range is checked, then the fraction is
+/// cut off. VERIFIED for several of them (docs/specs/tooltip-outfit.md, tooltip-pvp-talent.md).
+fn number_in_range(
+    state: &LuaState,
+    value: Val,
+    index: i32,
+    low: f64,
+    high: f64,
+) -> LuaResult<f64> {
+    let number =
+        rilua::stdlib::to_number(state, value).ok_or_else(|| type_error(state, index, "number"))?;
+    if number >= low && number <= high {
+        Ok(number.trunc())
+    } else {
+        // The words of the client; it adds the usage of the function.
+        let message = format!("outside of expected range {low} to {high}");
+        Err(argument_error(state, index, &message))
     }
 }
 
 impl FromStack for i64 {
     fn from_stack(state: &LuaState, index: i32) -> LuaResult<Self> {
-        num_to_int(stack_val(state, index), index)
+        let value = stack_val(state, index);
+        let number = number_in_range(state, value, index, i64::MIN as f64, i64::MAX as f64)?;
+        Ok(number as Self)
     }
 }
 
-pub fn val_to_i32(value: Val, index: i32) -> LuaResult<i32> {
-    let n = num_to_int(value, index)?;
-    i32::try_from(n).map_err(|_| {
-        runtime_error(format!(
-            "expected i32, value {n} out of range at argument {index}"
-        ))
-    })
+pub fn val_to_i32(state: &LuaState, value: Val, index: i32) -> LuaResult<i32> {
+    let number = number_in_range(
+        state,
+        value,
+        index,
+        f64::from(i32::MIN),
+        f64::from(i32::MAX),
+    )?;
+    Ok(number as i32)
 }
 
 impl FromStack for i32 {
     fn from_stack(state: &LuaState, index: i32) -> LuaResult<Self> {
-        val_to_i32(stack_val(state, index), index)
+        val_to_i32(state, stack_val(state, index), index)
     }
 }
 
 impl FromStack for u32 {
     fn from_stack(state: &LuaState, index: i32) -> LuaResult<Self> {
-        let n = num_to_int(stack_val(state, index), index)?;
-        u32::try_from(n).map_err(|_| {
-            runtime_error(format!(
-                "expected u32, value {n} out of range at argument {index}"
-            ))
-        })
+        let value = stack_val(state, index);
+        Ok(number_in_range(state, value, index, 0.0, f64::from(Self::MAX))? as Self)
     }
 }
 
@@ -296,8 +297,10 @@ impl FromStack for u32 {
 // ---------------------------------------------------------------------------
 
 impl FromStack for String {
+    /// As `luaL_checkstring`: a number counts as its text.
     fn from_stack(state: &LuaState, index: i32) -> LuaResult<Self> {
         match stack_val(state, index) {
+            number @ Val::Num(_) => Ok(number.to_string()),
             Val::Str(str_ref) => {
                 let bytes = state
                     .gc
@@ -311,7 +314,7 @@ impl FromStack for String {
                     runtime_error(format!("string at argument {index} is not valid UTF-8"))
                 })
             }
-            got => Err(type_error("string", got.type_name(), index)),
+            _ => Err(type_error(state, index, "string")),
         }
     }
 }
@@ -364,10 +367,22 @@ impl<A: FromStack, B: FromStack, C: FromStack, D: FromStack> FromStack for (A, B
 // Error helpers
 // ---------------------------------------------------------------------------
 
-fn type_error(expected: &str, got: &str, index: i32) -> LuaError {
-    runtime_error(format!(
-        "expected {expected}, got {got} at argument {index}"
-    ))
+/// The texts of Lua's own library: `bad argument #1 to 'SetID' (number expected, got nil)`.
+fn type_error(state: &LuaState, index: i32, expected: &str) -> LuaError {
+    match usize::try_from(index - 1) {
+        Ok(slot) => rilua::stdlib::type_error(state, slot, expected),
+        Err(_) => {
+            let got = stack_val(state, index).type_name();
+            runtime_error(format!("{expected} expected, got {got}"))
+        }
+    }
+}
+
+fn argument_error(state: &LuaState, index: i32, message: &str) -> LuaError {
+    match usize::try_from(index) {
+        Ok(position) => rilua::stdlib::arg_error(state, position, message),
+        Err(_) => runtime_error(message),
+    }
 }
 
 fn runtime_error(msg: impl Into<String>) -> LuaError {
@@ -375,6 +390,7 @@ fn runtime_error(msg: impl Into<String>) -> LuaError {
         message: msg.into(),
         level: 1,
         traceback: vec![],
+        located: false,
     })
 }
 

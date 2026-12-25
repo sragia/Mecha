@@ -520,7 +520,7 @@ fn startup_expected_number_error_has_traceback() {
             .borrow()
             .lua_error_records
             .iter()
-            .filter(|record| record.message.contains("expected number, got nil at argument 1"))
+            .filter(|record| record.message.contains("(number expected, got"))
             .map(|record| {
                 let addon = record.addon_name.as_deref().unwrap_or("<none>");
                 format!("[{addon}] {}", record.message)
@@ -555,11 +555,11 @@ fn startup_catalog_shop_numeric_error_after_load_clear() {
             .lua_errors
             .clone()
             .into_iter()
-            .filter(|message| message.contains("expected number, got nil at argument 1"))
+            .filter(|message| message.contains("(number expected, got"))
             .collect();
         let traced: Vec<String> = messages
             .into_iter()
-            .filter(|message| message.contains("expected number, got nil at argument 1"))
+            .filter(|message| message.contains("(number expected, got"))
             .collect();
 
         assert!(
@@ -592,7 +592,7 @@ fn loading_blizzard_addons_does_not_emit_catalog_shop_numeric_error() {
                     record.addon_name.as_deref() == Some("Blizzard_CatalogShop")
                         && record
                             .message
-                            .contains("expected number, got nil at argument 1")
+                            .contains("(number expected, got")
                 })
                 .map(|record| {
                     let addon = record.addon_name.unwrap_or_else(|| "<none>".to_string());
@@ -635,7 +635,7 @@ fn apply_post_load_workarounds_does_not_introduce_catalog_shop_numeric_error() {
             .lua_errors
             .clone()
             .into_iter()
-            .filter(|message| message.contains("expected number, got nil at argument 1"))
+            .filter(|message| message.contains("(number expected, got"))
             .collect();
 
         assert!(
@@ -683,7 +683,7 @@ fn startup_targeted_errors_have_tracebacks() {
         let targeted: Vec<String> = messages
             .into_iter()
             .filter(|message| {
-                message.contains("expected number, got nil at argument 1")
+                message.contains("(number expected, got")
                     || message.contains("CheckButton")
             })
             .collect();
@@ -707,8 +707,8 @@ fn load_time_targeted_errors_have_tracebacks() {
             .into_iter()
             .filter(|message| {
                 message.contains("CheckButton")
-                    || message.contains("expected number, got nil at argument 1")
-                    || message.contains("expected number, got string at argument 1")
+                    || message.contains("(number expected, got")
+                    || message.contains("(number expected, got string)")
             })
             .collect();
 

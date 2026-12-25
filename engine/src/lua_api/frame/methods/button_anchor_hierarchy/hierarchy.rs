@@ -537,14 +537,19 @@ fn create_texture_like(
         validate_optional_child_template(state, inherits)?;
         None
     } else {
-        resolve_texture_frame_template(inherits)?
+        resolve_texture_frame_template(state, inherits)?
     };
     let texture = build_texture_frame(&options);
     register_texture_child(state, &options, texture, frame_template)
 }
 
-fn resolve_texture_frame_template(name: Option<&str>) -> LuaResult<Option<&str>> {
-    resolve_region_frame_template(name, crate::xml::has_texture_template)
+fn resolve_texture_frame_template<'a>(
+    state: &mut LuaState,
+    name: Option<&'a str>,
+) -> LuaResult<Option<&'a str>> {
+    resolve_region_frame_template(state, name, |_, name| {
+        crate::xml::has_texture_template(name)
+    })
 }
 
 fn read_texture_creation_options(
@@ -697,7 +702,7 @@ pub(crate) fn create_line(state: &mut LuaState) -> LuaResult<u32> {
     let name_raw: Option<String> = Option::<String>::from_stack(state, 2)?;
     let layer = opt_string(state, 3);
     let inherits = opt_string(state, 4);
-    let frame_template = resolve_texture_frame_template(inherits.as_deref())?;
+    let frame_template = resolve_texture_frame_template(state, inherits.as_deref())?;
     let name = resolve_child_name(state, name_raw, parent_id);
     let mut line = Frame::new(WidgetType::Line, name.clone(), Some(parent_id));
     apply_draw_layer(&mut line, layer);

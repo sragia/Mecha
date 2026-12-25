@@ -42,6 +42,13 @@ pub(crate) fn current_stack_taint(state: &LuaState) -> Option<String> {
         .find_map(|frame| frame.taint.clone())
 }
 
+/// The line that the client adds to many of its error texts when tainted code made the call.
+pub(crate) fn taint_line(state: &LuaState) -> String {
+    rilua::api::stack_taint_origin(state)
+        .map(|origin| format!("\nLua Taint: {origin}"))
+        .unwrap_or_default()
+}
+
 pub(crate) fn runtime_error_with_taint(state: &LuaState, message: &str) -> rilua::LuaError {
     let taint = rilua::api::stack_taint_origin(state)
         .map(|origin| format!("Lua Taint: {origin}"))

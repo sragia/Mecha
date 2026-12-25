@@ -21,10 +21,10 @@ use crate::lua_api::methods::{
 };
 use crate::widget::{Frame, WidgetType};
 use policy::{
-    Accepts, ArgRule, Arguments, CapsPolicy, Contents, Entry, Policies, Policy, ReturnRule, Shape,
-    TypeRule, policies,
+    Accepts, ArgRule, Arguments, CapsPolicy, Contents, Entry, Policies, Policy, Reads, ReturnRule,
+    Shape, TypeRule, policies,
 };
-use rilua::stdlib::arg_error_at_caller;
+use rilua::stdlib::arg_error;
 use rilua::table_security::{
     ApiBoundary, BoundaryCall, can_access_secrets, host_secret_payload,
     host_secret_with_exact_caps, is_secret_value, secret_caps, secret_operation_error,
@@ -75,6 +75,7 @@ pub(crate) fn install(state: &mut LuaState) -> LuaResult<()> {
     }
     state.api_boundary = Some(ApiBoundary { enter, exit });
     state.strict_taint = true;
+    state.host_source = Some(crate::lua_api::callstack::stands_in_for_native);
     state.quote_line_break_as_n = true;
     state.taint_outlives_calls = TAINT_OUTLIVES_CALLS.load(Ordering::Relaxed);
     let environments = [
@@ -540,7 +541,8 @@ fn labels_results(policy: &Policy, call: Context) -> bool {
 
 /// Reject the first argument whose type the documentation does not allow, with the text of
 /// the client: `bad argument #1 to '?' (Usage: local info = C_Map.GetMapInfo(uiMapID))`.
-fn check_types(state: &LuaState, policy: &Policy) -> LuaResult<()> {
+/// The function gets the others as the client reads them, so "5" as 5.
+fn check_types(state: &mut LuaState, policy: &Policy) -> LuaResult<()> {
     if policy.types.is_empty() {
         return Ok(());
     }
@@ -563,7 +565,7 @@ fn check_types(state: &LuaState, policy: &Policy) -> LuaResult<()> {
         };
         if !accepted(state, *rule, value) {
             let usage = format!("Usage: {}", policy.usage());
-            let error = arg_error_at_caller(state, slot - state.base + 1, &usage);
+            let error = arg_error(state, slot - state.base + 1, &usage);
             if std::env::var_os("WOW_SIM_TRACE_ARGUMENTS").is_some() {
                 eprintln!(
                     "[argument] {} {:?} got {} | {error}",
@@ -574,6 +576,18 @@ fn check_types(state: &LuaState, policy: &Policy) -> LuaResult<()> {
                 return Ok(());
             }
             return Err(error);
+        }
+        let read = match (rule.reads, value) {
+            (Reads::Number, Val::Str(_)) => rilua::stdlib::to_number(state, value).map(Val::Num),
+            (Reads::Truth, Val::Num(_) | Val::Str(_)) => Some(Val::Bool(true)),
+            (Reads::Text, Val::Num(_)) => {
+                let text = value.to_string();
+                Some(Val::Str(state.gc.intern_string(text.as_bytes())))
+            }
+            _ => None,
+        };
+        if let Some(read) = read {
+            state.stack_set(slot, read);
         }
     }
     Ok(())
@@ -625,7 +639,7 @@ fn enter_library(state: &mut LuaState, rejects: bool) -> LuaResult<BoundaryCall>
                 && matches!(host_secret_payload(state, value), Val::Str(_))
             {
                 let message = "number expected, got secret";
-                return Err(arg_error_at_caller(state, slot - state.base + 1, message));
+                return Err(arg_error(state, slot - state.base + 1, message));
             }
             return Err(secret_operation_error(state, conversion, value));
         }
@@ -747,7 +761,7 @@ fn check_arguments(state: &mut LuaState, policy: &Policy, call: &mut Context) ->
                 return Err(runtime_error(MISSING_ASSET));
             }
             let reason = format!("Usage: {}. {reason}", policy.usage());
-            return Err(arg_error_at_caller(state, slot - state.base + 1, &reason));
+            return Err(arg_error(state, slot - state.base + 1, &reason));
         }
     }
     Ok(())

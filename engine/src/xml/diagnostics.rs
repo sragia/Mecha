@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 mod layer_templates;
-pub(crate) use layer_templates::warn_missing_layer_template;
+pub(crate) use layer_templates::{missing_template_message, warn_missing_layer_template};
 
 #[derive(Clone, Debug)]
 pub struct XmlIntrinsic {

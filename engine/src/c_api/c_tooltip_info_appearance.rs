@@ -44,7 +44,8 @@ fn get_item_by_appearance(state: &mut LuaState) -> LuaResult<u32> {
 
 #[cfg(feature = "retail-12-0-5")]
 fn get_item_by_appearance(state: &mut LuaState) -> LuaResult<u32> {
-    let source_id = val_to_i32(unwrap_secret(state, stack_val(state, 1))?, 1)?;
+    let source_id = unwrap_secret(state, stack_val(state, 1))?;
+    let source_id = val_to_i32(state, source_id, 1)?;
     let source = {
         let sim = borrow_state(state)?;
         crate::c_api::c_transmog_collection::read_source_info(&sim, i64::from(source_id))

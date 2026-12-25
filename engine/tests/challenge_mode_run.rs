@@ -431,7 +431,7 @@ fn original_map_icon_preserves_map_after_named_missing_background_error() {
         row.backgroundTexture = nil
         local ok, message = pcall(A_Admin.SetChallengeModeMapInfo, 9001, row)
         assert(not ok)
-        assert(message:find('mapInfo.backgroundTexture: expected number, got nil', 1, true), message)
+        assert(message:find('mapInfo.backgroundTexture: number expected, got nil', 1, true), message)
         assert(not message:find('argument -1', 1, true), message)
         checkSuppliedMap()
     "#).unwrap();
@@ -453,15 +453,14 @@ fn original_map_icon_preserves_map_after_named_invalid_field_errors() {
         end
         for _, field in ipairs({'name', 'id', 'timeLimit', 'texture', 'backgroundTexture', 'mapID'}) do
             local expectedType = field == 'name' and 'string' or 'number'
-            reject(field, false, 'expected '..expectedType..', got boolean')
+            reject(field, false, expectedType..' expected, got boolean')
             if field ~= 'texture' then
-                reject(field, nil, 'expected '..expectedType..', got nil')
+                reject(field, nil, expectedType..' expected, got nil')
             end
         end
         reject('timeLimit', -1, 'supplied seconds must be finite and nonnegative')
         reject('timeLimit', math.huge, 'supplied seconds must be finite and nonnegative')
-        reject('id', 1.5, 'expected integer, got non-integer number')
-        reject('mapID', 2147483648, 'expected i32')
+        reject('mapID', 2147483648, 'outside of expected range -2147483648 to 2147483647')
         local ok, message = pcall(A_Admin.SetChallengeModeMapInfo, 9001, false)
         assert(not ok and message:find('mapInfo: expected table, got boolean', 1, true), message)
         checkSuppliedMap()

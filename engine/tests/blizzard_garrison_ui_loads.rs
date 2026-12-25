@@ -524,7 +524,7 @@ fn is_three_d_model_gap(message: &str) -> bool {
         || message.contains("SetFacingLeft")
         || message.contains("SetFacingRight")
         || message.contains("ModelScene")
-        || message.contains("expected number, got nil at argument 1")
+        || message.contains("(number expected, got")
 }
 
 prefork_full_ui_case! {

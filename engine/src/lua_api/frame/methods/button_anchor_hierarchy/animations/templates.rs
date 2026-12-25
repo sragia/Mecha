@@ -45,9 +45,7 @@ fn factory_entry_error(
     name: &str,
 ) -> LuaError {
     let group = group.unwrap_or("AnimationGroup");
-    let taint = rilua::api::stack_taint_origin(state)
-        .map(|origin| format!("\nLua Taint: {origin}"))
-        .unwrap_or_default();
+    let taint = crate::lua_api::taint::taint_line(state);
     runtime_error(format!(
         "{group}:CreateAnimation(): {reason} inherited node \"{name}\"{taint}"
     ))

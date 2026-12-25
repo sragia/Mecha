@@ -71,18 +71,6 @@ function __wow_apply_chat_voice_button_surface()
 end
 
 _G.__wow_apply_chat_voice_button_surface()
-
-if C_AddOns and type(C_AddOns.LoadAddOn) == "function" and not rawget(_G, "__wow_chat_voice_button_surface_load_hooked") then
-    rawset(_G, "__wow_chat_voice_button_surface_load_hooked", true)
-    hooksecurefunc(C_AddOns, "LoadAddOn", function(addonName)
-        if addonName == "Blizzard_ChatFrame"
-            or addonName == "Blizzard_QuickJoin"
-            or addonName == "Blizzard_Channels"
-            or addonName == "Blizzard_VoiceToggleButton" then
-            _G.__wow_apply_chat_voice_button_surface()
-        end
-    end)
-end
 "#;
 
 pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {

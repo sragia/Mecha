@@ -36,8 +36,32 @@ enum RuntimeTemplateOverrides<'a> {
 // Public entry point
 // ---------------------------------------------------------------------------
 
-pub(crate) fn unknown_child_template(name: &str) -> rilua::LuaError {
-    rilua::runtime_error(format!("unknown template {name}"))
+/// The error of a method that creates something from a template that nobody declared. VERIFIED
+/// for `CreateAnimation` (docs/specs/animation-factory.md), INFERRED for the other methods.
+pub(crate) fn unknown_child_template(state: &LuaState, name: &str) -> rilua::LuaError {
+    let method = crate::lua_api::methods::running_native_name(state);
+    let owner = match object_of_call(state) {
+        Ok(owner) => owner,
+        Err(error) => return error,
+    };
+    missing_template_error(state, &format!("{owner}:{method}()"), name)
+}
+
+fn object_of_call(state: &LuaState) -> LuaResult<String> {
+    use crate::lua_api::frame::methods::core_state::identity::object_label;
+    let id = crate::lua_api::methods::frame_id_from_stack_unrestricted(state, 1)?;
+    Ok(object_label(&*borrow_state(state)?, id))
+}
+
+fn missing_template_error(state: &LuaState, call: &str, name: &str) -> rilua::LuaError {
+    let taint = if crate::xml::runtime().create_frame_taint {
+        crate::lua_api::taint::taint_line(state)
+    } else {
+        String::new()
+    };
+    rilua::runtime_error(format!(
+        "{call}: Couldn't find inherited node \"{name}\"{taint}"
+    ))
 }
 
 pub(crate) fn validate_optional_child_template<'a>(
@@ -47,11 +71,74 @@ pub(crate) fn validate_optional_child_template<'a>(
     let Some(name) = name else {
         return Ok(None);
     };
-    if crate::xml::has_child_object_template(name) || has_named_font_global(state, name) {
+    if has_child_template(state, name) {
         Ok(Some(name))
     } else {
-        Err(unknown_child_template(name))
+        Err(unknown_child_template(state, name))
     }
+}
+
+pub(crate) fn has_child_template(state: &mut LuaState, name: &str) -> bool {
+    crate::xml::has_child_object_template(name) || has_named_font_global(state, name)
+}
+
+/// A template that `CreateFrame` itself names must exist, or there is no frame.
+/// https://wowinterface.com/forums/showthread.php?p=342436
+///
+/// One that another template inherits only leaves a message. VERIFIED for animations
+/// (docs/wiki/systems/xml-template-system.md, item 43b), INFERRED for frames.
+pub(super) fn check_templates(state: &mut LuaState, inherits: Option<&str>) -> LuaResult<()> {
+    for missing in undeclared_templates(state, inherits) {
+        if missing.direct {
+            return Err(missing_template_error(
+                state,
+                "CreateFrame()",
+                &missing.name,
+            ));
+        }
+        queue_missing_template(state, &missing.name, None)?;
+    }
+    Ok(())
+}
+
+/// A frame of an XML file, or of a template, is created without the templates that nobody
+/// declared, and there is a message for each.
+pub(crate) fn warn_missing_templates(
+    state: &mut LuaState,
+    frame: &crate::xml::FrameXml,
+) -> LuaResult<()> {
+    if !crate::xml::status_cursor_enabled() {
+        return Ok(());
+    }
+    for missing in undeclared_templates(state, frame.inherits.as_deref()) {
+        queue_missing_template(state, &missing.name, frame.inherited_node_prefix.as_deref())?;
+    }
+    Ok(())
+}
+
+fn undeclared_templates(
+    state: &mut LuaState,
+    inherits: Option<&str>,
+) -> Vec<crate::xml::MissingTemplate> {
+    let Some(inherits) = inherits else {
+        return Vec::new();
+    };
+    let missing = crate::xml::missing_templates(inherits);
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    let mut undeclared = missing.as_ref().clone();
+    undeclared.retain(|entry| {
+        !has_child_template(state, &entry.name)
+            && crate::xml::find_animation_factory_node(&entry.name).is_none()
+    });
+    undeclared
+}
+
+fn queue_missing_template(state: &mut LuaState, name: &str, prefix: Option<&str>) -> LuaResult<()> {
+    let message = crate::xml::missing_template_message(name, prefix);
+    crate::lua_api::methods::borrow_state_mut(state)?.queue_operation_warning(message);
+    Ok(())
 }
 
 pub(crate) fn has_named_font_global(state: &mut LuaState, name: &str) -> bool {
