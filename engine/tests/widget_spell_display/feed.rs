@@ -149,7 +149,7 @@ fn spell_display_feed_rejects_type_mismatch_unknown_set_without_mutation_or_noti
         r#"
         assert(#SpellDisplayFeedUpdates == 0 and SpellDisplayFullUpdates == 0)
         assert(#C_UIWidgetManager.GetAllWidgetsBySetID(431) == 0)
-        assert(C_UIWidgetManager.GetWidgetSetInfo(432) == nil)
+        assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(432)) == nil)
     "#,
     );
 }

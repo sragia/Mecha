@@ -129,7 +129,7 @@ fn discrete_host_feed_rejects_unknown_set_and_type_mismatch_without_mutation_or_
         assert(#DiscreteFeedUpdates == 0 and DiscreteFullUpdates == 0)
         assert(C_UIWidgetManager.GetDiscreteProgressStepsVisualizationInfo(760301) == nil)
         assert(#C_UIWidgetManager.GetAllWidgetsBySetID(421) == 0)
-        assert(C_UIWidgetManager.GetWidgetSetInfo(422) == nil)
+        assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(422)) == nil)
     "#,
     );
 }

@@ -141,7 +141,7 @@ fn horizontal_currencies_wrong_feed_type_or_missing_set_changes_neither_state_no
             r#"
             assert(RejectedEvents == 0)
             AssertSuppliedSnapshot(FixtureGetter(934209))
-            assert(C_UIWidgetManager.GetWidgetSetInfo(450) == nil)
+            assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(450)) == nil)
             local function oneNil(...) assert(select('#', ...) == 1 and (...) == nil) end
             oneNil(FixtureGetter(934209.5))
             assert(#C_UIWidgetManager.GetAllWidgetsBySetID(449) == 1)

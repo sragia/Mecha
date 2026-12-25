@@ -215,7 +215,7 @@ fn test_template_inherited_parent_key_assigns_lua_field_on_parent() {
 }
 
 #[test]
-fn test_template_inherited_parent_key_climbs_one_level_for_nested_child() {
+fn test_parent_key_is_taken_as_written() {
     let t = load_test_xml(
         "test-g-template-parentkey-parent",
         r#"<Ui>
@@ -232,8 +232,9 @@ fn test_template_inherited_parent_key_climbs_one_level_for_nested_child() {
         </Ui>"#,
     );
     t.assert_lua_true(
-        "return NestedParentKeyOuter.CloseButton == NestedParentKeyOuterInnerGrandchild",
-        "template-inherited $parent parentKey should assign on the nested child's grandparent",
+        r#"return NestedParentKeyOuter.CloseButton == nil
+            and NestedParentKeyOuter.Inner["$parent.CloseButton"] == NestedParentKeyOuterInnerGrandchild"#,
+        "a parentKey is a name, not a path to another frame",
     );
 }
 

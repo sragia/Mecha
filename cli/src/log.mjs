@@ -85,7 +85,7 @@ export function describeError(text, stage) {
     previous = body;
     body = body.replace(/^(?:Lua error|runtime error): /i, '').replace(/^@?Interface[\\/]\S+?\.(?:lua|xml): (?=Lua error)/i, '');
   }
-  const split = body.search(/\n\s*(stack traceback:|\?: \?|=|\[C\]:|\[?Interface\/|\t)/);
+  const split = body.search(/\n\s*(stack traceback:|\?: \?|=|\[C\]:|\[tail call\]:|\[string "|\[?Interface\/|\t)/);
   const head = (split < 0 ? body : body.slice(0, split)).trim();
   const stack = split < 0 ? [] : cleanStack(body.slice(split));
 

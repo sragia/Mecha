@@ -123,7 +123,7 @@ fn text_column_rejected_type_or_unknown_set_keeps_records_membership_and_events_
         r#"
         assert(ColumnRejectedEvents == 0)
         assert(#C_UIWidgetManager.GetAllWidgetsBySetID(436) == 0)
-        assert(C_UIWidgetManager.GetWidgetSetInfo(437) == nil)
+        assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(437)) == nil)
         ColumnOneSnapshot(ColumnExpected, ColumnGet(763621))
     "#,
     );

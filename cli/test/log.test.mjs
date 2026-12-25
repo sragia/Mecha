@@ -51,6 +51,14 @@ test('a stack may start with functions of the client', () => {
   assert.deepEqual([error.message, error.addon, error.line], ["bad argument #2 to '?' (Usage: x)\nLua Taint: Foo", 'Foo', 3]);
 });
 
+test('a stack may start with a tail call or with code from a string', () => {
+  for (const first of ['[tail call]: ?', '[string "*:OnLoad"]:1: in function <x>']) {
+    const error = describeError(['Lua error: Interface/AddOns/Foo/a.lua:3: bad', first, "Interface/AddOns/Foo/a.lua:9: in function 'add'"].join('\n'), stage);
+    assert.equal(error.message, 'bad');
+    assert.ok(error.stack.some((line) => line.includes('a.lua:9')), JSON.stringify(error.stack));
+  }
+});
+
 test('a call without a model is an item of its own, also right after an error', () => {
   const at = 'called from Interface/AddOns/Foo/a.lua';
   const items = parse(`Lua error: Interface/AddOns/Foo/a.lua:3: bad\n[unmodelled] C_X.Y ${at}:7\n[unmodelled] C_Q.Info: isHidden, level ${at}:8\n`);

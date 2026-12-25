@@ -76,6 +76,23 @@ describe('headless', { ...needsEngine, concurrency: 2 }, () => {
     assert.ok(JSON.parse(run.stdout).errors.some((error) => error.file === main && error.line >= lines - 3), run.stdout);
   });
 
+  // Every addon with Ace3 catches its errors this way and hands them on.
+  test('check: an error that the addon catches and reports itself keeps the whole stack', async (t) => {
+    const addon = copyFixture(t, 'MechaFixture');
+    const main = path.join(addon, 'MechaFixture.lua');
+    writeFileSync(main, `${readFileSync(main, 'utf8').trimEnd()}
+local function inner() local nothing; return nothing.x end
+local function middle() local value = inner(); return value end
+xpcall(function() middle() end, function(message) return geterrorhandler()(message) end)\n`);
+    const last = readFileSync(main, 'utf8').trimEnd().split('\n').length;
+    const run = await mecha(['check', addon, '--json']);
+    assert.equal(run.code, 1, run.stdout);
+    const [error] = JSON.parse(run.stdout).errors;
+    assert.deepEqual([error.file, error.line], [main, last - 2]);
+    const lines = error.stack.map((line) => Number(/MechaFixture\.lua:(\d+): in/.exec(line)?.[1])).filter(Boolean);
+    assert.deepEqual(lines.slice(0, 3), [last - 2, last - 1, last], error.stack.join('\n'));
+  });
+
   test('check, test and lua: name the calls that got a default answer', async (t) => {
     const addon = copyFixture(t, 'MechaFixture');
     const main = path.join(addon, 'MechaFixture.lua');

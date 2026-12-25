@@ -254,6 +254,36 @@ fn with_stack(state: &LuaState, message: &str) -> String {
     format!("{message}{STACK_HEADER}\n\t{}", stack.join("\n\t"))
 }
 
+/// The report that `HandleLuaError` writes, with the functions that failed.
+///
+/// An addon that catches an error with `xpcall` and calls the error handler itself, as every
+/// Ace3 addon does, gives the client no place of failure. The report in the game then shows the
+/// outermost function alone, which helps nobody. The others are still on the stack, and the log
+/// shows them all.
+pub(super) fn with_failing_functions(state: &LuaState, report: &str) -> String {
+    const HANDLER_FILE: &str = "/Blizzard_ScriptErrors.lua]";
+    let lines = callstack::describe_callers(state);
+    let outermost = lines.last();
+    let head = outermost.and_then(|line| report.trim_end().strip_suffix(line.as_str()));
+    let Some(head) = head.filter(|_| !knows_place_of_failure(state)) else {
+        return report.to_owned();
+    };
+    let lines = lines.iter().map(String::as_str);
+    let handler = |line: &&str| line.contains(HANDLER_FILE) || *line == "[tail call]: ?";
+    let failing = lines.skip_while(handler);
+    format!("{head}{}\n", failing.collect::<Vec<_>>().join("\n"))
+}
+
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+fn knows_place_of_failure(state: &LuaState) -> bool {
+    borrow_state(state).is_ok_and(|sim| sim.error_callstack_height.is_some())
+}
+
+#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
+fn knows_place_of_failure(_state: &LuaState) -> bool {
+    true
+}
+
 fn log_error(state: &LuaState, text: &str) {
     let _ = sink_lua_error(state, text, LuaErrorEmitPolicy::FirstOccurrenceOnly);
 }

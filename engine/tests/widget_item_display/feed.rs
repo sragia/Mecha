@@ -133,7 +133,7 @@ fn item_display_wrong_type_and_missing_set_reject_atomically_without_events() {
             r#"
             assert(RejectedEvents == 0)
             AssertItemAt(934227, ItemExpected)
-            assert(C_UIWidgetManager.GetWidgetSetInfo(468) == nil)
+            assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(468)) == nil)
             local function oneNil(...) assert(select('#', ...) == 1 and (...) == nil) end
             oneNil(FixtureGetter(934227.5))
             local members = C_UIWidgetManager.GetAllWidgetsBySetID(467)

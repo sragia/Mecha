@@ -110,7 +110,7 @@ fn text_with_subtext_wrong_feed_type_or_missing_set_changes_neither_state_nor_ev
             r#"
             assert(RejectedEvents == 0)
             AssertSuppliedSnapshot(FixtureGetter(762501))
-            assert(C_UIWidgetManager.GetWidgetSetInfo(436) == nil)
+            assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(436)) == nil)
             assert(#C_UIWidgetManager.GetAllWidgetsBySetID(435) == 1)
         "#,
         );

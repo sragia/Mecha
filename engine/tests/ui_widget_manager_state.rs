@@ -87,7 +87,7 @@ fn widget_set_info_returns_exact_supplied_fields_for_nonthreshold_id() {
         AssertWidgetFields(C_UIWidgetManager.GetWidgetSetInfo(417), {
             layoutDirection = 1, verticalPadding = 7.5,
         })
-        assert(C_UIWidgetManager.GetWidgetSetInfo(418) == nil)
+        assert(C_UIWidgetManager.GetWidgetSetInfo(900418) == nil)
         "#,
     )
     .unwrap();
@@ -126,7 +126,7 @@ fn absent_high_ids_do_not_invent_widget_sets_or_icons() {
     let env = supplied_env(UiWidgetInputs::default());
     env.exec(
         r#"
-        for _, id in ipairs({417, 1000000, 1000417, 2000000}) do
+        for _, id in ipairs({900417, 1000000, 1000417, 2000000}) do
             assert(C_UIWidgetManager.GetWidgetSetInfo(id) == nil)
             local widgets = C_UIWidgetManager.GetAllWidgetsBySetID(id)
             assert(type(widgets) == 'table' and next(widgets) == nil)

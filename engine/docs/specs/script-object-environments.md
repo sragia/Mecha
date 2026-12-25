@@ -38,6 +38,7 @@ Native evidence WM73, retail 12.1.5 build 70688 (partial):
 
 - **VERIFIED (clean-room item 6; Retail 70688 / Forever 70707):** The public and forbidden Lua tables are distinct cached references to one native object. The admitted `GetScript` and `SetScript` receiver parsers (`0x1408e0a70` / `0x1408dd220`) resolve the underlying object, not a second script store.
 - **SIMULATOR POLICY (not native evidence):** Named forbidden views forward Lua field writes and return the public object's own values unchanged, including functions. Only native method lookups bind wrappers. Tainted writes through a named view are visible to `issecurevariable` on that view. Unnamed projections retain separate fields.
+- **INFERRED:** What an addon writes over a native method in the public table, such as a hook on `SetSize`, is not seen through a forbidden view, named or not: the two tables are distinct (see above). Blizzard's `CustomAuraContainer` gives its public frame a secret size (12.1.7 and 12.2.0), and ElvUI hooks `SetSize` of such frames without an error in the game.
 - **WOWLESS-ONLY / UNKNOWN:** Item 6 does not verify the method-wrapper matrix in Wowless `sync.SimpleCheckout.methods`, its metatable or token tests, or the full `GetForbiddenObjectTable` guard bridge. Other separately cited native checks remain bounded to their own routes.
 
 ## What it must do

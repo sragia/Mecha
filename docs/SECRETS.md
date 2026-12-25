@@ -51,6 +51,8 @@ secrets. `settablesecurity` options 0 to 2 are enforced.
 - The presence of a secret is public: `secret == nil` is a public false for text and numbers (wiki) and tables (inferred).
 - `secretwrap` gives none (measured).
 - API results get the documented `SecretCaps`. Values derived by Lua operators or string functions get none (inferred).
+- A colour that a colour curve gives for a secret, as in `UnitHealthPercent(unit, true, curve)`, can colour a texture or a
+  bar (inferred: the documentation names only Scalar and Format, but the wiki's example and ElvUI use it that way).
 - `hasallsecretcaps` and `hasanysecretcaps` accept secrets from addon code and return public booleans (measured), although
   the documentation marks them `AllowedWhenUntainted`.
 

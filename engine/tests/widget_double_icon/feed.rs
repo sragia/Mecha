@@ -118,7 +118,7 @@ fn double_icon_and_text_wrong_feed_type_or_missing_set_changes_neither_state_nor
             r#"
             assert(RejectedEvents == 0)
             AssertSuppliedSnapshot(FixtureGetter(762505))
-            assert(C_UIWidgetManager.GetWidgetSetInfo(440) == nil)
+            assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(440)) == nil)
             assert(#C_UIWidgetManager.GetAllWidgetsBySetID(439) == 1)
         "#,
         );

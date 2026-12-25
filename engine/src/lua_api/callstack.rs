@@ -295,13 +295,22 @@ pub(crate) fn error_height(state: &LuaState) -> usize {
 /// the levels in its middle.
 pub(crate) fn describe_running_stack(state: &LuaState) -> Vec<String> {
     let stack = ThreadStack::running(state);
-    let levels = stack.levels_from(state.ci);
+    describe_levels(stack, &stack.levels_from(state.ci))
+}
+
+/// The same around the running native function.
+pub(crate) fn describe_callers(state: &LuaState) -> Vec<String> {
+    let stack = ThreadStack::running(state);
+    describe_levels(stack, &stack.callers())
+}
+
+fn describe_levels(stack: ThreadStack<'_>, levels: &[Level]) -> Vec<String> {
     let describe = |levels: &[Level]| -> Vec<String> {
         let levels = levels.iter();
         levels.map(|level| stack.describe(*level)).collect()
     };
     if levels.len() <= FIRST_LEVELS + LAST_LEVELS + 1 {
-        return describe(&levels);
+        return describe(levels);
     }
     let mut lines = describe(&levels[..FIRST_LEVELS]);
     lines.push("...".to_owned());

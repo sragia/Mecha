@@ -1,6 +1,7 @@
 -- Loaded as an ordinary addon, so everything here is tainted by "MechaConformance".
 MechaConformance = {}
 local C = MechaConformance
+MAX_PLAYER_LEVEL = 77 -- a name that older clients had: 16-globals.lua
 
 -- Evidence prefixes used by the cases:
 --   doc:   Interface/AddOns/Blizzard_APIDocumentationGenerated/<file> of 12.2.0.71601

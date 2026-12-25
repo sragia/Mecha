@@ -841,7 +841,8 @@ pub(crate) fn report_script_error(state: &LuaState, message: &str) {
 /// This mirrors every emitted message to stderr and GUI console while also
 /// recording raw messages, normalized counts, and addon-attributed records.
 pub fn report_addframetext_error(state: &LuaState, message: &str) {
-    let _ = sink_lua_error(state, message, LuaErrorEmitPolicy::Always);
+    let text = error_delivery::with_failing_functions(state, message);
+    let _ = sink_lua_error(state, &text, LuaErrorEmitPolicy::Always);
 }
 
 /// VERIFIED (F5; request 80, Q2): call a hook protected under its own Lua

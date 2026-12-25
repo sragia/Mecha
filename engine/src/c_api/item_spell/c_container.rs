@@ -496,12 +496,26 @@ pub(crate) fn c_container_get_item_link(state: &mut LuaState) -> LuaResult<u32> 
     Ok(1)
 }
 
+/// The inventory slot of a bank tab. VERIFIED (warcraft.wiki.gg): the slots of the character's tabs
+/// start at 64, those of the warband's tabs at 101. INFERRED: the tabs that 12.2 added follow them,
+/// so that there are nine of each.
+#[cfg(feature = "retail-12-2-0")]
+fn bank_tab_slot(bag: i32) -> Option<i32> {
+    match bag {
+        6..=14 => Some(bag + 58),
+        15..=23 => Some(bag + 86),
+        _ => None,
+    }
+}
+
 pub(crate) fn c_container_id_to_inventory_id(state: &mut LuaState) -> LuaResult<u32> {
     let bag = i32::from_stack(state, 1)?;
     let inventory_slot = borrow_state(state)?
         .bag_info
         .get(&bag)
         .and_then(|info| info.inventory_slot);
+    #[cfg(feature = "retail-12-2-0")]
+    let inventory_slot = inventory_slot.or_else(|| bank_tab_slot(bag));
     // VERIFIED (Mists): a container without an inventory slot returns nothing.
     if inventory_slot.is_none() && crate::lua_api::state::classic_bag_layout::layout().is_some() {
         return Ok(0);

@@ -235,11 +235,11 @@ fn addon_code_may_use_a_color_that_depends_on_a_secret() {
             assert(hasallsecretcaps((curve:EvaluateUnpacked(percent)), Caps.Color))
             assert(hasallsecretcaps(C_ClassColor.GetClassColor(secretwrap("MAGE")).g, Caps.Color))
         end)
-        -- The documentation names other capabilities for a color that `UnitHealthPercent` returns.
+        -- The documentation of `UnitHealthPercent` names two capabilities; the wiki's example needs the third.
         accepted(function()
             local red = UnitHealthPercent("player", true, curve).r
-            assert(hasallsecretcaps(red, bit.bor(Caps.Scalar, Caps.Format)))
-            assert(not hasanysecretcaps(red, Caps.Color))
+            assert(hasallsecretcaps(red, bit.bor(Caps.Scalar, Caps.Format, Caps.Color)))
+            texture:SetVertexColor(red, red, red)
         end)
     "#);
 }

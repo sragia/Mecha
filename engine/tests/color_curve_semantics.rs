@@ -146,16 +146,18 @@ const COLOR_POINT_RECORDS: &str = r#"
         local copy = curve:Copy()
         assert(copy:GetPoint(2).GetXY == nil)
         local many = {}
-        for index = 1, 257 do
-            many[index] = {x=index, y=CreateColor(index / 257, 0, 0, 1)}
+        for index = 1, 256 do
+            many[index] = {x=index, y=CreateColor(index / 256, 0, 0, 1)}
         end
         curve:SetPoints(many)
-        assert(curve:GetPointCount() == 257)
-        assert(curve:GetPoint(1).x == 1 and curve:GetPoint(257).x == 257)
+        assert(curve:GetPointCount() == 256)
+        many[257] = {x=257, y=CreateColor(0, 0, 0, 1)}
+        assert(not pcall(curve.SetPoints, curve, many))
+        assert(curve:GetPointCount() == 256)
         "#;
 
 #[test]
-fn color_point_records_stay_plain_and_ignore_scalar_point_limit() {
+fn color_point_records_stay_plain_and_have_the_limit_of_the_scalar_ones() {
     let env = WowLuaEnv::new().unwrap();
     env.exec(COLOR_POINT_RECORDS).unwrap();
 }

@@ -91,6 +91,8 @@ fn query_set_info(state: &mut LuaState) -> LuaResult<u32> {
         .sets
         .get(&WidgetId::from_number(id))
         .cloned();
+    #[cfg(feature = "retail-12-2-0")]
+    let record = record.or_else(|| super::client_sets::client_set(id));
     let Some(record) = record else {
         state.push(Val::Nil);
         return Ok(1);

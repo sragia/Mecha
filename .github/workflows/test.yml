@@ -6,9 +6,9 @@ name: Tests
 on:
   push:
     branches: [main]
-    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.github/workflows/test.yml']
+    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
   pull_request:
-    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.github/workflows/test.yml']
+    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
   workflow_dispatch:
 
 permissions:

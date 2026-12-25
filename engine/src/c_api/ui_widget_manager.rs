@@ -10,6 +10,8 @@ mod bullet;
 mod bullet_record;
 mod capture_zone;
 mod capture_zone_record;
+#[cfg(feature = "retail-12-2-0")]
+mod client_sets;
 pub use bullet_record::BulletTextListRecord;
 pub use capture_zone_record::CaptureZoneRecord;
 mod discrete;

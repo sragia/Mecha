@@ -108,7 +108,7 @@ fn spacer_normal_feed_before_event_and_atomic_rejection() {
             r#"
             assert(RejectedEvents == 0)
             AssertSuppliedSnapshot(FixtureGetter(762201))
-            assert(C_UIWidgetManager.GetWidgetSetInfo(423) == nil)
+            assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(423)) == nil)
             assert(#C_UIWidgetManager.GetAllWidgetsBySetID(422) == 1)
         "#,
         );

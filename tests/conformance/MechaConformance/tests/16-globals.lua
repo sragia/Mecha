@@ -28,6 +28,17 @@ C.documented("globals.no-functions-of-older-clients", DUMP .. "GlobalAPI.lua", f
 	end
 end)
 
+C.documented("globals.no-constants-of-older-clients", DUMP .. "GlobalAPI.lua, LuaEnum.lua", function()
+	C.eq(present([[
+		LE_ITEM_QUALITY_COMMON LE_QUEST_TAG_TYPE_PVP LE_SCRIPT_BINDING_TYPE_EXTRINSIC LE_WORLD_QUEST_QUALITY_RARE
+		MIRRORTIMER_NUMTIMERS MAX_NUM_TALENTS GAME_LOCALE C_Vignettes]]), "", "old constants")
+	C.eq(Constants.InventoryConstants.NumBankBagSlots, nil, "the bags of the old bank")
+	C.eq(Constants.InventoryConstants.NumBagSlots, 4, "a constant that is still there")
+	C.eq(Enum.ItemQuality.Common, 1, "what replaced LE_ITEM_QUALITY_COMMON")
+	-- Fixture.lua set it while the addon loaded.
+	C.eq(MAX_PLAYER_LEVEL, 77, "an addon's own value under an old name")
+end)
+
 C.documented("globals.colours-and-texts-of-the-client", "client:wago.tools/db2/GlobalColor and GlobalStrings, build 12.2.0.71601", function()
 	C.eq(NORMAL_FONT_COLOR:GenerateHexColor(), "ffffd200", "a colour")
 	C.eq(HOUSING_GROUPED_TEXT_COLOR:GenerateHexColor(), "ff7483ff", "a colour that is new in 12.2")
@@ -65,6 +76,29 @@ C.documented("globals.addon-metadata", "ui:Blizzard_AddOnList/AddonList.lua Addo
 	C.eq(get("MechaConformance", "X-Token"), "@project-version@", "a token that only a packager knows")
 	C.eq(get("MechaConformance", "Version"), nil, "a field that is not there")
 	C.eq(get("MechaConformance", "Group"), "MechaConformance", "an addon without others like it")
+end)
+
+C.documented("globals.slots-of-the-bank-tabs", "wiki:API C_Container.ContainerIDToInventoryID; wiki:InventorySlotID", function()
+	local slot, bag = C_Container.ContainerIDToInventoryID, Enum.BagIndex
+	C.eq(slot(bag.CharacterBankTab_1), 64, "first tab of the character's bank")
+	C.eq(slot(bag.CharacterBankTab_6), 69, "sixth tab of the character's bank")
+	C.eq(slot(bag.AccountBankTab_1), 101, "first tab of the warband's bank")
+	C.eq(slot(bag.AccountBankTab_5), 105, "fifth tab of the warband's bank")
+	C.eq(slot(bag.Backpack), nil, "the backpack")
+end)
+
+C.documented("globals.widget-containers-have-their-lists", "ui:Blizzard_UIWidgets/Blizzard_UIWidgetManager.lua RegisterForWidgetSet", function()
+	for _, name in ipairs({ "UIWidgetTopCenterContainerFrame", "UIWidgetBelowMinimapContainerFrame" }) do
+		C.eq(type(_G[name].widgetFrames), "table", name)
+	end
+	C.eq(C_UIWidgetManager.GetWidgetSetInfo(-5), nil, "a set that the client does not have")
+end)
+
+-- The close button of this window is declared with parentKey="$parent.CloseButton", and addons that skin it read that key.
+C.documented("globals.parent-key-as-written", "ui:Blizzard_TokenUI/Blizzard_TokenUI.xml TokenFramePopup; addon:ElvUI", function()
+	C_AddOns.LoadAddOn("Blizzard_TokenUI")
+	C.eq(type(TokenFramePopup["$parent.CloseButton"]), "table", "the key with the $parent")
+	C.eq(rawget(TokenFramePopup, "CloseButton"), nil, "the key without it")
 end)
 
 C.done()

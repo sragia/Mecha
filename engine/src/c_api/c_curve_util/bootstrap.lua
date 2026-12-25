@@ -190,7 +190,9 @@ local function accept_secret_input(s, secret, level)
     s.secretMarker = 1
 end
 
-local function insert_numeric_point(points, x, y)
+-- INFERRED for colour curves: oUF adds its points in the order of `next`, so the client has to sort
+-- them, as it does for curves of numbers.
+local function insert_sorted_point(points, x, y)
     local point = {x=x, y=y}
     local value = stored_number(x)
     local low, high = 1, #points + 1
@@ -269,18 +271,14 @@ local function install_add_point(methods, curve, isColor)
             value, sy = scalar_value(y or 0, 2)
         end
         accept_secret_input(s, sx or sy, 2)
-        if isColor then
-            s.points[#s.points + 1] = {x=px, y=value}
-        else
-            insert_numeric_point(s.points, px, value)
-        end
+        insert_sorted_point(s.points, px, value)
     end
 end
 
 local function build_replacement(points, isColor)
     local count = 0
     for _ in ipairs(points) do count = count + 1 end
-    if not isColor and count > 256 then error('curve point count exceeds 256', 3) end
+    if count > 256 then error('curve point count exceeds 256', 3) end
     local replacement = {}
     local secret = false
     for index = 1, count do
@@ -292,11 +290,9 @@ local function build_replacement(points, isColor)
         secret = secret or sx or sy
         replacement[index] = {x=x, y=y}
     end
-    if not isColor then
-        table.sort(replacement, function(left, right)
-            return stored_number(left.x) < stored_number(right.x)
-        end)
-    end
+    table.sort(replacement, function(left, right)
+        return stored_number(left.x) < stored_number(right.x)
+    end)
     return replacement, secret
 end
 

@@ -1,4 +1,4 @@
-//! What addons find in `_G`: only the functions and libraries that the client has.
+//! What addons find in `_G`: only the functions, libraries and constants that the client has.
 //!
 //! Mecha has more than that. Its own Lua code calls `debug.getinfo` and `FireEvent`, and the
 //! engine also models older clients with `UnitBuff`, `GetMouseFocus` and `UseContainerItem`. An
@@ -6,8 +6,9 @@
 //! before the first addon loads. Blizzard's files have run by then: what those define stays, such
 //! as the deprecated functions. Mecha's own code still finds what has left, see [`host_global`].
 //!
-//! Which functions the client has is in the manifest. VERIFIED: a client of 12.2.0.71509 has none
-//! of those that leave (its globals: github.com/Ketho/BlizzardInterfaceResources).
+//! Which functions the client has is in the manifest, and `retail_12_2_absent.txt` lists the rest.
+//! VERIFIED: a client of 12.2.0.71509 has none of those that leave (its globals:
+//! github.com/Ketho/BlizzardInterfaceResources).
 
 use super::callstack::{SECURE_HOOK_CHUNK, ThreadStack, is_host_chunk};
 use super::manifest_api::string_entries;
@@ -35,6 +36,9 @@ const BLIZZARD_FUNCTIONS: &[&str] = &[
     "SetupLocalization",
 ];
 
+/// Constants, enums and namespaces of older clients that 12.2 lacks.
+const ABSENT_NAMES: &str = include_str!("globals/enum_data/retail_12_2_absent.txt");
+
 /// Take everything out of `_G` that the client does not have. Later calls find what Mecha has
 /// added since, and leave the globals of addons alone.
 pub fn hide_host_globals(env: &super::WowLuaEnv) {
@@ -60,6 +64,42 @@ pub fn hide_host_globals(env: &super::WowLuaEnv) {
     for (library, member) in LIBRARY_FUNCTIONS {
         let library = table_get(state, global, library);
         table_set(state, library, member, Val::Nil);
+    }
+    let names = ABSENT_NAMES.lines().filter(|line| !line.starts_with('#'));
+    for name in names {
+        remove_absent_name(state, global, name);
+    }
+}
+
+/// `name` is `LE_SOMETHING`, `Enum.Something` or `Constants.Something.Member`. A star at its end
+/// stands for the table and for the one that describes it, `Enum.SomethingMeta`.
+fn remove_absent_name(state: &mut LuaState, global: Val, name: &str) {
+    let (path, member) = name.rsplit_once('.').unwrap_or(("", name));
+    let mut keys = path.split('.').filter(|key| !key.is_empty());
+    let parent = keys.try_fold(global, |table, key| {
+        let table = table_get(state, table, key);
+        matches!(table, Val::Table(_)).then_some(table)
+    });
+    let Some(parent) = parent else {
+        return;
+    };
+    if let Some(member) = member.strip_suffix('*') {
+        remove_unless_of_addon(state, parent, member);
+        remove_unless_of_addon(state, parent, &format!("{member}Meta"));
+    } else {
+        remove_unless_of_addon(state, parent, member);
+    }
+}
+
+/// An addon may define a name that the client lacks.
+fn remove_unless_of_addon(state: &mut LuaState, parent: Val, member: &str) {
+    let Val::Table(table) = parent else {
+        return;
+    };
+    let table = state.gc.tables.get(table);
+    let writer = table.and_then(|table| table.get_slot_taint_str(member.as_bytes()));
+    if writer.is_none() {
+        table_set(state, parent, member, Val::Nil);
     }
 }
 

@@ -34,30 +34,27 @@ pub fn set_intrinsic(state: &mut LuaState, frame_id: u64, base: &str) {
     }
 }
 
+/// The key is taken as it is written. VERIFIED: the close button of Blizzard's token popup has
+/// `parentKey="$parent.CloseButton"`, and addons find it as `popup["$parent.CloseButton"]`.
 pub fn assign_parent_key(
     state: &mut LuaState,
     parent_id: u64,
     parent_key: &str,
     child_id: u64,
 ) -> LuaResult<()> {
-    let (target_parent_id, resolved_key) = resolve_parent_key_target(state, parent_id, parent_key);
-    let Some(target_parent_id) = target_parent_id else {
-        return Ok(());
-    };
-
     {
         let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
-        if let Some(parent) = sim.widgets.get_mut_visual(target_parent_id) {
-            parent.children_keys.insert(resolved_key.clone(), child_id);
+        if let Some(parent) = sim.widgets.get_mut_visual(parent_id) {
+            parent.children_keys.insert(parent_key.to_owned(), child_id);
         }
-        if sim.widgets.get(child_id).and_then(|child| child.parent_id) == Some(target_parent_id)
+        if sim.widgets.get(child_id).and_then(|child| child.parent_id) == Some(parent_id)
             && let Some(child) = sim.widgets.get_mut_visual(child_id)
         {
-            child.parent_key = Some(resolved_key.clone());
+            child.parent_key = Some(parent_key.to_owned());
         }
     }
 
-    sync_child_to_rilua(state, target_parent_id, &resolved_key, child_id)
+    sync_child_to_rilua(state, parent_id, parent_key, child_id)
 }
 
 pub fn repair_direct_child_parent_keys(state: &mut LuaState, parent_id: u64) -> LuaResult<()> {
@@ -310,24 +307,6 @@ fn infer_parent_key_from_child_name(
             .filter(|suffix| !suffix.is_empty())
             .map(str::to_string)
     })
-}
-
-fn resolve_parent_key_target(
-    state: &LuaState,
-    parent_id: u64,
-    parent_key: &str,
-) -> (Option<u64>, String) {
-    if let Some(key) = parent_key.strip_prefix("$parent.") {
-        let target_parent = crate::lua_api::methods::borrow_state(state)
-            .ok()
-            .and_then(|sim| {
-                sim.widgets
-                    .get(parent_id)
-                    .and_then(|parent| parent.parent_id)
-            });
-        return (target_parent, key.to_string());
-    }
-    (Some(parent_id), parent_key.to_string())
 }
 
 pub fn fire_deferred_child_onloads(_state: &mut LuaState) -> usize {

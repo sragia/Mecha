@@ -127,6 +127,8 @@ pub(super) enum Shape {
     List(Box<ReturnRule>),
     /// A table with undocumented or uniform fields (colors, vectors, maps).
     Fields,
+    /// A number, or a color if the curve is a color curve.
+    CurveResult,
 }
 
 #[derive(Clone, Debug)]
@@ -507,8 +509,10 @@ impl Policies {
         if kind == "LuaValueVariant" || kind == "any" {
             return Shape::Value;
         }
-        // A number or a color, depending on the curve.
-        if !table_fields(kind).is_empty() || kind == "LuaCurveEvaluatedResult" {
+        if kind == "LuaCurveEvaluatedResult" {
+            return Shape::CurveResult;
+        }
+        if !table_fields(kind).is_empty() {
             return Shape::Fields;
         }
         if let Some(id) = self.struct_ids.get(kind) {
@@ -540,7 +544,7 @@ impl Policies {
         }
         match &rule.shape {
             Shape::Scalar | Shape::Value | Shape::Opaque => false,
-            Shape::Fields => rule.caps != 0,
+            Shape::Fields | Shape::CurveResult => rule.caps != 0,
             Shape::List(inner) => rule.caps != 0 || self.labels_contents(inner, depth + 1),
             Shape::Struct(id) => {
                 rule.caps != 0

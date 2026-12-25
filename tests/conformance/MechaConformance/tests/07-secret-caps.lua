@@ -193,4 +193,29 @@ C.documented("caps.unit-health", "doc:UnitDocumentation.lua UnitHealth SecretCap
 	C.raises(function() region():SetAlpha(health) end, "Texture:SetAlpha(UnitHealth())")
 end)
 
+C.inferred("caps.colour-from-health", "wiki:API UnitHealthPercent, the example that colours a bar; addon:ElvUI", function()
+	local colour = UnitHealthPercent("player", true, colorCurve())
+	local r, g, b = colour:GetRGB()
+	assertSecret(r, "a channel")
+	C.eq(hasallsecretcaps(r, Enum.SecretCapability.Color), true, "Color")
+	C.allowed(function() bar():SetStatusBarColor(r, g, b) end, "StatusBar:SetStatusBarColor")
+	C.allowed(function() region():SetVertexColor(r, g, b) end, "Texture:SetVertexColor")
+end)
+
+-- oUF adds the points of a table in the order of pairs().
+C.inferred("caps.curve-points-in-any-order", "addon:oUF colors.lua SetCurve", function()
+	local function red(at, ...)
+		local c = C_CurveUtil.CreateColorCurve()
+		for i = 1, select("#", ...) do
+			local x = select(i, ...)
+			c:AddPoint(x, CreateColor(x, 0, 0, 1))
+		end
+		return ("%.2f"):format((c:Evaluate(at):GetRGB()))
+	end
+	C.eq(red(0.75, 0, 0.5, 1), "0.75", "in order")
+	C.eq(red(0.75, 0.5, 1, 0), "0.75", "mixed")
+	C.eq(red(0.25, 1, 0.5, 0), "0.25", "backwards")
+	C.eq(red(2, 1, 0), "1.00", "after the last point")
+end)
+
 C.done()

@@ -1251,6 +1251,18 @@ fn secret_table(
     if undocumented && (!context.secret_args || source.metatable().is_some()) {
         return None;
     }
+    // INFERRED: the documentation of `UnitHealthPercent` and its like names the capabilities of
+    // a number. With a color curve the result is a color, made for textures and bars.
+    let caps = match rule.shape {
+        Shape::CurveResult => caps.map(|caps| {
+            if caps == 0 {
+                0
+            } else {
+                caps | secret_caps::COLOR
+            }
+        }),
+        _ => caps,
+    };
     let field_context = Context {
         secret_source: context.secret_source || wrap,
         ..context
@@ -1278,7 +1290,11 @@ fn secret_table(
                 let name = string_value(state, key)?;
                 structs[*id].get(name.as_str())
             }
-            Shape::Fields | Shape::Scalar if matches!(value, Val::Table(_)) => Some(rule),
+            Shape::Fields | Shape::CurveResult | Shape::Scalar
+                if matches!(value, Val::Table(_)) =>
+            {
+                Some(rule)
+            }
             _ => None,
         };
         secret_result(state, value, field, caps, field_context, depth + 1)

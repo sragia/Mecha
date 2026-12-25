@@ -186,11 +186,31 @@ local function bindForbiddenViewMethod(publicObject, method, key)
   end
 end
 
+-- The functions that hooksecurefunc has installed, which setfenv refuses.
+local hookedFunctions = __wow_registry["__wow_hooked_functions"] or setmetatable({}, { __mode = "k" })
+__wow_registry["__wow_hooked_functions"] = hookedFunctions
+
+local isSecureVariable = issecurevariable
+
+-- The client has two Lua tables for one object (VERIFIED). An addon writes into the public one:
+-- its hook on SetSize or its own SetPoint is not in the table that the secure code uses, which
+-- finds the client's method there. INFERRED: ElvUI hooks SetSize of its aura containers, which
+-- get a secret size, and that raises no error in the game.
+local function isReplacedByAddon(object, key, clientMethod)
+  local value = rawget(object, key)
+  if value == nil or clientMethod == nil then
+    return false
+  end
+  return hookedFunctions[value] or not isSecureVariable(object, key)
+end
+
 local function createForbiddenObjectTable(object)
   return setmetatable({ [0] = rawget(object, 0), __wowPublicObject = object }, {
     __index = function(_, key)
-      local method = rawget(object, key)
-      if method == nil then
+      local index = __wow_native_method_index(object)
+      local clientMethod = index and rawget(index, key)
+      local method = clientMethod
+      if not isReplacedByAddon(object, key, clientMethod) then
         method = object[key]
       end
       if type(method) ~= "function" then
@@ -209,10 +229,13 @@ local function namedForbiddenFrameMetatable(object, normal_index)
     __metatable = "Forbidden",
     __index = function(_, key)
       local value = rawget(object, key)
-      if value ~= nil or type(normal_index) ~= "table" then
+      if type(normal_index) ~= "table" then
         return value
       end
       local method = rawget(normal_index, key)
+      if value ~= nil and not isReplacedByAddon(object, key, method) then
+        return value
+      end
       if type(method) ~= "function" then
         return method
       end
@@ -980,10 +1003,6 @@ if table.wipe == nil then
 end
 
 tWipe = tWipe or table.wipe
-
--- The functions that hooksecurefunc has installed, which setfenv refuses.
-local hookedFunctions = __wow_registry["__wow_hooked_functions"] or setmetatable({}, { __mode = "k" })
-__wow_registry["__wow_hooked_functions"] = hookedFunctions
 
 local function installSecureHook(object, key, original, hook)
   local hooked = newSecureHook(original, hook)

@@ -1360,19 +1360,19 @@ fn color_curve_get_points_returns_one_ordered_collection() {
         end
         local curve = C_CurveUtil.CreateColorCurve()
         assert(next(one_table(curve:GetPoints())) == nil)
-        -- Insertion order is a simulator policy, not native ordering proof.
+        -- Ascending x, however they were added (INFERRED: oUF adds them in the order of `next`).
         curve:AddPoint(0.75, CreateColor(0.875, 0.5, 0.25, 1))
         curve:AddPoint(0.25, CreateColor(0.125, 0.25, 0.5, 0.75))
         local points = one_table(curve:GetPoints())
         assert(#points == 2 and points[3] == nil)
-        assert(points[1].x == 0.75 and points[2].x == 0.25)
-        assert(points[1].y.r == 0.875 and points[1].y.g == 0.5)
-        assert(points[1].y.b == 0.25 and points[1].y.a == 1)
-        assert(points[2].y.r == 0.125 and points[2].y.g == 0.25)
-        assert(points[2].y.b == 0.5 and points[2].y.a == 0.75)
+        assert(points[1].x == 0.25 and points[2].x == 0.75)
+        assert(points[1].y.r == 0.125 and points[1].y.g == 0.25)
+        assert(points[1].y.b == 0.5 and points[1].y.a == 0.75)
+        assert(points[2].y.r == 0.875 and points[2].y.g == 0.5)
+        assert(points[2].y.b == 0.25 and points[2].y.a == 1)
         "#,
     )
-    .expect("color collection query returns one table in configured order");
+    .expect("color collection query returns one table in ascending order");
 }
 
 #[test]
@@ -1512,24 +1512,23 @@ fn color_curve_set_points_replaces_and_empty_clears() {
         r#"
         local curve = C_CurveUtil.CreateColorCurve()
         curve:AddPoint(9, CreateColor(1, 1, 1, 1))
-        -- Stored input order is a simulator valid-input policy.
         assert(select('#', curve:SetPoints({
             {x=0.75, y=CreateColor(0.875, 0.5, 0.25, 1)},
             {x=0.25, y=CreateColor(0.125, 0.25, 0.5, 0.75)},
         })) == 0)
         local points = curve:GetPoints()
         assert(curve:GetPointCount() == 2 and #points == 2)
-        assert(points[1].x == 0.75 and points[2].x == 0.25)
+        assert(points[1].x == 0.25 and points[2].x == 0.75)
         local r, g, b, a = points[1].y:GetRGBA()
-        assert(r == 0.875 and g == 0.5 and b == 0.25 and a == 1)
-        r, g, b, a = points[2].y:GetRGBA()
         assert(r == 0.125 and g == 0.25 and b == 0.5 and a == 0.75)
+        r, g, b, a = points[2].y:GetRGBA()
+        assert(r == 0.875 and g == 0.5 and b == 0.25 and a == 1)
         assert(select('#', curve:SetPoints({})) == 0)
         assert(curve:GetPointCount() == 0 and next(curve:GetPoints()) == nil)
         assert(curve:GetPoint(1) == nil)
         "#,
     )
-    .expect("color point replacement preserves configured order and empty clears");
+    .expect("color point replacement sorts the points and empty clears");
 }
 
 #[test]

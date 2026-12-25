@@ -135,7 +135,7 @@ fn text_state_feed_rejects_type_mismatch_unknown_set_without_mutation_or_notific
         r#"
         assert(#TextStateFeedUpdates == 0 and TextStateFullUpdates == 0)
         assert(#C_UIWidgetManager.GetAllWidgetsBySetID(428) == 0)
-        assert(C_UIWidgetManager.GetWidgetSetInfo(429) == nil)
+        assert(next(C_UIWidgetManager.GetAllWidgetsBySetID(429)) == nil)
     "#,
     );
 }
