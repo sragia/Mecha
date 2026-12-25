@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
@@ -110,9 +110,19 @@ test('rejects anything that is not data', () => {
   assert.throws(() => parseDocFile('os.exit()'), /expected/);
 });
 
-test('accounts for every documented entry of the real client', () => {
+const docsOf = (ui) => join(ui, 'Interface/AddOns/Blizzard_APIDocumentationGenerated');
+
+function hasClientFiles() {
+  try {
+    return existsSync(docsOf(defaultUiDir()));
+  } catch {
+    return false;
+  }
+}
+
+test('accounts for every documented entry of the real client', { skip: !hasClientFiles() && 'needs Blizzard\'s files, which `mecha setup` fetches' }, () => {
   const ui = defaultUiDir();
-  const docs = join(ui, 'Interface/AddOns/Blizzard_APIDocumentationGenerated');
+  const docs = docsOf(ui);
   const source = readdirSync(docs).filter((f) => f.endsWith('.lua')).map((f) => readFileSync(join(docs, f), 'utf8')).join('\n');
   const declared = (type) => source.match(new RegExp(`^\\t\\t\\tType = "${type}"`, 'gm')).length;
   const { manifest, duplicates, unresolved } = generate(ui);

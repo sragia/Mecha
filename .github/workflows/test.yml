@@ -1,14 +1,14 @@
 name: Tests
 
-# The command line and the window's page, on Linux and Windows. They need no engine and take a minute or two. What needs the
-# engine is in build.yml.
+# The command line, the window's page and the tools, on Linux and Windows. They need no engine and take a minute or two. What needs
+# the engine is in build.yml.
 
 on:
   push:
     branches: [main]
-    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
+    paths: ['cli/**', 'panel/**', 'lua/**', 'tools/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
   pull_request:
-    paths: ['cli/**', 'panel/**', 'lua/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
+    paths: ['cli/**', 'panel/**', 'lua/**', 'tools/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
   workflow_dispatch:
 
 permissions:
@@ -38,8 +38,10 @@ jobs:
             docs
             api
             assets
+            tools
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm run test:cli
+      - run: npm run test:tools
       - run: node lua/bundle.mjs --check

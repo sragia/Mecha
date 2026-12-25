@@ -8,6 +8,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test:cli": "node --test \"cli/test/*.test.mjs\"",
+    "test:tools": "node --test \"tools/*.test.mjs\"",
     "test:cli:engine": "node --test --test-concurrency=2 \"cli/test/engine/*.test.mjs\""
   }
 }
