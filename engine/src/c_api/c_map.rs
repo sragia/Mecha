@@ -1298,7 +1298,11 @@ fn c_map_get_player_map_position(state: &mut LuaState) -> LuaResult<u32> {
     let unit_token = val_to_string(state, stack_val(state, 2)).unwrap_or_default();
     let position = {
         let sim = borrow_state(state)?;
-        unit_position_on_map(&sim, ui_map_id, &unit_token)
+        if crate::lua_api::globals::movement_probes::positions_are_hidden(&sim) {
+            None
+        } else {
+            unit_position_on_map(&sim, ui_map_id, &unit_token)
+        }
     };
     let Some((x, y)) = position else {
         state.push(Val::Nil);

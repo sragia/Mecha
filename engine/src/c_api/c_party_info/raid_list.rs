@@ -10,10 +10,22 @@ use crate::lua_bridge::{FromStack, TableBuilder};
 use rilua::vm::{gc::arena::GcRef, state::LuaState, table::Table};
 use rilua::{LuaResult, Val};
 
-#[derive(Default, PartialEq)]
+#[derive(PartialEq)]
 pub(crate) struct RaidListStatus {
     supported: bool,
     enabled: bool,
+}
+
+impl Default for RaidListStatus {
+    /// The social window of the live client has its raid page: addons for 12.2 hook
+    /// `SocialUIFrame.RaidFrame` while they load.
+    fn default() -> Self {
+        let available = cfg!(feature = "client-retail");
+        Self {
+            supported: available,
+            enabled: available,
+        }
+    }
 }
 
 pub(super) fn register(state: &mut LuaState, ns: GcRef<Table>) -> LuaResult<()> {

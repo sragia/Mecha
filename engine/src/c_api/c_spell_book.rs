@@ -575,8 +575,6 @@ fn register_spell_flyout_queries(
     Ok(())
 }
 
-}
-
 fn c_spell_book_get_spell_book_item_name(state: &mut LuaState) -> LuaResult<u32> {
     let slot = i32::from_stack(state, 1)?;
     let Some((_, entry, _)) = spellbook_data::player_slot(state, slot) else {

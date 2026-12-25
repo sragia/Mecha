@@ -116,8 +116,7 @@ pub(crate) fn event_deliveries(
     args: &[Val],
 ) -> LuaResult<Vec<Vec<Val>>> {
     #[allow(unused_mut)]
-    let mut deliveries =
-        crate::lua_api::raid_roster::unit_event_arguments(state, event_name, args);
+    let mut deliveries = crate::lua_api::raid_roster::unit_event_arguments(state, event_name, args);
     #[cfg(feature = "retail-12-2-0")]
     for args in &mut deliveries {
         *args = crate::lua_api::secret_events::payload(state, event_name, args)?;

@@ -1106,7 +1106,8 @@ fn get_spell_cooldown_duration(state: &mut LuaState) -> LuaResult<u32> {
             let sim = borrow_state(state)?;
             spells::get_spell(spell_id).is_some()
                 || sim.spell_cooldowns.contains_key(&spell_id)
-                || super::secrecy::is_global_cooldown(spell_id as i32)
+                // Addons ask for the global cooldown by a spell that has nothing else.
+                || spell_id == 61304
         };
         if !known {
             return Ok(0);

@@ -29,6 +29,8 @@ fn a_nameplate_takes_the_mouse_where_no_frame_does() {
         &app,
         r#"
         A_Admin.SetManualClock(0)
+        -- As Blizzard's interface has it.
+        WorldFrame:SetPoint("TOPLEFT"); WorldFrame:SetPoint("BOTTOMRIGHT")
         A_Admin.AddWorldUnit({ name = "First" })
         A_Admin.AddWorldUnit({ name = "Second" })
         A_Admin.SetInCombat(true)

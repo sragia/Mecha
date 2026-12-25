@@ -2,7 +2,7 @@
 //! belongs to other players.
 
 use super::group_queries::{is_attackable_unit, relationships, set_global};
-use super::unit_api::{active_group_member_index, canonical_unit, is_absent};
+use super::unit_api::{active_group_member_index, is_absent, unit_record};
 use super::unit_misc::{existing_guid_for_unit, unit_is_player_controlled};
 use super::unit_stats::unit_reaction_in_state;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
@@ -11,7 +11,6 @@ use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::closure::RustFn;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
-use sim_input::TargetInfo;
 
 /// The number that `UnitSelectionType` gives for a kind of unit, and the colour that
 /// `UnitSelectionColor` gives. <https://warcraft.wiki.gg/wiki/API_UnitSelectionColor>
@@ -154,21 +153,13 @@ enum BattlePet {
 }
 
 fn battle_pet(sim: &SimState, unit: &str) -> Option<(BattlePet, i32)> {
-    let unit = selected_unit(sim, unit)?;
+    let unit = unit_record(sim, unit)?;
     let kind = match unit.creature_type.as_str() {
         "Wild Pet" => BattlePet::Wild,
         "Non-combat Pet" => BattlePet::Companion,
         _ => return None,
     };
     Some((kind, unit.level))
-}
-
-fn selected_unit<'a>(sim: &'a SimState, unit: &str) -> Option<&'a TargetInfo> {
-    match canonical_unit(sim, unit) {
-        "target" => sim.current_target.as_ref(),
-        "focus" => sim.current_focus.as_ref(),
-        _ => None,
-    }
 }
 
 fn push_battle_pet_answer(

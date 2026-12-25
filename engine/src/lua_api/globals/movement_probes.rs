@@ -8,6 +8,7 @@
 //! - `IsFalling()`      — `player.movement.falling`
 //! - `IsSwimming()`     — `player.movement.swimming`
 
+use crate::lua_api::SimState;
 use crate::lua_api::methods::borrow_state;
 use crate::lua_bridge::FromStack;
 use rilua::vm::state::LuaState;
@@ -79,8 +80,30 @@ fn is_outdoors(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// Since 7.1 the client tells no positions inside dungeons, raids, battlegrounds and arenas:
+/// <https://warcraft.wiki.gg/wiki/API_UnitPosition>.
+pub(crate) fn positions_are_hidden(sim: &SimState) -> bool {
+    cfg!(feature = "retail-12-2-0")
+        && sim.world.in_instance
+        && matches!(
+            sim.world.instance_type.as_str(),
+            "party" | "raid" | "pvp" | "arena"
+        )
+}
+
 fn unit_position(state: &mut LuaState) -> LuaResult<u32> {
     let _ = Option::<String>::from_stack(state, 1)?;
+    let instance = {
+        let sim = borrow_state(state)?;
+        positions_are_hidden(&sim).then_some(sim.world.instance_id)
+    };
+    if let Some(instance) = instance {
+        // The map stays known; addons compare it to find out who is in the same instance.
+        for value in [Val::Nil, Val::Nil, Val::Nil, Val::Num(instance.into())] {
+            state.push(value);
+        }
+        return Ok(4);
+    }
     state.push(Val::Num(0.0));
     state.push(Val::Num(0.0));
     state.push(Val::Num(0.0));

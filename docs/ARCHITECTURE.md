@@ -56,6 +56,9 @@ so a low `fps` alone does not mean that it is slow. Lua's `GetFramerate` stays 6
 text inside `{"Output": "..."}`. Mouse coordinates are canvas units: 768 from top to bottom.
 
 `A_Admin.SetPlayerXP(current, max)` sets the player's experience and fires `PLAYER_XP_UPDATE`.
+`A_Admin.PressKey(key[, text])` and `A_Admin.ReleaseKey(key)` press keys like the window does: the focused edit box, then the
+frames that listen to the keyboard, then the key bindings. `key` may carry modifiers, such as `SHIFT-1`.
+`A_Admin.SetUnitTapDenied(unit, denied)` and `A_Admin.SetSkillLines(rows)` set what `UnitIsTapDenied` and `C_SkillInfo` answer.
 
 **Fidelity rule.** Never fake silently. Behaviour the engine does not model must be reported as unmodelled, so a
 passing test means something. Blizzard Lua is never patched to hide an engine gap.

@@ -1,4 +1,3 @@
-use super::classic_item_catalog;
 use super::helpers::{
     inv_type_to_class_id, inv_type_to_equip_loc, inv_type_to_subclass, item_class_from_inv_type,
     item_class_name, item_cooldown_pair, item_subclass_name, unit_is_reachable,

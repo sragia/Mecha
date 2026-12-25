@@ -295,3 +295,28 @@ fn an_event_for_callbacks_only_can_be_unregistered() {
         "#,
     );
 }
+
+#[test]
+fn positions_are_hidden_in_dungeons_raids_battlegrounds_and_arenas() {
+    let env = environment();
+    check(
+        &env,
+        r#"
+        assert(type(UnitPosition("player")) == "number")
+        assert(GetTitleName(100000) == nil)
+        "#,
+    );
+    for kind in ["party", "raid", "pvp", "arena", "scenario"] {
+        {
+            let mut state = env.state().borrow_mut();
+            state.world.in_instance = true;
+            state.world.instance_type = kind.to_owned();
+            state.world.instance_id = 2552;
+        }
+        let (x, map): (Option<f64>, f64) = env
+            .eval("local x, _, _, map = UnitPosition('player') return x, map")
+            .unwrap();
+        assert_eq!(x.is_none(), kind != "scenario", "{kind}");
+        assert!(kind == "scenario" || map == 2552.0, "{kind}");
+    }
+}

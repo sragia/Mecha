@@ -19,7 +19,12 @@ const MAX_DEPTH: u32 = 4;
 
 /// Results that the client leaves nil although the documentation says never (measured):
 /// only an alternate power has a color.
-const NIL_IN_THE_CLIENT: [(&str, &[&str]); 1] = [("UnitPowerType", &["rgbX", "rgbY", "rgbZ"])];
+const NIL_IN_THE_CLIENT: [(&str, &[&str]); 4] = [
+    ("UnitPowerType", &["rgbX", "rgbY", "rgbZ"]),
+    ("UnitPosition", &["positionX", "positionY", "positionZ"]),
+    ("GetTitleName", &["titleString"]),
+    ("C_PvP.GetOutdoorPvPWaitTime", &["pvpWaitTime"]),
+];
 
 /// Functions whose model answers nil for "none", where the client returns the empty value of
 /// the documented type. The default is the answer there, not a gap.
