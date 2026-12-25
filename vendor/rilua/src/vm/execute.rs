@@ -14,9 +14,9 @@ mod runtime_ops;
 use crate::error::{LuaError, LuaResult, RuntimeError};
 
 use self::runtime_ops::{
-    call_bin_tm, call_tm_res, check_table_access_at, ensure_table_not_frozen, get_tm_for_val,
-    get_where_in_frame, propagate_list_taint, propagate_slot_read_taint, val_equal, val_less_equal,
-    val_less_than, vm_concat, vm_gettable, vm_settable,
+    ValueSource, call_bin_tm, call_tm_res, check_table_access_at, ensure_table_not_frozen,
+    get_tm_for_val, get_where_in_frame, propagate_list_taint, propagate_slot_read_taint, val_equal,
+    val_less_equal, val_less_than, vm_concat, vm_gettable, vm_settable,
 };
 pub(crate) use self::runtime_ops::{
     get_tm_for_table, get_where, is_host_frame, l_strcmp, propagate_caller_slot_taint,
@@ -1693,7 +1693,18 @@ fn execute_inner<const METERED: bool>(state: &mut LuaState) -> LuaResult<()> {
                     let key = proto.constants[bx];
                     let val = state.stack_get(ra);
                     state.call_stack[state.ci].saved_pc = pc;
-                    vm_settable(state, Val::Table(env), key, val, &proto, pc, base, None)?;
+                    let source = ValueSource::Register;
+                    vm_settable(
+                        state,
+                        Val::Table(env),
+                        key,
+                        val,
+                        &proto,
+                        pc,
+                        base,
+                        None,
+                        source,
+                    )?;
                 }
 
                 OpCode::GetGlobalSlot => {
@@ -1795,7 +1806,18 @@ fn execute_inner<const METERED: bool>(state: &mut LuaState) -> LuaResult<()> {
                     };
                     let val = state.stack_get(ra);
                     state.call_stack[state.ci].saved_pc = pc;
-                    vm_settable(state, Val::Table(env), key, val, &proto, pc, base, None)?;
+                    let source = ValueSource::Register;
+                    vm_settable(
+                        state,
+                        Val::Table(env),
+                        key,
+                        val,
+                        &proto,
+                        pc,
+                        base,
+                        None,
+                        source,
+                    )?;
                 }
 
                 // ----- Table access -----
@@ -1826,7 +1848,18 @@ fn execute_inner<const METERED: bool>(state: &mut LuaState) -> LuaResult<()> {
                     state.call_stack[state.ci].saved_pc = pc;
                     #[cfg(feature = "rehash-stats")]
                     let rehash_count_before = crate::vm::rehash_stats::total_count();
-                    vm_settable(state, table_val, key, val, &proto, pc, base, Some(a))?;
+                    let source = ValueSource::of_operand(instr.c());
+                    vm_settable(
+                        state,
+                        table_val,
+                        key,
+                        val,
+                        &proto,
+                        pc,
+                        base,
+                        Some(a),
+                        source,
+                    )?;
                     #[cfg(feature = "rehash-stats")]
                     {
                         let rehash_count_after = crate::vm::rehash_stats::total_count();

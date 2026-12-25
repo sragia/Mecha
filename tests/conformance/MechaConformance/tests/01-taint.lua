@@ -68,6 +68,18 @@ C.inferred("taint.nil-write", "elune:tests/luatest_scriptcases.lua OP_LOADNIL", 
 	C.eq(issecurevariable(t, "a"), false, "field the addon set to nil")
 end)
 
+C.inferred("taint.constants-of-secure-code", "elune:tests/luatest_scriptcases.lua Write secure constant from tainted context; Plater sets options of Blizzard's nameplates this way", function()
+	local t = C.secure("return { on = false }")
+	t.on = 1
+	C.eq(issecurevariable(t, "on"), false, "written by the addon")
+	TextureLoadingGroupMixin.AddTexture({ textures = t }, "on")
+	C.eq(t.on, true, "the value")
+	C.eq(issecurevariable(t, "on"), true, "a constant written by Blizzard's code for the addon")
+	TextureLoadingGroupMixin.RemoveTexture({ textures = t }, "on")
+	C.eq(t.on, nil, "emptied")
+	C.eq(issecurevariable(t, "on"), true, "the nil of Blizzard's code")
+end)
+
 C.inferred("taint.rawset", WIKI .. "#What can be tainted", function()
 	local t = C.secure("return {}")
 	rawset(t, "a", 1)

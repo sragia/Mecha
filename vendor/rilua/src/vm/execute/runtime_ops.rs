@@ -8,6 +8,7 @@ use crate::table_security::{
 use crate::vm::value::{append_lua_number_bytes, lua_number_string_len};
 
 use super::super::gc::arena::Arena;
+use super::super::instructions::is_k;
 use super::super::state::GettableOrigin;
 use super::super::string::LuaString;
 use super::{
@@ -434,9 +435,17 @@ pub(super) fn table_set(
 /// Key dispatch: `Val::Str` → `set_slot_taint_str`, integer-valued
 /// `Val::Num` → `set_slot_taint_int`. Other key types are ignored (they
 /// are rare and not tracked by WoW's taint system).
-pub(crate) fn propagate_slot_taint(state: &mut LuaState, table_ref: GcRef<Table>, key: Val) {
+fn propagate_slot_taint(
+    state: &mut LuaState,
+    table_ref: GcRef<Table>,
+    key: Val,
+    source: ValueSource,
+) {
     if !state.taint_mode {
         return;
+    }
+    if matches!(source, ValueSource::Constant) && has_secure_constants(state) {
+        return clear_slot_taint(state, table_ref, key);
     }
     if let Some(taint) = state.call_stack[state.ci].taint.as_deref() {
         write_slot_taint(&mut state.gc, table_ref, key, taint);
@@ -446,6 +455,37 @@ pub(crate) fn propagate_slot_taint(state: &mut LuaState, table_ref: GcRef<Table>
     } else {
         clear_overwritten_slot_taint(state, table_ref, key);
     }
+}
+
+/// What an instruction assigns to a table.
+#[derive(Clone, Copy)]
+pub(super) enum ValueSource {
+    Constant,
+    Register,
+}
+
+impl ValueSource {
+    pub(super) fn of_operand(operand: u32) -> Self {
+        if is_k(operand) {
+            Self::Constant
+        } else {
+            Self::Register
+        }
+    }
+}
+
+/// An assignment copies the taint of the value, and a constant has that of the file it comes
+/// from. So `t.key = true` in Blizzard's code leaves a secure field although an addon called
+/// it, and clears the taint that was there. Addons use `TextureLoadingGroupMixin.AddTexture`
+/// for that. INFERRED from Elune, whose test is "Write secure constant from tainted context".
+fn has_secure_constants(state: &mut LuaState) -> bool {
+    let Val::Function(function) = state.stack_get(state.call_stack[state.ci].func) else {
+        return false;
+    };
+    state.strict_taint
+        && runs_interface_file(state)
+        && (crate::stdlib::taint::closure_taint_cached_clean(state, function)
+            || crate::stdlib::taint::closure_taint_loaded(state, function).is_none())
 }
 
 /// The running function is of a file of the interface. A host's own Lua, which stands in
@@ -475,15 +515,25 @@ pub(crate) fn propagate_caller_slot_taint(state: &mut LuaState, table_ref: GcRef
 /// A slot has the taint of the code that last assigned it, so an assignment on a stack
 /// without taint makes it secure again.
 fn clear_overwritten_slot_taint(state: &mut LuaState, table_ref: GcRef<Table>, key: Val) {
-    if !state.strict_taint
-        || !state.gc.tables.get(table_ref).is_some_and(Table::has_slot_taint)
-        || crate::api::stack_taint_origin(state).is_some()
+    if state.strict_taint
+        && state
+            .gc
+            .tables
+            .get(table_ref)
+            .is_some_and(Table::has_slot_taint)
+        && crate::api::stack_taint_origin(state).is_none()
     {
-        return;
+        clear_slot_taint(state, table_ref, key);
     }
+}
+
+fn clear_slot_taint(state: &mut LuaState, table_ref: GcRef<Table>, key: Val) {
     let Some(table) = state.gc.tables.get_mut(table_ref) else {
         return;
     };
+    if !table.has_slot_taint() {
+        return;
+    }
     match resolve_taint_key(&state.gc.string_arena, key) {
         ResolvedKey::Str(bytes) => table.clear_slot_taint_str(bytes),
         ResolvedKey::Int(k) => table.clear_slot_taint_int(k),
@@ -875,10 +925,11 @@ pub(super) fn vm_settable(
     pc: usize,
     base: usize,
     obj_reg: Option<usize>,
+    source: ValueSource,
 ) -> LuaResult<()> {
     let mut current = crate::table_security::secure_secret_payload(state, t);
     for _ in 0..MAXTAGLOOP {
-        match settable_step(state, current, key, value, proto, pc, base, obj_reg)? {
+        match settable_step(state, current, key, value, proto, pc, base, obj_reg, source)? {
             SettableStep::Done => return Ok(()),
             SettableStep::Continue(next) => current = next,
         }
@@ -901,6 +952,7 @@ fn settable_step(
     pc: usize,
     base: usize,
     obj_reg: Option<usize>,
+    source: ValueSource,
 ) -> LuaResult<SettableStep> {
     match current {
         Val::Table(table_ref) => {
@@ -912,7 +964,7 @@ fn settable_step(
                 proto,
                 pc,
             )?;
-            handle_table_settable(state, current, table_ref, key, value)
+            handle_table_settable(state, current, table_ref, key, value, source)
         }
         _ => handle_non_table_settable(state, current, key, value, proto, pc, base, obj_reg),
     }
@@ -924,18 +976,19 @@ fn handle_table_settable(
     table_ref: GcRef<Table>,
     key: Val,
     value: Val,
+    source: ValueSource,
 ) -> LuaResult<SettableStep> {
     let slot_key = crate::table_security::secure_secret_payload(state, key);
     if table_has_no_metatable(state, table_ref)? {
         crate::table_security::mark_secret_key(state, table_ref, key)?;
-        raw_set_new_slot(state, table_ref, slot_key, value)?;
+        raw_set_new_slot(state, table_ref, slot_key, value, source)?;
         return Ok(SettableStep::Done);
     }
 
     if !table_get(state, table_ref, slot_key)?.is_nil() {
         ensure_table_not_frozen(state, table_ref)?;
         crate::table_security::mark_secret_key(state, table_ref, key)?;
-        raw_set_existing_slot(state, table_ref, slot_key, value)?;
+        raw_set_existing_slot(state, table_ref, slot_key, value, source)?;
         return Ok(SettableStep::Done);
     }
 
@@ -943,7 +996,7 @@ fn handle_table_settable(
         None => {
             ensure_table_not_frozen(state, table_ref)?;
             crate::table_security::mark_secret_key(state, table_ref, key)?;
-            raw_set_new_slot(state, table_ref, slot_key, value)?;
+            raw_set_new_slot(state, table_ref, slot_key, value, source)?;
             Ok(SettableStep::Done)
         }
         Some(tm_val) => resolve_settable_tm(state, current, key, value, tm_val),
@@ -1010,6 +1063,7 @@ fn raw_set_existing_slot(
     table_ref: GcRef<Table>,
     key: Val,
     value: Val,
+    source: ValueSource,
 ) -> LuaResult<()> {
     let value = crate::table_security::wrap_table_value(state, table_ref, value);
     let table = state
@@ -1019,7 +1073,7 @@ fn raw_set_existing_slot(
         .ok_or_else(|| runtime_error_simple("invalid table reference"))?;
     table.raw_set(key, value, &state.gc.string_arena)?;
     state.gc.barrier_back(table_ref);
-    propagate_slot_taint(state, table_ref, key);
+    propagate_slot_taint(state, table_ref, key, source);
     Ok(())
 }
 
@@ -1028,9 +1082,10 @@ fn raw_set_new_slot(
     table_ref: GcRef<Table>,
     key: Val,
     value: Val,
+    source: ValueSource,
 ) -> LuaResult<()> {
     table_set(state, table_ref, key, value)?;
-    propagate_slot_taint(state, table_ref, key);
+    propagate_slot_taint(state, table_ref, key, source);
     Ok(())
 }
 

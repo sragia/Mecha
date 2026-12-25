@@ -137,6 +137,9 @@ secret that Combat makes secret.
   taint of its pair. `issecurevariable` follows `__index` tables.
 - What Blizzard's Lua writes into a table while an addon calls it is tainted (measured with `CallbackRegistryMixin`). The
   rule covers chunks named `@Interface...`; the simulator's own Lua stands in for native code and keeps clean records.
+- A constant is the exception: `t.on = true`, `= nil`, `= 1` or `= "text"` in Blizzard's Lua leaves the slot secure, also when an
+  addon called it, because the taint of a table slot comes from the value and a constant has none (public research, Elune).
+  Plater turns options of Blizzard's nameplates on and off through `TextureLoadingGroupMixin.AddTexture` that way.
 - A slot belongs to the code that last assigned it: an assignment on a stack without taint makes it secure again, also with
   `nil` or `rawset`. A value read from a tainted slot taints the reader, so what it writes afterwards is tainted, also a copy
   (both inferred; the measured cases are in the line above).
