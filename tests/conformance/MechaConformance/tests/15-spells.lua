@@ -69,4 +69,47 @@ C.inferred("spells.harmful-and-helpful", SPELLS .. "IsSpellHarmful", function()
 	C.eq(kind(47540), "harmful helpful", "Penance")
 end)
 
+-- A spell's tooltip, line by line: "left" or "left | right".
+local function tooltip(id)
+	local shown = {}
+	for _, line in ipairs(C_TooltipInfo.GetSpellByID(id).lines) do
+		shown[#shown + 1] = line.leftText .. (line.rightText and " | " .. line.rightText or "")
+	end
+	return shown
+end
+
+C.inferred("spells.tooltip-lines", "client:GlobalStrings SPELL_RANGE and SPELL_RECAST_TIME_SEC", function()
+	local CRUSADER_STRIKE, BLESSING_OF_PROTECTION, FIREBALL, PARRY = 35395, 1022, 133, 82242
+	local mana
+	for _, cost in ipairs(C_Spell.GetSpellPowerCost(CRUSADER_STRIKE)) do
+		mana = (cost.requiredAuraID == 0 or cost.hasRequiredAura) and cost.cost or mana
+	end
+	local strike = tooltip(CRUSADER_STRIKE)
+	C.eq(strike[1], "Crusader Strike", "name")
+	C.eq(strike[2], BreakUpLargeNumbers(mana) .. " Mana | Melee Range", "cost and range")
+	C.eq(strike[3], "Instant | 6 sec recharge", "cast time and recharge")
+	C.eq(strike[4], "Max 2 Charges", "charges")
+	C.eq(strike[5], C_Spell.GetSpellDescription(CRUSADER_STRIKE), "description")
+	C.eq(tooltip(AVENGERS_SHIELD)[2], "30 yd range", "range without a cost")
+	C.eq(tooltip(DIVINE_SHIELD)[2], "Instant | 5 min cooldown", "neither")
+	C.eq(tooltip(BLESSING_OF_PROTECTION)[3], "Instant | 5 min cooldown", "a single charge")
+	C.eq(tooltip(FIREBALL)[3]:match("%S+ sec cast"), tooltip(FIREBALL)[3], "a cast time")
+	C.eq(tooltip(PARRY)[2], "Passive", "a passive spell")
+end)
+
+C.inferred("spells.descriptions-with-numbers", "client:Spell.Description_lang", function()
+	local count = 0
+	for line = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+		local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
+		for slot = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
+			local item = C_SpellBook.GetSpellBookItemInfo(slot, Enum.SpellBookSpellBank.Player)
+			local text = item.spellID and C_Spell.GetSpellDescription(item.spellID) or ""
+			C.eq(text:match("%$[%a%d{@?<].*"), nil, item.name)
+			count = count + 1
+		end
+	end
+	C.eq(count > 50, true, "number of spells")
+	C.eq(C_Spell.GetSpellDescription(DIVINE_SHIELD):match("for 8 sec") ~= nil, true, "a duration")
+end)
+
 C.done()

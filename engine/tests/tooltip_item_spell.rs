@@ -185,7 +185,7 @@ fn test_set_unit_aura_populates_lines() {
 }
 
 #[test]
-fn test_set_unit_aura_colors_like_spell_tooltip() {
+fn test_set_unit_aura_has_a_gold_name_and_time_and_a_white_description() {
     let env = WowLuaEnv::new().unwrap();
     // R81 Q4: remaining-time formula UNKNOWN; final display text is host input.
     let id = env.state().borrow().player.buffs[0].aura_instance_id;
@@ -214,14 +214,11 @@ fn test_set_unit_aura_colors_like_spell_tooltip() {
         .iter()
         .find(|line| line.left_text == "host aura time")
         .expect("unit aura tooltip should include the remaining duration");
-    let description = td
-        .lines
-        .last()
-        .expect("unit aura tooltip should include a description line");
+    let description = &td.lines[1];
 
-    assert_color_close(title.left_color, highlight, "unit aura title");
-    assert_color_close(duration.left_color, highlight, "unit aura duration");
-    assert_color_close(description.left_color, normal, "unit aura description");
+    assert_color_close(title.left_color, normal, "unit aura title");
+    assert_color_close(duration.left_color, normal, "unit aura duration");
+    assert_color_close(description.left_color, highlight, "unit aura description");
     drop(state);
     env.state().borrow_mut().aura_tooltip_inputs.clear();
     env.exec(r#"GameTooltip:SetUnitAura("player", 1, "HELPFUL")"#)

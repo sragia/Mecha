@@ -501,7 +501,7 @@ fn test_c_tooltip_info_get_spell_by_id_resolves_hammer_of_justice_duration() {
         )
         .unwrap();
 
-    assert_eq!(description, "Stuns the target for 6.");
+    assert_eq!(description, "Stuns the target for 6 sec.");
 }
 
 #[test]
@@ -565,11 +565,11 @@ fn test_c_tooltip_info_get_unit_buff_returns_aura_tooltip_lines() {
             end
 
             local nameLine = tooltip.lines[1]
-            local durationLine = tooltip.lines[2]
-            local descriptionLine = tooltip.lines[3]
+            local descriptionLine = tooltip.lines[2]
+            local durationLine = tooltip.lines[3]
             local auraNameLine = auraTooltip.lines[1]
-            local auraDurationLine = auraTooltip.lines[2]
-            local auraDescriptionLine = auraTooltip.lines[3]
+            local auraDescriptionLine = auraTooltip.lines[2]
+            local auraDurationLine = auraTooltip.lines[3]
 
             return nameLine
                 and nameLine.type == Enum.TooltipDataLineType.SpellName
@@ -640,9 +640,9 @@ fn test_c_tooltip_info_get_unit_aura_instance_getters_return_expected_tooltips()
             local debuffTooltip = C_TooltipInfo.GetUnitDebuffByAuraInstanceID("player", 1, "HARMFUL")
 
             local buffNameLine = buffTooltip and buffTooltip.lines and buffTooltip.lines[1]
-            local buffDurationLine = buffTooltip and buffTooltip.lines and buffTooltip.lines[2]
+            local buffDurationLine = buffTooltip and buffTooltip.lines and buffTooltip.lines[3]
             local auraNameLine = auraTooltip and auraTooltip.lines and auraTooltip.lines[1]
-            local auraDurationLine = auraTooltip and auraTooltip.lines and auraTooltip.lines[2]
+            local auraDurationLine = auraTooltip and auraTooltip.lines and auraTooltip.lines[3]
             local debuffIsEmpty = debuffTooltip
                 and debuffTooltip.type == Enum.TooltipDataType.UnitAura
                 and debuffTooltip.lines
@@ -691,7 +691,7 @@ fn test_c_tooltip_info_get_unit_aura_returns_helpful_and_harmful_tooltips() {
             local harmfulTooltip = C_TooltipInfo.GetUnitAura("player", 1, "HARMFUL")
 
             local helpfulNameLine = helpfulTooltip and helpfulTooltip.lines and helpfulTooltip.lines[1]
-            local helpfulDurationLine = helpfulTooltip and helpfulTooltip.lines and helpfulTooltip.lines[2]
+            local helpfulDurationLine = helpfulTooltip and helpfulTooltip.lines and helpfulTooltip.lines[3]
             local harmfulIsEmpty = harmfulTooltip
                 and harmfulTooltip.type == Enum.TooltipDataType.UnitAura
                 and harmfulTooltip.lines

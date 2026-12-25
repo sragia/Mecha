@@ -132,7 +132,7 @@ pub(crate) fn finish_timed_cast(state: &mut LuaState, spell_id: u32) -> LuaResul
 /// charges. Answers whether a charge was taken.
 fn spend(state: &mut LuaState, spell_id: u32) -> LuaResult<bool> {
     let charged = charge_state::use_charge(&mut *borrow_state_mut(state)?, spell_id);
-    let cooldown = instant_spell_cooldown_seconds(state, spell_id);
+    let cooldown = cooldown_seconds(&*borrow_state(state)?, spell_id);
     start_spell_cooldown(state, spell_id, cooldown);
     Ok(charged)
 }

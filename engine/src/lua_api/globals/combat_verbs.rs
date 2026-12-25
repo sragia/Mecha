@@ -35,6 +35,7 @@ pub(crate) mod cast_rules;
 
 #[cfg(feature = "client-retail")]
 use crate::c_api::character_spells;
+use crate::lua_api::SimState;
 use crate::lua_api::env::WowLuaAppData;
 use crate::lua_api::game_data::{
     self, CastTargetSnapshot, CastingState, SpellCooldownState, SpellEffectResult, SpellTargetType,
@@ -212,18 +213,17 @@ pub(super) fn resolve_spell_id_by_name(state: &LuaState, name: &str) -> Option<u
     spellbook_data::find_catalogue_spell(spellbook_data::catalogue_for_lua(state), name)
 }
 
-/// Without haste. The recharge time of a single charge is a cooldown.
-fn instant_spell_cooldown_seconds(state: &LuaState, spell_id: u32) -> f64 {
+/// Without haste. A spell with a single charge is ready when that one is back.
+pub(crate) fn cooldown_seconds(sim: &SimState, spell_id: u32) -> f64 {
     #[cfg(feature = "client-retail")]
     if let Some(numbers) = sim_data::class_spells::NUMBERS.get(&spell_id) {
-        let sim = borrow_state(state).ok();
-        let charges = sim.and_then(|sim| character_spells::of(&sim).charges(spell_id));
-        return match charges {
-            Some((1, seconds)) if numbers.cooldown_ms == 0 => seconds,
-            _ => f64::from(numbers.cooldown_ms) / 1000.0,
+        let cooldown = f64::from(numbers.cooldown_ms) / 1000.0;
+        return match character_spells::of(sim).charges(spell_id) {
+            Some((1, recharge)) => cooldown.max(recharge),
+            _ => cooldown,
         };
     }
-    let _ = state;
+    let _ = sim;
     #[cfg(feature = "retail-12-2-0")]
     if let Some(times) = sim_data::client_catalog::spell_times(spell_id) {
         return f64::from(times.cooldown_ms) / 1000.0;
@@ -308,7 +308,7 @@ fn start_instant_spell_cooldowns(state: &mut LuaState, spell_id: u32) {
         }
         SpellTargetType::SelfOnly => {}
     }
-    let cooldown = instant_spell_cooldown_seconds(state, spell_id);
+    let cooldown = borrow_state(state).map_or(0.0, |sim| cooldown_seconds(&sim, spell_id));
     start_spell_cooldown(state, spell_id, cooldown);
     publish_cooldowns(state);
 }

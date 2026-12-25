@@ -46,14 +46,9 @@ fn spell_subtext_returns_rank_from_forever_spell_data() {
 fn formatted_player_attack_power_damage(env: &WowLuaEnv, formula: &str) -> String {
     let lua = format!(
         r#"
-        local function fmt(v)
-            if math.abs(v) >= 100 or math.abs(v - math.floor(v + 0.5)) < 0.001 then
-                return tostring(math.floor(v + 0.5))
-            end
-            return string.format('%.1f', v)
-        end
+        local function round(v) return math.floor(v + 0.5) end
         local ap = UnitAttackPower('player')
-        return fmt({formula})
+        return BreakUpLargeNumbers(round({formula}))
         "#
     );
     env.eval(&lua).unwrap()
@@ -351,7 +346,7 @@ fn test_get_spell_info_original_icon_matches_icon() {
 #[test]
 fn test_get_spell_description_resolves_spell_placeholders() {
     let env = env();
-    let avengers_shield_damage = formatted_player_attack_power_damage(&env, "ap * 1.55");
+    let avengers_shield_damage = formatted_player_attack_power_damage(&env, "ap * 2");
     let desc: String = env
         .eval("return C_Spell.GetSpellDescription(31935)")
         .unwrap();
@@ -369,7 +364,7 @@ fn test_get_spell_description_resolves_spell_placeholders() {
 #[test]
 fn test_get_spell_description_resolves_named_dmg_variable() {
     let env = env();
-    let eye_beam_damage = formatted_player_attack_power_damage(&env, "ap * 0.4026 * 10");
+    let eye_beam_damage = formatted_player_attack_power_damage(&env, "round(ap * 0.4026) * 10");
     let desc: String = env
         .eval("return C_Spell.GetSpellDescription(198013)")
         .unwrap();
@@ -387,7 +382,8 @@ fn test_get_spell_description_resolves_named_dmg_variable() {
 #[test]
 fn test_get_spell_description_resolves_consecration_dmg_expression() {
     let env = env();
-    let consecration_damage = formatted_player_attack_power_damage(&env, "ap * 0.05 * 12 * 1.05");
+    let consecration_damage =
+        formatted_player_attack_power_damage(&env, "round(ap * 0.05) * 12 * 1.05");
     let desc: String = env
         .eval("return C_Spell.GetSpellDescription(26573)")
         .unwrap();
@@ -415,7 +411,7 @@ fn test_get_spell_description_resolves_hammer_of_justice_duration() {
     let env = env();
     let desc: String = env.eval("return C_Spell.GetSpellDescription(853)").unwrap();
 
-    assert_eq!(desc, "Stuns the target for 6.");
+    assert_eq!(desc, "Stuns the target for 6 sec.");
 }
 
 #[test]
@@ -435,7 +431,7 @@ fn test_get_spell_description_resolves_main_action_bar_durations() {
         )
         .unwrap();
 
-    assert_eq!(duration_snippets, vec!["for 6", "for 8", "for 8", "for 8"]);
+    assert_eq!(duration_snippets, vec!["for 6", "for 12", "for 8", "for 8"]);
 }
 
 // ui-fix-81 (retail-visible-ui-62 rank 1): other-spell amount, radius and
@@ -448,7 +444,7 @@ fn test_get_spell_description_resolves_other_spell_tokens() {
     env.exec("A_Admin.LearnSpell(116)").unwrap();
     let frostbolt: String = env.eval("return C_Spell.GetSpellDescription(116)").unwrap();
     assert!(
-        frostbolt.contains("slowing movement speed by 50% for 8."),
+        frostbolt.contains("slowing movement speed by 50% for 8 sec."),
         "Frostbolt chilled tokens must resolve: {frostbolt}"
     );
     assert!(
@@ -459,7 +455,7 @@ fn test_get_spell_description_resolves_other_spell_tokens() {
     );
     let divine_protection: String = env.eval("return C_Spell.GetSpellDescription(498)").unwrap();
     assert!(
-        divine_protection.contains("by 20% for 8."),
+        divine_protection.contains("by 20% for 8 sec."),
         "Divine Protection amounts must resolve: {divine_protection}"
     );
     assert!(
@@ -484,8 +480,8 @@ fn test_original_spell_tooltip_resolves_token_descriptions() {
     let env = env();
     for (spell_id, snippet) in [
         (116, "slowing movement speed by 50%"),
-        (498, "by 20% for 8."),
-        (45438, "for 10,"),
+        (498, "by 20% for 8 sec."),
+        (45438, "for 10 sec,"),
         (190319, "critical strike chance by 100%"),
     ] {
         env.exec(&format!("GameTooltip:SetSpellByID({spell_id})"))

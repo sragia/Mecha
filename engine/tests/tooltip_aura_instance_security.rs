@@ -131,14 +131,13 @@ const ASSERTIONS: &str = r#"
             assert(next(data.lines) == nil, 'fresh line-empty UnitAura miss')
             return data
         end
-        assert(#data.lines == 3, 'existing name/duration/description payload')
+        assert(#data.lines == 3, 'existing name/description/duration payload')
         assert(data.lines[1].type == Enum.TooltipDataLineType.SpellName)
         assert(data.lines[1].leftText == name, 'concrete aura identity ' .. tostring(id))
-        assert(data.lines[2].type == Enum.TooltipDataLineType.SpellName)
-        assert(data.lines[2].leftText == 'host aura time', 'R81 Q4: supplied final display text')
-        assert(data.lines[3].type == Enum.TooltipDataLineType.SpellDescription)
-        assert(type(data.lines[3].leftText) == 'string' and #data.lines[3].leftText > 0)
-        assert(data.lines[3].wrapText == true)
+        assert(data.lines[2].type == Enum.TooltipDataLineType.SpellDescription)
+        assert(type(data.lines[2].leftText) == 'string' and #data.lines[2].leftText > 0)
+        assert(data.lines[2].wrapText == true)
+        assert(data.lines[3].leftText == 'host aura time', 'R81 Q4: supplied final display text')
         for i=1,3 do
             local rgb = ATRGB(data.lines[i].leftColor)
             assert(rgb, 'D56 every supplied side has public RGB')

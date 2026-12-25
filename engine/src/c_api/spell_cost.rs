@@ -11,12 +11,23 @@ use rilua::{LuaResult, Val};
 const HEALTH: i32 = -2;
 
 /// Cost without the optional part, in the units that the interface shows.
-fn minimum(sim: &SimState, cost: &SpellPowerCost) -> i32 {
+pub(crate) fn minimum(sim: &SimState, cost: &SpellPowerCost) -> i32 {
     if cost.mana_cost > 0 {
         return cost.mana_cost / units_per_point(cost.power_type);
     }
     let (_, maximum) = power_pool(sim, cost.power_type.into());
     (maximum as f32 * cost.cost_pct / 100.0).round() as i32
+}
+
+/// Not a cost of another specialization or form.
+pub(crate) fn applies(sim: &SimState, cost: &SpellPowerCost) -> bool {
+    cost.required_aura_id == 0 || has_required_aura(sim, cost)
+}
+
+/// How many units of the client's tables the interface shows as one.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn units(cost: &SpellPowerCost) -> i32 {
+    units_per_point(cost.power_type)
 }
 
 /// SpellSharedDocumentation.lua, `hasRequiredAura`: false also when the cost requires none.
@@ -47,7 +58,7 @@ pub(crate) fn insufficient_power(sim: &SimState, spell_id: u32) -> bool {
     get_spell_power(spell_id)
         .unwrap_or(&[])
         .iter()
-        .filter(|cost| cost.required_aura_id == 0 || has_required_aura(sim, cost))
+        .filter(|cost| applies(sim, cost))
         .any(|cost| power_pool(sim, cost.power_type.into()).0 < minimum(sim, cost))
 }
 

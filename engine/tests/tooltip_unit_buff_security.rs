@@ -114,14 +114,13 @@ const ASSERTIONS: &str = r#"
             assert(next(data.lines) == nil, 'true line-empty miss')
             return data
         end
-        assert(#data.lines == 3, 'name/duration/description payload')
+        assert(#data.lines == 3, 'name/description/duration payload')
         assert(data.lines[1].type == Enum.TooltipDataLineType.SpellName)
         assert(data.lines[1].leftText == name, 'concrete host aura identity')
-        assert(data.lines[2].type == Enum.TooltipDataLineType.SpellName)
-        assert(data.lines[2].leftText == 'host aura time', 'R81 Q4: supplied final display text')
-        assert(data.lines[3].type == Enum.TooltipDataLineType.SpellDescription)
-        assert(type(data.lines[3].leftText) == 'string' and #data.lines[3].leftText > 0)
-        assert(data.lines[3].wrapText == true)
+        assert(data.lines[2].type == Enum.TooltipDataLineType.SpellDescription)
+        assert(type(data.lines[2].leftText) == 'string' and #data.lines[2].leftText > 0)
+        assert(data.lines[2].wrapText == true)
+        assert(data.lines[3].leftText == 'host aura time', 'R81 Q4: supplied final display text')
         for i=1,3 do
             local color = data.lines[i].leftColor
             assert(type(color.GetRGB) == 'function')

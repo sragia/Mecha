@@ -32,8 +32,12 @@ fn push_spell_name_line(state: &mut LuaState, lines: Val, index: i64, text: &str
     );
 }
 
+/// None for a spell without a text.
 fn push_spell_description_line(state: &mut LuaState, lines: Val, index: i64, spell_id: u32) {
     let description = resolved_spell_description(state, spell_id);
+    if description.is_empty() {
+        return;
+    }
     push_tooltip_line(
         state,
         lines,
@@ -99,13 +103,46 @@ fn push_spell_detail_lines(
     is_link: bool,
 ) -> rilua::LuaResult<()> {
     let input = read_spell_tooltip_input(state, spell_id);
-    let index = push_replacement_spell_line(state, lines, first_line, &input)?;
-    let index = push_azerite_annotation_line(state, lines, index, &input);
-    let index = push_cost_range_lines(state, lines, index, spell_id, &input);
-    let index = push_cast_and_recast_lines(state, lines, index, &input, is_link)?;
-    let index = push_cooldown_line(state, lines, index, &input);
+    let index = match &input {
+        Some(input) => {
+            let index = push_replacement_spell_line(state, lines, first_line, input)?;
+            let index = push_azerite_annotation_line(state, lines, index, input);
+            let index = push_cost_range_lines(state, lines, index, spell_id, input);
+            let index = push_cast_and_recast_lines(state, lines, index, input, is_link)?;
+            push_cooldown_line(state, lines, index, input)
+        }
+        None => push_client_fact_lines(state, lines, first_line, spell_id)?,
+    };
     push_spell_description_line(state, lines, index, spell_id);
     Ok(())
+}
+
+/// Cost, range, cast time and cooldown, unless the host supplies the lines of the spell.
+#[cfg(feature = "retail-12-2-0")]
+fn push_client_fact_lines(
+    state: &mut LuaState,
+    lines: Val,
+    mut index: i64,
+    spell_id: u32,
+) -> rilua::LuaResult<i64> {
+    let color = spell_color_from_global(state, b"HIGHLIGHT_FONT_COLOR", (1.0, 1.0, 1.0));
+    for fact in super::spell_facts::lines(state, spell_id)? {
+        let (kind, left) = (fact.line_type, &fact.left);
+        let line = push_tooltip_line(state, lines, index, kind, left, Some(color), false);
+        if let Some(right) = &fact.right {
+            // The parent line already roots its color before any further Lua allocation.
+            let color = table_get(state, line, "leftColor");
+            crate::c_api::tooltip_data::publish_side(state, line, true, Some(right), color);
+        }
+        index += 1;
+    }
+    Ok(index)
+}
+
+/// The tables of the older clients are not here.
+#[cfg(not(feature = "retail-12-2-0"))]
+fn push_client_fact_lines(_: &mut LuaState, _: Val, index: i64, _: u32) -> rilua::LuaResult<i64> {
+    Ok(index)
 }
 
 // R88h194: the name row carries subtext in both modes. The ordinary details
@@ -156,12 +193,9 @@ fn append_stance_title(state: &mut LuaState, tooltip: Val, spell_id: u32, name: 
 fn read_spell_tooltip_input(
     state: &LuaState,
     spell_id: u32,
-) -> crate::c_api::spell_tooltip::SpellTooltipInput {
+) -> Option<crate::c_api::spell_tooltip::SpellTooltipInput> {
     let sim = borrow_state(state).expect("spell tooltip requires simulator state");
-    sim.spell_tooltip_inputs
-        .get(&spell_id)
-        .cloned()
-        .unwrap_or_default()
+    sim.spell_tooltip_inputs.get(&spell_id).cloned()
 }
 
 fn push_replacement_spell_line(
@@ -401,37 +435,75 @@ pub(super) fn tooltip_for_unit_aura(
     state.push(tooltip);
     stamp_data_instance(state, tooltip);
     let lines = table_get(state, tooltip, "lines");
-    push_spell_name_line(state, lines, 1, &aura.name);
-    let remaining = borrow_state(state)
-        .ok()
-        .and_then(|sim| {
-            sim.aura_tooltip_inputs
-                .get(&aura.aura_instance_id)
-                .and_then(|input| input.remaining_text.clone())
-        })
-        .filter(|text| !text.is_empty());
+    push_aura_name_line(state, lines, &aura);
+    let (supplied, seconds_left) = match borrow_state(state) {
+        Ok(sim) => {
+            let input = sim.aura_tooltip_inputs.get(&aura.aura_instance_id);
+            let supplied = input.and_then(|input| input.remaining_text.clone());
+            let now = sim.clock_elapsed().as_secs_f64();
+            (supplied, aura.expiration_time - now)
+        }
+        Err(_) => (None, 0.0),
+    };
     let mut index = 2;
-    if let Some(text) = remaining {
-        push_spell_name_line(state, lines, index, &text);
+    let description = match borrow_state(state) {
+        Ok(sim) => {
+            crate::spell_description_resolver::resolve_aura_description(&sim, aura.spell_id as u32)
+        }
+        Err(_) => "No description available.".to_string(),
+    };
+    if !description.is_empty() {
+        push_aura_description_line(state, lines, index, &description);
         index += 1;
     }
-    push_aura_description_line(state, lines, index, aura.spell_id as u32);
+    let supplied = supplied.filter(|text| !text.is_empty());
+    if let Some(text) = supplied.or_else(|| remaining_time(state, seconds_left)) {
+        push_tooltip_line(state, lines, index, 0.0, &text, None, false);
+    }
     state.top = saved_top;
     tooltip
 }
 
-fn push_aura_description_line(state: &mut LuaState, lines: Val, index: i64, spell_id: u32) {
-    let description = match borrow_state(state) {
-        Ok(sim) => crate::spell_description_resolver::resolve_aura_description(&sim, spell_id),
-        Err(_) => "No description available.".to_string(),
+/// The name and, at the right, how the aura can be dispelled, such as `Magic`.
+fn push_aura_name_line(state: &mut LuaState, lines: Val, aura: &game_data::AuraInfo) {
+    let line = push_tooltip_line(
+        state,
+        lines,
+        1,
+        LINE_TYPE_SPELL_NAME,
+        &aura.name,
+        None,
+        false,
+    );
+    if let Some(kind) = aura.dispel_type.as_deref().filter(|kind| !kind.is_empty()) {
+        // The parent line already roots its color before any further Lua allocation.
+        let color = table_get(state, line, "leftColor");
+        crate::c_api::tooltip_data::publish_side(state, line, true, Some(kind), color);
+    }
+}
+
+/// `59 minutes remaining`; none for an aura without an end. INFERRED: rounded up.
+fn remaining_time(state: &mut LuaState, seconds: f64) -> Option<String> {
+    let (unit, length) = match seconds {
+        ..=0.0 => return None,
+        ..60.0 => ("SEC", 1.0),
+        ..3600.0 => ("MIN", 60.0),
+        ..86400.0 => ("HOURS", 3600.0),
+        _ => ("DAYS", 86400.0),
     };
+    let key = format!("SPELL_TIME_REMAINING_{unit}");
+    super::format_global_numeric(state, &key, (seconds / length).ceil()).ok()
+}
+
+fn push_aura_description_line(state: &mut LuaState, lines: Val, index: i64, description: &str) {
+    let color = spell_color_from_global(state, b"HIGHLIGHT_FONT_COLOR", (1.0, 1.0, 1.0));
     push_tooltip_line(
         state,
         lines,
         index,
         LINE_TYPE_SPELL_DESCRIPTION,
-        &description,
-        None,
+        description,
+        Some(color),
         true,
     );
 }

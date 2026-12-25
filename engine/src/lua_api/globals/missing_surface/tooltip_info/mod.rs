@@ -3,6 +3,8 @@ mod probes;
 mod recipe_rank;
 mod sources;
 mod spell;
+#[cfg(feature = "retail-12-2-0")]
+mod spell_facts;
 mod unit;
 
 use super::ensure_namespace;

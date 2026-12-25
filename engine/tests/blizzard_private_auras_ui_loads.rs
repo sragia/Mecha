@@ -1544,8 +1544,8 @@ const PRIVATE_AURA_TOOLTIP_SNAPSHOT: &str = r#"
     local lines = data and data.lines or {}
     return info and info.getterName,
         lines[1] and lines[1].leftText,
-        lines[2] and lines[2].leftText,
-        lines[3] and lines[3].leftText
+        lines[3] and lines[3].leftText,
+        lines[2] and lines[2].leftText
 "#;
 
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
