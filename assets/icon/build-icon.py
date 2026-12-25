@@ -39,24 +39,24 @@ def blur(i, s): return f'<filter id="{i}" x="-60%" y="-60%" width="220%" height=
 defs = "".join([
     f'<clipPath id="tile"><path d="{tile}"/></clipPath>', f'<clipPath id="cog"><path d="{cog}"/></clipPath>',
     blur("soft", 20), blur("tight", 9),
-    # straight diagonal, deep blue at the lower left to mint at the upper right
+    # straight diagonal, bright violet at the lower left to light pink at the upper right
     '<linearGradient id="sweep" gradientUnits="userSpaceOnUse" x1="220" y1="900" x2="804" y2="124">'
     + "".join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in (
-        (0, "#123a6b"), (.38, "#12708f"), (.72, "#1fb3a2"), (1, "#7fe6b8")))
+        (0, "#6a2cf0"), (.38, "#a63df5"), (.72, "#f25ad0"), (1, "#ffb0c8")))
     + '</linearGradient>',
-    lin("head", [(0, "#ffffff", 1), (.55, "#fff8ee", 1), (1, "#ffe3d2", 1)], .2, 0, .7, 1),
-    lin("tache", [(0, "#ffa24d", 1), (1, "#d9541e", 1)]),
-    lin("lens", [(0, "#0f6e78", 1), (1, "#0b2b4a", 1)]),
+    lin("head", [(0, "#574a86", 1), (.55, "#352a5c", 1), (1, "#1d1538", 1)], .2, 0, .7, 1),
+    lin("tache", [(0, "#d4ff4a", 1), (1, "#5fd01e", 1)]),
+    lin("lens", [(0, "#d8fffa", 1), (1, "#2fc9e0", 1)]),
     lin("edge", [(0, "#ffffff", .75), (.35, "#ffffff", .08), (.7, "#ffffff", 0), (1, "#ffffff", .35)], 0, 0, 1, 1)])
 pathlib.Path(__file__).with_name("icon.svg").write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{W}" viewBox="0 0 {W} {W}">
 <defs>{defs}</defs>
 <g clip-path="url(#tile)">
 <rect width="{W}" height="{W}" fill="url(#sweep)"/>
-{shadow(cog, 26, "#06263f", .42)}
+{shadow(cog, 26, "#2a0a70", .42)}
 <path d="{cog}" fill="url(#head)"/>
-<g clip-path="url(#cog)">{shadow(tache, 20, "#a4432a", .45)}</g>
+<g clip-path="url(#cog)">{shadow(tache, 20, "#0a0420", .45)}</g>
 {lens(414, 462, 80)}{lens(616, 466, 64)}
-{shadow(tache, 10, "#7a2a1c", .28, "tight")}
+{shadow(tache, 10, "#0a0420", .28, "tight")}
 <path d="{tache}" fill="url(#tache)"/>
 <path d="{tile}" fill="none" stroke="url(#edge)" stroke-width="14"/>
 </g>
