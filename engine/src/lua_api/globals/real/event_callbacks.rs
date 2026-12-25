@@ -24,7 +24,7 @@ use crate::lua_api::methods::{
     borrow_state, create_table, registry_get, registry_table_or_create, table_get, table_set,
     val_to_string,
 };
-use crate::lua_api::script_helpers::{call_error_handler_state, protected_call_state};
+use crate::lua_api::script_helpers::{protected_call_state, run_script_state};
 use crate::lua_api::taint::runtime_error_with_taint;
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -424,24 +424,22 @@ fn dispatch_snapshot(
         if matches!(callback, Val::Nil) {
             return Ok(());
         }
-        let result = if let Some(invoke) = container_invoker(state, callback) {
-            let mut container_args = Vec::with_capacity(args.len() + 1);
-            container_args.push(callback);
-            container_args.extend_from_slice(args);
-            protected_call_state(state, invoke, &container_args)
-        } else {
-            protected_call_state(state, callback, args)
-        };
         index += 1;
-        let Err(error) = result else {
+        let mut target = callback;
+        let mut target_args = args.to_vec();
+        if let Some(invoke) = container_invoker(state, callback) {
+            target_args.insert(0, callback);
+            target = invoke;
+        }
+        if is_active_retail_12_2_0() {
+            run_script_state(state, target, &target_args);
+            continue;
+        }
+        let Err(error) = protected_call_state(state, target, &target_args) else {
             continue;
         };
         let error =
             val_to_string(state, error).unwrap_or_else(|| format!("{} error", error.type_name()));
-        if is_active_retail_12_2_0() {
-            call_error_handler_state(state, &error);
-            continue;
-        }
         // Simulator policy: stop this dispatch at the first callback error.
         return Err(runtime_error(format!(
             "global callback for {event}: {error}"

@@ -82,6 +82,8 @@ pub(crate) mod dangerous_scripts;
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 pub(crate) mod death_release;
 pub(crate) mod debug_environment;
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+pub(crate) mod debug_stack;
 #[cfg(feature = "client-retail")]
 pub(crate) mod difficulty_info;
 #[cfg(local_channel_api)]

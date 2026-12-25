@@ -5,8 +5,6 @@
 //!
 //! Arguments are extracted with `stack_val(state, n)` (1-based).
 //! Return values are pushed with `state.push(val)` and counted in the return.
-//!
-//! Complex operations (pcall, xpcall, securecall) are stubbed with TODO.
 
 mod c_addon_profiler;
 mod c_addons;
@@ -17,7 +15,8 @@ mod table_util;
 
 use crate::lua_api::methods::call_function_state_multi;
 use crate::lua_api::script_helpers::{
-    call_error_handler_raw_state, call_error_handler_state, protected_call_state, registry_value,
+    ERROR_HANDLER_KEY, ScriptError, call_error_handler_state, call_script_state,
+    protected_call_state, protected_call_with_handler, registered_error_handler,
     set_registry_value,
 };
 use crate::lua_bridge::stack_val;
@@ -26,27 +25,6 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
 const BYTE_LOOKUP_SIZE: usize = 256;
-const XPCALL_WRAPPER_FACTORY_LUA: &str = r##"
-    local native_xpcall = ...
-    local unpack_args = unpack
-    local select_args = select
-    return function(func, handler, ...)
-        local argc = select_args("#", ...)
-        local args = { ... }
-        return native_xpcall(function()
-            return func(unpack_args(args, 1, argc))
-        end, function(error)
-            local ok, handled = native_xpcall(
-                function() return handler(error) end,
-                function() return nil end
-            )
-            if ok then
-                return handled
-            end
-            return error
-        end)
-    end
-"##;
 
 // ── Utility API ─────────────────────────────────────────────────────────────
 
@@ -521,41 +499,36 @@ pub fn register_static_constants(_state: &mut LuaState) -> LuaResult<u32> {
 /// pcall(f, ...) — protected call.
 pub fn pcall(state: &mut LuaState) -> LuaResult<u32> {
     let func = stack_val(state, 1);
-    let args: Vec<Val> = ((state.base + 1)..state.top)
-        .map(|index| state.stack_get(index))
-        .collect();
-    match protected_call_state(state, func, &args) {
-        Ok(results) => {
-            state.push(Val::Bool(true));
-            for result in &results {
-                state.push(*result);
-            }
-            Ok(1 + results.len() as u32)
-        }
-        Err(error) => {
-            state.push(Val::Bool(false));
-            state.push(error);
-            Ok(2)
-        }
-    }
+    let args = arguments_from(state, 2);
+    let result = protected_call_state(state, func, &args);
+    Ok(push_protected_result(state, result))
 }
 
-fn install_xpcall(lua: &mut rilua::Lua) -> LuaResult<()> {
-    let native_xpcall = LuaApiMut::get_global_val(lua, "xpcall");
-    if !matches!(native_xpcall, Val::Function(_)) {
-        return Err(runtime_error("native xpcall missing"));
-    }
+/// xpcall(f, err, ...) — protected call. `err` runs on top of the functions that failed.
+pub fn xpcall(state: &mut LuaState) -> LuaResult<u32> {
+    let func = stack_val(state, 1);
+    let handler = stack_val(state, 2);
+    let args = arguments_from(state, 3);
+    let result = protected_call_with_handler(state, func, &args, handler);
+    Ok(push_protected_result(state, result))
+}
 
-    let factory = lua.state_mut().load(XPCALL_WRAPPER_FACTORY_LUA)?;
-    let wrapper = call_function_state_multi(
-        lua.state_mut(),
-        Val::Function(factory.gc_ref()),
-        &[native_xpcall],
-    )?
-    .into_iter()
-    .next()
-    .ok_or_else(|| runtime_error("xpcall wrapper factory returned no function"))?;
-    LuaApiMut::set_global_val(lua, "xpcall", wrapper)
+/// The arguments of the running function from the 1-based `index` on.
+fn arguments_from(state: &LuaState, index: usize) -> Vec<Val> {
+    let slots = state.base + index - 1..state.top;
+    slots.map(|slot| state.stack_get(slot)).collect()
+}
+
+fn push_protected_result(state: &mut LuaState, result: Result<Vec<Val>, Val>) -> u32 {
+    let (ok, values) = match result {
+        Ok(values) => (true, values),
+        Err(error) => (false, vec![error]),
+    };
+    state.push(Val::Bool(ok));
+    for value in &values {
+        state.push(*value);
+    }
+    1 + values.len() as u32
 }
 
 /// securecall(name_or_func, ...) — call a function by name in a secure context.
@@ -570,19 +543,27 @@ pub fn securecall(state: &mut LuaState) -> LuaResult<u32> {
         } else {
             "attempt to call a nil value"
         };
-        call_error_handler_raw_state(state, message);
+        call_error_handler_state(state, message);
         return Ok(0);
     }
 
-    let args = collect_securecall_args(state);
+    let args = arguments_from(state, 2);
     // The primitive saves and restores the caller's taint without hiding it, like
     // securecallfunction (docs/specs/secret-auras.md, WM61 S2).
     let results = if cfg!(feature = "retail-12-2-0") {
-        protected_call_state(state, func, &args)
+        call_script_state(state, func, &args)
     } else {
         call_function_with_secure_taint(state, func, &args)
     };
-    push_securecall_results(state, &args, results)
+    let results = results.unwrap_or_else(|error| {
+        error.report(state);
+        Vec::new()
+    });
+    let count = results.len() as u32;
+    for value in results {
+        state.push(value);
+    }
+    Ok(count)
 }
 
 fn resolve_securecall_function(state: &mut LuaState) -> Val {
@@ -599,82 +580,15 @@ fn resolve_securecall_function(state: &mut LuaState) -> Val {
         .unwrap_or(Val::Nil)
 }
 
-fn collect_securecall_args(state: &LuaState) -> Vec<Val> {
-    let arg_count = (state.top - state.base).saturating_sub(1);
-    (0..arg_count)
-        .map(|index| state.stack_get(state.base + 1 + index))
-        .collect()
-}
-
 fn call_function_with_secure_taint(
     state: &mut LuaState,
     func: Val,
     args: &[Val],
-) -> Result<Vec<Val>, Val> {
+) -> Result<Vec<Val>, ScriptError> {
     let saved_taints = clear_securecall_taint(state);
-    let results = protected_call_state(state, func, args);
+    let results = call_script_state(state, func, args);
     restore_securecall_taint(state, saved_taints);
     results
-}
-
-fn push_securecall_results(
-    state: &mut LuaState,
-    args: &[Val],
-    results: Result<Vec<Val>, Val>,
-) -> LuaResult<u32> {
-    match results {
-        Ok(results) => {
-            let count = results.len() as u32;
-            for value in results {
-                state.push(value);
-            }
-            Ok(count)
-        }
-        Err(error) => {
-            let message = securecall_error_message(state, args.first().copied(), error);
-            call_error_handler_raw_state(state, &message);
-            Ok(0)
-        }
-    }
-}
-
-pub(crate) fn securecall_error_message(state: &LuaState, frame: Option<Val>, error: Val) -> String {
-    let mut message = match error {
-        Val::Str(_) | Val::Num(_) | Val::Bool(_) => {
-            crate::lua_api::methods::val_to_string(state, error)
-                .unwrap_or_else(|| "UNKNOWN ERROR".to_string())
-        }
-        _ => "UNKNOWN ERROR".to_string(),
-    };
-    if let Some(label) = frame.and_then(|value| securecall_frame_label(state, value)) {
-        message = substitute_star_source(&message, &label);
-    }
-    message
-}
-
-fn securecall_frame_label(state: &LuaState, value: Val) -> Option<String> {
-    let id = crate::lua_api::methods::extract_frame_id(state, value)?;
-    let sim = crate::lua_api::methods::borrow_state(state).ok()?;
-    let frame = sim.widgets.get(id)?;
-    if let Some(name) = frame.name.as_deref().filter(|name| !name.is_empty()) {
-        return Some(name.to_string());
-    }
-    if matches!(frame.widget_type, crate::widget::WidgetType::WorldFrame) {
-        return Some("Frame".to_string());
-    }
-    Some(
-        frame
-            .object_type_name
-            .clone()
-            .unwrap_or_else(|| frame.widget_type.as_str().to_string()),
-    )
-}
-
-fn substitute_star_source(message: &str, label: &str) -> String {
-    let Some(index) = message.find("*:") else {
-        return message.to_string();
-    };
-    format!("{}{}:{}", &message[..index], label, &message[index + 2..])
 }
 
 fn clear_securecall_taint(state: &mut LuaState) -> Vec<Option<String>> {
@@ -692,8 +606,6 @@ fn restore_securecall_taint(state: &mut LuaState, saved_taints: Vec<Option<Strin
         call_info.taint = taint;
     }
 }
-
-const ERROR_HANDLER_KEY: &str = "__error_handler";
 
 const ASSERTSAFE_DEFAULT_MESSAGE: &str = "non-fatal assertion failed";
 const ASSERTSAFE_PREFIX: &str = "assertsafe: ";
@@ -758,31 +670,9 @@ pub fn seterrorhandler(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub fn geterrorhandler(state: &mut LuaState) -> LuaResult<u32> {
-    let handler = ensure_error_handler(state)?;
+    let handler = registered_error_handler(state)?;
     state.push(handler);
     Ok(1)
-}
-
-fn ensure_error_handler(state: &mut LuaState) -> LuaResult<Val> {
-    let existing = registry_value(state, ERROR_HANDLER_KEY);
-    if existing != Val::Nil {
-        return Ok(existing);
-    }
-    let default_handler = build_default_error_handler(state)?;
-    set_registry_value(state, ERROR_HANDLER_KEY, default_handler);
-    Ok(default_handler)
-}
-
-fn build_default_error_handler(state: &mut LuaState) -> LuaResult<Val> {
-    let func = state.load("return function(_msg) end")?;
-    let call_base = state.top;
-    state.ensure_stack(call_base + 2);
-    state.stack_set(call_base, Val::Function(func.gc_ref()));
-    state.top = call_base + 1;
-    state.call_function(call_base, 1)?;
-    let result = state.stack_get(call_base);
-    state.top = call_base;
-    Ok(result)
 }
 
 // ── Registration ─────────────────────────────────────────────────────────────
@@ -866,7 +756,7 @@ fn register_system_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
     LuaApiMut::register_function(lua, "IsGMClient", is_gm_client)?;
     LuaApiMut::register_function(lua, "RegisterStaticConstants", register_static_constants)?;
     LuaApiMut::register_function(lua, "pcall", pcall)?;
-    install_xpcall(lua)?;
+    LuaApiMut::register_function(lua, "xpcall", xpcall)?;
     LuaApiMut::register_function(lua, "securecall", securecall)?;
     LuaApiMut::register_function(lua, "seterrorhandler", seterrorhandler)?;
     // VERIFIED (BASELINE-39): the name is in the secure base. UNKNOWN (R88k.7): flags are unproved. Evidence: pr46-49-decomp-answers.md, sections R88k.7.
@@ -908,8 +798,7 @@ mod tests {
 
         let error = call_function_with_secure_taint(lua.state_mut(), failing, &[])
             .expect_err("genuine Lua failure should be returned");
-        let message = crate::lua_api::methods::val_to_string(lua.state(), error)
-            .expect("Lua failure should carry its string value");
+        let message = format!("{error:?}");
         assert!(message.contains("genuine secure failure"), "{message}");
         assert_eq!(
             lua.state().call_stack[0].taint.as_deref(),

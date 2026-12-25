@@ -4,6 +4,7 @@ pub(crate) mod addon_modules;
 mod addon_scan;
 pub mod animation;
 mod builtin_frames;
+pub(crate) mod callstack;
 pub mod cast_completion;
 #[cfg(feature = "retail-12-0-5")]
 mod cast_success;
@@ -41,24 +42,24 @@ pub(crate) mod hot_literals;
 mod key_dispatch;
 mod layout;
 pub(crate) mod loader_env;
+pub mod manifest_api;
+mod manifest_results;
 pub(crate) mod manual_clock;
 mod manual_timers;
+pub mod message_frame;
+pub(crate) mod methods;
 pub(crate) mod mouseover;
 #[cfg(feature = "retail-12-2-0")]
 pub(crate) mod nameplates;
-pub mod message_frame;
-pub mod manifest_api;
-mod manifest_results;
-pub(crate) mod methods;
 pub(crate) mod on_update;
 #[cfg(any(feature = "retail-12-0-7", feature = "client-wowforever"))]
 pub mod performance_inputs;
 #[cfg(feature = "client-wrath")]
 mod placed_frames;
+pub(crate) mod raid_roster;
 pub(crate) mod rect_geometry;
 #[cfg(test)]
 mod reload_factory_tests;
-pub(crate) mod raid_roster;
 pub(crate) mod rot_damage;
 pub(crate) mod script_helpers;
 #[cfg(feature = "retail-12-2-0")]

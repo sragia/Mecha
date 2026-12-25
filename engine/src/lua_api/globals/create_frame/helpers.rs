@@ -2,8 +2,8 @@
 
 use crate::lua_api::hot_literals::{hot_metatable_key, metatable_idx};
 use crate::lua_api::methods::{
-    borrow_state, call_function_state, call_function_state_multi, create_string, create_table,
-    extract_frame_id, frame_ref, get_or_create_frame_fields, registry_get,
+    borrow_state, call_function_state, call_passing_errors, continue_as, create_string,
+    create_table, extract_frame_id, frame_ref, get_or_create_frame_fields, registry_get,
     registry_table_or_create, table_get, table_set,
 };
 use crate::lua_api::script_helpers::{
@@ -524,20 +524,17 @@ fn invoke_secure_mixin_method(state: &mut LuaState) -> LuaResult<u32> {
             }
         })
         .collect();
-    let results = call_function_state_multi(state, Val::Function(method), &args)?;
+    let results = call_passing_errors(state, Val::Function(method), &args)?;
     push_results(state, &results);
     Ok(results.len() as u32)
 }
 
 fn invoke_wrapped_secure_argument(state: &mut LuaState) -> LuaResult<u32> {
     let upvalues = rust_closure_upvalues(state)?;
-    let Some(Val::Function(callback)) = upvalues.first().copied() else {
+    let Some(callback @ Val::Function(_)) = upvalues.first().copied() else {
         return Ok(0);
     };
-    let args = current_rust_args(state);
-    let results = call_function_state_multi(state, Val::Function(callback), &args)?;
-    push_results(state, &results);
-    Ok(results.len() as u32)
+    continue_as(state, callback)
 }
 
 fn push_results(state: &mut LuaState, results: &[Val]) {

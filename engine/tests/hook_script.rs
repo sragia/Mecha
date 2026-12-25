@@ -362,32 +362,32 @@ fn test_set_script_allows_ondoubleclick_on_plain_frame() {
 }
 
 const HOOK_ERROR_LUA: &str = r#"
-HookScriptErrors = {}
-seterrorhandler(function(msg) table.insert(HookScriptErrors, msg) end)
-HookScriptOrder = {}
+HookErrors = {}
+seterrorhandler(function(msg) table.insert(HookErrors, msg) end)
+HookOrder = {}
 local frame = CreateFrame('Frame')
-frame:SetScript('OnShow', function() table.insert(HookScriptOrder, 'original') end)
+frame:SetScript('OnShow', function() table.insert(HookOrder, 'original') end)
 frame:HookScript('OnShow', function()
-    table.insert(HookScriptOrder, 'hook1')
+    table.insert(HookOrder, 'hook1')
     error('hook1 boom')
 end)
-frame:HookScript('OnShow', function() table.insert(HookScriptOrder, 'hook2') end)
+frame:HookScript('OnShow', function() table.insert(HookOrder, 'hook2') end)
 local handler = frame:GetScript('OnShow')
 assert(type(handler) == 'function')
 handler(frame)
 "#;
 
 const NUMERIC_HOOK_ERROR_LUA: &str = r#"
-NumericHookErrors = {}
-seterrorhandler(function(msg) table.insert(NumericHookErrors, msg) end)
-NumericHookOrder = {}
+HookErrors = {}
+seterrorhandler(function(msg) table.insert(HookErrors, msg) end)
+HookOrder = {}
 local frame = CreateFrame('Frame')
-frame:SetScript('OnShow', function() table.insert(NumericHookOrder, 'original') end)
+frame:SetScript('OnShow', function() table.insert(HookOrder, 'original') end)
 frame:HookScript('OnShow', function()
-    table.insert(NumericHookOrder, 'hook1')
+    table.insert(HookOrder, 'hook1')
     error(42, 0)
 end)
-frame:HookScript('OnShow', function() table.insert(NumericHookOrder, 'hook2') end)
+frame:HookScript('OnShow', function() table.insert(HookOrder, 'hook2') end)
 frame:GetScript('OnShow')(frame)
 "#;
 
@@ -397,153 +397,103 @@ fn assert_hook_error_frames(report: &str) {
         "missing error frame: {report}"
     );
     assert!(
-        report.contains("(string):9: in function <(string):7>"),
+        report.contains("[Hooks.lua]:9: in function <Hooks.lua:7>"),
         "missing hook frame: {report}"
     );
+}
+
+/// Run the hooks as a file. The handler gets the message alone, the log also shows the functions.
+fn run_failing_hooks(env: &WowLuaEnv, code: &str, message: &str) {
+    env.exec_named(code, "@Hooks.lua").unwrap();
+    let (order, errors): (String, String) = env
+        .eval("return table.concat(HookOrder, ','), table.concat(HookErrors, '|')")
+        .unwrap();
+    assert_eq!(order, "original,hook1,hook2");
+    assert_eq!(errors, message, "hook error should report once");
+    let logged = env.state().borrow().lua_errors.join("\n");
+    let expected = format!("{message}\nstack traceback:");
+    assert!(logged.starts_with(&expected), "error was: {logged}");
+    assert_hook_error_frames(&logged);
 }
 
 #[test]
 fn hook_script_hook_error_is_reported_and_outer_hooks_continue() {
     let env = WowLuaEnv::new().unwrap();
-    env.exec(HOOK_ERROR_LUA).unwrap();
-    let order: String = env
-        .eval("return table.concat(HookScriptOrder, ',')")
-        .unwrap();
-    let error_count: i32 = env.eval("return #HookScriptErrors").unwrap();
-    let error: String = env.eval("return HookScriptErrors[1] or ''").unwrap();
-    assert_eq!(order, "original,hook1,hook2");
-    assert_eq!(error_count, 1, "hook error should report once");
-    let logged = env.state().borrow().lua_errors.join("\n");
-    for report in [&logged, &error] {
-        assert!(report.contains("hook1 boom"), "error was: {report}");
-        assert_hook_error_frames(report);
-    }
+    run_failing_hooks(&env, HOOK_ERROR_LUA, "Hooks.lua:9: hook1 boom");
 }
 
 #[test]
 fn hook_script_numeric_hook_error_preserves_value_and_traceback() {
     let env = WowLuaEnv::new().unwrap();
-    env.exec(NUMERIC_HOOK_ERROR_LUA).unwrap();
-    let order: String = env
-        .eval("return table.concat(NumericHookOrder, ',')")
-        .unwrap();
-    let error_count: i32 = env.eval("return #NumericHookErrors").unwrap();
-    let error: String = env.eval("return NumericHookErrors[1] or ''").unwrap();
-    assert_eq!(order, "original,hook1,hook2");
-    assert_eq!(error_count, 1, "numeric hook error should report once");
-    let logged = env.state().borrow().lua_errors.join("\n");
-    for report in [&logged, &error] {
-        assert!(
-            report.starts_with("42\nstack traceback:"),
-            "value lost: {report}"
-        );
-        assert!(!report.contains("script error"), "substitution: {report}");
-        assert_hook_error_frames(report);
-    }
+    run_failing_hooks(&env, NUMERIC_HOOK_ERROR_LUA, "42");
 }
 
 const NON_UTF8_HOOK_ERROR_LUA: &str = r#"
-NonUtf8HookErrors = {}
-seterrorhandler(function(msg) table.insert(NonUtf8HookErrors, msg) end)
-NonUtf8HookOrder = {}
+HookErrors = {}
+seterrorhandler(function(msg) table.insert(HookErrors, msg) end)
+HookOrder = {}
 local frame = CreateFrame('Frame')
-frame:SetScript('OnShow', function() table.insert(NonUtf8HookOrder, 'original') end)
+frame:SetScript('OnShow', function() table.insert(HookOrder, 'original') end)
 frame:HookScript('OnShow', function()
-    table.insert(NonUtf8HookOrder, 'hook1')
+    table.insert(HookOrder, 'hook1')
     RunScript("error(string.char(98, 111, 111, 109, 255), 0)")
 end)
-frame:HookScript('OnShow', function() table.insert(NonUtf8HookOrder, 'hook2') end)
+frame:HookScript('OnShow', function() table.insert(HookOrder, 'hook2') end)
 frame:GetScript('OnShow')(frame)
 "#;
 
 #[test]
 fn hook_script_non_utf8_string_hook_error_preserves_readable_frames() {
     let env = WowLuaEnv::new().unwrap();
-    env.exec(NON_UTF8_HOOK_ERROR_LUA).unwrap();
-    let order: String = env
-        .eval("return table.concat(NonUtf8HookOrder, ',')")
+    env.exec_named(NON_UTF8_HOOK_ERROR_LUA, "@Hooks.lua")
         .unwrap();
-    let error_count: i32 = env.eval("return #NonUtf8HookErrors").unwrap();
-    let error: String = env.eval("return NonUtf8HookErrors[1] or ''").unwrap();
+    let (order, unchanged): (String, bool) = env
+        .eval("return table.concat(HookOrder, ','), #HookErrors == 1 and HookErrors[1] == 'boom\\255'")
+        .unwrap();
     assert_eq!(order, "original,hook1,hook2");
-    assert_eq!(error_count, 1, "non-UTF-8 hook error should report once");
+    assert!(unchanged, "the handler should get the bytes of the error");
     let logged = env.state().borrow().lua_errors.join("\n");
-    for report in [&logged, &error] {
-        assert!(report.starts_with("boom"), "readable prefix lost: {report}");
-        assert!(
-            report.contains("(string):9: in function <(string):7>"),
-            "missing hook frame: {report}"
-        );
-    }
+    assert!(logged.starts_with("boom"), "readable prefix lost: {logged}");
+    assert!(
+        logged.contains("[Hooks.lua]:9: in function <Hooks.lua:7>"),
+        "missing hook frame: {logged}"
+    );
 }
 
 const THREAD_HOOK_ERROR_LUA: &str = r#"
-ThreadHookOrder = {}
-ThreadHookErrors = {}
-seterrorhandler(function(msg) table.insert(ThreadHookErrors, msg) end)
+HookOrder = {}
+HookErrors = {}
+seterrorhandler(function(msg) table.insert(HookErrors, msg) end)
 local frame = CreateFrame('Frame')
-frame:SetScript('OnShow', function() table.insert(ThreadHookOrder, 'original') end)
+frame:SetScript('OnShow', function() table.insert(HookOrder, 'original') end)
 frame:HookScript('OnShow', function()
-    table.insert(ThreadHookOrder, 'hook1')
+    table.insert(HookOrder, 'hook1')
     error(coroutine.create(function() end), 0)
 end)
-frame:HookScript('OnShow', function() table.insert(ThreadHookOrder, 'hook2') end)
+frame:HookScript('OnShow', function() table.insert(HookOrder, 'hook2') end)
 frame:GetScript('OnShow')(frame)
 "#;
 
 const FALSE_HOOK_ERROR_LUA: &str = r#"
-FalseHookOrder = {}
-FalseHookErrors = {}
-seterrorhandler(function(msg) table.insert(FalseHookErrors, msg) end)
+HookOrder = {}
+HookErrors = {}
+seterrorhandler(function(msg) table.insert(HookErrors, msg) end)
 local frame = CreateFrame('Frame')
-frame:SetScript('OnShow', function() table.insert(FalseHookOrder, 'original') end)
+frame:SetScript('OnShow', function() table.insert(HookOrder, 'original') end)
 frame:HookScript('OnShow', function()
-    table.insert(FalseHookOrder, 'hook1')
+    table.insert(HookOrder, 'hook1')
     error(false, 0)
 end)
-frame:HookScript('OnShow', function() table.insert(FalseHookOrder, 'hook2') end)
+frame:HookScript('OnShow', function() table.insert(HookOrder, 'hook2') end)
 frame:GetScript('OnShow')(frame)
 "#;
 
+/// The client has a text for strings and numbers only.
 #[test]
-fn hook_script_thread_hook_error_preserves_traceback_frames() {
-    let env = WowLuaEnv::new().unwrap();
-    env.exec(THREAD_HOOK_ERROR_LUA).unwrap();
-    let order: String = env
-        .eval("return table.concat(ThreadHookOrder, ',')")
-        .unwrap();
-    let error_count: i32 = env.eval("return #ThreadHookErrors").unwrap();
-    let error: String = env.eval("return ThreadHookErrors[1] or ''").unwrap();
-    assert_eq!(order, "original,hook1,hook2");
-    assert_eq!(error_count, 1, "thread hook error should report once");
-    let logged = env.state().borrow().lua_errors.join("\n");
-    for report in [&logged, &error] {
-        assert!(
-            report.starts_with("script error (thread)\nstack traceback:"),
-            "value lost: {report}"
-        );
-        assert_hook_error_frames(report);
-    }
-}
-
-#[test]
-fn hook_script_false_hook_error_preserves_traceback_frames() {
-    let env = WowLuaEnv::new().unwrap();
-    env.exec(FALSE_HOOK_ERROR_LUA).unwrap();
-    let order: String = env
-        .eval("return table.concat(FalseHookOrder, ',')")
-        .unwrap();
-    let error_count: i32 = env.eval("return #FalseHookErrors").unwrap();
-    let error: String = env.eval("return FalseHookErrors[1] or ''").unwrap();
-    assert_eq!(order, "original,hook1,hook2");
-    assert_eq!(error_count, 1, "false hook error should report once");
-    let logged = env.state().borrow().lua_errors.join("\n");
-    for report in [&logged, &error] {
-        assert!(
-            report.starts_with("script error (boolean)\nstack traceback:"),
-            "value lost: {report}"
-        );
-        assert_hook_error_frames(report);
+fn hook_script_errors_without_a_text_are_unknown() {
+    for code in [THREAD_HOOK_ERROR_LUA, FALSE_HOOK_ERROR_LUA] {
+        let env = WowLuaEnv::new().unwrap();
+        run_failing_hooks(&env, code, "UNKNOWN ERROR");
     }
 }
 

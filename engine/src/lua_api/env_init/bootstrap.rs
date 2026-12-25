@@ -4,8 +4,12 @@
 //! stays small — see `shared_bootstrap.lua` for the pre-addon stubs and
 //! `runtime_surface_bootstrap.lua` for the large post-enum runtime surface.
 
-use rilua::{LuaApiMut, Val};
+use crate::lua_api::callstack::SECURE_HOOK_CHUNK;
+use crate::lua_api::script_helpers::new_script_runner;
+use rilua::vm::state::LuaState;
+use rilua::{LuaApiMut, LuaResult, Val};
 
+const SECURE_HOOK_LUA: &str = include_str!("secure_hook.lua");
 const SHARED_BOOTSTRAP_LUA: &str = include_str!("shared_bootstrap.lua");
 const RUNTIME_SURFACE_BOOTSTRAP_LUA: &str = include_str!("runtime_surface_bootstrap.lua");
 
@@ -31,11 +35,21 @@ pub(crate) fn init_shared_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
             crate::lua_api::script_object_transfer::delegate_projection(lua.state_mut());
         #[cfg(not(feature = "forbidden-aspects"))]
         let delegate_projection = Val::Nil;
-        let args = shared_bootstrap_arguments(secure_projection, delegate_projection);
+        let new_secure_hook = load_secure_hook(lua)?;
+        let args =
+            shared_bootstrap_arguments(secure_projection, delegate_projection, new_secure_hook);
         lua.call_function(&bootstrap, &args)?;
         Ok(())
     })?;
     register_distinct_gfind(lua)
+}
+
+/// The function that makes the functions of `hooksecurefunc`.
+fn load_secure_hook(lua: &mut rilua::Lua) -> crate::Result<Val> {
+    let chunk = lua.load_bytes(SECURE_HOOK_LUA.as_bytes(), SECURE_HOOK_CHUNK)?;
+    let run_script = new_script_runner(lua.state_mut());
+    let factory = lua.call_function(&chunk, &[run_script])?;
+    Ok(factory.first().copied().unwrap_or(Val::Nil))
 }
 
 fn register_distinct_gfind(lua: &mut rilua::Lua) -> crate::Result<()> {
@@ -58,7 +72,12 @@ fn register_distinct_gfind(lua: &mut rilua::Lua) -> crate::Result<()> {
     Ok(())
 }
 
-fn shared_bootstrap_arguments(secure_projection: Val, delegate_projection: Val) -> [Val; 7] {
+// Keep the order in sync with the names in the first lines of shared_bootstrap.lua.
+fn shared_bootstrap_arguments(
+    secure_projection: Val,
+    delegate_projection: Val,
+    new_secure_hook: Val,
+) -> [Val; 8] {
     use crate::client_profile::{ACTIVE, ClientProfile};
     let (_, retire_glue_owner_defaults) = glue_bootstrap_retirements();
     [
@@ -72,10 +91,11 @@ fn shared_bootstrap_arguments(secure_projection: Val, delegate_projection: Val) 
             ACTIVE,
             ClientProfile::Retail | ClientProfile::WowForever
         )),
+        new_secure_hook,
     ]
 }
 
-fn secure_projection_call(state: &mut rilua::vm::state::LuaState) -> rilua::LuaResult<u32> {
+fn secure_projection_call(state: &mut LuaState) -> LuaResult<u32> {
     if state.base >= state.top {
         return Ok(0);
     }

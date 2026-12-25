@@ -255,7 +255,7 @@ fn test_hooksecurefunc() {
 }
 
 #[test]
-fn test_hooksecurefunc_multiple_hooks_share_stable_wrapper() {
+fn test_hooksecurefunc_multiple_hooks_run_in_order() {
     let (t, _) = load_test_lua(
         "test-hooksecure-multiple",
         r#"

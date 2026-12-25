@@ -6,7 +6,7 @@ use crate::lua_api::methods::{
     call_function_state, create_table, extract_frame_id, frame_id_from_stack, frame_ref,
     get_or_create_frame_fields, table_get, table_set, val_to_string,
 };
-use crate::lua_api::script_helpers::{call_error_handler_state, run_as_frame_owner};
+use crate::lua_api::script_helpers::{run_as_frame_owner, run_script_state};
 use crate::lua_bridge::stack_val;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
@@ -558,9 +558,7 @@ fn dispatch_callbacks(state: &mut LuaState, callbacks: &[Val], args: &[Val]) {
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.push(owner);
         call_args.extend_from_slice(args);
-        if let Err(error) = call_function_state(state, func, &call_args) {
-            call_error_handler_state(state, &error.to_string());
-        }
+        run_script_state(state, func, &call_args);
     }
 }
 
@@ -603,9 +601,7 @@ fn run_event_callbacks(state: &mut LuaState, callbacks: &[Val], args: &[Val]) {
             call_args.insert(0, func);
             target = invoke;
         }
-        if let Err(error) = call_function_state(state, target, &call_args) {
-            call_error_handler_state(state, &error.to_string());
-        }
+        run_script_state(state, target, &call_args);
     }
 }
 

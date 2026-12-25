@@ -556,7 +556,7 @@ impl WowLuaEnv {
 
     fn new_rilua(state: Rc<RefCell<SimState>>) -> rilua::Lua {
         let mut lua = rilua::Lua::new().expect("failed to create rilua Lua state");
-        let named_nil_global_calls = match crate::client_profile::ACTIVE {
+        let named_calls = match crate::client_profile::ACTIVE {
             crate::client_profile::ClientProfile::Wrath
             | crate::client_profile::ClientProfile::Mists
             | crate::client_profile::ClientProfile::Era
@@ -565,8 +565,9 @@ impl WowLuaEnv {
             | crate::client_profile::ClientProfile::Ptr
             | crate::client_profile::ClientProfile::WowForever => false,
         };
-        lua.state_mut()
-            .set_named_nil_global_calls(named_nil_global_calls);
+        lua.state_mut().set_named_calls(named_calls);
+        lua.state_mut().host_chunk = Some(super::callstack::is_host_chunk);
+        lua.state_mut().on_contained_error = Some(super::script_helpers::report_contained_error);
         lua.state_mut().set_app_data(WowLuaAppData::new(state));
         lua
     }

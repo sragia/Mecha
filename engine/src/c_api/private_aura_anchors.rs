@@ -4,9 +4,10 @@ mod input;
 mod warning;
 
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, create_table, frame_ref,
-    registry_get, registry_set, table_set, table_set_num,
+    borrow_state, borrow_state_mut, create_string, create_table, frame_ref, registry_get,
+    registry_set, table_set, table_set_num,
 };
+use crate::lua_api::script_helpers::run_script_state;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
@@ -290,16 +291,13 @@ fn set_removed(state: &mut LuaState) -> LuaResult<u32> {
     set_callback(state, REMOVED_CALLBACK)
 }
 
-fn dispatch(state: &mut LuaState, key: &'static str, payload: Val) -> LuaResult<()> {
+fn dispatch(state: &mut LuaState, key: &'static str, payload: Val) {
     state.push(payload);
     let callback = registry_get(state, key);
-    let result = if matches!(callback, Val::Function(_)) {
-        call_function_state(state, callback, &[payload]).map(|_| ())
-    } else {
-        Ok(())
-    };
+    if matches!(callback, Val::Function(_)) {
+        run_script_state(state, callback, &[payload]);
+    }
     state.pop();
-    result
 }
 
 fn add(state: &mut LuaState) -> LuaResult<u32> {
@@ -318,7 +316,7 @@ fn add(state: &mut LuaState) -> LuaResult<u32> {
         id
     };
     let payload = publish_record(state, id, &record)?;
-    dispatch(state, ADDED_CALLBACK, payload)?;
+    dispatch(state, ADDED_CALLBACK, payload);
     state.push(Val::Num(id as f64));
     Ok(1)
 }
@@ -337,7 +335,7 @@ fn remove(state: &mut LuaState) -> LuaResult<u32> {
         false
     };
     if removed {
-        dispatch(state, REMOVED_CALLBACK, Val::Num(id))?;
+        dispatch(state, REMOVED_CALLBACK, Val::Num(id));
     }
     Ok(0)
 }

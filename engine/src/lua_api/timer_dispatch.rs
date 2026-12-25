@@ -1,9 +1,9 @@
 //! Shared timer callback dispatch for host ticks and nested admin clock steps.
 use super::env::WowLuaAppData;
-use super::methods::{borrow_state_mut, call_function_state, table_get};
-use super::script_helpers::call_error_handler_state;
+use super::methods::{borrow_state_mut, table_get};
+use super::script_helpers::{ScriptError, call_error_handler_state, call_script_state};
+use rilua::Val;
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, Val, runtime_error};
 use std::time::Instant;
 
 pub(crate) fn fire(
@@ -25,7 +25,7 @@ pub(crate) fn fire(
     });
     let failed = result.is_err();
     if let Err(error) = result {
-        call_error_handler_state(state, &error.to_string());
+        error.report(state);
     }
     borrow_state_mut(state)
         .expect("timer callback requires simulator state")
@@ -39,18 +39,23 @@ pub(crate) fn fire(
     super::env_init::record_addon_time(&app.sim_state, owner, &started);
 }
 
-fn invoke_timer_callback(state: &mut LuaState, callback: Val, args: &[Val]) -> LuaResult<Val> {
+fn invoke_timer_callback(
+    state: &mut LuaState,
+    callback: Val,
+    args: &[Val],
+) -> Result<Vec<Val>, ScriptError> {
     let (function, container) = resolve_timer_callback(state, callback);
     if let Some(container) = container {
         let Some((_, backing, _)) = super::timer_layout::function_container_data(state, container)
         else {
-            return Err(runtime_error("timer callback container is unavailable"));
+            let error = "timer callback container is unavailable";
+            return Err(ScriptError::of_host(error));
         };
         if table_get(state, backing, "_cancelled") == Val::Bool(true) {
-            return Ok(Val::Nil);
+            return Ok(Vec::new());
         }
     }
-    call_function_state(state, function, args)
+    call_script_state(state, function, args)
 }
 
 fn resolve_timer_callback(state: &mut LuaState, callback: Val) -> (Val, Option<Val>) {

@@ -30,7 +30,7 @@ fn set_function_environment(state: &mut LuaState) -> LuaResult<u32> {
     let target = crate::lua_bridge::stack_val(state, 1);
     if matches!(target, Val::Function(_))
         && let Val::Table(wrappers) =
-            crate::lua_api::methods::registry_get(state, "__wow_hooksecurefunc_wrapper_ids")
+            crate::lua_api::methods::registry_get(state, "__wow_hooked_functions")
         && let Some(wrappers) = state.gc.tables.get(wrappers)
         && !matches!(wrappers.get(target, &state.gc.string_arena), Val::Nil)
     {

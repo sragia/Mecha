@@ -844,9 +844,9 @@ mod tests {
     }
 
     #[test]
-    fn named_nil_global_calls_reports_direct_call_name() -> LuaResult<()> {
+    fn named_calls_report_the_name_of_a_nil_global() -> LuaResult<()> {
         let mut lua = Lua::new()?;
-        lua.state_mut().set_named_nil_global_calls(true);
+        lua.state_mut().set_named_calls(true);
         let result = lua.exec("MissingGlobal()");
 
         assert_eq!(
@@ -857,9 +857,9 @@ mod tests {
     }
 
     #[test]
-    fn named_nil_global_calls_preserves_inner_pcall_two_results() -> LuaResult<()> {
+    fn named_calls_preserve_inner_pcall_two_results() -> LuaResult<()> {
         let mut lua = Lua::new()?;
-        lua.state_mut().set_named_nil_global_calls(true);
+        lua.state_mut().set_named_calls(true);
         lua.exec(
             r#"
             rawset(_G, "missing_global_function", nil)

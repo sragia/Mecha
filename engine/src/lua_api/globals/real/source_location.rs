@@ -1,4 +1,4 @@
-//! Retail and Forever source-location exclusions and capture for `CreateTexture`.
+//! Retail and Forever source-location exclusions, and the places where objects were created.
 
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, registry_get};
 use crate::lua_bridge::{stack_val, table_set_rust_fn_unpaired};
@@ -9,7 +9,7 @@ use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
 
 const ADD_SOURCE_LOCATION_EXCLUDE: &str = "AddSourceLocationExclude";
 const ADD_SOURCE_LOCATION_EXCLUDE_USAGE: &str = "Usage: AddSourceLocationExclude(fileName)";
-const UNKNOWN_SOURCE_FILE: &str = "UnknownFile";
+const UNKNOWN_PLACE: &str = "UnknownFile:0";
 const SOURCE_LINE_MODULUS: u32 = 65_536;
 
 /// Publish separate ordinary and secure function objects for Retail flag 3.
@@ -56,21 +56,39 @@ fn register_retail(lua: &mut rilua::Lua) -> LuaResult<()> {
     Ok(())
 }
 
-pub(crate) fn capture_texture_source_location(
-    state: &LuaState,
-    object_type_name: Option<&str>,
-) -> LuaResult<Option<String>> {
+/// The place in a script that creates an object now.
+///
+/// VERIFIED for `CreateTexture`, and for `CreateFrame` by the locals in error reports of the client
+/// (`Button <Blizzard_NamePlateBase.lua:18>`). Not modelled: the lines of XML elements.
+pub(crate) fn capture_creation_place(state: &LuaState) -> LuaResult<Option<String>> {
     let enabled = crate::client_profile::is_active_retail_12_1_5()
         || crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::WowForever;
-    if object_type_name.is_some() || !enabled {
+    if !enabled {
         return Ok(None);
     }
 
     let sim = borrow_state(state)?;
+    if !sim.cvars.get_bool("enableSourceLocationLookup") {
+        return Ok(None);
+    }
     Ok(Some(select_texture_source_location(
         state,
         &sim.source_location_exclusions,
     )))
+}
+
+/// Note where a script created the object `id`.
+pub(crate) fn record_creation_place(state: &LuaState, id: u64) -> LuaResult<()> {
+    let place = capture_creation_place(state)?;
+    if let Some(object) = borrow_state_mut(state)?.widgets.get_mut(id) {
+        object.source_location = place;
+    }
+    Ok(())
+}
+
+/// `file:line` of the code that created the object, or the client's text for an unknown place.
+pub(crate) fn creation_place(object: &crate::widget::Frame) -> &str {
+    object.source_location.as_deref().unwrap_or(UNKNOWN_PLACE)
 }
 
 fn add_source_location_exclude(state: &mut LuaState) -> LuaResult<u32> {
@@ -126,7 +144,7 @@ fn exclusion_argument_error(reason: &str) -> rilua::LuaError {
     ))
 }
 
-/// Select the first non-excluded Lua file frame at a texture's creation site.
+/// Select the first non-excluded Lua file frame at an object's creation site.
 pub(crate) fn select_texture_source_location(state: &LuaState, exclusions: &[Vec<u8>]) -> String {
     let frame_count = state.call_stack.len().min(state.ci.saturating_add(1));
     for frame_index in (0..frame_count).rev() {
@@ -154,7 +172,7 @@ pub(crate) fn select_texture_source_location(state: &LuaState, exclusions: &[Vec
         return format!("{file}:{line}");
     }
 
-    format!("{UNKNOWN_SOURCE_FILE}:0")
+    UNKNOWN_PLACE.to_owned()
 }
 
 fn file_source_for_frame(state: &LuaState, frame_index: usize) -> Option<(String, u32)> {
@@ -170,7 +188,7 @@ fn file_source_for_frame(state: &LuaState, frame_index: usize) -> Option<(String
     };
 
     let source = closure.proto.source.split('\0').next().unwrap_or_default();
-    if !source.starts_with('@') {
+    if !source.starts_with('@') || crate::lua_api::callstack::is_host_chunk(source) {
         return None;
     }
     let line_info = &closure.proto.line_info;

@@ -451,7 +451,7 @@ fn test_builtin_frames_have_owner() {
 }
 
 #[test]
-fn test_get_source_location_uses_owner_addon_folder() {
+fn test_get_source_location_tells_where_a_script_created_the_frame() {
     let (t, _) = load_test_lua(
         "test-source-location-addon",
         r#"
@@ -461,14 +461,23 @@ fn test_get_source_location_uses_owner_addon_folder() {
     );
 
     let source: String = t.env.eval("return SOURCE").unwrap();
-    assert_eq!(source, "Interface/AddOns/TestAddon");
+    if crate::client_profile::ACTIVE.shares_retail_12_api() {
+        assert!(source.ends_with("test.lua:2"), "{source}");
+    } else {
+        assert_eq!(source, "Interface/AddOns/TestAddon");
+    }
 }
 
 #[test]
 fn test_get_source_location_builtin_frames_use_builtin_bucket() {
     let env = WowLuaEnv::new().unwrap();
     let source: String = env.eval("return UIParent:GetSourceLocation()").unwrap();
-    assert_eq!(source, "Interface/FrameXML");
+    let expected = if crate::client_profile::ACTIVE.shares_retail_12_api() {
+        "UnknownFile:0"
+    } else {
+        "Interface/FrameXML"
+    };
+    assert_eq!(source, expected);
 }
 
 #[test]

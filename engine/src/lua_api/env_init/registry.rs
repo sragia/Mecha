@@ -1,6 +1,7 @@
-//! Registry table initialisation and script-error reporter setup.
+//! Registry tables, and the native functions that generated Lua code finds in the registry.
 
 use crate::lua_api::methods::{registry_set, registry_table_or_create};
+use crate::lua_api::script_helpers::new_script_runner;
 use rilua::LuaApiMut;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,9 +24,10 @@ pub(super) fn init_registry_tables(
     let _ = registry_table_or_create(lua_state, "__on_post_update_scripts");
     let _ = registry_table_or_create(lua_state, "__rilua_frame_envs");
     let _ = registry_table_or_create(lua_state, "__rilua_frame_fields");
-    // Generated script wrappers capture this reporter through the ordinary
-    // environment so secure chunks do not need `debug` in their own environment.
-    register_script_error_reporter(lua_state);
+    // Generated code takes it from the registry, because secure chunks have no `debug` in their
+    // own environment.
+    let run_script = new_script_runner(lua_state);
+    registry_set(lua_state, "__wow_run_script", run_script);
     register_chained_script_builder(lua_state);
     super::super::on_update::register(lua_state, state)
 }
@@ -47,35 +49,6 @@ fn register_chained_script_builder(state: &mut rilua::vm::state::LuaState) {
     registry_set(
         state,
         "__wow_chain_scripts",
-        rilua::Val::Function(closure_ref),
-    );
-}
-
-fn register_script_error_reporter(state: &mut rilua::vm::state::LuaState) {
-    use rilua::vm::closure::{Closure, RustClosure};
-
-    fn report_script_error(state: &mut rilua::vm::state::LuaState) -> rilua::LuaResult<u32> {
-        let msg = match state.stack_get(state.base) {
-            rilua::Val::Str(s) => state
-                .gc
-                .string_arena
-                .get(s)
-                .map(|ls| String::from_utf8_lossy(ls.data()).to_string())
-                .unwrap_or_default(),
-            other => format!("{other:?}"),
-        };
-        crate::lua_api::script_helpers::call_error_handler_state(state, &msg);
-        Ok(0)
-    }
-
-    let closure = Closure::Rust(RustClosure::new(
-        report_script_error,
-        "__report_script_error",
-    ));
-    let closure_ref = state.gc.alloc_closure(closure);
-    registry_set(
-        state,
-        "__report_script_error",
         rilua::Val::Function(closure_ref),
     );
 }

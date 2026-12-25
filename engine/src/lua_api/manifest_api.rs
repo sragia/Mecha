@@ -2,21 +2,26 @@
 //!
 //! The manifest decides which enums, constants and functions exist. A documented
 //! function without an implementation gets a stub: it returns values of the
-//! documented types and records the call. `A_Admin.GetUnmodelledCalls()` and the
-//! command summaries list the recorded calls, so a stub never passes for behavior.
+//! documented types and records the call. A function with a fixed answer of the
+//! simulator records its calls too. `A_Admin.GetUnmodelledCalls()` and the command
+//! summaries list the recorded calls, and `[unmodelled]` lines on stderr name each
+//! place in an addon that made one, so a stub never passes for behavior.
 
 use crate::api_manifest::{ApiManifest, FunctionDoc, Members, ValueDoc, active};
+use crate::lua_api::callstack::is_host_chunk;
+use crate::lua_api::globals::real::protected_globals::protected_original;
 use crate::lua_api::globals::security::secure_env_table;
 use crate::lua_api::methods::{
-    borrow_state_mut, call_function_state, create_string, create_table, frame_id_from_stack,
-    registry_set, table_get, table_set, val_to_string,
+    borrow_state_mut, call_function_state, continue_as, create_string, create_table,
+    frame_id_from_stack, registry_get, registry_set, registry_table_or_create, running_native_name,
+    table_get, table_set, val_to_string,
 };
 use crate::lua_api::state::SimState;
-use rilua::vm::closure::{Closure, RustClosure};
+use rilua::vm::closure::{Closure, RustClosure, RustFn};
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Structures contain structures; the documentation has no deeper real nesting.
 const MAX_STRUCTURE_DEPTH: u32 = 6;
@@ -25,6 +30,8 @@ const MAX_STRUCTURE_DEPTH: u32 = 6;
 #[derive(Clone, Debug, Default)]
 pub struct UnmodelledCalls {
     calls: BTreeMap<String, UnmodelledCall>,
+    /// API names and callers whose `[unmodelled]` line is on stderr already.
+    reported: BTreeSet<(String, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -32,22 +39,35 @@ pub struct UnmodelledCall {
     pub count: u64,
     /// `file:line` of the first call from Lua.
     pub first_caller: String,
+    pub last_caller: String,
 }
 
 impl UnmodelledCalls {
-    fn record(&mut self, name: &str, caller: impl FnOnce() -> String) {
+    fn record(&mut self, name: &str, caller: Option<Caller>) {
+        let place = caller.map_or_else(|| "the engine".to_owned(), |caller| caller.to_string());
+        if caller.is_some_and(|caller| !caller.is_client_code())
+            && self.reported.insert((name.to_owned(), place.clone()))
+        {
+            eprintln!("[unmodelled] {name} called from {place}");
+        }
         if let Some(call) = self.calls.get_mut(name) {
             call.count += 1;
+            call.last_caller = place;
             return;
         }
-        let first_caller = caller();
         self.calls.insert(
             name.to_owned(),
             UnmodelledCall {
                 count: 1,
-                first_caller,
+                first_caller: place.clone(),
+                last_caller: place,
             },
         );
+    }
+
+    /// Print the `[unmodelled]` lines again, so that each test names the calls it depends on.
+    pub fn report_again(&mut self) {
+        self.reported.clear();
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &UnmodelledCall)> {
@@ -76,7 +96,7 @@ pub fn unmodelled_summary_lines(state: &SimState) -> Vec<String> {
     lines
 }
 
-/// `A_Admin.GetUnmodelledCalls()`: `{ [name] = { count, caller } }`.
+/// `A_Admin.GetUnmodelledCalls()`: `{ [name] = { count, caller, lastCaller } }`.
 pub(crate) fn get_unmodelled_calls(state: &mut LuaState) -> LuaResult<u32> {
     let calls: Vec<_> = borrow_state_mut(state)?
         .unmodelled_calls
@@ -87,12 +107,58 @@ pub(crate) fn get_unmodelled_calls(state: &mut LuaState) -> LuaResult<u32> {
     for (name, call) in calls {
         let entry = create_table(state);
         let caller = create_string(state, &call.first_caller);
+        let last_caller = create_string(state, &call.last_caller);
         table_set(state, entry, "count", Val::Num(call.count as f64));
         table_set(state, entry, "caller", caller);
+        table_set(state, entry, "lastCaller", last_caller);
         table_set(state, result, &name, entry);
     }
     state.push(result);
     Ok(1)
+}
+
+/// `A_Admin.GetUnmodelledFunctions()`: `{ [name] = true }` for every documented or observed
+/// function whose result does not come from a model, called or not.
+pub(crate) fn get_unmodelled_functions(state: &mut LuaState) -> LuaResult<u32> {
+    let result = create_table(state);
+    if let Some(manifest) = active() {
+        let global = Val::Table(state.global);
+        for name in manifest
+            .functions
+            .keys()
+            .chain(&manifest.undocumented_functions)
+        {
+            let (namespace, member) = split_name(name);
+            let function = parent_table(state, global, namespace)
+                .map_or(Val::Nil, |parent| table_get(state, parent, member));
+            let unmodelled = records_calls(state, function);
+            if unmodelled {
+                table_set(state, result, name, Val::Bool(true));
+            }
+        }
+    }
+    state.push(result);
+    Ok(1)
+}
+
+/// `A_Admin.ReportUnmodelledCallsAgain()`: see [`UnmodelledCalls::report_again`].
+pub(crate) fn report_unmodelled_calls_again(state: &mut LuaState) -> LuaResult<u32> {
+    borrow_state_mut(state)?.unmodelled_calls.report_again();
+    Ok(0)
+}
+
+/// Whether calls of `function` are recorded, also behind the check of a protected function.
+fn records_calls(state: &mut LuaState, function: Val) -> bool {
+    let function = protected_original(state, function).unwrap_or(function);
+    let Val::Function(reference) = function else {
+        return false;
+    };
+    let Some(Closure::Rust(closure)) = state.gc.closures.get(reference) else {
+        return false;
+    };
+    [call_stub as RustFn, call_fixed_answer]
+        .into_iter()
+        .any(|recording| std::ptr::fn_addr_eq(closure.func, recording))
 }
 
 // ── Enums and constants ─────────────────────────────────────────────────────
@@ -193,7 +259,13 @@ fn removed_table(state: &mut LuaState, manifest: &ApiManifest) -> Val {
         crate::c_api::helpers::set_table_array(state, list, index, entry);
     };
     let absent = ENUMS_NOT_IN_CLIENT.iter().copied();
-    for name in manifest.removed.enums.iter().map(String::as_str).chain(absent) {
+    for name in manifest
+        .removed
+        .enums
+        .iter()
+        .map(String::as_str)
+        .chain(absent)
+    {
         push(state, &[("enum", name)]);
     }
     for name in &manifest.removed.constants {
@@ -216,7 +288,10 @@ fn split_name(name: &str) -> (Option<&str>, &str) {
 
 /// Remove functions the client no longer has. Runs before the stubs are installed.
 fn remove_retired_functions(state: &mut LuaState, manifest: &ApiManifest) -> LuaResult<()> {
-    let environments = [Val::Table(state.global), Val::Table(secure_env_table(state)?)];
+    let environments = [
+        Val::Table(state.global),
+        Val::Table(secure_env_table(state)?),
+    ];
     for name in &manifest.removed.functions {
         let (namespace, member) = split_name(name);
         for environment in environments {
@@ -263,7 +338,11 @@ pub(crate) fn install_stubs(lua: &mut rilua::Lua) -> crate::Result<()> {
 }
 
 /// The client has functions its documentation does not mention.
-fn install_undocumented_stubs(state: &mut LuaState, manifest: &ApiManifest, environments: [Val; 2]) {
+fn install_undocumented_stubs(
+    state: &mut LuaState,
+    manifest: &ApiManifest,
+    environments: [Val; 2],
+) {
     for name in &manifest.undocumented_functions {
         let (namespace, member) = split_name(name);
         let mut exists = |environment| {
@@ -464,10 +543,9 @@ fn set_function(
     table_set(state, parent, member, function);
 }
 
+/// The API name of a stub is the name of its closure.
 fn call_stub(state: &mut LuaState) -> LuaResult<u32> {
-    let name = called_closure_name(state)
-        .ok_or_else(|| rilua::runtime_error("API manifest stub lost its name"))?
-        .to_owned();
+    let name = running_native_name(state);
     push_unmodelled_default(state, &name)
 }
 
@@ -509,17 +587,6 @@ fn push_undocumented_default(state: &mut LuaState, member: &str) -> LuaResult<u3
     Ok(1)
 }
 
-/// The API name of a stub is the name of its closure.
-fn called_closure_name(state: &LuaState) -> Option<&str> {
-    let Val::Function(reference) = state.stack_get(state.call_stack[state.ci].func) else {
-        return None;
-    };
-    match state.gc.closures.get(reference) {
-        Some(Closure::Rust(closure)) => Some(&closure.name),
-        _ => None,
-    }
-}
-
 /// The method of a widget type that the client has and this engine does not implement.
 pub(crate) fn method_stub(state: &mut LuaState, widget: &str, method: &str) -> Val {
     let name = format!("{widget}:{method}");
@@ -529,9 +596,7 @@ pub(crate) fn method_stub(state: &mut LuaState, widget: &str, method: &str) -> V
 
 fn call_method_stub(state: &mut LuaState) -> LuaResult<u32> {
     frame_id_from_stack(state, 1)?;
-    let name = called_closure_name(state)
-        .ok_or_else(|| rilua::runtime_error("API manifest stub lost its name"))?
-        .to_owned();
+    let name = running_native_name(state);
     record_unmodelled(state, &name)?;
     let documentation = name
         .split_once(':')
@@ -547,12 +612,57 @@ fn call_method_stub(state: &mut LuaState) -> LuaResult<u32> {
 pub(crate) fn record_unmodelled(state: &LuaState, name: &str) -> LuaResult<()> {
     borrow_state_mut(state)?
         .unmodelled_calls
-        .record(name, || lua_caller(state));
+        .record(name, lua_caller(state));
     Ok(())
 }
 
-/// `file:line` of the nearest Lua frame below the running native function.
-fn lua_caller(state: &LuaState) -> String {
+/// What computes the fixed answers, by API name.
+const FIXED_ANSWERS_KEY: &str = "__wow_fixed_answers";
+
+/// A function that gives an answer of the simulator's own instead of one from a model,
+/// and records its calls. `original` is what computes the answer. It is found by name,
+/// because the secure environment gets copies of native functions without their upvalues.
+pub(crate) fn fixed_answer(state: &mut LuaState, name: &str, original: Val) -> Val {
+    let originals = registry_table_or_create(state, FIXED_ANSWERS_KEY);
+    table_set(state, originals, name, original);
+    let closure = Closure::Rust(RustClosure::new(call_fixed_answer, name));
+    Val::Function(state.gc.alloc_closure(closure))
+}
+
+fn call_fixed_answer(state: &mut LuaState) -> LuaResult<u32> {
+    let name = running_native_name(state);
+    record_unmodelled(state, &name)?;
+    let originals = registry_get(state, FIXED_ANSWERS_KEY);
+    let original = table_get(state, originals, &name);
+    continue_as(state, original)
+}
+
+/// The Lua code that called a native function.
+#[derive(Clone, Copy)]
+struct Caller<'a> {
+    source: &'a str,
+    line: u32,
+}
+
+impl Caller<'_> {
+    /// Blizzard's interface code, whose calls the author of an addon cannot change.
+    fn is_client_code(&self) -> bool {
+        const BLIZZARD: &[u8] = b"interface/addons/blizzard_";
+        self.source.len() >= BLIZZARD.len()
+            && self.source.bytes().zip(BLIZZARD).all(|(byte, expected)| {
+                byte.to_ascii_lowercase() == *expected || (byte == b'\\' && *expected == b'/')
+            })
+    }
+}
+
+impl std::fmt::Display for Caller<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}:{}", self.source, self.line)
+    }
+}
+
+/// The nearest script below the running native function.
+fn lua_caller(state: &LuaState) -> Option<Caller<'_>> {
     for frame in (0..state.ci).rev() {
         let info = &state.call_stack[frame];
         let Val::Function(reference) = state.stack_get(info.func) else {
@@ -561,6 +671,9 @@ fn lua_caller(state: &LuaState) -> String {
         let Some(Closure::Lua(closure)) = state.gc.closures.get(reference) else {
             continue;
         };
+        if is_host_chunk(&closure.proto.source) {
+            continue;
+        }
         let line = closure
             .proto
             .line_info
@@ -569,9 +682,9 @@ fn lua_caller(state: &LuaState) -> String {
             .unwrap_or_default();
         let source = closure.proto.source.trim_start_matches(['@', '=']);
         let source = source.split('\n').next().unwrap_or_default();
-        return format!("{source}:{line}");
+        return Some(Caller { source, line });
     }
-    "the engine".to_owned()
+    None
 }
 
 // ── Documented default values ───────────────────────────────────────────────
@@ -593,11 +706,7 @@ fn push_default_returns(state: &mut LuaState, function: &FunctionDoc) -> LuaResu
     Ok(count)
 }
 
-pub(super) fn default_value(
-    state: &mut LuaState,
-    value: &ValueDoc,
-    depth: u32,
-) -> LuaResult<Val> {
+pub(super) fn default_value(state: &mut LuaState, value: &ValueDoc, depth: u32) -> LuaResult<Val> {
     if let Some(default) = &value.default
         && let Some(default) = json_scalar(state, default)
     {
@@ -641,9 +750,20 @@ fn scalar_or_table(state: &mut LuaState, kind: &str, depth: u32) -> LuaResult<Va
     match kind {
         "bool" => return Ok(Val::Bool(false)),
         "luaIndex" => return Ok(Val::Num(1.0)),
-        "number" | "fileID" | "BigUInteger" | "BigInteger" | "time_t" | "WOWMONEY" | "uiUnit"
-        | "Seconds" | "SoundHandle" | "UnitCastBarID" | "SingleColorValue" | "uiFontHeight"
-        | "FrameTime" | "EncounterTimelineEventID" => return Ok(Val::Num(0.0)),
+        "number"
+        | "fileID"
+        | "BigUInteger"
+        | "BigInteger"
+        | "time_t"
+        | "WOWMONEY"
+        | "uiUnit"
+        | "Seconds"
+        | "SoundHandle"
+        | "UnitCastBarID"
+        | "SingleColorValue"
+        | "uiFontHeight"
+        | "FrameTime"
+        | "EncounterTimelineEventID" => return Ok(Val::Num(0.0)),
         "table" | "TooltipData" => return Ok(create_table(state)),
         "LuaDurationObject" => return zero_duration(state),
         _ => {}

@@ -25,31 +25,32 @@ fn clamp_requires_number_arguments_and_handles_inverted_limits() {
 }
 
 #[test]
-fn source_location_identifies_the_outer_lua_call_site() {
+fn source_location_is_the_place_of_the_function_that_asks() {
     let env = WowLuaEnv::new().unwrap();
     env.exec_named(
-        "function Inner() local loc = GetSourceLocation(); return loc end",
-        "@Inner.lua",
+        "function Here()\n  local place = GetSourceLocation()\n  return place\nend",
+        "@Interface/AddOns/Probe/Inner.lua",
     )
     .unwrap();
-    env.exec_named("\n\nLocation = Inner()", "@Outer.lua")
+    env.exec_named("\n\nLocation = Here()", "@Interface/AddOns/Probe/Outer.lua")
         .unwrap();
     assert_eq!(
         env.eval::<String>("return Location").unwrap(),
-        "Outer.lua:3"
+        "@Interface/AddOns/Probe/Inner.lua:2"
     );
 }
 
 #[test]
 fn call_height_includes_native_protected_call_frames() {
     let env = WowLuaEnv::new().unwrap();
-    env.exec(
+    env.exec_named(
         r#"
         local base = GetCallstackHeight()
         local function nested() local n = GetCallstackHeight(); return n end
         local ok, height = pcall(nested)
         assert(ok and height == base + 2, tostring(height)..' vs '..base)
     "#,
+        "@Heights.lua",
     )
     .unwrap();
 }

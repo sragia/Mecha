@@ -9,9 +9,7 @@ use crate::lua_api::methods::{
     create_table, frame_id_from_stack, frame_ref, table_get, table_set, table_set_num,
     val_to_string,
 };
-use crate::lua_api::script_helpers::{
-    call_void_function_state, get_dispatch_script, run_script_entry,
-};
+use crate::lua_api::script_helpers::{get_dispatch_script, run_script_entry, run_script_state};
 use crate::lua_api::state::SEEDED_LOCAL_CHARACTER_GUID;
 use crate::lua_api::tooltip::TooltipLine;
 use crate::lua_bridge::stack_val;
@@ -211,8 +209,8 @@ pub(super) fn fire_tooltip_script(state: &mut LuaState, tooltip_id: u64, script_
     let Ok(self_ref) = frame_ref(state, tooltip_id) else {
         return;
     };
-    let _ = run_script_entry(state, &handler, |state, handler| {
-        call_void_function_state(state, handler, &[self_ref])
+    run_script_entry(state, &handler, |state, handler| {
+        run_script_state(state, handler, &[self_ref]);
     });
 }
 
@@ -231,8 +229,8 @@ pub(super) fn fire_tooltip_script_with_args(
     let mut call_args = Vec::with_capacity(args.len() + 1);
     call_args.push(self_ref);
     call_args.extend_from_slice(args);
-    let _ = run_script_entry(state, &handler, |state, handler| {
-        call_void_function_state(state, handler, &call_args)
+    run_script_entry(state, &handler, |state, handler| {
+        run_script_state(state, handler, &call_args);
     });
 }
 

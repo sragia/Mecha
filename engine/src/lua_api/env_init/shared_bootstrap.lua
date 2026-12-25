@@ -1,6 +1,6 @@
 local projectForbiddenDelegateArguments, retiredPortraitGlobal,
   callPrivateProjectionFactory, retireGlueOwnerDefaults, retireGlueStateDefaults,
-  retireCreateAndInitFromMixinFallback, retireGenericFrameHelpers = ...
+  retireCreateAndInitFromMixinFallback, retireGenericFrameHelpers, newSecureHook = ...
 
 local function __wow_public_global_path(path)
   local first, rest = string.match(path, "^([^.]+)%.?(.*)$")
@@ -981,36 +981,14 @@ end
 
 tWipe = tWipe or table.wipe
 
-__wow_hooksecurefunc_registry = __wow_hooksecurefunc_registry or {}
-__wow_hooksecurefunc_wrapper_ids = __wow_hooksecurefunc_wrapper_ids or {}
-__wow_registry["__wow_hooksecurefunc_wrapper_ids"] = __wow_hooksecurefunc_wrapper_ids
+-- The functions that hooksecurefunc has installed, which setfenv refuses.
+local hookedFunctions = __wow_registry["__wow_hooked_functions"] or setmetatable({}, { __mode = "k" })
+__wow_registry["__wow_hooked_functions"] = hookedFunctions
 
--- securecall and securecallfunction preserve caller taint; the hook must not.
-local callSecureHookFactory = callPrivateProjectionFactory
-local function installSecureHookWrapper(object, key, hookId)
-  local function wrapper(...)
-    local entry = __wow_hooksecurefunc_registry[hookId]
-    local function packResults(...)
-      return { n = select("#", ...), ... }
-    end
-    local function unpackResults(list, first, last)
-      first = first or 1
-      last = last or list.n or #list
-      if first > last then
-        return
-      end
-      return list[first], unpackResults(list, first + 1, last)
-    end
-    local results = packResults(entry.original(...))
-    for _, registeredCallback in ipairs(entry.callbacks) do
-      if type(registeredCallback) == "function" then
-        pcall(registeredCallback, ...)
-      end
-    end
-    return unpackResults(results, 1, results.n)
-  end
-  __wow_hooksecurefunc_wrapper_ids[wrapper] = hookId
-  object[key] = wrapper
+local function installSecureHook(object, key, original, hook)
+  local hooked = newSecureHook(original, hook)
+  hookedFunctions[hooked] = true
+  object[key] = hooked
 end
 
 -- https://warcraft.wiki.gg/wiki/API_hooksecurefunc#Restrictions
@@ -1065,26 +1043,10 @@ function hooksecurefunc(target, methodName, hook)
     error("Cannot hook function", 2)
   end
 
-  local existingId = __wow_hooksecurefunc_wrapper_ids[original]
-  local existingEntry = existingId and __wow_hooksecurefunc_registry[existingId]
-  -- Inherited/copied wrappers are callees, not this target's registration.
-  local sameBinding = existingEntry and rawequal(existingEntry.target[1], object) and existingEntry.key == key
-  if sameBinding then
-    -- Not table.insert, which taints the slot in the name of the caller.
-    existingEntry.callbacks[#existingEntry.callbacks + 1] = callback
-    return
-  end
-
-  local hookId = #__wow_hooksecurefunc_registry + 1
-  __wow_hooksecurefunc_registry[hookId] = {
-    -- Registration metadata must not keep an otherwise dead target alive.
-    target = setmetatable({ object }, { __mode = "v" }),
-    key = key,
-    original = original,
-    callbacks = { callback },
-  }
-
-  callSecureHookFactory(installSecureHookWrapper, object, key, hookId)
+  -- VERIFIED: each hook wraps the function that was there, hooked or not. On a stack of the
+  -- client, four hooks are four C functions.
+  -- securecall and securecallfunction preserve caller taint; the hook must not.
+  callPrivateProjectionFactory(installSecureHook, object, key, original, callback)
 end
 
 if getn == nil then

@@ -1253,6 +1253,8 @@ pub struct SimState {
     /// INFERRED: configured error origin height for this Lua environment.
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
     pub(crate) error_callstack_height: Option<f64>,
+    /// The error that the error handler works on.
+    pub(crate) handled_script_error: Option<String>,
     pub lua_error_records: Vec<LuaErrorRecord>,
     /// Calls that no engine model answered.
     pub unmodelled_calls: crate::lua_api::manifest_api::UnmodelledCalls,

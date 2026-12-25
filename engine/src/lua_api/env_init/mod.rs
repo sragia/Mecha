@@ -15,8 +15,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::state::SimState;
-use crate::lua_api::methods::{registry_get, registry_set};
-use crate::lua_api::script_helpers::protected_lua_pcall_state;
+use crate::lua_api::methods::{continue_as, registry_get, registry_set};
 use crate::lua_api::taint::stamp_addon_taint_state;
 use crate::lua_api::workarounds::{
     copy_globals_into_secureenv_without_publication_evidence,
@@ -35,7 +34,7 @@ const DISABLE_GLOBAL_SLOTS_ENV: &str = "WOW_SIM_DISABLE_GLOBAL_SLOTS";
 pub(crate) use frames::init_builtin_frames;
 pub(crate) use runtime::{record_addon_span, record_addon_time, update_threshold_counters};
 
-pub(crate) use api_surface_wrapper::{declared_lua_callsite_frame, wraps_declared_lua};
+pub(crate) use api_surface_wrapper::wraps_declared_lua;
 
 // Re-export the three functions reused by the EnvironmentCleanup restore workaround.
 pub(crate) use bootstrap::init_runtime_surface_bootstrap;
@@ -433,38 +432,22 @@ fn publish_unknown_bootstrap_globals(lua: &mut rilua::Lua) -> crate::Result<()> 
 }
 
 fn tainting_loadstring(state: &mut LuaState) -> LuaResult<u32> {
-    let original = registry_get(state, ORIGINAL_LOADSTRING_KEY);
-    if !matches!(original, Val::Function(_)) {
-        return Err(runtime_error(
-            "loadstring wrapper missing original implementation",
-        ));
+    let source = crate::lua_bridge::stack_val(state, 1);
+    if let Some(source) = strip_utf8_bom(state, source) {
+        state.stack_set(state.base, source);
     }
-    let args = loadstring_args(state);
     let should_taint = !rilua::api::state_is_secure(state);
-    let results = protected_lua_pcall_state(state, original, &args)
-        .map_err(|error| runtime_error(format!("loadstring wrapper failed: {error}")))?;
+    let original = registry_get(state, ORIGINAL_LOADSTRING_KEY);
+    let count = continue_as(state, original)?;
     // Taint belongs to the compiled closure, not code in its replaceable environment.
-    if should_taint && let Some(Val::Function(func_ref)) = results.first().copied() {
+    if should_taint
+        && count > 0
+        && let Val::Function(func_ref) = state.stack_get(state.top - count as usize)
+    {
         let func = rilua::Function::from_gc_ref(func_ref);
         stamp_addon_taint_state(state, &func, LOADSTRING_TAINT_MARKER)?;
     }
-    let count = results.len() as u32;
-    for value in results {
-        state.push(value);
-    }
     Ok(count)
-}
-
-fn loadstring_args(state: &mut LuaState) -> Vec<Val> {
-    let mut args: Vec<_> = (state.base..state.top)
-        .map(|index| state.stack_get(index))
-        .collect();
-    if let Some(source) = args.first_mut()
-        && let Some(stripped) = strip_utf8_bom(state, *source)
-    {
-        *source = stripped;
-    }
-    args
 }
 
 /// WoW's luaL_loadbuffer skips a leading UTF-8 BOM (3.3.5a lauxlib; Retail

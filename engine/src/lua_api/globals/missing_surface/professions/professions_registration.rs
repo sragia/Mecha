@@ -25,7 +25,7 @@ use super::{
     c_trade_skill_ui_open_trade_skill, c_trade_skill_ui_set_profession_child_skill_line_id,
     c_trade_skill_ui_set_recipe_tracked, ensure_namespace,
 };
-use crate::lua_api::methods::create_table;
+use crate::lua_api::methods::{create_table, table_set};
 use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
@@ -53,7 +53,6 @@ const TRADE_SKILL_METHODS: &[NamespaceMethod] = &[
         "GetChildProfessionInfos",
         c_trade_skill_ui_get_child_profession_infos,
     ),
-    ("GetConcentrationCurrencyID", stub_zero),
     (
         "GetCraftingOrderCount",
         c_trade_skill_ui_get_crafting_order_count,
@@ -66,12 +65,6 @@ const TRADE_SKILL_METHODS: &[NamespaceMethod] = &[
         "GetCraftableCount",
         crate::c_api::crafting_plan::get_craftable_count,
     ),
-    ("GetRecraftRemovalWarnings", stub_empty_table),
-    ("GetRemainingRecasts", stub_zero),
-    ("IsRecraftItemEquipped", stub_false),
-    ("RecraftLimitCategoryValid", stub_true),
-    ("CanStoreEnchantInItem", stub_false),
-    ("CanTradeSkillListLink", stub_false),
     ("GetCategories", c_trade_skill_ui_get_categories),
     (
         "GetProfessionInfoByRecipeID",
@@ -103,12 +96,10 @@ const TRADE_SKILL_METHODS: &[NamespaceMethod] = &[
         "GetRecipeOutputItemData",
         c_trade_skill_ui_get_recipe_output_item_data,
     ),
-    ("GetRecipeQualityItemIDs", stub_empty_table),
     (
         "GetRecipeNumReagents",
         c_trade_skill_ui_get_recipe_num_reagents,
     ),
-    ("GetRecipeRequirements", stub_empty_table),
     (
         "GetRecipeReagentInfo",
         c_trade_skill_ui_get_recipe_reagent_info,
@@ -128,7 +119,6 @@ const TRADE_SKILL_METHODS: &[NamespaceMethod] = &[
         "GetTradeSkillListLink",
         c_trade_skill_ui_get_trade_skill_list_link,
     ),
-    ("GetFactionSpecificOutputItem", stub_nil),
     (
         "GetTradeSkillTexture",
         c_trade_skill_ui_get_trade_skill_texture,
@@ -163,7 +153,21 @@ const TRADE_SKILL_METHODS: &[NamespaceMethod] = &[
     ("CraftRecipe", c_trade_skill_ui_craft_recipe),
 ];
 
-const CRAFTING_ORDER_METHODS: &[NamespaceMethod] = &[
+/// Answers that never change, because nothing stands behind them. Their calls are recorded.
+const TRADE_SKILL_CONSTANTS: &[NamespaceMethod] = &[
+    ("GetConcentrationCurrencyID", stub_zero),
+    ("GetRecraftRemovalWarnings", stub_empty_table),
+    ("GetRemainingRecasts", stub_zero),
+    ("IsRecraftItemEquipped", stub_false),
+    ("RecraftLimitCategoryValid", stub_true),
+    ("CanStoreEnchantInItem", stub_false),
+    ("CanTradeSkillListLink", stub_false),
+    ("GetRecipeQualityItemIDs", stub_empty_table),
+    ("GetRecipeRequirements", stub_empty_table),
+    ("GetFactionSpecificOutputItem", stub_nil),
+];
+
+const CRAFTING_ORDER_CONSTANTS: &[NamespaceMethod] = &[
     ("AreOrderNotesDisabled", stub_false),
     ("CanOrderSkillAbility", stub_false),
     ("CloseCrafterCraftingOrders", stub_noop),
@@ -173,7 +177,6 @@ const CRAFTING_ORDER_METHODS: &[NamespaceMethod] = &[
     #[cfg(not(any(feature = "retail-12-0-0", feature = "client-wowforever")))]
     ("GetCrafterOrders", stub_empty_table),
     ("GetCraftingOrderTime", stub_zero),
-    ("GetOrderClaimInfo", c_crafting_orders_get_order_claim_info),
     ("GetPersonalOrdersInfo", stub_empty_table),
     ("OpenCrafterCraftingOrders", stub_noop),
     ("OrderCanBeRecrafted", stub_false),
@@ -182,9 +185,18 @@ const CRAFTING_ORDER_METHODS: &[NamespaceMethod] = &[
     ("UpdateIgnoreList", stub_noop),
 ];
 
+const CRAFTING_ORDER_METHODS: &[NamespaceMethod] =
+    &[("GetOrderClaimInfo", c_crafting_orders_get_order_claim_info)];
+
 pub(super) fn register_trade_skill_namespace(state: &mut LuaState) -> LuaResult<()> {
     let table_ref = ensure_namespace(state, TRADE_SKILL_NAMESPACE)?;
     register_namespace_methods(state, table_ref, TRADE_SKILL_METHODS)?;
+    register_constants(
+        state,
+        TRADE_SKILL_NAMESPACE,
+        table_ref,
+        TRADE_SKILL_CONSTANTS,
+    );
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
     register_legacy_trade_skill_globals(state)?;
     Ok(())
@@ -209,6 +221,12 @@ fn register_legacy_trade_skill_globals(state: &mut LuaState) -> LuaResult<()> {
 pub(super) fn register_crafting_order_namespace(state: &mut LuaState) -> LuaResult<()> {
     let orders_ref = ensure_namespace(state, CRAFTING_ORDERS_NAMESPACE)?;
     register_namespace_methods(state, orders_ref, CRAFTING_ORDER_METHODS)?;
+    register_constants(
+        state,
+        CRAFTING_ORDERS_NAMESPACE,
+        orders_ref,
+        CRAFTING_ORDER_CONSTANTS,
+    );
     if uses_mainline_profession_queries() {
         let trade_ref = ensure_namespace(state, TRADE_SKILL_NAMESPACE)?;
         table_set_rust_fn_static(
@@ -247,6 +265,23 @@ fn register_namespace_methods(
         table_set_rust_fn_static(state, table_ref, name, func)?;
     }
     Ok(())
+}
+
+fn register_constants(
+    state: &mut LuaState,
+    namespace: &str,
+    table_ref: GcRef<Table>,
+    constants: &[NamespaceMethod],
+) {
+    for &(name, func) in constants {
+        let function = crate::lua_api::globals::stubs::constant_answer(
+            state,
+            &format!("{namespace}.{name}"),
+            name,
+            func,
+        );
+        table_set(state, Val::Table(table_ref), name, function);
+    }
 }
 
 fn stub_noop(_state: &mut LuaState) -> LuaResult<u32> {

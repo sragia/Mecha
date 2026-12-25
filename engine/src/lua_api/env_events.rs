@@ -6,13 +6,11 @@ use crate::Result;
 use crate::lua_api::frame::methods::text_attribute_event::callbacks::dispatch_unit_event_callbacks;
 use crate::lua_api::globals::real::modifier_keys::click_script_button;
 use crate::lua_api::globals::state_backed_queries::event_deliveries;
-use crate::lua_api::methods::{
-    call_function as call_rilua_function, create_string, frame_ref, val_to_string,
-};
+use crate::lua_api::methods::{create_string, frame_ref, val_to_string};
 use crate::lua_api::script_helpers::{
-    ScriptBinding, ScriptDispatchHandler, call_error_handler_state, event_matches_unit_filter,
+    ScriptBinding, ScriptDispatchHandler, ScriptError, event_matches_unit_filter,
     get_event_listeners, get_script, get_scripts_for_dispatch, report_failed_handler_if_marked,
-    run_script_entry,
+    run_script_entry, run_script_state,
 };
 use rilua::{LuaApi, LuaApiMut, Val};
 use std::cell::RefCell;
@@ -668,14 +666,12 @@ impl WowLuaEnv {
         let state = lua.state_mut();
         let globals = state.global;
 
-        for (name, handler) in matching_slash_handlers(state, globals, slash_table_ref, &cmd_lower)
-        {
+        for (_, handler) in matching_slash_handlers(state, globals, slash_table_ref, &cmd_lower) {
             if !matches!(handler, Val::Function(_)) {
                 continue;
             }
             let msg_val = create_string(state, msg);
-            let _ = call_rilua_function(&mut lua, handler, &[msg_val])?;
-            let _ = name;
+            run_script_state(state, handler, &[msg_val]);
             return Ok(true);
         }
 
@@ -779,15 +775,16 @@ fn call_widget_handler_state(
     }
     let results = call_result.unwrap_or_else(|error| {
         let source = widget_handler_source_label(state, handler.handler);
-        let error = widget_handler_error_message(
-            sim,
-            widget_id,
-            addon_idx,
-            handler_name,
-            source.as_deref(),
-            &error,
-        );
-        call_error_handler_state(state, &error);
+        error.report_as(state, |text| {
+            widget_handler_error_message(
+                sim,
+                widget_id,
+                addon_idx,
+                handler_name,
+                source.as_deref(),
+                &text,
+            )
+        });
         Vec::new()
     });
     sim.borrow_mut().executing_addon_index = None;
@@ -811,7 +808,7 @@ fn call_budgeted_widget_handler(
     handler_name: &str,
     handler: Val,
     args: &[Val],
-) -> std::result::Result<Vec<Val>, String> {
+) -> std::result::Result<Vec<Val>, ScriptError> {
     let event = if handler_name == "OnEvent" {
         args.get(1).and_then(|value| val_to_string(state, *value))
     } else {

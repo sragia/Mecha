@@ -1,0 +1,304 @@
+//! The way of a script error to the error handler. As in the client, the handler gets the message
+//! alone and runs on top of the functions that failed, where it finds the stack and the local
+//! variables itself. The code that ran the script does not notice the error.
+#![cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+
+use wow_ui_sim::loader::load_addon;
+use wow_ui_sim::lua_api::WowLuaEnv;
+
+const PROBE: &str = "@Interface/AddOns/Probe/probe.lua";
+
+/// Collects the data that `HandleLuaError` in `Blizzard_ScriptErrors.lua` collects.
+const COLLECT_REPORTS: &str = r#"
+Reports = {}
+seterrorhandler(function(message)
+    local level = GetCallstackHeight() - (GetErrorCallstackHeight() - 1)
+    Reports[#Reports + 1] = {
+        message = message,
+        stack = debugstack(level),
+        locals = debuglocals(level, true),
+    }
+end)
+"#;
+
+fn env_with_handler() -> WowLuaEnv {
+    let env = WowLuaEnv::new().expect("Lua environment");
+    env.exec(COLLECT_REPORTS).expect("error handler");
+    env
+}
+
+/// Run `code`, whose first line of text is line 1, as a file of an addon.
+fn run(env: &WowLuaEnv, code: &str) {
+    env.exec_named(code.trim_start(), PROBE).expect("probe");
+}
+
+/// The message, the stack and the local variables of each report.
+fn reports(env: &WowLuaEnv) -> Vec<(String, String, String)> {
+    let count: i32 = env.eval("return #Reports").expect("number of reports");
+    let read = |index: i32| {
+        env.eval(&format!(
+            "local report = Reports[{index}] return report.message, report.stack, report.locals"
+        ))
+        .expect("report")
+    };
+    (1..=count).map(read).collect()
+}
+
+fn logged(env: &WowLuaEnv) -> Vec<String> {
+    env.state().borrow().lua_errors.clone()
+}
+
+#[test]
+fn the_handler_finds_the_functions_that_failed_and_their_variables() {
+    let env = env_with_handler();
+    run(
+        &env,
+        r#"
+local function add(amount)
+    local half = amount / 2
+    return half + missing.field
+end
+local frame = CreateFrame("Frame")
+frame:Hide()
+frame:SetScript("OnShow", function()
+    local sum = add(9)
+    return sum
+end)
+frame:Show()
+"#,
+    );
+    let reports = reports(&env);
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    let (message, stack, locals) = &reports[0];
+    assert_eq!(
+        message,
+        "Interface/AddOns/Probe/probe.lua:3: attempt to index global 'missing' (a nil value)"
+    );
+    let functions = "[Interface/AddOns/Probe/probe.lua]:3: \
+         in function <Interface/AddOns/Probe/probe.lua:1>\n\
+         [Interface/AddOns/Probe/probe.lua]:8: in function <Interface/AddOns/Probe/probe.lua:7>\n\
+         [C]: in function 'Show'\n\
+         [Interface/AddOns/Probe/probe.lua]:11: in main chunk\n";
+    assert_eq!(stack, functions);
+    let variables = "amount=9\n\
+         half=4.500000\n\
+         (*temporary)=nil\n\
+         (*temporary)=\"attempt to index global 'missing' (a nil value)\"\n";
+    assert_eq!(locals, variables);
+
+    let expected = format!("{message}\nstack traceback:\n\t{}", functions.trim_end());
+    let expected = expected.replace("\n[", "\n\t[");
+    assert_eq!(logged(&env), [expected], "the log shows the functions too");
+}
+
+/// Each function runs `fail` in another way.
+const WAYS_TO_FAIL: &str = r##"
+local function fail() error("boom", 1) end
+local ways = {}
+function ways.securecall() assert(select("#", securecall(fail)) == 0) end
+function ways.securecallfunction() assert(securecallfunction(fail) == nil) end
+function ways.securecallmethod() securecallmethod({ run = fail }, "run") end
+function ways.secureexecuterange() secureexecuterange({ "one" }, fail) end
+function ways.hooksecurefunc()
+    local object = { run = function(self, value) return value, nil, 3 end }
+    hooksecurefunc(object, "run", fail)
+    local first, second, third = object:run(1)
+    assert(first == 1 and second == nil and third == 3)
+end
+function ways.OnEvent()
+    local frame = CreateFrame("Frame")
+    frame:RegisterEvent("MINIMAP_PING")
+    frame:SetScript("OnEvent", fail)
+    FireEvent("MINIMAP_PING")
+end
+function ways.OnShow()
+    local frame = CreateFrame("Frame")
+    frame:Hide()
+    frame:SetScript("OnShow", fail)
+    frame:Show()
+    assert(frame:IsShown())
+end
+function ways.HookScript()
+    local frame = CreateFrame("Frame")
+    frame:HookScript("OnHide", fail)
+    frame:Hide()
+end
+function ways.OnAttributeChanged()
+    local frame = CreateFrame("Frame")
+    frame:SetScript("OnAttributeChanged", fail)
+    frame:SetAttribute("key", 1)
+    assert(frame:GetAttribute("key") == 1)
+end
+function ways.OnClick()
+    local button = CreateFrame("Button")
+    button:SetScript("OnClick", fail)
+    button:Click()
+end
+function ways.OnValueChanged()
+    local slider = CreateFrame("Slider")
+    slider:SetMinMaxValues(0, 10)
+    slider:SetScript("OnValueChanged", fail)
+    slider:SetValue(5)
+    assert(slider:GetValue() == 5)
+end
+function ways.OnPlay()
+    local group = CreateFrame("Frame"):CreateAnimationGroup()
+    group:CreateAnimation("Alpha"):SetDuration(1)
+    group:SetScript("OnPlay", fail)
+    group:Play()
+end
+function ways.OnTooltipCleared()
+    local tooltip = CreateFrame("GameTooltip", "ProbeTooltip")
+    tooltip:SetScript("OnTooltipCleared", fail)
+    tooltip:ClearLines()
+end
+
+local message = "Interface/AddOns/Probe/probe.lua:1: boom"
+local functions = "^%[C%]: in function 'error'\n%[Interface/AddOns/Probe/probe%.lua%]:1: in function "
+for name, way in pairs(ways) do
+    Reports = {}
+    way()
+    assert(#Reports == 1, name .. " gave " .. #Reports .. " reports")
+    local report = Reports[1]
+    assert(report.message == message, name .. " reports " .. tostring(report.message))
+    assert(report.stack:find(functions), name .. " has the stack " .. report.stack)
+    assert(report.locals == '(*temporary)="boom"\n', name .. ": " .. report.locals)
+end
+"##;
+
+#[test]
+fn an_error_is_reported_once_however_the_script_was_run() {
+    let env = env_with_handler();
+    run(&env, WAYS_TO_FAIL);
+}
+
+#[test]
+fn timers_and_updates_report_their_errors() {
+    let env = env_with_handler();
+    run(
+        &env,
+        r#"
+C_Timer.After(0, function() error("timer", 0) end)
+local frame = CreateFrame("Frame")
+frame:SetScript("OnUpdate", function(self)
+    self:SetScript("OnUpdate", nil)
+    error("update", 0)
+end)
+"#,
+    );
+    env.process_timers().expect("timers");
+    env.fire_on_update(0.016).expect("update");
+    let reports = reports(&env);
+    let messages: Vec<_> = reports.iter().map(|report| report.0.as_str()).collect();
+    assert_eq!(messages, ["timer", "update"]);
+    for (_, stack, _) in &reports {
+        assert_eq!(stack.lines().count(), 2, "{stack}");
+        assert!(stack.starts_with("[C]: in function 'error'\n"), "{stack}");
+    }
+}
+
+/// The handler can run scripts itself, and it can fail.
+#[test]
+fn an_error_inside_the_handler_does_not_call_it_again() {
+    let env = WowLuaEnv::new().expect("Lua environment");
+    run(
+        &env,
+        r#"
+Calls = 0
+seterrorhandler(function()
+    Calls = Calls + 1
+    securecallfunction(error, "inside", 0)
+    error("handler", 0)
+end)
+securecallfunction(error, "first", 0)
+securecallfunction(error, "second", 0)
+"#,
+    );
+    assert_eq!(env.eval::<i32>("return Calls").unwrap(), 2);
+    let logged = logged(&env);
+    let messages: Vec<_> = logged
+        .iter()
+        .filter_map(|text| text.lines().next())
+        .collect();
+    assert_eq!(
+        messages,
+        ["inside", "handler", "first", "inside", "handler", "second"]
+    );
+}
+
+#[test]
+fn endless_recursion_ends_with_one_report() {
+    let env = env_with_handler();
+    run(
+        &env,
+        r#"
+local function deep(n) return 1 + deep(n + 1) end
+securecallfunction(deep, 1)
+
+local frame = CreateFrame("Frame")
+frame:SetScript("OnAttributeChanged", function(self, name, value) self:SetAttribute(name, value + 1) end)
+frame:SetAttribute("depth", 1)
+"#,
+    );
+    let reports = reports(&env);
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    for (message, stack, _) in &reports {
+        assert!(message.contains("stack overflow"), "{message}");
+        assert!(stack.contains("\n..."), "{stack}");
+    }
+}
+
+/// `xpcall` calls its handler in the same place, but it is no report.
+#[test]
+fn a_handler_of_xpcall_finds_the_functions_that_failed() {
+    let env = env_with_handler();
+    run(
+        &env,
+        r#"
+local function fail(value) error("boom " .. value) end
+local stack
+local ok, result, more = xpcall(fail, function(message)
+    stack = debugstack(2)
+    return message .. "!", "dropped"
+end, 7)
+assert(not ok and more == nil)
+assert(result == "Interface/AddOns/Probe/probe.lua:1: boom 7!", result)
+assert(stack:find("^%[C%]: in function 'error'\n%[Interface/AddOns/Probe/probe%.lua%]:1: in function <"), stack)
+assert(#Reports == 0)
+"#,
+    );
+    assert_eq!(logged(&env), Vec::<String>::new());
+}
+
+const REGION_SCRIPTS: &str = r#"<Ui>
+  <Frame name="ReportProbe">
+    <Layers><Layer>
+      <Texture name="ReportProbeTexture"><Scripts><OnLoad>error("texture", 0)</OnLoad></Scripts></Texture>
+      <FontString name="ReportProbeText"><Scripts><OnLoad>error("text", 0)</OnLoad></Scripts></FontString>
+    </Layer></Layers>
+    <Scripts><OnLoad>error("frame", 0)</OnLoad></Scripts>
+  </Frame>
+</Ui>"#;
+
+#[test]
+fn scripts_of_xml_files_report_their_errors_and_loading_goes_on() {
+    let env = env_with_handler();
+    let addons = tempfile::tempdir().unwrap();
+    let addon = addons.path().join("ReportProbe");
+    std::fs::create_dir(&addon).unwrap();
+    std::fs::write(addon.join("probe.xml"), REGION_SCRIPTS).unwrap();
+    std::fs::write(addon.join("last.lua"), "ReportProbeLoaded = true").unwrap();
+    let toc = addon.join("ReportProbe.toc");
+    std::fs::write(&toc, "## Title: ReportProbe\nprobe.xml\nlast.lua\n").unwrap();
+    load_addon(&env.loader_env(), &toc).expect("load the addon");
+
+    let reports = reports(&env);
+    let messages: Vec<_> = reports.iter().map(|report| report.0.as_str()).collect();
+    assert_eq!(messages, ["texture", "text", "frame"]);
+    for (_, stack, _) in &reports {
+        assert_eq!(stack.lines().count(), 2, "{stack}");
+    }
+    let complete =
+        "return ReportProbeLoaded and ReportProbeTexture ~= nil and ReportProbeText ~= nil";
+    assert!(env.eval::<bool>(complete).unwrap());
+}

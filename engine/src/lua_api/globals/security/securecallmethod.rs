@@ -5,7 +5,7 @@
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
-use crate::lua_api::script_helpers::{call_error_handler_raw_state, protected_call_state};
+use crate::lua_api::script_helpers::{call_error_handler_state, run_script_state};
 
 pub(super) fn securecallmethod(state: &mut LuaState) -> LuaResult<u32> {
     let Some((obj, obj_ref, method_name, nargs)) = parse_securecallmethod_args(state)? else {
@@ -78,29 +78,14 @@ fn gather_self_and_extra_args(state: &LuaState, obj: Val, nargs: usize) -> Vec<V
 /// Invoke the method and report failures through the error handler.
 fn dispatch_securecall(state: &mut LuaState, method: Val, args: &[Val]) -> LuaResult<u32> {
     if method == Val::Nil {
-        call_error_handler_raw_state(state, "attempt to call a nil value");
+        call_error_handler_state(state, "attempt to call a nil value");
         state.push(Val::Nil);
         return Ok(1);
     }
-    match protected_call_state(state, method, args) {
-        Ok(results) => {
-            let count = results.len() as u32;
-            for value in results {
-                state.push(value);
-            }
-            Ok(count)
-        }
-        Err(error) => {
-            let message = match error {
-                Val::Str(_) | Val::Num(_) | Val::Bool(_) => {
-                    crate::lua_api::methods::val_to_string(state, error)
-                        .unwrap_or_else(|| "UNKNOWN ERROR".to_string())
-                }
-                _ => "UNKNOWN ERROR".to_string(),
-            };
-            call_error_handler_raw_state(state, &message);
-            state.push(Val::Nil);
-            Ok(1)
-        }
+    let results = run_script_state(state, method, args).unwrap_or_else(|| vec![Val::Nil]);
+    let count = results.len() as u32;
+    for value in results {
+        state.push(value);
     }
+    Ok(count)
 }

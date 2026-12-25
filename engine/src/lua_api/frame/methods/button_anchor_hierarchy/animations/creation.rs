@@ -35,6 +35,7 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn create_animat
     let template = super::templates::prepare_group_template(state, template_name.as_deref())?;
     let name = resolve_child_name(state, name_raw, parent_id);
     let child_id = register_animation_group(state, parent_id, name.as_deref())?;
+    crate::lua_api::globals::real::source_location::record_creation_place(state, child_id)?;
     if let Some(name) = name.as_deref() {
         bind_named_child_global(state, name, child_id)?;
     }
@@ -82,6 +83,7 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn create_animat
     let name = resolve_child_name(state, anim_name_raw, group_frame_id);
     let (child_id, anim) = build_animation_child(state, group_frame_id, name.clone(), anim_type)?;
     register_animation(state, group_frame_id, group_id, child_id, anim)?;
+    crate::lua_api::globals::real::source_location::record_creation_place(state, child_id)?;
     if let Some(name) = &name {
         bind_named_animation_global(state, name, child_id)?;
     }

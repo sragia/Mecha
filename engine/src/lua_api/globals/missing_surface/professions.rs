@@ -11,7 +11,7 @@ use crate::lua_api::globals::{profession_data, spellbook_data};
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_table, table_get, table_set,
 };
-use crate::lua_api::script_helpers::{fire_named_event_state, protected_lua_pcall_state};
+use crate::lua_api::script_helpers::{fire_named_event_state, run_script_state};
 use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 #[cfg(feature = "client-mists")]
 use professions_legacy_craft::register_legacy_craft_globals;
@@ -220,13 +220,13 @@ fn show_professions_frame(state: &mut LuaState) {
 
     let show_ui_panel = LuaApiMut::get_global_val(state, "ShowUIPanel");
     if matches!(show_ui_panel, Val::Function(_)) {
-        let _ = protected_lua_pcall_state(state, show_ui_panel, &[frame]);
+        run_script_state(state, show_ui_panel, &[frame]);
         return;
     }
 
     let show_method = table_get(state, frame, "Show");
     if matches!(show_method, Val::Function(_)) {
-        let _ = protected_lua_pcall_state(state, show_method, &[frame]);
+        run_script_state(state, show_method, &[frame]);
     }
 }
 
@@ -235,7 +235,7 @@ fn call_global_function(state: &mut LuaState, name: &str, args: &[Val]) {
     if !matches!(function, Val::Function(_)) {
         return;
     }
-    let _ = protected_lua_pcall_state(state, function, args);
+    run_script_state(state, function, args);
 }
 
 fn c_trade_skill_ui_get_all_profession_trade_skill_lines(state: &mut LuaState) -> LuaResult<u32> {

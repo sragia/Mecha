@@ -131,14 +131,10 @@ fn set_unit_position_map_id(sim: &mut crate::lua_api::state::SimState, id: u64, 
 
 pub fn get_name(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
-    let name = {
-        let sim = borrow_state(state)?;
-        sim.widgets
-            .get(id)
-            .and_then(|frame| frame.name.as_deref())
-            .filter(|name| !is_internal_generated_name(name))
-            .map(str::to_owned)
-    };
+    let name = borrow_state(state)?
+        .widgets
+        .get(id)
+        .and_then(|frame| visible_name(frame).map(str::to_owned));
     let name_val = match name {
         Some(name) => create_string(state, &name),
         None => Val::Nil,
@@ -166,6 +162,24 @@ pub fn get_debug_name(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// The name of an object as `GetName` tells it.
+pub(crate) fn visible_name(frame: &crate::widget::Frame) -> Option<&str> {
+    let name = frame.name.as_deref()?;
+    (!is_internal_generated_name(name)).then_some(name)
+}
+
+/// The type of an object as `GetObjectType` tells it.
+pub(crate) fn visible_object_type(frame: &crate::widget::Frame) -> &str {
+    if matches!(frame.widget_type, crate::widget::WidgetType::WorldFrame) {
+        return "Frame";
+    }
+    if let Some(client_type) = frame.client_type() {
+        return client_type.object_type;
+    }
+    let own = frame.object_type_name.as_deref();
+    own.unwrap_or_else(|| frame.widget_type.as_str())
+}
+
 fn is_internal_generated_name(name: &str) -> bool {
     INTERNAL_GENERATED_NAME_PREFIXES
         .iter()
@@ -174,24 +188,11 @@ fn is_internal_generated_name(name: &str) -> bool {
 
 pub fn get_object_type(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
-    let object_type = {
-        let sim = borrow_state(state)?;
-        sim.widgets
-            .get(id)
-            .map(|frame| {
-                if matches!(frame.widget_type, crate::widget::WidgetType::WorldFrame) {
-                    return "Frame".to_string();
-                }
-                if let Some(client_type) = frame.client_type() {
-                    return client_type.object_type.to_string();
-                }
-                frame
-                    .object_type_name
-                    .clone()
-                    .unwrap_or_else(|| frame.widget_type.as_str().to_string())
-            })
-            .unwrap_or_else(|| "Frame".to_string())
-    };
+    let object_type = borrow_state(state)?
+        .widgets
+        .get(id)
+        .map_or("Frame", visible_object_type)
+        .to_owned();
     let object_type_val = create_string(state, &object_type);
     state.push(object_type_val);
     Ok(1)

@@ -32,6 +32,18 @@ test('names the author\'s file and the owner of an error', () => {
   assert.deepEqual([deep.origin, deep.addon], ['addon', 'Foo']);
 });
 
+test('shows the calls of scripts in a stack and leaves out what says nothing', () => {
+  const error = describeError([
+    'Lua error: Interface/AddOns/Foo/a.lua:3: bad', 'stack traceback:', "\t[C]: in function 'error'",
+    "\t[Interface/AddOns/Foo/a.lua]:3: in function 'add'", '\t[tail call]: ?', '\t[C]: ?', '...',
+    '\t[Interface/AddOns/Blizzard_X/b.lua]:7: in function <Interface/AddOns/Blizzard_X/b.lua:5>',
+  ].join('\n'), stage);
+  assert.deepEqual(error.stack, [
+    "Interface/AddOns/Foo/a.lua:3: in function 'add'", '...',
+    'Interface/AddOns/Blizzard_X/b.lua:7: in function <Interface/AddOns/Blizzard_X/b.lua:5>',
+  ]);
+});
+
 test('a call without a model is an item of its own, also right after an error', () => {
   const at = 'called from Interface/AddOns/Foo/a.lua';
   const items = parse(`Lua error: Interface/AddOns/Foo/a.lua:3: bad\n[unmodelled] C_X.Y ${at}:7\n[unmodelled] C_Q.Info: isHidden, level ${at}:8\n`);

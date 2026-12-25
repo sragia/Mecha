@@ -7,7 +7,7 @@
 local STEP = 0.05
 
 local function failure(err)
-	return { message = text(err), stack = debug.traceback("", 2) }
+	return { message = text(err), stack = debugstack(2) }
 end
 
 local function advance(seconds)

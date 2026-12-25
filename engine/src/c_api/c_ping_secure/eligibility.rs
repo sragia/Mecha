@@ -4,10 +4,8 @@ use super::burst::PingCooldownInterval;
 use crate::lua_api::globals::group_queries::active_party_count;
 use crate::lua_api::globals::group_queries::relationships::{is_group_assistant, is_group_leader};
 use crate::lua_api::globals::real::unit_roles::read_role;
-use crate::lua_api::methods::{
-    borrow_state_mut, call_function_state, create_table, table_get, table_set_static,
-};
-use crate::lua_api::script_helpers::call_error_handler_state;
+use crate::lua_api::methods::{borrow_state_mut, create_table, table_get, table_set_static};
+use crate::lua_api::script_helpers::run_script_state;
 use crate::lua_api::state::SimState;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
@@ -128,10 +126,7 @@ fn notify_cooldown_started(state: &mut LuaState, interval: PingCooldownInterval)
     table_set_static(state, info, "startTimeMs", start);
     let end = Val::Num(f64::from(interval.end_time_ms));
     table_set_static(state, info, "endTimeMs", end);
-    let result = call_function_state(state, callback, &[info]);
+    run_script_state(state, callback, &[info]);
     state.top = top;
-    if let Err(error) = result {
-        call_error_handler_state(state, &error.to_string());
-    }
     Ok(())
 }

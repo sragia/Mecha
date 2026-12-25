@@ -10,8 +10,8 @@ use crate::lua_api::methods::{
     sync_child_to_rilua,
 };
 use crate::lua_api::script_helpers::{
-    ScriptSource, call_error_handler_state, get_scripts_for_dispatch, protected_lua_pcall_state,
-    run_script_entry, run_script_entry_from,
+    ScriptSource, get_scripts_for_dispatch, run_script_entry, run_script_entry_from,
+    run_script_state,
 };
 use crate::lua_bridge::{IntoStack, stack_val, table_set_rust_fn, table_set_rust_fn_static};
 use crate::widget::WidgetType;
@@ -241,8 +241,7 @@ pub(super) fn shared_set_value(state: &mut LuaState) -> LuaResult<u32> {
         }
         Some(WidgetType::StatusBar) => {
             let smooth = statusbar::is_smooth(state, 3);
-            let changed =
-                statusbar::set_value(&mut *borrow_state_mut(state)?, id, value, smooth);
+            let changed = statusbar::set_value(&mut *borrow_state_mut(state)?, id, value, smooth);
             if let Some(value) = changed {
                 fire_value_changed(state, id, value, None, ScriptSource::Stored)?;
             }
@@ -283,11 +282,9 @@ fn fire_value_changed(
     let arg_count = if treat_as_mouse_event.is_some() { 3 } else { 2 };
     let args = &args[..arg_count];
     for handler in handlers {
-        if let Err(error_msg) = run_script_entry_from(state, source, &handler, |state, handler| {
-            protected_lua_pcall_state(state, handler, args)
-        }) {
-            call_error_handler_state(state, &error_msg);
-        }
+        run_script_entry_from(state, source, &handler, |state, handler| {
+            run_script_state(state, handler, args);
+        });
     }
     Ok(())
 }
@@ -370,11 +367,9 @@ fn fire_slider_range_changed(state: &mut LuaState, id: u64, min: f64, max: f64) 
     let frame = frame_ref(state, id)?;
     let args = [frame, Val::Num(min), Val::Num(max)];
     for handler in handlers {
-        if let Err(error_msg) = run_script_entry(state, &handler, |state, handler| {
-            protected_lua_pcall_state(state, handler, &args)
-        }) {
-            call_error_handler_state(state, &error_msg);
-        }
+        run_script_entry(state, &handler, |state, handler| {
+            run_script_state(state, handler, &args);
+        });
     }
     Ok(())
 }
@@ -497,9 +492,7 @@ fn call_scroll_frame_function(
     let mut call_args = Vec::with_capacity(args.len() + 1);
     call_args.push(frame);
     call_args.extend_from_slice(args);
-    if let Err(error_msg) = protected_lua_pcall_state(state, function, &call_args) {
-        call_error_handler_state(state, &error_msg);
-    }
+    run_script_state(state, function, &call_args);
     Ok(())
 }
 

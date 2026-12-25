@@ -5,13 +5,13 @@ use crate::lua_api::frame::methods::methods_helpers::{
     can_change_protected_state_for, emit_addon_action_blocked,
 };
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, extract_frame_id,
+    borrow_state, borrow_state_mut, continue_as, create_string, extract_frame_id,
     frame_id_from_stack, frame_ref, get_or_create_frame_fields, table_get, table_set,
     val_to_string,
 };
 use crate::lua_api::script_helpers::{
-    ScriptSource, call_error_handler_state, get_scripts_for_dispatch, run_script_entry,
-    run_script_entry_from,
+    ScriptSource, get_scripts_for_dispatch, run_script_entry, run_script_entry_from,
+    run_script_state,
 };
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
@@ -118,11 +118,9 @@ fn fire_enable_disable_script(state: &mut LuaState, id: u64, enabled: bool) -> L
     }
     let frame = frame_ref(state, id)?;
     for handler in handlers {
-        if let Err(error) = run_script_entry(state, &handler, |state, handler| {
-            call_function_state(state, handler, &[frame])
-        }) {
-            call_error_handler_state(state, &error.to_string());
-        }
+        run_script_entry(state, &handler, |state, handler| {
+            run_script_state(state, handler, &[frame]);
+        });
     }
     Ok(())
 }
@@ -414,14 +412,10 @@ fn dispatch_click_scripts(state: &mut LuaState, id: u64) -> LuaResult<()> {
 fn dispatch_button_handlers(state: &mut LuaState, id: u64, args: &[Val]) {
     for script in ["PreClick", "OnClick", "PostClick"] {
         for handler in get_scripts_for_dispatch(state, id, script) {
-            if let Err(error) = run_script_entry_from(
-                state,
-                ScriptSource::CallerOrStored,
-                &handler,
-                |state, handler| call_function_state(state, handler, args),
-            ) {
-                call_error_handler_state(state, &error.to_string());
-            }
+            let source = ScriptSource::CallerOrStored;
+            run_script_entry_from(state, source, &handler, |state, handler| {
+                run_script_state(state, handler, args);
+            });
         }
     }
 }
@@ -452,11 +446,7 @@ pub(super) fn set_item_button_scale(state: &mut LuaState) -> LuaResult<u32> {
         let fields = get_or_create_frame_fields(state, self_id);
         let override_fn = table_get(state, fields, "SetItemButtonScale");
         if matches!(override_fn, Val::Function(_)) {
-            let arg_count = state.top.saturating_sub(state.base) as i32;
-            let args: Vec<Val> = (1..=arg_count)
-                .map(|index| stack_val(state, index))
-                .collect();
-            let _ = call_function_state(state, override_fn, &args)?;
+            continue_as(state, override_fn)?;
             return Ok(0);
         }
         table_set(state, fields, "itemButtonScale", stack_val(state, 2));

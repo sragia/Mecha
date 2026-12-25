@@ -24,7 +24,7 @@ use super::addon::AddonContext;
 use super::xml_file::load_xml_file;
 use super::*;
 use crate::lua_api::WowLuaEnv;
-use crate::lua_api::methods::{call_function as call_rilua_function, val_to_string};
+use crate::lua_api::methods::{call_function_state, val_to_string};
 use crate::saved_variables::SavedVariablesManager;
 use lua_file::load_lua_file;
 use rilua::{LuaApi, LuaApiMut, Val};
@@ -353,7 +353,7 @@ fn test_local_function_closures() {
     assert_eq!(val_to_i32(table_get(&t.env, addon_table, "result")), 42);
     let create_something = table_get(&t.env, addon_table, "CreateSomething");
     let mut lua = t.env.rilua_mut();
-    let result = call_rilua_function(&mut lua, create_something, &[addon_table]).unwrap();
+    let result = call_function_state(lua.state_mut(), create_something, &[addon_table]).unwrap();
     assert_eq!(val_to_i32(result), 20);
 }
 

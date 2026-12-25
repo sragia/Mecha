@@ -8,7 +8,7 @@
     feature = "client-ptr",
     feature = "client-wowforever"
 ))]
-use crate::lua_api::methods::{call_function_state, table_get, table_set};
+use crate::lua_api::methods::{continue_as, table_get, table_set};
 #[cfg(any(
     feature = "client-retail",
     feature = "client-ptr",
@@ -101,10 +101,7 @@ fn call_secure_filter_writer(state: &mut LuaState) -> LuaResult<u32> {
         return Err(rilua::runtime_error("invalid secure filter handler"));
     };
     let original = handler.upvalues[0];
-    let args: Vec<_> = (state.base..state.top)
-        .map(|index| state.stack_get(index))
-        .collect();
-    call_function_state(state, original, &args)?;
+    continue_as(state, original)?;
     Ok(0)
 }
 

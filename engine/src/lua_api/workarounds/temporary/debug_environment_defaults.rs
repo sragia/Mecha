@@ -269,7 +269,9 @@ mod tests {
                     return "error_callstack_height"
                 end
                 if type(debugstack) ~= "function" then return "debugstack_type" end
-                if not string.find(debugstack(1), "in main chunk", 1, true) then return "debugstack_value" end
+                -- The stack leaves out the code of the simulator, such as this probe.
+                local script = loadstring("local stack = debugstack(1) return stack", "@script.lua")
+                if not string.find(script(), "in main chunk", 1, true) then return "debugstack_value" end
                 if type(debuglocals) ~= "function" then return "debuglocals_type" end
                 if type(debuglocals(1)) ~= "string" then return "debuglocals_value" end
                 SetErrorCallstackHeight(4)

@@ -35,8 +35,7 @@ use crate::lua_api::methods::{
     get_or_create_frame_fields, table_set,
 };
 use crate::lua_api::script_helpers::{
-    ScriptSource, call_error_handler_state, get_scripts_for_dispatch, protected_lua_pcall_state,
-    run_script_entry_from,
+    ScriptSource, get_scripts_for_dispatch, run_script_entry_from, run_script_state,
 };
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::stack_val;
@@ -199,11 +198,9 @@ pub(crate) fn fire_editbox_text_script(
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.push(frame);
         call_args.extend_from_slice(args);
-        if let Err(error) = run_script_entry_from(state, source, &handler, |state, handler| {
-            protected_lua_pcall_state(state, handler, &call_args)
-        }) {
-            call_error_handler_state(state, &error);
-        }
+        run_script_entry_from(state, source, &handler, |state, handler| {
+            run_script_state(state, handler, &call_args);
+        });
     }
     Ok(())
 }

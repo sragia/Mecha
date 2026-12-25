@@ -12,11 +12,12 @@ use crate::lua_bridge::stack_val;
 use crate::lua_bridge::{FrameIdentity, create_frame_table};
 use crate::widget::WidgetType;
 use rilua::vm::callinfo::LUA_MULTRET;
+use rilua::vm::closure::Closure;
 use rilua::vm::execute::{CallResult, execute};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
-use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
+use rilua::{LuaResult, RustFn, Val, runtime_error};
 use std::cell::{Ref, RefMut};
 use std::rc::Rc;
 
@@ -466,16 +467,7 @@ pub fn val_to_string(state: &LuaState, val: Val) -> Option<String> {
 
 /// Call a Lua function stored as a Val with the given arguments.
 ///
-/// Wraps `rilua::Lua::call_function` for use in frame method dispatch.
 /// Returns the first return value, or Val::Nil if no returns.
-pub fn call_function(lua: &mut rilua::Lua, func: Val, args: &[Val]) -> LuaResult<Val> {
-    let Val::Function(func_ref) = func else {
-        return Err(runtime_error("expected function"));
-    };
-    let results = call_function_state_multi(lua.state_mut(), Val::Function(func_ref), args)?;
-    Ok(results.into_iter().next().unwrap_or(Val::Nil))
-}
-
 pub fn call_function_state(state: &mut LuaState, func: Val, args: &[Val]) -> LuaResult<Val> {
     let results = call_function_state_multi(state, func, args)?;
     Ok(results.into_iter().next().unwrap_or(Val::Nil))
@@ -529,20 +521,66 @@ pub fn call_function_state_multi(
     Ok(results)
 }
 
-/// Call a Lua function with error handling (pcall semantics).
+/// Call a function from a native function that passes errors on with `?`. The functions that
+/// failed stay on the stack, where the error handler looks at them.
 ///
-/// Returns the results on success, or logs the error and returns an empty vec on failure.
-pub fn pcall_function(lua: &mut rilua::Lua, func: Val, args: &[Val]) -> Vec<Val> {
-    let Val::Function(func_ref) = func else {
-        return vec![];
+/// A caller that goes on after an error takes [`call_function_state_multi`], which restores the
+/// stack, or a protected call.
+pub(crate) fn call_passing_errors(
+    state: &mut LuaState,
+    func: Val,
+    args: &[Val],
+) -> LuaResult<Vec<Val>> {
+    let slot = state.top;
+    state.push(func);
+    for arg in args {
+        state.push(*arg);
+    }
+    state.call_function(slot, LUA_MULTRET)?;
+    let results = (slot..state.top).map(|index| state.stack_get(index));
+    let results = results.collect();
+    state.top = slot;
+    Ok(results)
+}
+
+/// Go on as `func` with the arguments of the running native function, whose results and errors
+/// become those of `func`. A native function without captured values takes the place of the
+/// running one, so that the stack shows one function.
+pub(crate) fn continue_as(state: &mut LuaState, func: Val) -> LuaResult<u32> {
+    if let Some(native) = plain_native(state, func) {
+        return native(state);
+    }
+    let arguments = state.base..state.top;
+    let slot = state.top;
+    state.push(func);
+    for index in arguments {
+        let argument = state.stack_get(index);
+        state.push(argument);
+    }
+    state.call_function(slot, LUA_MULTRET)?;
+    Ok((state.top - slot) as u32)
+}
+
+fn plain_native(state: &LuaState, func: Val) -> Option<RustFn> {
+    let Val::Function(reference) = func else {
+        return None;
     };
-    let func_handle = rilua::Function::from_gc_ref(func_ref);
-    match lua.call_function(&func_handle, args) {
-        Ok(results) => results,
-        Err(e) => {
-            super::script_helpers::call_error_handler(lua, &e.to_string());
-            vec![]
-        }
+    match state.gc.closures.get(reference)? {
+        Closure::Rust(closure) if closure.upvalues.is_empty() => Some(closure.func),
+        _ => None,
+    }
+}
+
+/// The name of the running native function.
+pub(crate) fn running_native_name(state: &LuaState) -> String {
+    let function = state.stack_get(state.call_stack[state.ci].func);
+    let closure = match function {
+        Val::Function(reference) => state.gc.closures.get(reference),
+        _ => None,
+    };
+    match closure {
+        Some(Closure::Rust(closure)) => closure.name.clone(),
+        _ => String::new(),
     }
 }
 

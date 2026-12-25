@@ -8,7 +8,7 @@
 
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::methods::native_frame_id_from_val;
-use crate::lua_api::script_helpers::{call_error_handler_state, protected_lua_pcall_state};
+use crate::lua_api::script_helpers::{SECURE_DELEGATE_TARGET_NAME, run_script_state};
 use crate::lua_api::taint::{current_stack_taint, runtime_error_with_taint};
 use rilua::stdlib::taint::{call_with_stack_taint, get_closure_taint};
 use rilua::vm::callinfo::LUA_MULTRET;
@@ -284,23 +284,16 @@ fn invoke_secure_delegate(state: &mut LuaState) -> LuaResult<u32> {
     let target = new_rust_closure(
         state,
         call_secure_delegate_target,
-        "SecureDelegateTarget",
+        SECURE_DELEGATE_TARGET_NAME,
         vec![upvalues[0], source],
     );
     state.push(target);
-    match protected_lua_pcall_state(state, target, &args) {
-        Ok(results) => {
-            let count = results.len() as u32;
-            for value in results {
-                state.push(value);
-            }
-            Ok(count)
-        }
-        Err(error) => {
-            call_error_handler_state(state, &error);
-            Ok(0)
-        }
+    let results = run_script_state(state, target, &args).unwrap_or_default();
+    let count = results.len() as u32;
+    for value in results {
+        state.push(value);
     }
+    Ok(count)
 }
 
 fn call_secure_delegate_target(state: &mut LuaState) -> LuaResult<u32> {

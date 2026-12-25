@@ -1,7 +1,7 @@
 //! Commands of the simulator, and stand-ins for the client's commands while the binding files
 //! that declare them are not loaded.
 
-use crate::lua_api::script_helpers::{call_error_handler_state, call_void_function_state};
+use crate::lua_api::script_helpers::{call_error_handler_state, run_script_state};
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, Val};
 use std::time::Instant;
@@ -33,11 +33,11 @@ pub(super) fn run(state: &mut LuaState, action: &str) {
     let code = binding.lua_code;
     crate::logging::eprintln_elapsed(&format!("[keybind] {action} → {code}"));
     let started = Instant::now();
-    let result = LuaApiMut::load_bytes(state, code.as_bytes(), action)
-        .map_err(|error| error.to_string())
-        .and_then(|chunk| call_void_function_state(state, Val::Function(chunk.gc_ref()), &[]));
-    if let Err(error) = result {
-        call_error_handler_state(state, &error);
+    match LuaApiMut::load_bytes(state, code.as_bytes(), action) {
+        Ok(chunk) => {
+            run_script_state(state, Val::Function(chunk.gc_ref()), &[]);
+        }
+        Err(error) => call_error_handler_state(state, &error.to_string()),
     }
     crate::logging::eprintln_elapsed(&format!(
         "[keybind] {action} executed in {:.1?}",

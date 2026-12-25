@@ -38,6 +38,7 @@ use super::string::{IdentityHasher, LuaString, StaticInternCache, StringTable};
 use super::table::Table;
 use super::value::{Userdata, Val};
 use crate::api::{LuaApi, LuaApiMut};
+use crate::error::LuaError;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
@@ -796,8 +797,15 @@ pub struct LuaState {
     /// taint metadata is not written, avoiding overhead for non-WoW uses.
     pub taint_mode: bool,
 
-    /// Whether nil-global call errors include the recovered global name.
-    pub(crate) named_nil_global_calls: bool,
+    /// Whether "attempt to call" errors name the called variable, as in stock Lua.
+    pub(crate) named_calls: bool,
+    /// Tells the host's own Lua chunks from scripts by their source name. A tail call out
+    /// of such a chunk leaves no trace in the stack of a script, and one into it keeps the
+    /// frame of the script, as with a native function.
+    pub host_chunk: Option<fn(&str) -> bool>,
+    /// Told about an error that the running function will not pass on, while the frames of
+    /// the failing code are still on the stack. It must leave the stack as it was.
+    pub on_contained_error: Option<fn(&mut LuaState, &LuaError)>,
 
     /// Host-only owner and watchdog state, shared across coroutine stack swaps.
     instruction_budgets: execution_watchdog::ExecutionWatchdogs,
@@ -927,7 +935,9 @@ impl LuaState {
             yielded_in_hook: false,
             saved_threads: Vec::new(),
             taint_mode: false,
-            named_nil_global_calls: false,
+            named_calls: false,
+            host_chunk: None,
+            on_contained_error: None,
             instruction_budgets: execution_watchdog::ExecutionWatchdogs::default(),
             secret_access_contexts: None,
             has_secret_contents_policy: false,
@@ -945,14 +955,13 @@ impl LuaState {
         }
     }
 
-    /// Include the recovered global name when calling a nil global.
+    /// Name the called variable in "attempt to call" errors.
     ///
-    /// Disabled by default: nil-global calls report `attempt to call a nil value`.
-    /// Enabling this selects stock Lua 5.1 named diagnostics when a global name
-    /// can be recovered. Other type errors and unnamed calls are unchanged.
-    /// This host setting is shared by all coroutines; no Lua API is installed.
-    pub fn set_named_nil_global_calls(&mut self, enabled: bool) {
-        self.named_nil_global_calls = enabled;
+    /// Disabled by default: such a call reports `attempt to call a nil value`. Enabling this
+    /// selects the text of stock Lua 5.1 when a name can be recovered. Other type errors are
+    /// unchanged. This host setting is shared by all coroutines; no Lua API is installed.
+    pub fn set_named_calls(&mut self, enabled: bool) {
+        self.named_calls = enabled;
     }
 
     /// Returns whether a leaf Rust function is running without a frame.

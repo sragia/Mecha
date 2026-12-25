@@ -131,45 +131,9 @@ fn test_error_handler_receives_event_dispatch_errors() {
 }
 
 #[test]
-fn test_error_handler_receives_event_dispatch_traceback() {
+fn test_event_dispatch_errors_include_handler_context_in_the_log() {
     let env = env();
-    env.exec(
-        r#"
-        TracebackErrors = {}
-        seterrorhandler(function(msg)
-            table.insert(TracebackErrors, msg)
-        end)
-
-        local f = CreateFrame("Frame")
-        f:RegisterEvent("PLAYER_LOGIN")
-        f:SetScript("OnEvent", function()
-            local function inner()
-                error("traceback boom")
-            end
-            inner()
-        end)
-        "#,
-    )
-    .unwrap();
-
-    env.fire_event("PLAYER_LOGIN").ok();
-
-    let msg: String = env.eval("return TracebackErrors[1] or ''").unwrap();
-    assert!(msg.contains("traceback boom"), "error message was: {msg}");
-    assert!(
-        msg.contains("stack traceback:"),
-        "error should include a Lua stack traceback, got: {msg}"
-    );
-    assert!(
-        msg.contains("inner"),
-        "traceback should point at the failing Lua call path, got: {msg}"
-    );
-}
-
-#[test]
-fn test_event_dispatch_errors_include_handler_context() {
-    let env = env();
-    env.exec(
+    env.exec_named(
         r#"
         ContextErrors = {}
         seterrorhandler(function(msg)
@@ -179,20 +143,27 @@ fn test_event_dispatch_errors_include_handler_context() {
         local f = CreateFrame("Frame", "ContextErrorFrame")
         f:RegisterEvent("PLAYER_LOGIN")
         f:SetScript("OnEvent", function()
-            error("context boom")
+            error("context boom", 0)
         end)
         "#,
+        "@Context.lua",
     )
     .unwrap();
 
     env.fire_event("PLAYER_LOGIN").ok();
 
     let msg: String = env.eval("return ContextErrors[1] or ''").unwrap();
+    assert_eq!(msg, "context boom", "the handler gets the message alone");
+    let state = env.state().borrow();
+    let logged = &state.lua_errors[0];
     assert!(
-        msg.contains("[OnEvent] frame=ContextErrorFrame addon=__BuiltIn"),
-        "error should include event handler context, got: {msg}"
+        logged.starts_with("[OnEvent] frame=ContextErrorFrame addon=__BuiltIn"),
+        "the log should include event handler context, got: {logged}"
     );
-    assert!(msg.contains("context boom"), "error message was: {msg}");
+    assert!(
+        logged.contains(": context boom\nstack traceback:"),
+        "{logged}"
+    );
 }
 
 #[test]
@@ -394,39 +365,6 @@ fn test_error_handler_can_be_replaced() {
         "first handler should not be called after replacement"
     );
     assert_eq!(second, 1, "second handler should receive the error");
-}
-
-#[test]
-fn test_registry_report_script_error_routes_through_active_error_handler_and_tracker() {
-    let env = env();
-    let (count, msg): (i32, String) = env
-        .eval(
-            r#"
-            RegistryErrors = {}
-            seterrorhandler(function(err) table.insert(RegistryErrors, err) end)
-            local report = debug.getregistry()["__report_script_error"]
-            report("registry boom")
-            return #RegistryErrors, RegistryErrors[1] or ""
-            "#,
-        )
-        .unwrap();
-
-    assert_eq!(
-        count, 1,
-        "active error handler should receive registry-reported errors"
-    );
-    assert!(
-        msg.contains("registry boom"),
-        "registry-reported error message should propagate to active handler, got: {msg}"
-    );
-
-    let state = env.state().borrow();
-    assert_eq!(
-        state.lua_error_counts.get("registry boom"),
-        Some(&1),
-        "registry-reported errors should be counted in normalized tracker: {:?}",
-        state.lua_error_counts
-    );
 }
 
 #[test]

@@ -345,6 +345,11 @@ pub fn lua_error(state: &mut LuaState) -> LuaResult<u32> {
         _ => 1, // default level
     };
 
+    // lua_settop(L, 1): an error handler finds only the message in this frame.
+    state.ensure_stack(state.base + 1);
+    state.stack_set(state.base, msg);
+    state.top = state.base + 1;
+
     // If msg is a string or number (lua_isstring) and level > 0, prepend source location.
     // PUC-Rio's lua_isstring returns true for both strings and numbers.
     let is_stringable = matches!(msg, Val::Str(_) | Val::Num(_));

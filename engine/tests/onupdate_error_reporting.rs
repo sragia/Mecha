@@ -17,7 +17,7 @@ fn anonymous_onupdate_errors_include_frame_owner_and_source() {
 
         local frame = CreateFrame("Frame")
         frame:SetScript("OnUpdate", function()
-            error("onupdate boom")
+            error("onupdate boom", 0)
         end)
         frame:Show()
         "#,
@@ -30,22 +30,28 @@ fn anonymous_onupdate_errors_include_frame_owner_and_source() {
     let message: String = env
         .eval("return table.concat(_G.__onupdate_errors, '\\n')")
         .expect("captured error should be readable");
+    assert_eq!(
+        message, "onupdate boom",
+        "the handler gets the message alone"
+    );
 
+    let state = env.state().borrow();
+    let logged = state.lua_errors.join("\n");
     assert!(
-        message.contains("[OnUpdate] frame=#"),
-        "anonymous frame errors should include a stable frame id, got: {message}"
+        logged.starts_with("[OnUpdate] frame=#"),
+        "anonymous frame errors should include a stable frame id, got: {logged}"
     );
     assert!(
-        message.contains("addon=__BuiltIn"),
-        "built-in owner fallback should be explicit, got: {message}"
+        logged.contains("addon=__BuiltIn"),
+        "built-in owner fallback should be explicit, got: {logged}"
     );
     assert!(
-        message.contains("source="),
-        "handler source should be included, got: {message}"
+        logged.contains("source="),
+        "handler source should be included, got: {logged}"
     );
     assert!(
-        message.contains("onupdate boom"),
-        "original error should be preserved, got: {message}"
+        logged.contains(": onupdate boom"),
+        "original error should be preserved, got: {logged}"
     );
 }
 

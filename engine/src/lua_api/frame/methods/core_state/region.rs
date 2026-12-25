@@ -96,10 +96,13 @@ pub fn get_source_location(state: &mut LuaState) -> LuaResult<u32> {
         state.push(Val::Nil);
         return Ok(1);
     };
-    let location = frame
-        .source_location
-        .clone()
-        .or_else(|| source_location_for_owner(&sim, frame.owner_addon));
+    let location = if crate::client_profile::ACTIVE.shares_retail_12_api() {
+        let place = crate::lua_api::globals::real::source_location::creation_place(frame);
+        Some(place.to_owned())
+    } else {
+        let place = frame.source_location.clone();
+        place.or_else(|| source_location_for_owner(&sim, frame.owner_addon))
+    };
     drop(sim);
     match location {
         Some(loc) => {

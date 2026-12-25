@@ -94,35 +94,38 @@ fn direct_void_state_call_runs_successful_function_once() {
     assert_eq!(calls, Val::Num(1.0), "successful function must run once");
 }
 
+/// The parts of the VM's state that belong to the calls that are running.
+fn call_position(state: &LuaState) -> [usize; 5] {
+    let depths = [state.n_ccalls, state.call_depth].map(usize::from);
+    [state.top, state.ci, state.base, depths[0], depths[1]]
+}
+
 #[test]
-fn protected_lua_pcall_state_caches_wrapper_factory() {
+fn a_protected_call_returns_the_results_or_the_error_value() {
     let mut lua = rilua::Lua::new().expect("lua should initialize");
-    let direct = lua
-        .state_mut()
-        .load("return function(value) return value end")
-        .expect("wrapper source should compile");
-    let direct_func = call_function_state(lua.state_mut(), Val::Function(direct.gc_ref()), &[])
-        .expect("direct function should build");
+    let state = lua.state_mut();
+    let loader = state
+        .load(
+            r#"
+                return function(value) return value, nil, 3 end,
+                    function() error({ code = 5 }) end
+            "#,
+        )
+        .expect("functions should compile");
+    let functions = call_function_state_multi(state, Val::Function(loader.gc_ref()), &[])
+        .expect("functions should load");
+    let before = call_position(state);
 
-    let first_results = protected_lua_pcall_state(lua.state_mut(), direct_func, &[Val::Num(7.0)])
-        .expect("first protected call should succeed");
-    assert_eq!(first_results, vec![Val::Num(7.0)]);
+    let results = protected_call_state(state, functions[0], &[Val::Num(7.0)]);
+    assert_eq!(results, Ok(vec![Val::Num(7.0), Val::Nil, Val::Num(3.0)]));
+    assert_eq!(call_position(state), before);
 
-    let first_factory = registry_value(lua.state_mut(), "__protected_lua_pcall_wrapper_factory");
-    assert!(
-        !matches!(first_factory, Val::Nil),
-        "wrapper factory should be cached in the registry"
-    );
-
-    let second_results = protected_lua_pcall_state(lua.state_mut(), direct_func, &[Val::Num(9.0)])
-        .expect("second protected call should succeed");
-    assert_eq!(second_results, vec![Val::Num(9.0)]);
-
-    let second_factory = registry_value(lua.state_mut(), "__protected_lua_pcall_wrapper_factory");
-    assert_eq!(
-        first_factory, second_factory,
-        "cached wrapper factory should be reused"
-    );
+    let error = protected_call_state(state, functions[1], &[]);
+    let Err(Val::Table(error)) = error else {
+        panic!("expected the table that the function raised, got {error:?}");
+    };
+    assert_eq!(table_get_str(state, error, "code"), Val::Num(5.0));
+    assert_eq!(call_position(state), before);
 }
 
 #[test]
@@ -188,40 +191,24 @@ fn script_handlers_use_numeric_frame_subtables() {
 }
 
 #[test]
-fn protected_lua_pcall_state_returns_traceback_on_error() {
+fn an_error_text_shows_the_functions_that_failed() {
     let mut lua = rilua::Lua::new().expect("lua should initialize");
-    lua.exec(
-        r#"
-            function __traceback_probe()
-                local function inner()
-                    error("protected boom")
-                end
-                inner()
-            end
-            "#,
-    )
-    .expect("probe source should load");
-
-    let loader = lua
-        .state_mut()
-        .load("return __traceback_probe")
-        .expect("probe loader should compile");
-    let func = call_function_state(lua.state_mut(), Val::Function(loader.gc_ref()), &[])
-        .expect("probe function should exist");
-    let error = protected_lua_pcall_state(lua.state_mut(), func, &[])
+    let state = lua.state_mut();
+    let probe = state
+        .load_bytes(
+            b"local function inner() error('protected boom') end\ninner()",
+            "@probe.lua",
+        )
+        .expect("probe should compile");
+    let error = protected_lua_pcall_state(state, Val::Function(probe.gc_ref()), &[])
         .expect_err("protected call should fail");
-
-    assert!(
-        error.contains("protected boom"),
-        "error should include original failure, got: {error}"
-    );
-    assert!(
-        error.contains("stack traceback:"),
-        "error should include Lua traceback, got: {error}"
-    );
-    assert!(
-        error.contains("inner"),
-        "traceback should include failing call path, got: {error}"
+    assert_eq!(
+        error,
+        "probe.lua:1: protected boom\n\
+         stack traceback:\n\
+         \t[C]: in function 'error'\n\
+         \t[probe.lua]:1: in function 'inner'\n\
+         \t[probe.lua]:2: in main chunk"
     );
 }
 

@@ -6,8 +6,8 @@ use crate::key_names::KeyChord;
 use crate::lua_api::env_events::{click_arguments, fire_script_handler_state};
 use crate::lua_api::frame::methods::button_anchor_hierarchy::{button_enabled, set_button_pushed};
 use crate::lua_api::frame::methods::widgets::toggle_checkbutton_for_click;
-use crate::lua_api::methods::{borrow_state, call_function_state, create_string, table_get};
-use crate::lua_api::script_helpers::{call_error_handler_state, call_void_function_state};
+use crate::lua_api::methods::{borrow_state, create_string, table_get};
+use crate::lua_api::script_helpers::run_script_state;
 use crate::lua_api::sim_substates::{BindingBody, HeldBinding};
 use rilua::Val;
 use rilua::vm::state::LuaState;
@@ -77,9 +77,7 @@ pub(crate) fn release(state: &mut LuaState, held: &HeldBinding) -> crate::Result
 /// `xmleval.lua`).
 pub(crate) fn execute_binding_body(state: &mut LuaState, body: &BindingBody, key_state: &str) {
     let key_state = create_string(state, key_state);
-    if let Err(error) = call_void_function_state(state, body.function, &[key_state]) {
-        call_error_handler_state(state, &error);
-    }
+    run_script_state(state, body.function, &[key_state]);
 }
 
 /// `CLICK <frame name>:<mouse button>`: a hidden button works, a disabled one does not.
@@ -127,7 +125,5 @@ fn call_global(state: &mut LuaState, path: &[&str], argument: &str) {
         return;
     }
     let argument = create_string(state, argument);
-    if let Err(error) = call_function_state(state, function, &[argument]) {
-        call_error_handler_state(state, &error.to_string());
-    }
+    run_script_state(state, function, &[argument]);
 }

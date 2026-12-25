@@ -102,11 +102,15 @@ fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaA
     let mut code = String::new();
     if width {
         let file_width = args.bind_file_dimension("GetFileWidth");
-        code.push_str(&format!("\n        tex:SetWidth({file_width}(tex))\n        "));
+        code.push_str(&format!(
+            "\n        tex:SetWidth({file_width}(tex))\n        "
+        ));
     }
     if height {
         let file_height = args.bind_file_dimension("GetFileHeight");
-        code.push_str(&format!("\n        tex:SetHeight({file_height}(tex))\n        "));
+        code.push_str(&format!(
+            "\n        tex:SetHeight({file_height}(tex))\n        "
+        ));
     }
     code
 }
@@ -410,15 +414,7 @@ const IMMEDIATE_TEXTURE_ONLOAD_LUA: &str = r#"
         do
             local __onload = tex:GetScript("OnLoad")
             if __onload then
-                local __ok, __err = pcall(__onload, tex)
-                if not __ok then
-                    local __report = GetGlobalEnvironment().debug.getregistry()["__report_script_error"]
-                    if __report then
-                        __report("[OnLoad] " .. tostring(tex.GetName and tex:GetName() or "?") .. ": " .. tostring(__err))
-                    else
-                        error(__err)
-                    end
-                end
+                GetGlobalEnvironment().debug.getregistry()["__wow_run_script"](__onload, tex)
             end
         end
         "#;

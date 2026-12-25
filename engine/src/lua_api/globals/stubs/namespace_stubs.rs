@@ -6,7 +6,7 @@ use rilua::vm::table::Table;
 use rilua::{LuaResult, Val};
 
 use super::{
-    is_nil_namespace, set_namespace_fn, stub_empty_table, stub_false, stub_nil, stub_zero,
+    is_nil_namespace, set_namespace_constant, stub_empty_table, stub_false, stub_nil, stub_zero,
 };
 
 type NsStub = (&'static str, &'static str, RustFn);
@@ -315,27 +315,27 @@ static NAMESPACE_CUSTOM_STUBS: &[NsStub] = &[(
 pub(super) fn register_namespace_stubs(state: &mut LuaState) {
     for &(ns, method, func) in NAMESPACE_NIL_STUBS {
         if is_nil_namespace(state, ns, method) {
-            set_namespace_fn(state, ns, method, func);
+            set_namespace_constant(state, ns, method, func);
         }
     }
     for &(ns, method, func) in NAMESPACE_FALSE_STUBS {
         if is_nil_namespace(state, ns, method) {
-            set_namespace_fn(state, ns, method, func);
+            set_namespace_constant(state, ns, method, func);
         }
     }
     for &(ns, method, func) in NAMESPACE_ZERO_STUBS {
         if is_nil_namespace(state, ns, method) {
-            set_namespace_fn(state, ns, method, func);
+            set_namespace_constant(state, ns, method, func);
         }
     }
     for &(ns, method, func) in NAMESPACE_EMPTY_TABLE_STUBS {
         if is_nil_namespace(state, ns, method) {
-            set_namespace_fn(state, ns, method, func);
+            set_namespace_constant(state, ns, method, func);
         }
     }
     for &(ns, method, func) in NAMESPACE_CUSTOM_STUBS {
         if is_nil_namespace(state, ns, method) {
-            set_namespace_fn(state, ns, method, func);
+            set_namespace_constant(state, ns, method, func);
         }
     }
 }

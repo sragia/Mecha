@@ -157,6 +157,17 @@ impl LuaState {
         finish_scope(result)
     }
 
+    /// Run work that is not script time of the current owner, such as the error handler after
+    /// a script has used up its limit. Limits that `operation` sets itself still count.
+    pub fn without_execution_limits<T>(&mut self, operation: impl FnOnce(&mut Self) -> T) -> T {
+        let watchdog = self.instruction_budgets.watchdog.take();
+        let throttle = self.instruction_budgets.throttle.take();
+        let result = catch_unwind(AssertUnwindSafe(|| operation(self)));
+        self.instruction_budgets.watchdog = watchdog;
+        self.instruction_budgets.throttle = throttle;
+        finish_scope(result)
+    }
+
     #[inline]
     pub(crate) fn has_execution_watchdog(&self) -> bool {
         self.instruction_budgets.watchdog.is_some() || self.instruction_budgets.throttle.is_some()
@@ -314,6 +325,21 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(executed, 2 * DISPATCHES_PER_MS);
+    }
+
+    #[test]
+    fn work_without_limits_is_not_charged() -> LuaResult<()> {
+        let mut state = LuaState::new();
+        state.with_instruction_owner("Addon", |state| {
+            state.with_execution_watchdog(Duration::ZERO, 1, |state| {
+                state.without_execution_limits(|state| {
+                    assert!(!state.has_execution_watchdog());
+                    state.poll_execution_watchdog()
+                })?;
+                assert!(state.poll_execution_watchdog().is_err());
+                Ok(())
+            })
+        })
     }
 
     #[test]

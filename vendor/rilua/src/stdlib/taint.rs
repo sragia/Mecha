@@ -652,6 +652,9 @@ fn call_secure_range_callback(
     }
 
     let result = state.call_function(call_base, 0);
+    if let (Err(error), Some(report)) = (&result, state.on_contained_error) {
+        report(state, error);
+    }
     restore_secure_range_call_state(
         state,
         call_base,

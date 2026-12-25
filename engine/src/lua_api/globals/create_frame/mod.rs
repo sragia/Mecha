@@ -27,6 +27,9 @@ pub(crate) use helpers_shared::{
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, extract_frame_id, frame_ref, val_to_string,
 };
+use crate::lua_api::script_helpers::{
+    get_scripts_for_dispatch, run_script_entry, run_script_state,
+};
 use crate::lua_bridge::FromStack;
 use crate::lua_bridge::stack_val;
 use crate::widget::WidgetType;
@@ -94,6 +97,9 @@ fn create_frame_from_args_inner(state: &mut LuaState, mut args: CreateFrameArgs)
     args.name = resolve_frame_name(state, args.name.take(), parent_id, parent_explicit)?;
     let fire_on_load = borrow_state(state)?.suppress_runtime_on_load_depth == 0;
     let frame_id = register_runtime_frame(state, &args, parent_id, parent_explicit)?;
+    if fire_on_load {
+        crate::lua_api::globals::real::source_location::record_creation_place(state, frame_id)?;
+    }
     initialize_runtime_frame(
         state,
         frame_id,
@@ -203,16 +209,10 @@ fn fire_options_initial_on_show(state: &mut LuaState, frame_id: u64) -> LuaResul
         return Ok(());
     }
     let frame = frame_ref(state, frame_id)?;
-    for handler in
-        crate::lua_api::script_helpers::get_scripts_for_dispatch(state, frame_id, "OnShow")
-    {
-        if let Err(error) =
-            crate::lua_api::script_helpers::run_script_entry(state, &handler, |state, handler| {
-                crate::lua_api::script_helpers::call_void_function_state(state, handler, &[frame])
-            })
-        {
-            crate::lua_api::script_helpers::call_error_handler_state(state, &error.to_string());
-        }
+    for handler in get_scripts_for_dispatch(state, frame_id, "OnShow") {
+        run_script_entry(state, &handler, |state, handler| {
+            run_script_state(state, handler, &[frame]);
+        });
     }
     Ok(())
 }
@@ -565,11 +565,7 @@ fn register_frame_creation_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
         options::create_frame_with_options,
     )?;
     #[cfg(feature = "retail-12-2-0")]
-    LuaApiMut::register_function(
-        lua,
-        "CreateForbiddenFrame",
-        options::create_forbidden_frame,
-    )?;
+    LuaApiMut::register_function(lua, "CreateForbiddenFrame", options::create_forbidden_frame)?;
     super::real::widget_metatables::register(lua)?;
     LuaApiMut::register_function(lua, "CreateWindow", simple_window::create_window)
 }

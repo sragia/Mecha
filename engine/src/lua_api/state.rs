@@ -1010,6 +1010,7 @@ macro_rules! build_empty_sim_state {
             lua_errors: $collections.lua_errors,
             #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
             error_callstack_height: None,
+            handled_script_error: None,
             lua_error_records: $collections.lua_error_records,
             unmodelled_calls: Default::default(),
             #[cfg(feature = "retail-12-2-0")]

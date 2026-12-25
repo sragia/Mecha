@@ -20,7 +20,7 @@ local function visit(prefix, tbl)
       local full = prefix and (prefix .. '.' .. k) or k
       if declared(full) then
         if is_lua_function(v) then
-          replacements[#replacements + 1] = { k, wrap_declared_lua(v) }
+          replacements[#replacements + 1] = { k, wrap_declared_lua(v, full) }
         end
       elseif not is_lua_function(v) then
         replacements[#replacements + 1] = { k, wrap_extra_function(v) }

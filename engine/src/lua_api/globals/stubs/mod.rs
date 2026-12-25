@@ -72,18 +72,42 @@ pub fn stub_empty_table(state: &mut LuaState) -> LuaResult<u32> {
 
 /// Set a `RustFn` as a global in the rilua state.
 fn set_global_fn(state: &mut LuaState, name: &'static str, func: RustFn) {
-    let key = state.gc.intern_string(name.as_bytes());
     let closure = Closure::Rust(RustClosure::new(func, name));
-    let closure_ref = state.gc.alloc_closure(closure);
+    let function = Val::Function(state.gc.alloc_closure(closure));
+    set_global(state, name, function);
+}
+
+/// Set a global whose answer never changes. Calls are recorded when the client has the function.
+fn set_global_constant(state: &mut LuaState, name: &'static str, func: RustFn) {
+    let function = constant_answer(state, name, name, func);
+    set_global(state, name, function);
+}
+
+fn set_global(state: &mut LuaState, name: &'static str, function: Val) {
+    let key = state.gc.intern_string(name.as_bytes());
     let global = state.global;
     if let Some(g) = state.gc.tables.get_mut(global) {
-        let _ = g.raw_set(
-            Val::Str(key),
-            Val::Function(closure_ref),
-            &state.gc.string_arena,
-        );
+        let _ = g.raw_set(Val::Str(key), function, &state.gc.string_arena);
     }
     state.gc.barrier_back(global);
+}
+
+/// `api_name` as in the API manifest, `member` as the name of the closure.
+pub(crate) fn constant_answer(
+    state: &mut LuaState,
+    api_name: &str,
+    member: &str,
+    func: RustFn,
+) -> Val {
+    let closure = Closure::Rust(RustClosure::new(func, member));
+    let constant = Val::Function(state.gc.alloc_closure(closure));
+    let in_client = crate::api_manifest::active()
+        .is_some_and(|manifest| manifest.has_function(api_name) == Some(true));
+    if in_client {
+        crate::lua_api::manifest_api::fixed_answer(state, api_name, constant)
+    } else {
+        constant
+    }
 }
 
 /// Resolve an existing namespace table, or create and register a new one.
@@ -113,8 +137,8 @@ fn ensure_namespace_table(state: &mut LuaState, namespace: &'static str) -> GcRe
     }
 }
 
-/// Get or create a C_* namespace table in globals, then set a `RustFn` on it.
-fn set_namespace_fn(
+/// Get or create a C_* namespace table in globals, then set a constant answer on it.
+fn set_namespace_constant(
     state: &mut LuaState,
     namespace: &'static str,
     method: &'static str,
@@ -122,14 +146,9 @@ fn set_namespace_fn(
 ) {
     let ns_ref = ensure_namespace_table(state, namespace);
     let m_key = state.gc.intern_string(method.as_bytes());
-    let closure = Closure::Rust(RustClosure::new(func, method));
-    let closure_ref = state.gc.alloc_closure(closure);
+    let function = constant_answer(state, &format!("{namespace}.{method}"), method, func);
     if let Some(ns) = state.gc.tables.get_mut(ns_ref) {
-        let _ = ns.raw_set(
-            Val::Str(m_key),
-            Val::Function(closure_ref),
-            &state.gc.string_arena,
-        );
+        let _ = ns.raw_set(Val::Str(m_key), function, &state.gc.string_arena);
     }
     state.gc.barrier_back(ns_ref);
 }

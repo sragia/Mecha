@@ -5,8 +5,8 @@
 //! method/metamethod assignment errors.
 
 use crate::lua_api::methods::{
-    call_function_state_multi, create_string, create_table, registry_get, registry_set,
-    registry_table_or_create, table_get, table_set, table_set_num, val_to_string,
+    continue_as, create_string, create_table, registry_get, registry_set, registry_table_or_create,
+    table_get, table_set, table_set_num, val_to_string,
 };
 use crate::lua_bridge::stack_val;
 use rilua::LuaApiMut;
@@ -191,14 +191,7 @@ fn wrap_method(state: &mut LuaState) -> LuaResult<u32> {
 
 fn call_original_method(state: &mut LuaState) -> LuaResult<u32> {
     let original = current_rust_upvalue(state, 0)?;
-    let args: Vec<Val> = (state.base..state.top)
-        .map(|index| state.stack_get(index))
-        .collect();
-    let results = call_function_state_multi(state, original, &args)?;
-    for value in &results {
-        state.push(*value);
-    }
-    Ok(results.len() as u32)
+    continue_as(state, original)
 }
 
 fn type_cache_entry(state: &mut LuaState, type_name: &str) -> LuaResult<Option<(Val, Val)>> {

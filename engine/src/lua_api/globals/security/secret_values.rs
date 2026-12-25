@@ -9,10 +9,11 @@ use rilua::LuaApiMut;
 use rilua::table_security::is_secret_value;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
-use rilua::{LuaResult, Val, runtime_error};
+use rilua::{LuaResult, Val};
 use std::collections::HashSet;
 
 use crate::lua_api::methods::{registry_get, registry_set};
+use crate::lua_api::script_helpers::{current_rust_args, run_script_state};
 
 use super::register_if_missing;
 
@@ -47,12 +48,13 @@ pub(crate) fn register_retail_secret_values(lua: &mut rilua::Lua) -> LuaResult<(
 /// WM61 S2: keep the caller source and secret values through invocation.
 /// Retail, PTR, and Forever publish this override; see docs/specs/secret-auras.md.
 fn securecallfunction_source(state: &mut LuaState) -> LuaResult<u32> {
-    if state.base >= state.top {
-        return Err(runtime_error("attempt to call a nil value"));
+    let arguments = current_rust_args(state);
+    let (function, arguments) = arguments.split_first().unwrap_or((&Val::Nil, &[]));
+    let results = run_script_state(state, *function, arguments).unwrap_or_else(|| vec![Val::Nil]);
+    for value in &results {
+        state.push(*value);
     }
-    let function = state.base;
-    state.call_function(function, rilua::vm::callinfo::LUA_MULTRET)?;
-    Ok(state.top.saturating_sub(function) as u32)
+    Ok(results.len() as u32)
 }
 
 fn secretwrap_native(state: &mut LuaState) -> LuaResult<u32> {

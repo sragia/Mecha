@@ -110,7 +110,7 @@ pub(crate) mod line_callback {
             call_function_state(state, callback, &[value])?;
         } else {
             // W27: the installed handler is the entire line dispatch, even when it fails.
-            let _ = crate::lua_api::script_helpers::protected_call_state(state, callback, &[value]);
+            crate::lua_api::script_helpers::run_script_state(state, callback, &[value]);
         }
         Ok(true)
     }

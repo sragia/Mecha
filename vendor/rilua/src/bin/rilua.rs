@@ -607,7 +607,7 @@ fn main() {
         process::exit(1);
     };
 
-    lua.state_mut().set_named_nil_global_calls(true);
+    lua.state_mut().set_named_calls(true);
 
     // Handle LUA_INIT.
     if handle_lua_init(&mut lua).is_err() {

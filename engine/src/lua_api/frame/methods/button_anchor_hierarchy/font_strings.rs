@@ -218,6 +218,7 @@ pub(super) fn create_font_string(state: &mut LuaState) -> LuaResult<u32> {
         None
     };
     let child_id = create_font_string_for_parent(state, parent_id, font_template.into_iter())?;
+    crate::lua_api::globals::real::source_location::record_creation_place(state, child_id)?;
     push_font_string(state, child_id)?;
     if let Some(name) = font_template
         && crate::xml::get_font_string_template(name).is_some()
@@ -534,7 +535,10 @@ fn apply_font_string_template_font(
     fontstring: &mut crate::widget::Frame,
     template: &crate::xml::FontStringXml,
 ) {
-    let height = template.font_height.as_ref().and_then(|height| height.value());
+    let height = template
+        .font_height
+        .as_ref()
+        .and_then(|height| height.value());
     let flags = template.font_flags();
     if template.font_file().is_none() && height.is_none() && flags.is_none() {
         return;

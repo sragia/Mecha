@@ -1,6 +1,6 @@
 -- Runs one step of a chunk built by cli/src/execlua.mjs and reports how it went.
 local function traceback(err)
-	return { message = text(err), stack = debug.traceback("", 2) }
+	return { message = text(err), stack = debugstack(2) }
 end
 
 local function step(name, fn)

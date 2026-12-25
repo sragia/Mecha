@@ -1,5 +1,5 @@
 use crate::lua_api::frame::methods::forbidden_aspects::hook_component_allowed;
-use crate::lua_api::methods::{call_function_state, val_to_string};
+use crate::lua_api::methods::{call_passing_errors, val_to_string};
 use crate::lua_api::script_helpers::{
     ScriptBinding, call_script_hook_protected, current_rust_args, get_script_taint,
     is_layout_script_handler, new_rust_script_closure, rust_closure_upvalues,
@@ -91,7 +91,8 @@ fn call_hooked_script(state: &mut LuaState) -> LuaResult<u32> {
     let args = current_rust_args(state);
     let mut result = Val::Nil;
     if hook_component_allowed(state, frame_id as u64, layout, old)? {
-        result = call_function_state(state, old, &args)?;
+        let results = call_passing_errors(state, old, &args)?;
+        result = results.first().copied().unwrap_or(Val::Nil);
     }
     if hook_component_allowed(state, frame_id as u64, layout, hook)? {
         let hooker = val_to_string(state, upvalues[4]);

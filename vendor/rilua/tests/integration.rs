@@ -22,6 +22,9 @@ mod secret_kind;
 #[path = "helpers/execution_watchdog.rs"]
 mod execution_watchdog;
 
+#[path = "helpers/script_errors.rs"]
+mod script_errors;
+
 #[path = "helpers/secret_access.rs"]
 mod secret_access;
 

@@ -2,8 +2,8 @@
 
 use crate::c_api::helpers::register_namespace_function_with_flags;
 use crate::lua_api::methods::{
-    call_function_state, create_string, create_table, registry_get, registry_set, table_get,
-    table_set, val_to_string,
+    call_function_state, call_passing_errors, create_string, create_table, registry_get,
+    registry_set, table_get, table_set, val_to_string,
 };
 use crate::lua_api::timer_layout::function_container_data;
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
@@ -228,6 +228,6 @@ fn invoke(state: &mut LuaState) -> LuaResult<u32> {
     let args = (state.base + 1..state.top)
         .map(|index| state.stack_get(index))
         .collect::<Vec<_>>();
-    call_function_state(state, callback, &args)?;
+    call_passing_errors(state, callback, &args)?;
     Ok(0)
 }

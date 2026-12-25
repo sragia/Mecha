@@ -14,6 +14,27 @@ fn a_stub_returns_documented_types_and_records_the_call() {
 }
 
 #[test]
+fn functions_with_a_model_are_not_listed_as_unmodelled() {
+    let env = WowLuaEnv::new().unwrap();
+    let listed: String = env
+        .eval(
+            "local unmodelled, listed = A_Admin.GetUnmodelledFunctions(), {}
+             for _, name in ipairs({
+                 'C_LegacySystem.GetCurrentLegacyPoints', 'AttackTarget', 'CastSpellByName',
+                 'SetBinding', 'TargetUnit', 'UseAction', 'date', 'debuglocals', 'debugstack',
+                 'xpcall',
+             }) do
+                 if unmodelled[name] then
+                     listed[#listed + 1] = name
+                 end
+             end
+             return table.concat(listed, ',')",
+        )
+        .unwrap();
+    assert_eq!(listed, "C_LegacySystem.GetCurrentLegacyPoints");
+}
+
+#[test]
 fn undocumented_names_stay_absent() {
     let env = WowLuaEnv::new().unwrap();
     let absent: bool = env

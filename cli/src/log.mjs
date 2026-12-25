@@ -4,7 +4,7 @@ const EVENT = '@@MECHA ';
 const TIMESTAMP = /^\[\s*\d+\.\d+s\]/;
 const ENGINE_LINES = /^(QuadBatch:|Saved \d|CASC|asset-cache|Running \d|=== |  \x1b\[)/;
 const LOCATION = /((?:\.\.\.|Interface[\\/]AddOns[\\/])[^\s:'"<>\]]*?\.(?:lua|xml)):(\d+)/i;
-const INTERNAL_FRAME = /^\s*=?(?:\(string\):|\[C\]:+ in function 'native_xpcall'|\(tail call\)|generated\/|\[C\]: \?|\?: \?|\[C\]:: )/;
+const INTERNAL_FRAME = /^\s*=?(?:\(string\):|\[C\]:+ in function 'native_xpcall'|[([]tail call[)\]]|generated\/|\[C\]: \?|\?: \?|\[C\]:: )/;
 const LUA_ERROR = /^Lua error(?: suppressed (\d+) additional times)?: /;
 const UNMODELLED_CALL = /^\[unmodelled\] (\S.*?) called from (.+):(\d+)$/;
 const UNMODELLED = /not modell?ed|unmodell?ed|not implemented by the simulator/i;

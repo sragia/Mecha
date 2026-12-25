@@ -560,10 +560,7 @@ fn read_texture_creation_options(
     let inherits = opt_string(state, 4);
     let sub_level = super::shared::opt_f32(state, 5).map(|number| number as i32);
     let source_location =
-        crate::lua_api::globals::real::source_location::capture_texture_source_location(
-            state,
-            object_type_name,
-        )?;
+        crate::lua_api::globals::real::source_location::capture_creation_place(state)?;
     let name = resolve_child_name(state, raw_name, parent_id);
 
     Ok(TextureCreationOptions {
@@ -706,6 +703,7 @@ pub(crate) fn create_line(state: &mut LuaState) -> LuaResult<u32> {
     apply_draw_layer(&mut line, layer);
     let child_id = line.id;
     register_child_widget(state, parent_id, child_id, line)?;
+    crate::lua_api::globals::real::source_location::record_creation_place(state, child_id)?;
     if let Some(name) = name.as_deref() {
         bind_named_region_global(state, name, child_id)?;
     }

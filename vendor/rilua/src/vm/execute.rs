@@ -481,7 +481,7 @@ fn type_error(
         &state.gc.string_arena,
     );
     let message = match (name_info, opname, type_name) {
-        (Some(("global", _)), "call", "nil") if !state.named_nil_global_calls => {
+        (Some(_), "call", _) if !state.named_calls => {
             format!("attempt to {opname} a {type_name} value")
         }
         (Some((kind, name)), _, _) => {
@@ -490,6 +490,17 @@ fn type_error(
         _ => format!("attempt to {opname} a {type_name} value"),
     };
     runtime_error(proto, pc, &message)
+}
+
+/// Whether the function in a stack slot belongs to a chunk of the host.
+fn is_host_function(state: &LuaState, slot: usize) -> bool {
+    let (Some(is_host), Val::Function(function)) = (state.host_chunk, state.stack_get(slot)) else {
+        return false;
+    };
+    let closure = state.gc.closures.get(function);
+    closure
+        .and_then(Closure::as_lua)
+        .is_some_and(|closure| is_host(&closure.proto.source))
 }
 
 /// Arithmetic type error with RK-aware operand resolution.
@@ -2411,7 +2422,10 @@ fn execute_inner<const METERED: bool>(state: &mut LuaState) -> LuaResult<()> {
                     // PUC-Rio calls precall FIRST, then only does the
                     // tail call optimization for Lua-to-Lua calls. For
                     // Lua-to-C calls, the C function has already completed
-                    // and the caller's frame stays on the stack.
+                    // and the caller's frame stays on the stack. A script
+                    // finds the same when the host has written the function
+                    // in Lua: the frame stays, and the RETURN that follows
+                    // passes the results on.
                     match state.precall(ra, LUA_MULTRET)? {
                         CallResult::Lua => {
                             // Tail call optimization: put the new Lua frame
@@ -2419,6 +2433,11 @@ fn execute_inner<const METERED: bool>(state: &mut LuaState) -> LuaResult<()> {
                             let prev_ci = state.ci - 1;
                             let old_func = state.call_stack[prev_ci].func;
                             let new_func = state.call_stack[state.ci].func;
+                            let from_host_chunk = is_host_function(state, old_func);
+                            if !from_host_chunk && is_host_function(state, new_func) {
+                                nexeccalls += 1;
+                                break;
+                            }
 
                             // Close upvalues at the old base.
                             state.close_upvalues(state.call_stack[prev_ci].base);
@@ -2446,7 +2465,9 @@ fn execute_inner<const METERED: bool>(state: &mut LuaState) -> LuaResult<()> {
                                 .clone()
                                 .or_else(|| state.call_stack[prev_ci].taint.clone());
                             state.transfer_tail_secret_context(prev_ci);
-                            state.call_stack[prev_ci].tail_calls += 1;
+                            if !from_host_chunk {
+                                state.call_stack[prev_ci].tail_calls += 1;
+                            }
 
                             // Remove the new frame -- the previous frame
                             // now holds the callee's data.

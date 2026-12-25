@@ -45,7 +45,6 @@ const KNOWN_SIMULATOR_ONLY_GLOBALS: &[&str] = &[
     "__original_rawget",
     "__real_getmetatable",
     "__real_setmetatable",
-    "__report_script_error",
     "clock",
     "load",
     "module",

@@ -1137,10 +1137,11 @@ fn test_startup_service_globals_exist() {
     ) = env
         .eval(
             r#"
+            local script = loadstring("local stack = debugstack(1) return stack", "@script.lua")
             return type(GetBackgroundLoadingStatus),
                 GetBackgroundLoadingStatus(),
                 type(debugstack),
-                debugstack(1),
+                (script()),
                 type(issecure),
                 issecure()
             "#,
@@ -1151,7 +1152,7 @@ fn test_startup_service_globals_exist() {
     assert_eq!(background_status, 0);
     assert_eq!(debugstack_ty, "function");
     assert!(
-        debugstack_value.contains("in main chunk") || debugstack_value.contains("in function"),
+        debugstack_value.contains("in main chunk"),
         "expected debugstack output to contain stack frames, got: {debugstack_value:?}"
     );
     assert_eq!(issecure_ty, "function");

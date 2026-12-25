@@ -331,16 +331,7 @@ const IMMEDIATE_FONTSTRING_ONLOAD_LUA: &str = r#"
         do
             local __onload = fs:GetScript("OnLoad")
             if __onload then
-                local __ok, __err = pcall(__onload, fs)
-                if not __ok then
-                    local __report = GetGlobalEnvironment().debug.getregistry()["__report_script_error"]
-                    if __report then
-                        local __name = fs.GetName and fs:GetName() or "?"
-                        __report("[OnLoad] " .. tostring(__name) .. ": " .. tostring(__err))
-                    else
-                        error(__err)
-                    end
-                end
+                GetGlobalEnvironment().debug.getregistry()["__wow_run_script"](__onload, fs)
             end
         end
         "#;

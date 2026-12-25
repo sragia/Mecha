@@ -5,7 +5,7 @@ use super::{
 };
 use crate::lua_api::methods::{borrow_state_mut, frame_id_from_stack, frame_ref};
 use crate::lua_api::script_helpers::{
-    call_void_function_state, get_scripts_for_dispatch, run_script_entry,
+    get_scripts_for_dispatch, run_script_entry, run_script_state,
 };
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -19,9 +19,8 @@ pub(crate) fn animation_group_play(state: &mut LuaState) -> LuaResult<u32> {
         let frame = frame_ref(state, frame_id)?;
         for handler in get_scripts_for_dispatch(state, frame_id, "OnPlay") {
             run_script_entry(state, &handler, |state, handler| {
-                call_void_function_state(state, handler, &[frame])
-            })
-            .map_err(rilua::runtime_error)?;
+                run_script_state(state, handler, &[frame]);
+            });
         }
     }
     Ok(0)

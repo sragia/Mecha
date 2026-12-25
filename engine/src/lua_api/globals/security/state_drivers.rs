@@ -11,7 +11,7 @@ use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, frame_id_from_stack, frame_ref, val_to_string,
 };
-use crate::lua_api::script_helpers::{call_error_handler_state, protected_lua_pcall_state};
+use crate::lua_api::script_helpers::run_script_state;
 use crate::lua_bridge::stack_val;
 use crate::widget::AttributeValue;
 
@@ -155,11 +155,7 @@ fn run_state_driver_snippet(
     let snippet = compile_state_driver_snippet(state, &snippet_body)?;
     let frame = frame_ref(state, id)?;
     let newstate = Val::Str(state.gc.intern_string(resolved.as_bytes()));
-    if let Err(error) =
-        protected_lua_pcall_state(state, Val::Function(snippet.gc_ref()), &[frame, newstate])
-    {
-        call_error_handler_state(state, &error);
-    }
+    run_script_state(state, Val::Function(snippet.gc_ref()), &[frame, newstate]);
     Ok(())
 }
 

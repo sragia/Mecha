@@ -2,11 +2,11 @@
 //! line-right-clicked, text-copied, mark-display-dirty, fade resets, font-string-by-id.
 
 use crate::lua_api::methods::{
-    borrow_state_mut, call_function_state, call_function_state_multi, frame_id_from_stack,
-    frame_ref, get_or_create_frame_fields, table_get, table_set,
+    borrow_state_mut, call_passing_errors, frame_id_from_stack, frame_ref,
+    get_or_create_frame_fields, table_get, table_set,
 };
 use crate::lua_api::script_helpers::{
-    current_rust_args, new_rust_script_closure, rust_closure_upvalues,
+    current_rust_args, new_rust_script_closure, run_script_state, rust_closure_upvalues,
 };
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -102,7 +102,7 @@ fn invoke_wrapped_text_copied_callback(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     };
     let args = current_rust_args(state);
-    let results = call_function_state_multi(state, Val::Function(callback), &args)?;
+    let results = call_passing_errors(state, Val::Function(callback), &args)?;
     for value in results.iter().copied() {
         state.push(value);
     }
@@ -203,7 +203,7 @@ pub(super) fn call_display_refreshed_callbacks(
             .map(|t| t.get_int(i as i64))
             .unwrap_or(Val::Nil);
         if matches!(cb, Val::Function(_)) {
-            let _ = call_function_state(state, cb, &[self_val]);
+            run_script_state(state, cb, &[self_val]);
         }
     }
     Ok(())
@@ -220,7 +220,7 @@ pub(super) fn call_scroll_changed_callback(
         return Ok(());
     }
     let self_val = frame_ref(state, frame_id)?;
-    let _ = call_function_state(state, cb, &[self_val, Val::Num(offset as f64)]);
+    run_script_state(state, cb, &[self_val, Val::Num(offset as f64)]);
     Ok(())
 }
 

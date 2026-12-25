@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::methods::borrow_state;
+use super::script_helpers::{ScriptError, call_script_state};
 use rilua::vm::state::{DEFAULT_WATCHDOG_DISPATCH_INTERVAL, LuaState};
 use rilua::{LuaResult, Val};
 
@@ -93,15 +94,14 @@ pub(crate) fn call_frame_handler(
     handler: Val,
     args: &[Val],
     event: Option<&str>,
-) -> Result<Vec<Val>, String> {
-    let owner = frame_addon_owner(state, frame_id).map_err(|error| error.to_string())?;
-    let Some(owner) = owner else {
-        return call_handler(state, handler, args).map_err(|error| error.to_string());
+) -> Result<Vec<Val>, ScriptError> {
+    let Some(owner) = frame_addon_owner(state, frame_id).map_err(ScriptError::of_host)? else {
+        return call_script_state(state, handler, args);
     };
-    let timeout = watchdog_timeout(state).map_err(|error| error.to_string())?;
+    let timeout = watchdog_timeout(state).map_err(ScriptError::of_host)?;
     let started = Instant::now();
-    let result = with_addon_execution_limits(state, &owner, timeout, true, |state| {
-        call_handler(state, handler, args)
+    let result = run_limited_script(state, &owner, timeout, |state| {
+        call_script_state(state, handler, args)
     });
     if result.is_err() && super::handler_timing::is_enabled() {
         eprintln!(
@@ -109,12 +109,24 @@ pub(crate) fn call_frame_handler(
             format_handler_watchdog_error(&owner, frame_id, event, timeout, started.elapsed(),)
         );
     }
-    result.map_err(|error| error.to_string())
+    result
 }
 
-fn call_handler(state: &mut LuaState, handler: Val, args: &[Val]) -> LuaResult<Vec<Val>> {
-    super::script_helpers::protected_lua_pcall_state(state, handler, args)
-        .map_err(rilua::runtime_error)
+/// Run a script of an addon under the addon's limits.
+fn run_limited_script<T>(
+    state: &mut LuaState,
+    owner: &str,
+    timeout: Duration,
+    script: impl FnOnce(&mut LuaState) -> Result<T, ScriptError>,
+) -> Result<T, ScriptError> {
+    let mut script_error = None;
+    let result = with_addon_execution_limits(state, owner, timeout, true, |state| {
+        script(state).map_err(|error| {
+            script_error = Some(error);
+            rilua::runtime_error("the script failed")
+        })
+    });
+    result.map_err(|limit| script_error.unwrap_or_else(|| ScriptError::of_host(limit)))
 }
 
 fn format_handler_watchdog_error(
@@ -168,14 +180,14 @@ fn format_watchdog_fields(timeout: Duration, elapsed: Duration) -> String {
 pub(crate) fn call_timer_callback(
     state: &mut LuaState,
     owner: Option<u16>,
-    operation: impl FnOnce(&mut LuaState) -> LuaResult<Val>,
-) -> LuaResult<Val> {
-    let owner = limited_addon(&*borrow_state(state)?, owner);
-    let Some(owner) = owner else {
-        return operation(state);
+    callback: impl FnOnce(&mut LuaState) -> Result<Vec<Val>, ScriptError>,
+) -> Result<Vec<Val>, ScriptError> {
+    let owner = borrow_state(state).map(|sim| limited_addon(&sim, owner));
+    let Some(owner) = owner.map_err(ScriptError::of_host)? else {
+        return callback(state);
     };
-    let timeout = watchdog_timeout(state)?;
-    with_addon_execution_limits(state, &owner, timeout, true, operation)
+    let timeout = watchdog_timeout(state).map_err(ScriptError::of_host)?;
+    run_limited_script(state, &owner, timeout, callback)
 }
 
 fn frame_addon_owner(state: &LuaState, frame_id: u64) -> LuaResult<Option<String>> {

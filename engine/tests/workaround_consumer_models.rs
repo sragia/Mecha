@@ -50,17 +50,17 @@ const REPORT_ORIGINAL_ERROR_LOCALS: &str = r#"
         return outerEvidence, inner()
     end
     outer()
-    return reports['outer-origin'], reports['inner-origin']
+    OuterOrigin, InnerOrigin = reports['outer-origin'], reports['inner-origin']
 "#;
 
 #[test]
 fn script_errors_reports_the_selected_origin_frame() {
     let env = load_selected_game_ui("", &["Blizzard_ScriptErrors"]);
-    let (outer, inner): (String, String) = env
-        .eval(REPORT_ORIGINAL_ERROR_LOCALS)
+    env.exec_named(REPORT_ORIGINAL_ERROR_LOCALS, "@Origin.lua")
         .expect("original error handler must report both errors");
-    assert!(outer.contains("outerEvidence = Silvermoon"), "{outer:?}");
-    assert!(inner.contains("innerEvidence = Darnassus"), "{inner:?}");
+    let (outer, inner): (String, String) = env.eval("return OuterOrigin, InnerOrigin").unwrap();
+    assert!(outer.contains(r#"outerEvidence="Silvermoon""#), "{outer:?}");
+    assert!(inner.contains(r#"innerEvidence="Darnassus""#), "{inner:?}");
 }
 
 #[cfg(feature = "client-wowforever")]

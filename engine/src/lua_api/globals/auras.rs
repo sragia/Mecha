@@ -36,7 +36,7 @@ use crate::lua_api::globals::font_strings_collection::colors::{
     debuff_type_color, make_rilua_color_table,
 };
 use crate::lua_api::methods::{
-    borrow_state, call_function_state, create_string, create_table, create_table_with_capacity,
+    borrow_state, call_passing_errors, create_string, create_table, create_table_with_capacity,
     registry_get, registry_set, table_get, table_set, table_set_num,
 };
 use crate::lua_bridge::FromStack;
@@ -882,8 +882,8 @@ fn aura_util_for_each_aura(state: &mut LuaState) -> LuaResult<u32> {
             break;
         }
         let aura_table = build_aura_table(state, &aura, &unit);
-        let result = call_function_state(state, callback, &[aura_table])?;
-        if is_truthy(result) {
+        let results = call_passing_errors(state, callback, &[aura_table])?;
+        if results.first().copied().is_some_and(is_truthy) {
             break;
         }
     }
@@ -909,8 +909,8 @@ fn aura_util_find_aura(state: &mut LuaState) -> LuaResult<u32> {
             break;
         }
         let aura_table = build_aura_table(state, &aura, &unit);
-        let matched = is_truthy(call_function_state(state, predicate, &[aura_table])?);
-        if matched {
+        let results = call_passing_errors(state, predicate, &[aura_table])?;
+        if results.first().copied().is_some_and(is_truthy) {
             state.push(aura_table);
             return Ok(1);
         }

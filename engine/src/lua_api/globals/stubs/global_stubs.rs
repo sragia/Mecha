@@ -7,7 +7,8 @@ use crate::lua_api::workarounds::CLASSIC_EXPANSION_LEVEL;
 use crate::lua_bridge::{FromStack, stack_val};
 
 use super::{
-    is_nil_global, set_global_fn, stub_false, stub_nil, stub_repair_all_cost, stub_true, stub_zero,
+    is_nil_global, set_global_constant, set_global_fn, stub_false, stub_nil, stub_repair_all_cost,
+    stub_true, stub_zero,
 };
 
 const NUM_EXPANSIONS: f64 = 11.0;
@@ -242,13 +243,7 @@ static GLOBAL_CUSTOM_STUBS: &[(&'static str, RustFn)] = &[
     ("GetReadyCheckStatus", stub_nil),
     ("GetReadyCheckTimeLeft", stub_zero),
     // GetRestrictedAccountData is SimState-backed in real/xp_honor_rest.rs.
-    ("GetClassicExpansionLevel", stub_current_expansion_level),
-    ("ClassicExpansionAtLeast", stub_classic_expansion_at_least),
-    ("ClassicExpansionAtMost", classic_expansion_at_most),
     // GetCurrentRegion is SimState-backed in real/region.rs, not a stub.
-    #[cfg(not(feature = "client-retail"))]
-    ("GetServerExpansionLevel", stub_server_expansion_level),
-    ("GetNumExpansions", stub_num_expansions),
     ("GetRepairAllCost", stub_repair_all_cost),
     // Transmog wardrobe needs `IsUnitModelReadyForUI("player")` to return
     // true so model-reload paths progress instead of bailing out. We don't
@@ -258,6 +253,16 @@ static GLOBAL_CUSTOM_STUBS: &[(&'static str, RustFn)] = &[
     // and skip the camera setup branch when unset. This is fine for a
     // headless 2D simulator that doesn't render 3D models anyway.
     ("GetUICameraInfo", stub_nil),
+];
+
+/// The expansion of a client is a constant in the client too.
+static GLOBAL_EXPANSION_FUNCTIONS: &[(&'static str, RustFn)] = &[
+    ("GetClassicExpansionLevel", stub_current_expansion_level),
+    ("ClassicExpansionAtLeast", stub_classic_expansion_at_least),
+    ("ClassicExpansionAtMost", classic_expansion_at_most),
+    #[cfg(not(feature = "client-retail"))]
+    ("GetServerExpansionLevel", stub_server_expansion_level),
+    ("GetNumExpansions", stub_num_expansions),
 ];
 
 fn stub_current_expansion_level(state: &mut LuaState) -> rilua::LuaResult<u32> {
@@ -315,20 +320,25 @@ pub(super) fn register_global_stubs(state: &mut LuaState) {
             continue;
         }
         if is_nil_global(state, name) {
-            set_global_fn(state, name, stub_nil);
+            set_global_constant(state, name, stub_nil);
         }
     }
     for &name in GLOBAL_FALSE_STUBS {
         if is_nil_global(state, name) {
-            set_global_fn(state, name, stub_false);
+            set_global_constant(state, name, stub_false);
         }
     }
     for &name in GLOBAL_ZERO_STUBS {
         if is_nil_global(state, name) {
-            set_global_fn(state, name, stub_zero);
+            set_global_constant(state, name, stub_zero);
         }
     }
     for &(name, func) in GLOBAL_CUSTOM_STUBS {
+        if is_nil_global(state, name) {
+            set_global_constant(state, name, func);
+        }
+    }
+    for &(name, func) in GLOBAL_EXPANSION_FUNCTIONS {
         if is_nil_global(state, name) {
             set_global_fn(state, name, func);
         }

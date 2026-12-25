@@ -8,8 +8,8 @@ use crate::lua_api::methods::{
     create_string, frame_id_from_stack, frame_ref, val_to_string,
 };
 use crate::lua_api::script_helpers::{
-    ScriptBinding, ScriptDispatchHandler, call_error_handler_state, get_script_entry,
-    protected_lua_pcall_state, run_script_entry,
+    ScriptBinding, ScriptDispatchHandler, get_script_entry, protected_lua_pcall_state,
+    run_script_entry, run_script_state,
 };
 use crate::lua_api::taint::runtime_error_with_taint;
 use crate::lua_bridge::stack_val;
@@ -147,11 +147,7 @@ fn run_state_attribute_snippet(
 
     let snippet = compile_state_attribute_snippet(state, &snippet_body)?;
     let frame = frame_ref(state, id)?;
-    if let Err(error) =
-        protected_lua_pcall_state(state, Val::Function(snippet.gc_ref()), &[frame, value])
-    {
-        call_error_handler_state(state, &error);
-    }
+    run_script_state(state, Val::Function(snippet.gc_ref()), &[frame, value]);
     Ok(())
 }
 
@@ -189,26 +185,9 @@ pub(super) fn dispatch_attribute_changed(
     name: Val,
     value: Val,
 ) {
-    let Ok(dispatcher) = crate::lua_api::script_helpers::load_constant_factory(
-        state,
-        r#"
-        local handler, frame, name, value = ...
-        handler(frame, name, value)
-        "#,
-        "=(string)",
-    ) else {
-        return;
-    };
-    let call_result = run_script_entry(state, entry, |state, handler| {
-        protected_lua_pcall_state(
-            state,
-            Val::Function(dispatcher.gc_ref()),
-            &[handler, frame, name, value],
-        )
+    run_script_entry(state, entry, |state, handler| {
+        run_script_state(state, handler, &[frame, name, value]);
     });
-    if let Err(error) = call_result {
-        call_error_handler_state(state, &error);
-    }
 }
 
 fn dispatch_direct_attribute_changed(state: &mut LuaState, frame: Val, name: Val, value: Val) {
@@ -233,13 +212,8 @@ fn dispatch_direct_attribute_changed(state: &mut LuaState, frame: Val, name: Val
     ) else {
         return;
     };
-    if let Err(error) = protected_lua_pcall_state(
-        state,
-        Val::Function(dispatcher.gc_ref()),
-        &[frame, name, value],
-    ) {
-        call_error_handler_state(state, &error);
-    }
+    let dispatcher = Val::Function(dispatcher.gc_ref());
+    run_script_state(state, dispatcher, &[frame, name, value]);
 }
 
 pub(super) fn set_attribute_no_handler(state: &mut LuaState) -> LuaResult<u32> {
@@ -309,13 +283,8 @@ pub(super) fn child_update(state: &mut LuaState) -> LuaResult<u32> {
     for (child_id, body) in child_updates {
         let snippet = compile_child_update_snippet(state, &body)?;
         let child = frame_ref(state, child_id)?;
-        if let Err(error) = protected_lua_pcall_state(
-            state,
-            Val::Function(snippet.gc_ref()),
-            &[child, script_id_value, message],
-        ) {
-            call_error_handler_state(state, &error);
-        }
+        let snippet = Val::Function(snippet.gc_ref());
+        run_script_state(state, snippet, &[child, script_id_value, message]);
     }
     Ok(0)
 }
@@ -418,8 +387,7 @@ fn execute_function_attribute(
     attr: Val,
     extra_args: &[Val],
 ) -> LuaResult<u32> {
-    let results =
-        protected_lua_pcall_state(state, attr, extra_args).map_err(|error| error.to_string());
+    let results = protected_lua_pcall_state(state, attr, extra_args);
     push_execute_attribute_result(state, results)
 }
 
@@ -438,8 +406,7 @@ fn execute_snippet_attribute(
     let mut args = Vec::with_capacity(extra_args.len() + 1);
     args.push(frame_ref(state, frame_id)?);
     args.extend(extra_args);
-    let results = protected_lua_pcall_state(state, Val::Function(snippet.gc_ref()), &args)
-        .map_err(|error| error.to_string());
+    let results = protected_lua_pcall_state(state, Val::Function(snippet.gc_ref()), &args);
     push_execute_attribute_result(state, results)
 }
 

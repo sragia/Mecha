@@ -865,7 +865,10 @@ fn register_targeting_party(b: TableBuilder) -> LuaResult<TableBuilder> {
         .set_function("SetFocusHealth", set_focus_health)?
         .set_function("SetPartySize", set_party_size)?
         .set_function("SetRaidSize", crate::lua_api::raid_roster::set_raid_size)?
-        .set_function("SetUnitTarget", crate::lua_api::raid_roster::set_unit_target)?
+        .set_function(
+            "SetUnitTarget",
+            crate::lua_api::raid_roster::set_unit_target,
+        )?
         .set_function("SetUnitTapDenied", super::unit_kinds::set_unit_tap_denied)?
         .set_function(
             "SetPartyMemberInRange",
@@ -1379,6 +1382,14 @@ fn register_inventory_misc(b: TableBuilder) -> LuaResult<TableBuilder> {
         .set_function(
             "GetUnmodelledCalls",
             crate::lua_api::manifest_api::get_unmodelled_calls,
+        )?
+        .set_function(
+            "GetUnmodelledFunctions",
+            crate::lua_api::manifest_api::get_unmodelled_functions,
+        )?
+        .set_function(
+            "ReportUnmodelledCallsAgain",
+            crate::lua_api::manifest_api::report_unmodelled_calls_again,
         )?
         .set_function("ToggleDebugBorders", toggle_debug_borders)?
         .set_function("ToggleDebugAnchors", toggle_debug_anchors)?;

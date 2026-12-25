@@ -621,18 +621,19 @@ fn anonymous_top_level_xml_frame_uses_profile_lifecycle() {
 #[test]
 fn debugstack_default_count_uses_native_twelve_frame_top() {
     let env = WowLuaEnv::new().unwrap();
-    let stack: String = env
-        .eval(
-            r#"
-            local function recurse(depth)
-                if depth == 0 then return debugstack() end
-                local stack = recurse(depth - 1)
-                return stack
-            end
-            return recurse(40)
-            "#,
-        )
-        .unwrap();
+    env.exec_named(
+        r#"
+        local function recurse(depth)
+            if depth == 0 then return debugstack() end
+            local stack = recurse(depth - 1)
+            return stack
+        end
+        Stack = recurse(40)
+        "#,
+        "@Interface/AddOns/Probe/recurse.lua",
+    )
+    .unwrap();
+    let stack: String = env.eval("return Stack").unwrap();
     let (top, bottom) = stack
         .split_once("\n...")
         .unwrap_or_else(|| panic!("expected elision in debugstack():\n{stack}"));
