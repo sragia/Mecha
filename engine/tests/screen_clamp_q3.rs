@@ -360,7 +360,7 @@ fn assert_restricted_enable_rejects_without_write(env: &WowLuaEnv) {
         local function call()
             f:SetClampedToScreen(true)
         end
-        local prefix="ClampQ3Restricted:SetClampedToScreen(): Action[ClampedToScreen] failed because[Can't clamp restricted regions]: attempted from: Frame:SetClampedToScreen."
+        local prefix="ClampQ3Restricted:SetClampedToScreen(): Action[ClampedToScreen] failed because[Can't clamp restricted regions]: attempted from: ClampQ3Restricted:SetClampedToScreen."
         local ok, e=pcall(call)
         assert(not ok and tostring(e):find(prefix..'\nNo Lua Taint',1,true), tostring(e))
         debug.setobjecttaint(call, 'Q3Probe')

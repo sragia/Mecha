@@ -3,6 +3,7 @@
 mod anchor;
 mod anchor_dependents;
 mod anchor_edits;
+mod anchor_family;
 mod animated;
 mod frame_storage;
 mod mask_users;

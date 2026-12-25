@@ -46,6 +46,32 @@ pub(crate) fn authenticate_retail_arguments(state: &mut LuaState) -> LuaResult<b
     Ok(secret)
 }
 
+/// Addon code can't ask where a region is whose anchors lead to a nameplate. VERIFIED for
+/// `GetPoint`, `GetRect`, `GetScaledRect`, `GetLeft`, `GetRight`, `GetTop`, `GetCenter` and
+/// `IsMouseOver` by error reports of 2026, such as `StatusBar:GetPoint(): Action[FrameMeasurement]
+/// failed because[Can't measure restricted regions]: attempted from: StatusBar:GetPoint().` and
+/// then the name of the addon. The size can be read, and the number of points (Blizzard's secure
+/// frame handles check only `GetRect` and `GetPoint`).
+pub(crate) fn require_measurable(state: &LuaState, id: u64, method: &str) -> LuaResult<()> {
+    use crate::lua_api::frame::methods::core_state::identity::object_label;
+    if rilua::api::stack_taint_origin(state).is_none() {
+        return Ok(());
+    }
+    let label = {
+        let sim = borrow_state(state)?;
+        if !sim.widgets.is_anchoring_restricted(id) {
+            return Ok(());
+        }
+        object_label(&sim, id)
+    };
+    let reason = format!(
+        "Action[FrameMeasurement] failed because[Can't measure restricted regions]: attempted from: {label}:{method}()."
+    );
+    Err(crate::lua_api::taint::method_error(
+        state, &label, method, &reason,
+    ))
+}
+
 pub(crate) fn require_geometry_readable(state: &LuaState, id: u64) -> LuaResult<()> {
     if rilua::table_security::can_access_secrets(state) {
         return Ok(());

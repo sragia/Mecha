@@ -40,10 +40,14 @@ error reports of 2024 to 2026, public wikis and the tests that wowless ran on th
 | An unknown option such as `"MIDLE"` | the usage of the function; `SetPoint` says which point it does not know |
 | A template, frame type, event or font file that does not exist | `CreateFrame(): Couldn't find inherited node 'X'` and the like, without file and line, as in the game |
 | A frame anchored to itself or to one that depends on it, a secure frame anchored to a text or texture | `Action[SetPoint] failed because[...]` |
+| A point that ties a frame to a second place on the screen, such as `UIParent` and a window that was dragged | `Action[SetPoint] failed because[SetPoint would result in anchor family connection]` |
+| Asking for the place of a frame that hangs on a nameplate | `Action[FrameMeasurement] failed because[Can't measure restricted regions]` |
 | A text without a font | `FontString:SetText(): Font not set` |
 | `SetPoint` with the name of a region that does not exist | a warning among the script errors, and the parent takes its place |
 
-Assumed: the ranges of most enumerations, that a list of templates is named as a whole, and the form of the text for a missing font.
+Not an error, but often a mistake: `SetPoint("CENTER", nil, "CENTER")` anchors to the screen and not to the parent, as in the game.
+
+Assumed: the ranges of most enumerations, that a line with one end at a nameplate is refused like a point, that a list of templates is named as a whole, and the form of the text for a missing font.
 
 ## Assumed
 

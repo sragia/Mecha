@@ -313,6 +313,9 @@ fn create(state: &mut LuaState, forbidden: bool) -> LuaResult<usize> {
         if let Some(widget) = sim.widgets.get_mut(frame) {
             widget.forbidden = forbidden;
             widget.owner_addon = None;
+            // Its anchors belong to the client: what hangs on it is restricted too.
+            widget.anchor_propagation = true;
+            widget.anchor_propagation_guard = true;
         }
         sim.nameplates.plates.push(Plate {
             frame,

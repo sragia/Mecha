@@ -118,13 +118,12 @@ fn test_secret_and_protected_methods_reflect_frame_security_state() {
         A_Admin.SetFrameProtected("ProtectedSecretFrame", true)
         ForbiddenSecretFrame:SetForbidden(true)
 
-        assert(ProtectedSecretFrame:IsAnchoringRestricted(), "protected frames should be anchoring restricted")
+        assert(not ProtectedSecretFrame:IsAnchoringRestricted(), "only nameplates and what hangs on them restrict anchors")
         assert(ProtectedSecretFrame:HasAnySecretAspect() == not S6IndependentFlags, "protection must not create a recorded aspect on Retail/PTR")
         assert(ProtectedSecretFrame:HasSecretAspect(Enum.SecretAspect.ObjectSecurity) == not S6IndependentFlags, "protection is independent of recorded ObjectSecurity on Retail/PTR")
         assert(not ProtectedSecretFrame:HasSecretValues(), "protected frames should not imply secret values")
         assert(not ProtectedSecretFrame:IsAnchoringSecret(), "protected frames should not imply anchoring secret")
 
-        assert(ForbiddenSecretFrame:IsAnchoringRestricted(), "forbidden frames should be anchoring restricted")
         assert(ForbiddenSecretFrame:HasAnySecretAspect() == not S6IndependentFlags, "forbidden state must not create a recorded aspect on Retail/PTR")
         assert(ForbiddenSecretFrame:HasSecretAspect(Enum.SecretAspect.ObjectSecurity) == not S6IndependentFlags, "forbidden state is independent of recorded ObjectSecurity on Retail/PTR")
 

@@ -37,6 +37,7 @@ pub fn is_object_loaded(state: &mut LuaState) -> LuaResult<u32> {
 
 pub fn is_mouse_over(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
+    super::super::secret_origin::require_measurable(state, id, "IsMouseOver")?;
     let left = opt_f32(state, 2);
     let right = opt_f32(state, 3);
     let top = opt_f32(state, 4);

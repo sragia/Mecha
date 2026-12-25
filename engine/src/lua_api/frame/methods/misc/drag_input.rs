@@ -228,26 +228,43 @@ fn anchor_movement_to_coordinate_root(sim: &mut crate::lua_api::SimState, id: u6
     sim.widgets.request_anchor_propagation(id, false);
 }
 
+/// The point of a moved frame that is the nearest to the same point of the screen, and how far it
+/// is from there. The wiki on `StopMovingOrSizing`: "anchors the point that is closest to a
+/// UIParent point to that"; the client's layout files hold points such as `LEFT`.
+fn nearest_screen_point(rect: crate::LayoutRect, screen: [f32; 2]) -> (AnchorPoint, f32, f32) {
+    use AnchorPoint::*;
+    let nearest = |start: f32, size: f32, extent: f32| {
+        let distances = [start, start + (size - extent) / 2.0, start + size - extent];
+        let shorter = |a: &(usize, f32), b: &(usize, f32)| a.1.abs().total_cmp(&b.1.abs());
+        let nearest = distances.into_iter().enumerate().min_by(shorter);
+        nearest.unwrap_or((0, start))
+    };
+    let (column, x) = nearest(rect.x, rect.width, screen[0]);
+    let (row, y) = nearest(rect.y, rect.height, screen[1]);
+    let points = [
+        [TopLeft, Top, TopRight],
+        [Left, Center, Right],
+        [BottomLeft, Bottom, BottomRight],
+    ];
+    (points[row][column], x, y)
+}
+
 fn reanchor_resolved_movement(
     sim: &mut crate::lua_api::SimState,
     id: u64,
     layout: crate::layout::CachedFrameLayout,
 ) {
+    let screen = [sim.screen_width, sim.screen_height];
     if layout.rect_valid
         && layout.eff_scale.is_finite()
         && layout.eff_scale > 0.0
         && let Some(frame) = sim.widgets.get_mut_for_anchor_edit(id)
     {
         let scale = layout.eff_scale;
+        let (point, x, y) = nearest_screen_point(layout.rect, screen);
         frame.clear_all_points();
         frame.set_size(layout.rect.width / scale, layout.rect.height / scale);
-        frame.set_point(
-            AnchorPoint::TopLeft,
-            Some(COORDINATE_ROOT),
-            AnchorPoint::TopLeft,
-            layout.rect.x / scale,
-            -layout.rect.y / scale,
-        );
+        frame.set_point(point, Some(COORDINATE_ROOT), point, x / scale, -y / scale);
         sim.widgets.resolve_named_anchor_targets_for_frame(id);
         sim.widgets.mark_anchor_rect_dirty(id);
     }
@@ -324,15 +341,13 @@ pub(super) fn clamp_method_error(
     action: &str,
     reason: &str,
 ) -> rilua::LuaError {
-    use crate::lua_api::frame::methods::methods_helpers::format_object_method;
-    use crate::lua_api::taint::runtime_error_with_taint;
-
-    let frame_type = frame.widget_type.as_str();
-    let method_label = format_object_method(frame.name.as_deref(), frame_type, method);
-    let message = format!(
-        "{method_label}: Action[{action}] failed because[{reason}]: attempted from: {frame_type}:{method}.",
-    );
-    runtime_error_with_taint(state, &message)
+    let label = frame
+        .name
+        .as_deref()
+        .unwrap_or_else(|| frame.widget_type.as_str());
+    let reason =
+        format!("Action[{action}] failed because[{reason}]: attempted from: {label}:{method}().");
+    crate::lua_api::taint::method_error(state, label, method, &reason)
 }
 
 fn clamp_enable_argument(state: &LuaState, retail: bool) -> LuaResult<bool> {

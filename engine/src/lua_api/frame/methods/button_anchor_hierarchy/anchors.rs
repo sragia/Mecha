@@ -68,16 +68,13 @@ fn parse_line_anchor_args(
 
 fn set_line_endpoint(state: &mut LuaState, is_start: bool) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let method = if is_start {
-        "SetStartPoint"
-    } else {
-        "SetEndPoint"
-    };
+    let method = line_method(is_start);
     let point = line_point(state, id, method)?;
     if names_unknown_region(state, id, stack_val(state, 3), method)? {
         return Ok(0);
     }
     let args = parse_line_anchor_args(state, id, point)?;
+    ensure_line_stays_at_nameplate(state, id, is_start, args.1)?;
     let mut sim = borrow_state_mut(state)?;
     let old_targets = line_endpoint_targets(&sim.widgets, id);
     if update_line_endpoint(&mut sim.widgets, id, is_start, args) {
@@ -195,7 +192,13 @@ fn parse_set_point_values(
     [arg3, arg4, arg5, arg6]: [Val; 4],
 ) -> LuaResult<ParsedSetPointArgs> {
     if arg3 == Val::Nil {
-        return parse_nil_target_offsets(state, frame_id, point, [arg4, arg5, arg6]);
+        // The wiki: "If explicitly passed `nil`, anchors relative to the screen dimensions."
+        // Blizzard's shop does so: "Intentionally not anchored to the top-level parent".
+        let screen = (state.top.saturating_sub(state.base) >= 3)
+            .then(screen_target)
+            .flatten();
+        let offsets = [arg4, arg5, arg6];
+        return parse_relative_target(state, frame_id, point, offsets, (screen, None));
     }
     if let (Some(x_offset), Some(y_offset)) = (numeric_f32(state, arg3), numeric_f32(state, arg4)) {
         return Ok((None, None, point, x_offset, y_offset));
@@ -217,32 +220,9 @@ fn parse_set_point_values(
     parse_relative_target(state, frame_id, point, [arg4, arg5, arg6], target)
 }
 
-fn parse_nil_target_offsets(
-    state: &mut LuaState,
-    frame_id: u64,
-    point: crate::widget::AnchorPoint,
-    [arg4, arg5, arg6]: [Val; 3],
-) -> LuaResult<ParsedSetPointArgs> {
-    if arg4 == Val::Nil {
-        return Ok((
-            None,
-            None,
-            point,
-            num_opt(state, arg5),
-            num_opt(state, arg6),
-        ));
-    }
-    if let Some(x_offset) = numeric_f32(state, arg4) {
-        return Ok((None, None, point, x_offset, num_opt(state, arg5)));
-    }
-    let relative_point = resolve_relative_point_from_val(state, frame_id, arg4, point)?;
-    Ok((
-        None,
-        None,
-        relative_point,
-        num_opt(state, arg5),
-        num_opt(state, arg6),
-    ))
+/// The screen itself as the target of an anchor.
+fn screen_target() -> Option<usize> {
+    uses_retail_clamp_producers().then_some(COORDINATE_ROOT)
 }
 
 fn parse_relative_target(
@@ -252,27 +232,19 @@ fn parse_relative_target(
     [arg4, arg5, arg6]: [Val; 3],
     (relative_to, pending_key): (Option<usize>, Option<String>),
 ) -> LuaResult<ParsedSetPointArgs> {
-    if let Some(x_offset) = numeric_f32(state, arg4) {
-        return Ok((
-            relative_to,
-            pending_key,
-            point,
-            x_offset,
-            num_opt(state, arg5),
-        ));
+    if numeric_f32(state, arg4).is_some() {
+        let (x, y) = offsets(state, arg4, arg5);
+        return Ok((relative_to, pending_key, point, x, y));
     }
     let relative_point = resolve_relative_point_from_val(state, frame_id, arg4, point)?;
-    Ok((
-        relative_to,
-        pending_key,
-        relative_point,
-        num_opt(state, arg5),
-        num_opt(state, arg6),
-    ))
+    let (x, y) = offsets(state, arg5, arg6);
+    Ok((relative_to, pending_key, relative_point, x, y))
 }
 
-fn num_opt(state: &LuaState, value: Val) -> f32 {
-    numeric_f32(state, value).unwrap_or(0.0)
+/// Both offsets or none: "Requires `offsetY` to be specified" (the wiki on `offsetX`).
+fn offsets(state: &LuaState, x: Val, y: Val) -> (f32, f32) {
+    let both = numeric_f32(state, x).zip(numeric_f32(state, y));
+    both.unwrap_or_default()
 }
 
 // ── Anchor methods ────────────────────────────────────────────────────────────
@@ -426,6 +398,7 @@ pub(super) fn get_num_points(state: &mut LuaState) -> LuaResult<u32> {
 /// GetPoint([index]) -> point, relativeTo, relativePoint, xOfs, yOfs
 pub(super) fn get_point(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    super::super::secret_origin::require_measurable(state, id, "GetPoint")?;
     super::super::secret_origin::require_geometry_readable(state, id)?;
     let index = opt_f32(state, 2).map(|n| n as i32).unwrap_or(1);
     let idx = (index - 1).max(0) as usize;
@@ -477,6 +450,7 @@ fn extract_anchor_by_index(
 /// GetPointByName(pointName) -> point, relativeTo, relativePoint, xOfs, yOfs
 pub(super) fn get_point_by_name(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    super::super::secret_origin::require_measurable(state, id, "GetPointByName")?;
     super::super::secret_origin::require_geometry_readable(state, id)?;
     let point_name = String::from_stack(state, 2)?;
     let point_upper = point_name.to_uppercase();
@@ -643,19 +617,20 @@ fn apply_validated_set_point(
     id: u64,
     request: SetPointRequest,
 ) -> LuaResult<()> {
-    if let Some(relative_to) = request.relative_to {
-        crate::c_api::unit_aura_access::ensure_script_object_accessible(state, relative_to as u64)?;
-    }
-    #[cfg(feature = "forbidden-aspects")]
-    if let Some(relative_to) = request.relative_to {
+    // The screen is no object.
+    if let Some(target) = request.relative_to.filter(|id| *id != COORDINATE_ROOT) {
+        let target = target as u64;
+        crate::c_api::unit_aura_access::ensure_script_object_accessible(state, target)?;
+        #[cfg(feature = "forbidden-aspects")]
         forbidden_aspects::ensure_forbidden_aspects_already_owned(
             state,
             id,
-            relative_to as u64,
+            target,
             forbidden_aspects::INHERITANCE_LAYOUT,
         )?;
     }
     ensure_no_anchor_cycle(state, id, request.relative_to, "SetPoint")?;
+    ensure_one_anchor_family(state, id, request.relative_to, Some(request.point))?;
     let mut sim = borrow_state_mut(state)?;
     apply_set_point(&mut sim, id, request)?;
     drop(sim);
@@ -730,7 +705,7 @@ fn set_point_request(
     } else {
         match relative_to {
             Some(relative_to) => Some(relative_to),
-            None => set_point_parent_id(state, id)?,
+            None => set_point_parent_id(state, id)?.or_else(screen_target),
         }
     };
     Ok(SetPointRequest {
@@ -799,6 +774,76 @@ fn ensure_no_anchor_cycle(
         return Err(runtime_error(message));
     }
     Ok(())
+}
+
+/// VERIFIED (many error reports up to December 2026): `Action[SetPoint] failed because[SetPoint
+/// would result in anchor family connection]: attempted from: ItemRackButton13:SetPoint.` Without
+/// a point it is about `SetAllPoints`, which replaces all of them. XML files are left alone.
+fn ensure_one_anchor_family(
+    state: &LuaState,
+    id: u64,
+    relative_to: Option<usize>,
+    point: Option<AnchorPoint>,
+) -> LuaResult<()> {
+    let Some(target) = relative_to.filter(|_| uses_retail_clamp_producers()) else {
+        return Ok(());
+    };
+    let replaced = |anchor: &crate::widget::Anchor| point.is_none_or(|point| anchor.point == point);
+    let connects =
+        borrow_state(state)?
+            .widgets
+            .connects_anchor_families(id, target as u64, replaced);
+    if !connects || is_called_by_host(state) {
+        return Ok(());
+    }
+    let method = if point.is_some() {
+        "SetPoint"
+    } else {
+        "SetAllPoints"
+    };
+    Err(runtime_error(anchor_failure(
+        state,
+        id,
+        method,
+        FAMILY_CONNECTION,
+    )?))
+}
+
+const FAMILY_CONNECTION: &str = "SetPoint would result in anchor family connection";
+
+/// INFERRED: a line with one end at a nameplate gets the error of `SetPoint`.
+fn ensure_line_stays_at_nameplate(
+    state: &LuaState,
+    id: u64,
+    is_start: bool,
+    target: Option<u64>,
+) -> LuaResult<()> {
+    let leaves = {
+        let sim = borrow_state(state)?;
+        let [start, end] = line_endpoint_targets(&sim.widgets, id);
+        let other = if is_start { end } else { start };
+        target
+            .zip(other)
+            .is_some_and(|(target, other)| sim.widgets.line_leaves_nameplate(target, other))
+    };
+    if !leaves {
+        return Ok(());
+    }
+    let method = line_method(is_start);
+    Err(runtime_error(anchor_failure(
+        state,
+        id,
+        method,
+        FAMILY_CONNECTION,
+    )?))
+}
+
+fn line_method(is_start: bool) -> &'static str {
+    if is_start {
+        "SetStartPoint"
+    } else {
+        "SetEndPoint"
+    }
 }
 
 fn apply_set_point(
@@ -882,6 +927,7 @@ pub(super) fn set_all_points(state: &mut LuaState) -> LuaResult<u32> {
         return refuse_protected_anchor(state, id, "SetAllPoints");
     }
     ensure_no_anchor_cycle(state, id, relative_to_id, "SetAllPoints")?;
+    ensure_one_anchor_family(state, id, relative_to_id, None)?;
     let mut sim = borrow_state_mut(state)?;
     apply_set_all_points(&mut sim, id, relative_to_id);
     drop(sim);
@@ -952,7 +998,7 @@ fn resolve_set_all_points_target(
     has_target_arg: bool,
 ) -> LuaResult<Option<usize>> {
     if has_target_arg && matches!(arg, Val::Nil) {
-        return Ok(None);
+        return Ok(screen_target());
     }
     if let Some(target) = resolve_anchor_target_id(state, id, arg) {
         return Ok(Some(target));
@@ -962,7 +1008,8 @@ fn resolve_set_all_points_target(
         .widgets
         .get(id)
         .and_then(|f| f.parent_id)
-        .map(|p| p as usize))
+        .map(|p| p as usize)
+        .or_else(screen_target))
 }
 
 fn anchor_frame_to_all_corners(frame: &mut crate::widget::Frame, relative_to_id: Option<usize>) {

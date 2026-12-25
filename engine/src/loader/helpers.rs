@@ -420,7 +420,8 @@ fn resolve_anchor_relative(
             let name = name
                 .replace("$parent", parent_name)
                 .replace("$Parent", parent_name);
-            global_ref(&name)
+            // An unknown name counts as left out. An explicit nil would be the screen.
+            format!("({} or {parent_expr})", global_ref(&name))
         }
         None => default_relative.to_string(),
     }

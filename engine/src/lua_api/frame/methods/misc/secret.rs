@@ -102,7 +102,7 @@ pub fn has_secret_values(state: &mut LuaState) -> LuaResult<u32> {
 
 pub fn is_anchoring_restricted(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let val = { frame_is_anchoring_restricted(&borrow_state(state)?.widgets, id) };
+    let val = borrow_state(state)?.widgets.is_anchoring_restricted(id);
     state.push(Val::Bool(val));
     Ok(1)
 }
@@ -218,11 +218,4 @@ fn frame_secret_aspects(widgets: &crate::widget::WidgetRegistry, id: u64) -> u32
 pub(crate) fn uses_recorded_secret_state() -> bool {
     use crate::client_profile::{ACTIVE, ClientProfile};
     matches!(ACTIVE, ClientProfile::Retail | ClientProfile::Ptr)
-}
-
-fn frame_is_anchoring_restricted(widgets: &crate::widget::WidgetRegistry, id: u64) -> bool {
-    widgets
-        .get(id)
-        .map(|f| f.forbidden || f.is_protected)
-        .unwrap_or(false)
 }

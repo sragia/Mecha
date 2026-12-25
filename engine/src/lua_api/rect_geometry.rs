@@ -25,6 +25,7 @@
 //! down); WoW UI origin is bottom-left (y grows up). The `screen_height
 //! - y - height` terms convert between them.
 
+use crate::lua_api::frame::methods::secret_origin::require_measurable;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack, state_handle};
 use crate::lua_bridge::table_set_rust_fn;
 use crate::widget::clamp_geometry::{COORDINATE_ROOT, uses_retail_clamp_producers};
@@ -264,6 +265,7 @@ pub(crate) fn resolve_queryable_rect(
 /// a direct query tries to resolve the rectangle even when the frame is hidden.
 fn get_frame_rect(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    require_measurable(state, id, "GetRect")?;
     let Some((rect, eff_scale, screen_height)) = resolve_queryable_rect(state, id)? else {
         return Ok(0);
     };
@@ -283,6 +285,7 @@ fn get_frame_rect(state: &mut LuaState) -> LuaResult<u32> {
 /// effective-scale division). y axis still converted to WoW UI.
 fn get_scaled_rect(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    require_measurable(state, id, "GetScaledRect")?;
     let Some((rect, _eff_scale, screen_height)) = resolve_queryable_rect(state, id)? else {
         return Ok(0);
     };
@@ -298,6 +301,7 @@ fn get_scaled_rect(state: &mut LuaState) -> LuaResult<u32> {
 /// `frame:GetLeft()` — left edge in WoW UI coordinates.
 fn get_left(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    require_measurable(state, id, "GetLeft")?;
     let Some((rect, eff_scale, _)) = resolve_queryable_rect(state, id)? else {
         return Ok(0);
     };
@@ -309,6 +313,7 @@ fn get_left(state: &mut LuaState) -> LuaResult<u32> {
 /// `frame:GetRight()` — right edge in WoW UI coordinates.
 fn get_right(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    require_measurable(state, id, "GetRight")?;
     let Some((rect, eff_scale, _)) = resolve_queryable_rect(state, id)? else {
         return Ok(0);
     };
@@ -321,6 +326,7 @@ fn get_right(state: &mut LuaState) -> LuaResult<u32> {
 /// values = near top of screen).
 fn get_top(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    require_measurable(state, id, "GetTop")?;
     let Some((rect, eff_scale, screen_height)) = resolve_queryable_rect(state, id)? else {
         return Ok(0);
     };
@@ -332,6 +338,7 @@ fn get_top(state: &mut LuaState) -> LuaResult<u32> {
 /// `frame:GetBottom()` — bottom edge in WoW UI coordinates.
 fn get_bottom(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    require_measurable(state, id, "GetBottom")?;
     let Some((rect, eff_scale, screen_height)) = resolve_queryable_rect(state, id)? else {
         return Ok(0);
     };
@@ -343,6 +350,7 @@ fn get_bottom(state: &mut LuaState) -> LuaResult<u32> {
 /// `frame:GetCenter()` — center point `(x, y)` in WoW UI coords.
 fn get_center(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    require_measurable(state, id, "GetCenter")?;
     let Some((rect, eff_scale, screen_height)) = resolve_queryable_rect(state, id)? else {
         return Ok(0);
     };

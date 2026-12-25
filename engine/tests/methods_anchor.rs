@@ -107,7 +107,7 @@ fn test_set_point_default_relative_point() {
 }
 
 #[test]
-fn test_set_point_accepts_nil_relative_to() {
+fn test_set_point_nil_relative_to_is_the_screen() {
     let env = env();
     env.exec(
         r#"
@@ -115,7 +115,7 @@ fn test_set_point_accepts_nil_relative_to() {
         f:SetPoint("TOPLEFT", nil)
         local point, relTo, relPoint, x, y = f:GetPoint(1)
         assert(point == "TOPLEFT", "point should be TOPLEFT")
-        assert(relTo == UIParent, "nil relativeTo should resolve to parent")
+        assert(relTo == nil, "nil relativeTo is the screen, not the parent")
         assert(relPoint == "TOPLEFT", "relativePoint should default to point")
         assert(x == 0 and y == 0, "offsets should default to zero")
     "#,
@@ -661,13 +661,12 @@ fn test_cycle_error_all3_set_all_points_chain() {
     assert!(msg.contains("Dependent ancestors:"), "msg: {msg}");
 }
 
-/// Explicit nil relativeTo in SetPoint should resolve to parent, not screen.
-/// This is the pattern used by EditMode's SetPointOverride when forwarding
-/// 3-arg SetPoint calls: `base(self, point, nil, nil, offsetX, offsetY)`.
+/// Blizzard anchors its shop windows with `SetPoint("CENTER", nil, "CENTER", 0, 20)` and says that
+/// they are "Intentionally not anchored to the top-level parent".
 #[test]
-fn test_set_point_explicit_nil_relative_to_resolves_to_parent() {
+fn test_set_point_explicit_nil_relative_to_is_not_the_parent() {
     let env = env();
-    let parent_name: String = env
+    let is_screen: bool = env
         .eval(
             r#"
         local parent = CreateFrame("Frame", "NilRelParent", UIParent)
@@ -676,18 +675,17 @@ fn test_set_point_explicit_nil_relative_to_resolves_to_parent() {
 
         local child = CreateFrame("Frame", "NilRelChild", parent)
         child:SetSize(80, 40)
-        -- Explicit nil relativeTo (5-arg form with nil, nil)
         child:SetPoint("TOPRIGHT", nil, nil, 0, -11)
-
-        local _, relTo = child:GetPoint(1)
-        return relTo:GetName()
+        local _, relTo, relPoint, _, offsetY = child:GetPoint(1)
+        assert(relPoint == "TOPRIGHT" and offsetY == -11)
+        -- The edit mode passes on missing arguments as nil behind the offsets.
+        child:SetPoint("TOPRIGHT", 0, -11, nil, nil)
+        assert(select(2, child:GetPoint(1)) == parent)
+        return relTo == nil
     "#,
         )
         .unwrap();
-    assert_eq!(
-        parent_name, "NilRelParent",
-        "explicit nil relativeTo should resolve to parent frame"
-    );
+    assert!(is_screen, "explicit nil relativeTo is the screen");
 }
 
 // ============================================================================

@@ -203,9 +203,9 @@ fn aura_secret_geometry_decodes_native_arguments_and_keeps_mixed_origins() {
         local function public() assert(f:GetWidth() == 42 and f:GetHeight() == 24) end
         debug.setobjecttaint(public, 'SecretGeometryProbe')
         public()
-        f:SetPoint(secretwrap('TOPLEFT', nil, nil, 7, 8))
+        f:SetPoint(secretwrap('TOPLEFT', UIParent, nil, 7, 8))
         assert(select(4, f:GetPointByName('TOPLEFT')) == 7)
-        f:SetPoint('TOPLEFT', nil, nil, 7, 8)
+        f:SetPoint('TOPLEFT', UIParent, nil, 7, 8)
         public()
         f:SetPoint(secretwrap('CENTER', 11, 12))
         assert(select(4, f:GetPointByName('CENTER')) == 11)

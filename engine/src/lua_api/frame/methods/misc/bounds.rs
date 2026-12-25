@@ -28,6 +28,8 @@ pub fn register(state: &mut LuaState, mt: GcRef<Table>) -> LuaResult<()> {
 
 pub fn get_bounds_rect(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    // INFERRED from GetRect.
+    super::super::secret_origin::require_measurable(state, id, "GetBoundsRect")?;
     let fresh = crate::lua_api::rect_geometry::refresh_cached_rect(state, id)?;
     let (left, bottom, width, height) = read_bounds_rect(state, id, fresh)?;
     (left, bottom, width, height).into_stack(state)
