@@ -29,7 +29,7 @@ def scale(d, k, cx, cy, dy=0):
     return re.sub(r"-?[\d.]+", lambda m: (lambda i: f"{(cx+(n[i]-cx)*k) if i%2==0 else (cy+(n[i]-cy)*k+dy):.1f}")(next(it)), d)
 tache = scale(tache, .74, 512, 670, -22)
 def lens(x, y, r):
-    return (f'<circle cx="{x}" cy="{y}" r="{r}" fill="url(#lens)"/>'
+    return (f'<circle cx="{x}" cy="{y}" r="{r}" fill="url(#face)"/>'
             f'<circle cx="{x-r*.30:.1f}" cy="{y-r*.34:.1f}" r="{r*.23:.1f}" fill="#fff" opacity="0.92"/>')
 
 def lin(i, stops, x1=0, y1=0, x2=0, y2=1):
@@ -37,27 +37,27 @@ def lin(i, stops, x1=0, y1=0, x2=0, y2=1):
             + "".join(f'<stop offset="{o}" stop-color="{c}" stop-opacity="{a}"/>' for o, c, a in stops) + '</linearGradient>')
 def blur(i, s): return f'<filter id="{i}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="{s}"/></filter>'
 defs = "".join([
-    f'<clipPath id="tile"><path d="{tile}"/></clipPath>', f'<clipPath id="cog"><path d="{cog}"/></clipPath>',
+    f'<clipPath id="tile"><path d="{tile}"/></clipPath>', f'<clipPath id="around"><path clip-rule="evenodd" d="M0 0H{W}V{W}H0Z{cog}"/></clipPath>', f'<clipPath id="cog"><path d="{cog}"/></clipPath>',
     blur("soft", 20), blur("tight", 9),
-    # straight diagonal, bright violet at the lower left to light pink at the upper right
+    # straight diagonal, deep indigo at the lower left to amber at the upper right
     '<linearGradient id="sweep" gradientUnits="userSpaceOnUse" x1="220" y1="900" x2="804" y2="124">'
     + "".join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in (
-        (0, "#6a2cf0"), (.38, "#a63df5"), (.72, "#f25ad0"), (1, "#ffb0c8")))
+        (0, "#2b1a8f"), (.38, "#7a2fd0"), (.72, "#f0527a"), (1, "#ffb35c")))
     + '</linearGradient>',
-    lin("head", [(0, "#574a86", 1), (.55, "#352a5c", 1), (1, "#1d1538", 1)], .2, 0, .7, 1),
-    lin("tache", [(0, "#d4ff4a", 1), (1, "#5fd01e", 1)]),
-    lin("lens", [(0, "#d8fffa", 1), (1, "#2fc9e0", 1)]),
+    lin("head", [(0, "#1a0f45", 0.62), (1, "#1a0f45", 0.5)], .2, 0, .7, 1),
+    lin("face", [(0, "#fff0b8", 1), (1, "#ffc93c", 1)]),
     lin("edge", [(0, "#ffffff", .75), (.35, "#ffffff", .08), (.7, "#ffffff", 0), (1, "#ffffff", .35)], 0, 0, 1, 1)])
 pathlib.Path(__file__).with_name("icon.svg").write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{W}" viewBox="0 0 {W} {W}">
 <defs>{defs}</defs>
 <g clip-path="url(#tile)">
 <rect width="{W}" height="{W}" fill="url(#sweep)"/>
-{shadow(cog, 26, "#2a0a70", .42)}
+<g clip-path="url(#around)">{shadow(cog, 26, "#1c0a50", .42)}</g>
 <path d="{cog}" fill="url(#head)"/>
+<g clip-path="url(#cog)"><path d="{cog}" fill="none" stroke="url(#edge)" stroke-width="10"/></g>
 <g clip-path="url(#cog)">{shadow(tache, 20, "#0a0420", .45)}</g>
 {lens(414, 462, 80)}{lens(616, 466, 64)}
 {shadow(tache, 10, "#0a0420", .28, "tight")}
-<path d="{tache}" fill="url(#tache)"/>
+<path d="{tache}" fill="url(#face)"/>
 <path d="{tile}" fill="none" stroke="url(#edge)" stroke-width="14"/>
 </g>
 </svg>
