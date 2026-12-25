@@ -2,9 +2,10 @@
 //! Native natural semantics, arg1 permissions, and result secrecy remain unknown.
 
 use crate::c_api::intl_native::{NumberStyle, format_number};
+use crate::lua_api::methods::call_passing_errors;
 use crate::lua_bridge::stack_val;
 use rilua::table_security::is_secret_value;
-use rilua::vm::state::{LuaState, MAXCALLS};
+use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
 
 fn break_up_large_numbers(state: &mut LuaState) -> LuaResult<u32> {
@@ -50,41 +51,28 @@ fn break_up_large_numbers(state: &mut LuaState) -> LuaResult<u32> {
 
 fn read_current_locale(state: &mut LuaState) -> LuaResult<String> {
     let getter = crate::c_api::global_val(state, "GetLocale");
-    let top = state.top;
-    let base = state.base;
-    let ci = state.ci;
-    state.push(getter);
-    // The getter and its one result stay stack-rooted through the Lua call and
-    // string copy; caller arguments remain rooted below this temporary slot.
-    let result = state.call_function(top, 1).and_then(|()| {
-        let value = state.stack_get(top);
-        if is_secret_value(state, value) {
-            return Err(runtime_error(
-                "BreakUpLargeNumbers GetLocale must return a public string",
-            ));
-        }
-        let Val::Str(reference) = value else {
-            return Err(runtime_error(
-                "BreakUpLargeNumbers GetLocale must return a public string",
-            ));
-        };
-        let bytes = state
-            .gc
-            .string_arena
-            .get(reference)
-            .ok_or_else(|| runtime_error("BreakUpLargeNumbers locale is unavailable"))?
-            .data();
-        let locale = std::str::from_utf8(bytes)
-            .map_err(|_| runtime_error("BreakUpLargeNumbers locale must be UTF-8"))?;
-        Ok(normalize_wow_locale(locale))
-    });
-    state.top = top;
-    state.base = base;
-    state.ci = ci;
-    if ci < MAXCALLS {
-        state.ci_overflow = false;
+    let results = call_passing_errors(state, getter, &[])?;
+    // Nothing collects the string before it is copied.
+    let value = results.first().copied().unwrap_or(Val::Nil);
+    if is_secret_value(state, value) {
+        return Err(runtime_error(
+            "BreakUpLargeNumbers GetLocale must return a public string",
+        ));
     }
-    result
+    let Val::Str(reference) = value else {
+        return Err(runtime_error(
+            "BreakUpLargeNumbers GetLocale must return a public string",
+        ));
+    };
+    let bytes = state
+        .gc
+        .string_arena
+        .get(reference)
+        .ok_or_else(|| runtime_error("BreakUpLargeNumbers locale is unavailable"))?
+        .data();
+    let locale = std::str::from_utf8(bytes)
+        .map_err(|_| runtime_error("BreakUpLargeNumbers locale must be UTF-8"))?;
+    Ok(normalize_wow_locale(locale))
 }
 
 fn normalize_wow_locale(locale: &str) -> String {

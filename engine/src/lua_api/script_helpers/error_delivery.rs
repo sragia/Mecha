@@ -11,13 +11,13 @@ use super::{
 use crate::lua_api::callstack::{self, ERROR_HANDLER_FRAME_NAME, Level, ThreadStack};
 use crate::lua_api::execution_budget::watchdog_timeout;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_passing_errors, create_string, create_string_bytes,
-    extract_frame_id,
+    CallPosition, borrow_state, borrow_state_mut, call_passing_errors, create_string,
+    create_string_bytes, extract_frame_id,
 };
 use crate::lua_api::state::SimState;
 use rilua::table_security::host_secret_payload;
 use rilua::vm::closure::{Closure, RustClosure};
-use rilua::vm::state::{DEFAULT_WATCHDOG_DISPATCH_INTERVAL, LuaState, MAXCALLS, MAXCCALLS};
+use rilua::vm::state::{DEFAULT_WATCHDOG_DISPATCH_INTERVAL, LuaState, MAXCCALLS};
 use rilua::{LuaApiMut, LuaError, LuaResult, Val, runtime_error};
 
 /// What the error handler gets for an error value without a text. VERIFIED for tables,
@@ -81,43 +81,12 @@ fn call_protected<R>(
         Err(error) => {
             let reported = on_error(state, &error);
             caller.restore(state, call_base);
+            state.error_object = None;
             Err(reported)
         }
     };
     state.top = call_base;
     result
-}
-
-/// The part of the VM's state that an error leaves behind at the place of failure.
-struct CallPosition {
-    ci: usize,
-    base: usize,
-    n_ccalls: u16,
-    call_depth: u16,
-}
-
-impl CallPosition {
-    fn of(state: &LuaState) -> Self {
-        Self {
-            ci: state.ci,
-            base: state.base,
-            n_ccalls: state.n_ccalls,
-            call_depth: state.call_depth,
-        }
-    }
-
-    /// Drop the calls that came after, and the variables from `slot` on.
-    fn restore(self, state: &mut LuaState, slot: usize) {
-        state.ci = self.ci;
-        state.base = self.base;
-        state.n_ccalls = self.n_ccalls;
-        state.call_depth = self.call_depth;
-        if state.ci < MAXCALLS {
-            state.ci_overflow = false;
-        }
-        state.close_upvalues(slot);
-        state.error_object = None;
-    }
 }
 
 /// Call a function and return the error value, as `pcall` does.
@@ -408,8 +377,8 @@ fn call_on_top(state: &mut LuaState, func: Val, argument: Val) -> LuaResult<Val>
         Ok(()) => Ok(state.stack_get(slot)),
         Err(error) => Err(runtime_error(read_error(state, &error).1)),
     };
-    position.restore(state, slot);
-    state.top = top;
+    position.restore(state, top);
+    state.error_object = None;
     result
 }
 

@@ -1,14 +1,13 @@
 //! Message transforms: remove_by_predicate, transform_messages, adjust_message_colors,
-//! snapshot/replace helpers, call_function_multi, and low-level value helpers.
+//! snapshot/replace helpers and low-level value helpers.
 
 use super::callbacks::set_display_dirty_and_fire_callbacks;
 use crate::lua_api::message_frame::Message;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, create_string, frame_id_from_stack, val_to_string,
+    borrow_state, borrow_state_mut, call_passing_errors, create_string, frame_id_from_stack,
+    val_to_string,
 };
 use crate::lua_bridge::stack_val;
-use rilua::vm::callinfo::LUA_MULTRET;
-use rilua::vm::execute::{CallResult, execute};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
@@ -55,7 +54,7 @@ pub(super) fn remove_messages_by_predicate(state: &mut LuaState) -> LuaResult<u3
     let mut removed_any = false;
     for message in &snapshot {
         let args = build_message_args(state, message);
-        let results = call_function_multi(state, predicate, &args)?;
+        let results = call_passing_errors(state, predicate, &args)?;
         if is_truthy(results.into_iter().next().unwrap_or(Val::Nil)) {
             removed_any = true;
         } else {
@@ -87,11 +86,11 @@ pub(super) fn transform_messages(state: &mut LuaState) -> LuaResult<u32> {
     let mut changed_any = false;
     for message in &snapshot {
         let pred_args = build_message_args(state, message);
-        let pred_results = call_function_multi(state, predicate, &pred_args)?;
+        let pred_results = call_passing_errors(state, predicate, &pred_args)?;
         let passes = is_truthy(pred_results.into_iter().next().unwrap_or(Val::Nil));
         if passes {
             let xform_args = build_message_args(state, message);
-            let results = call_function_multi(state, transform, &xform_args)?;
+            let results = call_passing_errors(state, transform, &xform_args)?;
             transformed.push(message_from_transform_results(state, message, results));
             changed_any = true;
         } else {
@@ -119,7 +118,7 @@ pub(super) fn adjust_message_colors(state: &mut LuaState) -> LuaResult<u32> {
     let mut changed_any = false;
     for message in &snapshot {
         let args = build_message_args(state, message);
-        let results = call_function_multi(state, transform, &args)?;
+        let results = call_passing_errors(state, transform, &args)?;
         if let Some((r, g, b)) = color_from_results(message, results) {
             let mut updated = message.clone();
             updated.r = r;
@@ -199,44 +198,6 @@ pub(super) fn replace_messages(state: &mut LuaState, frame_id: u64, messages: Ve
     data.scroll_offset = data
         .scroll_offset
         .clamp(0, message_frame_scroll_limit(data));
-}
-
-// ── Multi-return call helper ──────────────────────────────────────────────────
-
-/// Call a Lua function and collect ALL return values (unlike `call_function_state`
-/// which discards all but the first).
-pub(super) fn call_function_multi(
-    state: &mut LuaState,
-    func: Val,
-    args: &[Val],
-) -> LuaResult<Vec<Val>> {
-    let Val::Function(_) = func else {
-        return Ok(vec![]);
-    };
-    let func_idx = state.top;
-    state.ensure_stack(func_idx + 1 + args.len());
-    state.stack_set(func_idx, func);
-    state.top = func_idx + 1;
-    for arg in args {
-        let top = state.top;
-        state.stack_set(top, *arg);
-        state.top = top + 1;
-    }
-    let save_base = state.base;
-    state.base = func_idx + 1;
-    let result = match state.precall(func_idx, LUA_MULTRET)? {
-        CallResult::Lua => execute(state),
-        CallResult::Rust => Ok(()),
-    };
-    let results: Vec<Val> = if result.is_ok() && state.top > func_idx {
-        (func_idx..state.top).map(|i| state.stack_get(i)).collect()
-    } else {
-        vec![]
-    };
-    state.top = func_idx;
-    state.base = save_base;
-    result?;
-    Ok(results)
 }
 
 // ── Message args / transform helpers ─────────────────────────────────────────

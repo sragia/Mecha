@@ -13,9 +13,8 @@ use crate::lua_bridge::{FrameIdentity, create_frame_table};
 use crate::widget::WidgetType;
 use rilua::vm::callinfo::LUA_MULTRET;
 use rilua::vm::closure::Closure;
-use rilua::vm::execute::{CallResult, execute};
 use rilua::vm::gc::arena::GcRef;
-use rilua::vm::state::LuaState;
+use rilua::vm::state::{LuaState, MAXCALLS};
 use rilua::vm::table::Table;
 use rilua::{LuaResult, RustFn, Val, runtime_error};
 use std::cell::{Ref, RefMut};
@@ -465,6 +464,39 @@ pub fn val_to_string(state: &LuaState, val: Val) -> Option<String> {
 
 // ── Function calling ────────────────────────────────────────────────
 
+/// The part of the VM's state that an error leaves behind at the place of failure.
+pub(crate) struct CallPosition {
+    ci: usize,
+    base: usize,
+    n_ccalls: u16,
+    call_depth: u16,
+}
+
+impl CallPosition {
+    pub(crate) fn of(state: &LuaState) -> Self {
+        Self {
+            ci: state.ci,
+            base: state.base,
+            n_ccalls: state.n_ccalls,
+            call_depth: state.call_depth,
+        }
+    }
+
+    /// Drop the calls that came after, and the stack from `slot` on. Functions that were made
+    /// there keep their variables.
+    pub(crate) fn restore(self, state: &mut LuaState, slot: usize) {
+        state.close_upvalues(slot);
+        state.ci = self.ci;
+        state.base = self.base;
+        state.n_ccalls = self.n_ccalls;
+        state.call_depth = self.call_depth;
+        if state.ci < MAXCALLS {
+            state.ci_overflow = false;
+        }
+        state.top = slot;
+    }
+}
+
 /// Call a Lua function stored as a Val with the given arguments.
 ///
 /// Returns the first return value, or Val::Nil if no returns.
@@ -481,44 +513,13 @@ pub fn call_function_state_multi(
     let Val::Function(_) = func else {
         return Err(runtime_error("expected function"));
     };
-    let func_idx = state.top;
-    state.ensure_stack(func_idx + 1 + args.len());
-    state.stack_set(func_idx, func);
-    state.top = func_idx + 1;
-
-    for arg in args {
-        let top = state.top;
-        state.stack_set(top, *arg);
-        state.top = top + 1;
+    let caller = CallPosition::of(state);
+    let slot = state.top;
+    let result = call_passing_errors(state, func, args);
+    if result.is_err() {
+        caller.restore(state, slot);
     }
-
-    let saved_base = state.base;
-    let saved_ci = state.ci;
-    state.base = func_idx + 1;
-
-    let result = match state.precall(func_idx, LUA_MULTRET) {
-        Ok(CallResult::Lua) => execute(state),
-        Ok(CallResult::Rust) => Ok(()),
-        Err(err) => Err(err),
-    };
-
-    if let Err(error) = result {
-        state.top = func_idx;
-        state.base = saved_base;
-        state.ci = saved_ci;
-        if state.ci < rilua::vm::state::MAXCALLS {
-            state.ci_overflow = false;
-        }
-        return Err(error);
-    }
-
-    let results = (func_idx..state.top)
-        .map(|index| state.stack_get(index))
-        .collect();
-    state.top = func_idx;
-    state.base = saved_base;
-    state.ci = saved_ci;
-    Ok(results)
+    result
 }
 
 /// Call a function from a native function that passes errors on with `?`. The functions that

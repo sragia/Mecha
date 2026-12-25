@@ -306,3 +306,105 @@ fn scripts_of_xml_files_report_their_errors_and_loading_goes_on() {
         "return ReportProbeLoaded and ReportProbeTexture ~= nil and ReportProbeText ~= nil";
     assert!(env.eval::<bool>(complete).unwrap());
 }
+
+/// Runs `fail(name)` in every way that catches its error.
+const WAYS_TO_CATCH: &str = r#"
+local kept, count = {}, 0
+local function fail(name)
+    local text, list = name .. " text", { name .. " list" }
+    kept[name] = function() return text .. ", " .. list[1] end
+    return missing.field
+end
+-- Comes to where the failed function was on the stack.
+local function overwrite(depth)
+    local a, b, c, d, e, f, g, h = depth, depth, depth, depth, depth, depth, depth, depth
+    if depth > 0 then overwrite(depth - 1) end
+    return a, b, c, d, e, f, g, h
+end
+local frame = CreateFrame("Frame")
+local ways = {
+    pcall = function(name) pcall(fail, name) end,
+    xpcall = function(name) xpcall(fail, overwrite, name) end,
+    securecall = function(name) securecall(fail, name) end,
+    securecallfunction = function(name) securecallfunction(fail, name) end,
+    secureexecuterange = function(name) secureexecuterange({ 1 }, function() fail(name) end) end,
+    hooksecurefunc = function(name)
+        local target = { run = function() end }
+        hooksecurefunc(target, "run", function() fail(name) end)
+        target.run()
+    end,
+    script = function(name)
+        frame:SetScript("OnAttributeChanged", function() fail(name) end)
+        frame:SetAttribute("probe", 1)
+    end,
+    event = function(name)
+        frame:SetScript("OnEvent", function() fail(name) end)
+        frame:RegisterEvent("PLAYER_LOGIN")
+        A_Admin.FireEvent("PLAYER_LOGIN")
+        frame:UnregisterAllEvents()
+    end,
+    timer = function(name)
+        C_Timer.After(0, function() fail(name) end)
+        A_Admin.SetManualClock(GetTime())
+        A_Admin.AdvanceTime(0.1)
+    end,
+    resume = function(name) coroutine.resume(coroutine.create(fail), name) end,
+    wrap = function(name) pcall(coroutine.wrap(fail), name) end,
+    sort = function(name) pcall(table.sort, { 2, 1 }, function() fail(name) end) end,
+    gsub = function(name) pcall(string.gsub, "a", "a", function() fail(name) end) end,
+    index = function(name)
+        local object = setmetatable({}, { __index = function() fail(name) end })
+        pcall(function() return object.key end)
+    end,
+}
+for name, catch in pairs(ways) do
+    catch(name)
+    overwrite(20)
+    count = count + 1
+end
+collectgarbage()
+overwrite(20)
+for name in pairs(ways) do
+    local answer = kept[name] and kept[name]()
+    assert(answer == ("%s text, %s list"):format(name, name), name .. " kept " .. tostring(answer))
+end
+assert(count == 14)
+"#;
+
+/// A function shares its variables with the call that made it. They stay when that call fails.
+#[test]
+fn functions_keep_their_variables_after_an_error() {
+    let env = env_with_handler();
+    run(&env, WAYS_TO_CATCH);
+}
+
+#[test]
+fn functions_of_a_file_that_fails_at_its_end_keep_their_variables() {
+    let env = env_with_handler();
+    let addons = tempfile::tempdir().unwrap();
+    let addon = addons.path().join("ReportProbe");
+    std::fs::create_dir(&addon).unwrap();
+    let first = r#"
+local name, addon = ...
+local list = { "list" }
+addon.value = "value"
+function ReportProbeAsk() return name .. " " .. addon.value .. " " .. list[1] end
+missing.field = 1
+"#;
+    let second = r#"
+local name, addon = ...
+local a, b, c, d = 1, 2, 3, 4
+ReportProbeSecond = name .. " " .. addon.value .. " " .. a + b + c + d
+"#;
+    std::fs::write(addon.join("first.lua"), first).unwrap();
+    std::fs::write(addon.join("second.lua"), second).unwrap();
+    let toc = addon.join("ReportProbe.toc");
+    std::fs::write(&toc, "## Title: ReportProbe\nfirst.lua\nsecond.lua\n").unwrap();
+    load_addon(&env.loader_env(), &toc).expect("load the addon");
+
+    let answer: String = env.eval("return ReportProbeAsk()").unwrap();
+    assert_eq!(answer, "ReportProbe value list");
+    let answer: String = env.eval("return ReportProbeSecond").unwrap();
+    assert_eq!(answer, "ReportProbe value 10");
+    assert_eq!(reports(&env).len(), 1);
+}
