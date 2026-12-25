@@ -57,7 +57,9 @@ test:   --json  --filter <text>  --tests <folder>  --watch  --jobs <n>  --shared
 check:  --json
 shot:   -o <file>  --frame <name>  --crop frame|WxH+X+Y  --size WxH  --exec <lua>  --json
         --background <image>  a PNG or JPEG behind the UI, or black
-        --delay <ms>  simulated time that passes before --exec; to wait after it, call Mecha.AdvanceTime(seconds) in the code
+        --delay <ms>  simulated time that passes before --exec
+        The picture waits until fades and other short animations have ended. To choose the moment yourself, call
+        Mecha.AdvanceTime(seconds) at the end of the code; AdvanceTime(0) takes it at once.
 tree:   --frame <name>  --visible  --details  --size WxH  --exec <lua>  --window <pid>  --headless
 lua:    --as <addon> (run as that addon's tainted code)  --window <pid>  --headless  --json
 Lua code may be @file.

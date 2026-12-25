@@ -82,6 +82,9 @@ export async function shot(options) {
   if (options.crop && !cropToFrame && !rectangle) throw new CliError('--crop is "frame" or WxH+X+Y.');
   if (cropToFrame && extension !== '.png') throw new CliError('--crop frame writes .png files only.');
   const { width, height } = options.size ?? DEFAULT_SIZE;
+  const code = readCode(options.exec);
+  // Code that moves the time chooses the moment of the picture itself.
+  const settle = !/\bMecha\s*\.\s*(AdvanceTime|WaitForEvent|FinishAnimations)\b/.test(code ?? '');
 
   return withStage(options, async (stage) => {
     const temporary = path.join(stage.root, `shot${extension}`);
@@ -91,7 +94,7 @@ export async function shot(options) {
     if (options.frame && !cropToFrame) command.push('--filter', options.frame);
     if (rectangle) command.push('--crop', options.crop);
     const run = await runEngine(stage, command, {
-      exec: execSource({ scenario: options.scenario, code: readCode(options.exec), extra: options.frame && rectSource(options.frame) }),
+      exec: execSource({ scenario: options.scenario, code, settle, extra: options.frame && rectSource(options.frame) }),
       options,
     });
     requireSteps(run);

@@ -49,7 +49,8 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
 
 - Each file gets a fresh client, logged in, with the addon loaded. Files whose names start with `_` are skipped, for helpers.
 - Tests run as the addon's own tainted code, so protected calls and secret values behave as they do for the addon.
-- Time is simulated. Async tests may take 10 simulated seconds. In a normal test, `Mecha.AdvanceTime(seconds)` runs timers.
+- Time is simulated. Async tests may take 10 simulated seconds. In a normal test, `Mecha.AdvanceTime(seconds)` runs timers,
+  and `Mecha.FinishAnimations()` lets a window that fades or slides in get there.
 - A test also fails when the addon raises an error in an event or script handler while it runs (`--allow-lua-errors` turns that off).
   A blocked action alone does not fail a test: use `assertNotBlocked`.
 - Assertions: `assertEquals(expected, actual)`, `assertNotEquals`, `assertTrue`, `assertFalse`, `assertNil`, `assertNotNil`,

@@ -50,7 +50,7 @@ pub(super) use fields::{
     set_animation_target_name,
 };
 pub(crate) use runtime::{
-    advance_animation_groups, advance_animation_groups_state,
+    advance_animation_groups, advance_animation_groups_state, animation_time_left,
     stop_animation_groups_for_hidden_subtree,
 };
 

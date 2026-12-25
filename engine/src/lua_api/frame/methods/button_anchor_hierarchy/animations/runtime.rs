@@ -53,6 +53,27 @@ pub(crate) fn advance_animation_groups_state(
     Ok(())
 }
 
+/// Seconds until the running animations that end within `limit` have ended.
+pub(crate) fn animation_time_left(sim: &crate::lua_api::state::SimState, limit: f64) -> f64 {
+    let running = sim
+        .active_animation_groups
+        .iter()
+        .filter_map(|group_id| sim.animation_groups.get(group_id))
+        .filter(|group| group.playing && !group.paused && group.speed_multiplier > 0.0)
+        .filter(|group| group.pending_finish || group.looping == LoopType::None);
+    let seconds_left = running.map(|group| {
+        let left = if group.reverse {
+            group.elapsed
+        } else {
+            current_group_total_duration(group) - group.elapsed
+        };
+        left / group.speed_multiplier
+    });
+    seconds_left
+        .filter(|&left| left <= limit)
+        .fold(0.0, f64::max)
+}
+
 fn apply_group_tick_outcome(
     sim: &mut crate::lua_api::state::SimState,
     group_id: u64,

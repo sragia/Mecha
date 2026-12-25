@@ -32,9 +32,10 @@ export function driverSource({ files, filter, timeout }) {
 /**
  * The chunk run after startup: loads the Mecha library, applies the scenario, runs user code and
  * probes API names. Steps after a failed one are skipped. `repl` returns user results through the
- * socket's captured print output instead of stdout, which belongs to `mecha dev`.
+ * socket's captured print output instead of stdout, which belongs to `mecha dev`. `settle` waits after
+ * the code until the fades that it started are over.
  */
-export function execSource({ library = true, scenario, code, taintAs, probe, repl = false, extra } = {}) {
+export function execSource({ library = true, scenario, code, taintAs, probe, repl = false, settle = false, extra } = {}) {
   const steps = [];
   if (library && existsSync(MECHA_LUA)) {
     steps.push(['library', `assert(loadstring(${luaString(readFileSync(MECHA_LUA, 'utf8'))}, "=mecha.lua"))()`]);
@@ -46,6 +47,7 @@ export function execSource({ library = true, scenario, code, taintAs, probe, rep
     const run = `evaluate(${luaString(code)}, function(values) emit({ t = "result", values = values }) end)`;
     steps.push(['exec', taintAs ? `Mecha.RunTainted(${luaString(taintAs)}, function() ${run} end)` : run]);
   }
+  if (settle) steps.push(['settle', 'if Mecha then Mecha.FinishAnimations() end']);
   if (extra) steps.push(['extra', extra]);
   if (probe?.length) {
     steps.push(['probe', `

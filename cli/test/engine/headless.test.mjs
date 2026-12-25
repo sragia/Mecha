@@ -112,6 +112,25 @@ describe('headless', { ...needsEngine, concurrency: 2 }, () => {
     assert.deepEqual([frame.stdout, area.stdout], [`own\n${byName}\n`, `printed\n${byArea}\n`]);
   });
 
+  test('shot: waits for a fade, but not when the code sets the time', async (t) => {
+    const dir = folder(t);
+    const fade = `local box = CreateFrame("Frame", nil, UIParent)
+      box:SetAllPoints() box:SetFrameStrata("TOOLTIP")
+      box:CreateTexture():SetAllPoints() box:GetRegions():SetColorTexture(1, 1, 1)
+      local group = box:CreateAnimationGroup()
+      local alpha = group:CreateAnimation("Alpha")
+      alpha:SetFromAlpha(0) alpha:SetToAlpha(1) alpha:SetDuration(0.4)
+      group:Play()`;
+    const take = async (name, code) => {
+      const file = path.join(dir, name);
+      const run = await mecha(['shot', '-o', file, '--crop', '20x20+100+100', '--background', 'black', '--exec', code]);
+      assert.equal(run.code, 0, run.stderr);
+      return pixelAt(decodePng(readFileSync(file)), 10, 10)[0];
+    };
+    const [ended, half] = await Promise.all([take('ended.png', fade), take('half.png', `${fade} Mecha.AdvanceTime(0.15)`)]);
+    assert.ok(ended > 250 && half < 200, `${ended}, ${half}`);
+  });
+
   test('lua: values, scenario, taint and errors', async () => {
     const code = 'print("hi") return InCombatLockdown(), issecure()';
     const run = await mecha(['lua', code, GOOD, '--scenario', 'combat', '--as', 'MechaFixture', '--json']);

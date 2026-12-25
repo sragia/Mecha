@@ -25,7 +25,7 @@ pub(crate) use hierarchy::{
 pub(crate) use shared::publish_region_for_xml;
 
 pub(crate) use animations::{
-    advance_animation_groups, advance_animation_groups_state,
+    advance_animation_groups, advance_animation_groups_state, animation_time_left,
     register_type_methods as register_animation_type_methods,
     stop_animation_groups_for_hidden_subtree,
 };

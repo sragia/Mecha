@@ -134,6 +134,23 @@ Mecha.AdvanceTime = I.entry(function(seconds)
 	until left <= 0
 end)
 
+-- Mecha.FinishAnimations([limit]): simulates time until the running animations have ended, such as the
+-- fade of a window that just opened, together with those that they start. Animations that repeat, and
+-- those that would go on for longer than `limit` seconds (1), are left as they are.
+Mecha.FinishAnimations = I.entry(function(limit)
+	limit = limit or 1
+	local waited = 0
+	while waited < limit do
+		local left = I.need("GetAnimationTimeLeft")(limit - waited)
+		if left <= 0 then
+			break
+		end
+		-- One more frame, for what their end changes.
+		Mecha.AdvanceTime(left + FRAME / 1e9)
+		waited = waited + left + FRAME / 1e9
+	end
+end)
+
 local function setWaiter(event, waiter)
 	local frame = I.waitFrame
 	if not frame then

@@ -2,11 +2,12 @@
 //! clock: like the client's, it never shows small values and `GetTime` stands still within a frame.
 //! With a window it follows real time; without one only simulated frames move it, so that a run
 //! does not depend on the speed of the computer.
+use super::frame::methods::button_anchor_hierarchy::animation_time_left;
 use super::methods::borrow_state_mut;
 use super::state::SimState;
 use crate::lua_bridge::{FromStack, TableBuilder};
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, runtime_error};
+use rilua::{LuaResult, Val, runtime_error};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// `GetTime()` when a session starts. The client shows for how long the computer has been on, so
@@ -222,7 +223,8 @@ impl SimState {
 pub(crate) fn register_admin(builder: TableBuilder) -> LuaResult<TableBuilder> {
     builder
         .set_function("SetManualClock", set_manual_clock)?
-        .set_function("AdvanceTime", advance_time)
+        .set_function("AdvanceTime", advance_time)?
+        .set_function("GetAnimationTimeLeft", get_animation_time_left)
 }
 
 fn duration(seconds: f64) -> LuaResult<Duration> {
@@ -252,6 +254,14 @@ fn set_manual_clock(state: &mut LuaState) -> LuaResult<u32> {
 fn advance_time(state: &mut LuaState) -> LuaResult<u32> {
     advance(state, f64::from_stack(state, 1)?)?;
     Ok(0)
+}
+
+/// `A_Admin.GetAnimationTimeLeft(limit)`: seconds until the animations that end within `limit` are over.
+fn get_animation_time_left(state: &mut LuaState) -> LuaResult<u32> {
+    let limit = f64::from_stack(state, 1)?;
+    let left = animation_time_left(&*borrow_state_mut(state)?, limit);
+    state.push(Val::Num(left));
+    Ok(1)
 }
 
 fn advance(state: &mut LuaState, delta: f64) -> LuaResult<()> {
