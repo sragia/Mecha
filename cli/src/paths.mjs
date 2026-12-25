@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cacheRoot, dataRoot, engineBinary, wowInstallCandidates } from './platform.mjs';
+import { cacheRoot, dataRoot, enginePath, wowInstallCandidates } from './platform.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const TARGET = { version: '12.2.0', build: '71601', interface: 120200 };
@@ -28,7 +28,7 @@ export const SCENARIOS_DIR = path.join(ROOT, 'lua/scenarios');
 /** What the game window shows where the game has its world, unless another picture is chosen. */
 export const DEFAULT_BACKGROUND = path.join(ROOT, 'assets/backgrounds/default.jpg');
 export const CLI_LUA = path.join(ROOT, 'cli/lua');
-export const ENGINE = process.env.MECHA_ENGINE || path.join(ROOT, 'engine/target/release', engineBinary(process.platform));
+export const ENGINE = enginePath(process.platform, process.env, ROOT, existsSync);
 
 /** The macOS control window, built by mac/build.sh. */
 export const PANEL_APP = process.env.MECHA_PANEL || path.join(ROOT, 'mac/build/Mecha.app');

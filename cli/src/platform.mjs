@@ -24,6 +24,14 @@ export function dataRoot(platform, env, home) {
 
 export const engineBinary = (platform) => (platform === 'win32' ? 'wow-sim.exe' : 'wow-sim');
 
+/** The engine: the one asked for, the one that came with a packed Mecha (tools/package.mjs), or the one built here. */
+export function enginePath(platform, env, root, exists) {
+  if (env.MECHA_ENGINE) return env.MECHA_ENGINE;
+  const { join } = pathFor(platform);
+  const packed = join(root, 'bin', engineBinary(platform));
+  return exists(packed) ? packed : join(root, 'engine', 'target', 'release', engineBinary(platform));
+}
+
 /** Folder for private AddOns copies. On unix a short path keeps file names in Lua errors whole. */
 export const stageParent = (platform, tmpdir) => (platform === 'win32' ? tmpdir : '/tmp');
 

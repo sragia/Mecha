@@ -25,6 +25,10 @@ On macOS 26, build the app with Xcode 26 or newer:
 
 It becomes `mac/build/Mecha.app`. Run the script again after you move this folder.
 
+Without Rust: on GitHub, open **Actions**, **Build**, choose the system under **Run workflow**, and download the result from the page
+of that run. It is a folder with everything in it except Node.js; start `mecha` there. The Linux version needs a system as new as
+Ubuntu 24.04 or Debian 13.
+
 ## Start
 
     mecha                  open Mecha; in an addon's folder, or a repository with one in it, with that addon

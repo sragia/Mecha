@@ -1,0 +1,168 @@
+name: Build
+
+# Builds the engine, tries Mecha with it, and packs both into one folder that runs without Rust. Start it under "Actions" for one
+# system, or push a tag such as v0.2.0 to get a release for all three. In a private repository this uses up the free minutes,
+# Windows two and macOS ten for each, so nothing here starts on its own.
+
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: Build for
+        type: choice
+        options: [windows, linux, macos, all]
+        default: windows
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.system }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+  # Pictures are drawn without a graphics card there.
+  WOW_SIM_SOFTWARE_RENDER: 1
+
+jobs:
+  build:
+    name: Mecha for ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON((github.event_name == 'push' || inputs.system == 'all') && '["windows", "linux", "macos"]' || format('["{0}"]', inputs.system)) }}
+    # Set the variable LINUX_RUNNER in the settings of the repository to use a computer of your own.
+    runs-on: ${{ matrix.system == 'windows' && 'windows-latest' || matrix.system == 'macos' && 'macos-latest' || vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 200
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Allow long paths
+        if: runner.os == 'Windows'
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The settings in the repository are for the developer's computer.
+      - name: Rust
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          cp engine/.cargo/config.ci.toml engine/.cargo/config.toml
+
+      - name: Libraries for Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy pkg-config libicu-dev libasound2-dev libudev-dev mesa-vulkan-drivers patchelf
+
+      - name: Libraries for macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install icu4c pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: ICU for Windows from the cache
+        id: icu
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/vcpkg
+            !${{ runner.temp }}/vcpkg/buildtrees
+            !${{ runner.temp }}/vcpkg/downloads
+            !${{ runner.temp }}/vcpkg/packages
+          key: icu-windows-${{ hashFiles('engine/vcpkg.json') }}
+
+      - name: Build ICU for Windows
+        if: runner.os == 'Windows' && steps.icu.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $commit = (Get-Content engine/vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          $root = "$env:RUNNER_TEMP/vcpkg"
+          git init --quiet $root
+          git -C $root fetch --quiet --depth 1 https://github.com/microsoft/vcpkg $commit
+          git -C $root checkout --quiet FETCH_HEAD
+          & "$root/bootstrap-vcpkg.bat" -disableMetrics
+          & "$root/vcpkg.exe" install --triplet x64-windows-static-md --host-triplet x64-windows-static-md "--x-manifest-root=$PWD/engine" "--x-install-root=$root/installed"
+          if ($LASTEXITCODE -ne 0) { throw 'ICU could not be built' }
+
+      - name: Where ICU is on Windows
+        if: runner.os == 'Windows'
+        run: |
+          echo "VCPKG_ROOT=$RUNNER_TEMP\\vcpkg" >> "$GITHUB_ENV"
+          echo "VCPKGRS_TRIPLET=x64-windows-static-md" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          cache-on-failure: true
+
+      - name: Build the engine
+        working-directory: engine
+        run: cargo build --locked --release --features tools,retail-12-2-0 --bin wow-sim -j 2
+
+      - name: Pack
+        run: |
+          node tools/package.mjs "engine/target/release/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}" dist/mecha
+          case "$RUNNER_OS" in
+            Linux)
+              mkdir dist/mecha/bin/lib
+              ldd dist/mecha/bin/wow-sim | awk '/libicu/ { print $3 }' | xargs -I{} cp -L {} dist/mecha/bin/lib/
+              patchelf --set-rpath '$ORIGIN/lib' dist/mecha/bin/wow-sim
+              patchelf --set-rpath '$ORIGIN' dist/mecha/bin/lib/*
+              ;;
+            macOS)
+              python3 engine/scripts/bundle-macos-icu.py dist/mecha/bin/wow-sim "$(brew --prefix icu4c)/lib"
+              codesign --force --sign - dist/mecha/Frameworks/*.dylib dist/mecha/bin/wow-sim
+              ;;
+          esac
+          [ "$RUNNER_OS" = Windows ] || tar -czf dist/mecha-${{ matrix.system }}.tar.gz -C dist mecha
+          node dist/mecha/cli/mecha.mjs setup
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mecha-${{ matrix.system }}
+          path: ${{ runner.os == 'Windows' && 'dist/mecha' || format('dist/mecha-{0}.tar.gz', matrix.system) }}
+          retention-days: 14
+
+      - name: Commands
+        run: |
+          export MECHA_ENGINE="$PWD/dist/mecha/bin/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}"
+          node --test cli/test/engine/headless.test.mjs
+
+      - name: Rules of the client
+        if: ${{ !cancelled() }}
+        run: |
+          export MECHA_ENGINE="$PWD/dist/mecha/bin/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}"
+          node tests/run-conformance.mjs --failures --jobs 2
+
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        run: |
+          export MECHA_ENGINE="$PWD/dist/mecha/bin/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}"
+          node tests/run-render.mjs --failures
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd files/mecha-windows && zip -qr ../mecha-windows.zip .)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes files/mecha-windows.zip files/*/*.tar.gz

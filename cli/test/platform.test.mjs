@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cacheRoot, dataRoot, engineBinary, stageParent, wowInstallCandidates } from '../src/platform.mjs';
+import { cacheRoot, dataRoot, engineBinary, enginePath, stageParent, wowInstallCandidates } from '../src/platform.mjs';
 
 test('cache folder on each platform', () => {
   assert.equal(cacheRoot('win32', { LOCALAPPDATA: 'D:\\Data\\Local' }, 'C:\\Users\\me'), 'D:\\Data\\Local\\mecha');
@@ -27,6 +27,14 @@ test('engine name and temporary folder', () => {
   assert.equal(engineBinary('linux'), 'wow-sim');
   assert.equal(stageParent('win32', 'C:\\Temp'), 'C:\\Temp');
   assert.equal(stageParent('linux', '/var/tmp'), '/tmp');
+});
+
+test('the engine asked for, the packed one, or the one built here', () => {
+  const built = () => false;
+  const packed = (file) => file === 'C:\\mecha\\bin\\wow-sim.exe';
+  assert.equal(enginePath('linux', {}, '/mecha', built), '/mecha/engine/target/release/wow-sim');
+  assert.equal(enginePath('win32', {}, 'C:\\mecha', packed), 'C:\\mecha\\bin\\wow-sim.exe');
+  assert.equal(enginePath('win32', { MECHA_ENGINE: 'D:\\e.exe' }, 'C:\\mecha', packed), 'D:\\e.exe');
 });
 
 test('places to look for the game', () => {
