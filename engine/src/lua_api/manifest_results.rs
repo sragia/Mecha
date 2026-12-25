@@ -4,11 +4,13 @@
 //! The data of the engine is partly older and has fewer fields, and an addon that relies on
 //! the documentation would fail on a nil that the client does not return. Such a value gets
 //! its documented default here, and the call counts as unmodelled. A file that the engine
-//! knows by its path becomes the file ID that the documentation names.
+//! knows by its path becomes the file ID that the documentation names. A color, a position or
+//! an item location gets the methods of the mixin that the documentation names.
 
 use crate::api_manifest::{ApiManifest, FunctionDoc, ValueDoc, active};
 use crate::lua_api::manifest_api::{default_value, record_unmodelled};
-use crate::lua_api::methods::{table_get_static, table_set, val_to_string};
+use crate::lua_api::methods::{table_get, table_get_static, table_set, val_to_string};
+use rilua::vm::closure::Closure;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
@@ -33,7 +35,8 @@ const NIL_MEANS_EMPTY: [&str; 2] = ["C_ActionBar.GetActionCharges", "C_Spell.Get
 /// Whether `complete` can find anything to do for these results.
 pub(crate) fn needs_completion(returns: &[ValueDoc]) -> bool {
     returns.iter().any(|value| {
-        value.stride_index.is_none() && (is_required(value) || is_nested(value) || is_file(value))
+        value.stride_index.is_none()
+            && (is_required(value) || is_nested(value) || is_file(value) || value.mixin.is_some())
     })
 }
 
@@ -72,7 +75,7 @@ pub(crate) fn complete(
                     }
                 }
             }
-            Val::Table(table) if is_nested(value) => {
+            Val::Table(table) if value.mixin.is_some() || is_nested(value) => {
                 complete_table(state, manifest, value, table, 0, &mut missing)?;
             }
             path @ Val::Str(_) if is_file(value) => {
@@ -165,6 +168,9 @@ fn complete_table(
     if depth > MAX_DEPTH {
         return Ok(());
     }
+    if let Some(mixin) = &value.mixin {
+        add_mixin(state, table, mixin)?;
+    }
     let Some(inner) = value.inner_type.as_deref() else {
         return match manifest.structures.get(&value.kind) {
             Some(fields) => complete_fields(state, manifest, fields, table, depth, missing),
@@ -208,7 +214,7 @@ fn complete_fields(
                     }
                 }
             }
-            Val::Table(inner) if is_nested(field) => {
+            Val::Table(inner) if field.mixin.is_some() || is_nested(field) => {
                 complete_table(state, manifest, field, inner, depth + 1, missing)?;
             }
             path @ Val::Str(_) if is_file(field) => {
@@ -220,6 +226,29 @@ fn complete_fields(
         }
     }
     Ok(())
+}
+
+/// Give an object the methods of Blizzard's Lua mixin, as the client does. Otherwise
+/// `C_ClassColor.GetClassColor(class):WrapTextInColorCode(name)` would not take the secret name
+/// that the Lua method takes. Native stand-ins of the engine make way; methods in Lua stay.
+fn add_mixin(state: &mut LuaState, object: GcRef<Table>, mixin: &str) -> LuaResult<()> {
+    let Val::Table(mixin) = table_get(state, Val::Table(state.global), mixin) else {
+        return Ok(());
+    };
+    let methods = state.gc.tables.get(mixin).map(Table::hash_entries);
+    for (name, method) in methods.unwrap_or_default() {
+        let own = (state.gc.tables.get(object))
+            .map_or(Val::Nil, |object| object.get(name, &state.gc.string_arena));
+        if own != method && (matches!(own, Val::Nil) || is_native(state, own)) {
+            state.settable(Val::Table(object), name, method)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_native(state: &LuaState, function: Val) -> bool {
+    matches!(function, Val::Function(function)
+        if matches!(state.gc.closures.get(function), Some(Closure::Rust(_))))
 }
 
 fn elements(state: &LuaState, table: GcRef<Table>) -> Vec<GcRef<Table>> {

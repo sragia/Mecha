@@ -377,6 +377,17 @@ C.documented("classes.of-the-client", "client:wago.tools/db2/ChrClasses and ChrS
 	C.eq(table.concat(counts, " "), "3 3 3 3 3 3 3 3 3 3 4 3 3", "specializations by class")
 end)
 
+C.documented("results.with-the-methods-of-a-mixin", "doc:ClassColorDocumentation.lua and MapDocumentation.lua, Mixin of the result", function()
+	local class = C_ClassColor.GetClassColor("MAGE")
+	C.eq(class.WrapTextInColorCode, ColorMixin.WrapTextInColorCode, "a color")
+	C.eq(class:WrapTextInColorCode("Jaina"), "|cff3fc7ebJaina|r", "a colored text")
+	local name = RAID_CLASS_COLORS.MAGE:WrapTextInColorCode(secretwrap("Jaina"))
+	C.eq(issecretvalue(name), true, "a colored secret name")
+	local position = C_Map.GetPlayerMapPosition(C_Map.GetBestMapForUnit("player"), "player")
+	C.eq(position.GetLength, Vector2DMixin.GetLength, "a position")
+	C.eq(position:GetXY(), position.x, "its coordinates")
+end)
+
 C.documented("files.known-by-path", "doc:UIFileAssetDocumentation.lua IsKnownFile", function()
 	local known = C_UIFileAsset.IsKnownFile
 	C.eq(known("Interface\\Buttons\\WHITE8X8"), true, "a picture without its ending")
