@@ -119,6 +119,8 @@ fn register_audio_and_utility_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
     #[cfg(not(feature = "client-wrath"))]
     LuaApiMut::register_function(lua, "PlaySound", c_api::c_sound::play_sound)?;
     LuaApiMut::register_function(lua, "PlaySoundFile", c_api::c_sound::play_sound_file)?;
+    LuaApiMut::register_function(lua, "MuteSoundFile", c_api::c_sound::mute_sound_file)?;
+    LuaApiMut::register_function(lua, "UnmuteSoundFile", c_api::c_sound::unmute_sound_file)?;
     LuaApiMut::register_function(lua, "StopSound", stop_sound)?;
     LuaApiMut::register_function(lua, "LaunchURL", launch_url)?;
     LuaApiMut::register_function(lua, "CopyToClipboard", copy_to_clipboard)?;

@@ -55,7 +55,7 @@ pub(crate) fn play_sound(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(crate) fn play_sound_file(state: &mut LuaState) -> LuaResult<u32> {
-    let file = val_to_string(state, stack_val(state, 1)).unwrap_or_default();
+    let file = file_argument(state);
     let channel = channel_argument(state, 2);
     let handle = {
         let mut sim = borrow_state_mut(state)?;
@@ -63,6 +63,14 @@ pub(crate) fn play_sound_file(state: &mut LuaState) -> LuaResult<u32> {
         start_sound_file(&mut sim, &file, channel)
     };
     Ok(push_playback(state, handle))
+}
+
+/// A sound file is a path or a FileDataID.
+fn file_argument(state: &LuaState) -> String {
+    match stack_val(state, 1) {
+        Val::Num(id) => id.to_string(),
+        path => val_to_string(state, path).unwrap_or_default(),
+    }
 }
 
 fn channel_argument(state: &mut LuaState, index: i32) -> SoundChannel {
@@ -87,6 +95,23 @@ fn push_playback(state: &mut LuaState, handle: Option<u32>) -> u32 {
 }
 
 /// Start a kit on `channel`, unless the client's settings turn that channel off.
+#[cfg(feature = "retail-12-2-0")]
+fn start_sound_kit(
+    sim: &mut SimState,
+    sound_kit_id: u32,
+    channel: SoundChannel,
+    volume: f32,
+) -> Option<u32> {
+    // INFERRED: the client picks one of the files by chance, here it is always the first.
+    let file = sim_data::sound_kits::files(sound_kit_id)
+        .iter()
+        .map(u32::to_string)
+        .find(|file| !sim.muted_sound_files.contains(file))?;
+    start_file(sim, &file, channel, volume)
+}
+
+/// Start a kit on `channel`, unless the client's settings turn that channel off.
+#[cfg(not(feature = "retail-12-2-0"))]
 fn start_sound_kit(
     sim: &mut SimState,
     sound_kit_id: u32,
@@ -115,25 +140,60 @@ pub(crate) fn start_sound_file(
     file: &str,
     channel: SoundChannel,
 ) -> Option<u32> {
+    // INFERRED: a muted file plays nothing, like a kit on a channel that is off.
+    if sim.muted_sound_files.contains(&sound_file_key(file)) {
+        return None;
+    }
+    start_file(sim, file, channel, 1.0)
+}
+
+/// The FileDataID of a game file, else the path: so a file is the same however it is named.
+fn sound_file_key(file: &str) -> String {
+    crate::limited_listfile::lookup_path(file).map_or_else(
+        || file.replace('\\', "/").to_ascii_lowercase(),
+        |id| id.to_string(),
+    )
+}
+
+/// `MuteSoundFile(file)`. The client keeps files muted until it ends.
+pub(crate) fn mute_sound_file(state: &mut LuaState) -> LuaResult<u32> {
+    let file = file_argument(state);
+    let mut sim = borrow_state_mut(state)?;
+    sim.muted_sound_files.insert(sound_file_key(&file));
+    Ok(0)
+}
+
+pub(crate) fn unmute_sound_file(state: &mut LuaState) -> LuaResult<u32> {
+    let file = file_argument(state);
+    let mut sim = borrow_state_mut(state)?;
+    sim.muted_sound_files.remove(&sound_file_key(&file));
+    Ok(0)
+}
+
+fn start_file(sim: &mut SimState, file: &str, channel: SoundChannel, volume: f32) -> Option<u32> {
     if !channel.enabled(&sim.cvars) {
         return None;
     }
     let addon_file = addon_sound_file(sim, file);
+    // INFERRED: any positive FileDataID names a sound.
+    let known = addon_file.is_some()
+        || file.parse::<u32>().is_ok_and(|id| id > 0)
+        || crate::limited_listfile::lookup_path(&file.replace('\\', "/")).is_some();
     let gain = sim.host_sound.gain(channel, &sim.cvars);
     let file = addon_file.as_deref().and_then(Path::to_str).unwrap_or(file);
-    match sim.sound_manager.as_mut() {
-        Some(manager) => manager.play_sound_file(file, channel, gain),
-        #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
-        // INFERRED: any positive FileDataID names a sound.
-        None => {
-            let known = addon_file.is_some()
-                || file.parse::<u32>().is_ok_and(|id| id > 0)
-                || crate::limited_listfile::lookup_path(&file.replace('\\', "/")).is_some();
-            known.then(|| sim.headless_playback.play(1.0))
-        }
-        #[cfg(not(any(feature = "retail-12-1-0", feature = "client-wowforever")))]
-        None => None,
-    }
+    let audible = (sim.sound_manager.as_mut())
+        .and_then(|manager| manager.play_sound_file(file, channel, volume, gain));
+    audible.or_else(|| {
+        known
+            .then(|| start_silent(&mut sim.headless_playback, volume))
+            .flatten()
+    })
+}
+
+/// Without a device, or without the file on this computer, a sound plays in silence.
+#[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
+fn start_silent(playback: &mut HeadlessPlayback, volume: f32) -> Option<u32> {
+    Some(playback.play(f64::from(volume)))
 }
 
 fn addon_sound_file(sim: &SimState, file: &str) -> Option<PathBuf> {

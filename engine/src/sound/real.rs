@@ -54,7 +54,13 @@ impl SoundManager {
     }
 
     /// Play a sound file by path or FileDataID. Returns a handle on success.
-    pub fn play_sound_file(&mut self, path: &str, channel: SoundChannel, gain: f32) -> Option<u32> {
+    pub fn play_sound_file(
+        &mut self,
+        path: &str,
+        channel: SoundChannel,
+        volume: f32,
+        gain: f32,
+    ) -> Option<u32> {
         let full_path = if Path::new(path).is_absolute() {
             PathBuf::from(path)
         } else if let Ok(fdid) = path.parse() {
@@ -62,7 +68,7 @@ impl SoundManager {
         } else {
             self.ensure_path_cached(path)?
         };
-        self.play_file(&full_path, channel, 1.0, gain)
+        self.play_file(&full_path, channel, volume, gain)
     }
 
     /// Bring playing sounds to the current settings, and drop the finished ones.
@@ -143,7 +149,10 @@ fn ensure_sound_cached(fdid: u32, out_path: &Path) -> Option<PathBuf> {
 /// SoundKit IDs the simulator can resolve to an audio file. Headless
 /// playback establishes a handle only for these kits; any other kit
 /// keeps the base MayReturnNothing result (no values).
-#[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
+#[cfg(all(
+    any(feature = "retail-12-1-0", feature = "client-wowforever"),
+    not(feature = "retail-12-2-0")
+))]
 pub(crate) const SUPPORTED_SOUND_KITS: &[u32] = &[
     829,    // IG_SPELLBOOK_OPEN
     830,    // IG_SPELLBOOK_CLOSE
@@ -179,11 +188,17 @@ fn build_soundkit_map() -> HashMap<u32, u32> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
+    #[cfg(all(
+        any(feature = "retail-12-1-0", feature = "client-wowforever"),
+        not(feature = "retail-12-2-0")
+    ))]
     use super::SUPPORTED_SOUND_KITS;
     use super::build_soundkit_map;
 
-    #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
+    #[cfg(all(
+        any(feature = "retail-12-1-0", feature = "client-wowforever"),
+        not(feature = "retail-12-2-0")
+    ))]
     #[test]
     fn supported_kits_match_playback_map_keys() {
         let mut keys: Vec<u32> = build_soundkit_map().into_keys().collect();

@@ -88,6 +88,7 @@ pub mod profession_spec_reminders;
 pub mod quest_poi_blobs;
 #[path = "../data/quest_ui_map.rs"]
 pub mod quest_ui_map;
+pub mod sound_kits;
 #[path = "../data/spec_display_spells.rs"]
 pub mod spec_display_spells;
 #[path = "../data/specializations.rs"]

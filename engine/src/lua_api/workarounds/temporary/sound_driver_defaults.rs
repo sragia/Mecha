@@ -13,16 +13,6 @@ end
 "#;
 
 const SOUND_DRIVER_DEFAULTS_AFTER_SPEAK_TEXT_LUA: &str = r#"
-if MuteSoundFile == nil then
-    function MuteSoundFile()
-        return true
-    end
-end
-if UnmuteSoundFile == nil then
-    function UnmuteSoundFile()
-        return true
-    end
-end
 if rawget(C_Sound, "PlaySoundFile") == nil then
     function C_Sound.PlaySoundFile() end
 end
@@ -155,8 +145,6 @@ mod tests {
                 if Sound_GameSystem_GetNumOutputDrivers() ~= 1 then return "game_output_count" end
                 if type(C_CombatAudioAlert) ~= "table" then return "combat_audio_alert" end
                 if type(C_Sound) ~= "table" then return "sound_namespace" end
-                if MuteSoundFile(123) ~= true then return "mute" end
-                if UnmuteSoundFile(123) ~= true then return "unmute" end
                 C_Sound.PlayItemSound(1)
                 C_Sound.PlaySound(1)
                 C_Sound.PlaySoundFile("silent.ogg")
@@ -180,7 +168,6 @@ mod tests {
                 IsPlaying = function() return true end,
                 PlayVocalErrorSound = function() return "existing vocal" end,
             }
-            function MuteSoundFile() return "muted" end
             function Sound_GameSystem_GetNumOutputDrivers() return 4 end
             function Sound_ChatSystem_GetOutputDriverNameByIndex() return "Existing Voice" end
             "#;
@@ -190,8 +177,6 @@ mod tests {
                 if C_CombatAudioAlert.Existing ~= true then return "overwrote_combat_audio" end
                 if C_Sound.Existing ~= true then return "overwrote_sound_namespace" end
                 if C_Sound.IsPlaying() ~= true then return "overwrote_sound_method" end
-                if MuteSoundFile(1) ~= "muted" then return "overwrote_mute" end
-                if UnmuteSoundFile(1) ~= true then return "missing_unmute" end
                 if C_Sound.PlayVocalErrorSound() ~= "existing vocal" then return "overwrote_vocal_error" end
                 if Sound_ChatSystem_GetOutputDriverNameByIndex(0) ~= "Existing Voice" then return "overwrote_name" end
                 if type(Sound_GameSystem_GetInputDriverNameByIndex) ~= "function" then return "missing_game_input" end

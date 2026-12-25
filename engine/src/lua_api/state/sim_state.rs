@@ -1153,6 +1153,8 @@ pub struct SimState {
     #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
     pub(crate) headless_playback: crate::c_api::c_sound::HeadlessPlayback,
     pub last_sound_file_requested: Option<String>,
+    /// `MuteSoundFile`: IDs, or the paths of files without an ID.
+    pub(crate) muted_sound_files: std::collections::HashSet<String>,
     pub last_stopped_sound_handle: Option<u32>,
     pub last_launched_url: Option<String>,
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]

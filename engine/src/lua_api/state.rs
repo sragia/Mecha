@@ -920,6 +920,7 @@ macro_rules! build_empty_sim_state {
             #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
             headless_playback: Default::default(),
             last_sound_file_requested: $runtime.last_sound_file_requested,
+            muted_sound_files: Default::default(),
             last_stopped_sound_handle: $runtime.last_stopped_sound_handle,
             combat_audio_speaker_speed: 0.0,
             combat_audio_known_targets: Vec::new(),

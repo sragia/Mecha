@@ -79,17 +79,37 @@ fn sound_unsupported_kit_returns_no_values() {
 
 #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
 #[test]
-fn sound_mute_set_round_trips_distinct_files() {
+fn a_muted_file_plays_nothing_until_it_is_unmuted() {
     env()
         .exec(
             r#"
-        assert(MuteSoundFile(123) == true)
-        assert(MuteSoundFile(123) == true)
-        assert(UnmuteSoundFile(123) == true)
-        assert(UnmuteSoundFile(999) == true)
-        assert(select('#', MuteSoundFile(123)) == 1)
-        assert(select('#', UnmuteSoundFile(123)) == 1)
-        assert(select('#', Sound_GameSystem_RestartSoundSystem()) == 0)
+        local function results(...) return select('#', ...) end
+        assert(PlaySoundFile(123) == true)
+        assert(results(MuteSoundFile(123)) == 0)
+        assert(results(PlaySoundFile(123)) == 0 and PlaySoundFile(124) == true)
+        assert(results(UnmuteSoundFile(123)) == 0 and results(UnmuteSoundFile(999)) == 0)
+        assert(PlaySoundFile(123) == true)
+        MuteSoundFile('Interface\\AddOns\\Probe\\ding.ogg')
+        assert(results(PlaySoundFile('interface/addons/probe/DING.ogg')) == 0)
+        assert(results(Sound_GameSystem_RestartSoundSystem()) == 0)
+    "#,
+        )
+        .unwrap();
+}
+
+#[cfg(feature = "retail-12-2-0")]
+#[test]
+fn every_kit_of_the_client_plays_unless_its_files_are_muted() {
+    env()
+        .exec(
+            r#"
+        local played, handle = PlaySound(8959) -- RAID_WARNING
+        assert(played == true and C_Sound.IsPlaying(handle))
+        MuteSoundFile(567397)
+        assert(select('#', PlaySound(8959)) == 0)
+        UnmuteSoundFile(567397)
+        assert(PlaySound(8959) == true)
+        assert(select('#', PlaySound(424242)) == 0, 'no such kit')
     "#,
         )
         .unwrap();
@@ -134,7 +154,6 @@ fn sound_queries_keep_base_lua_defaults_on_classic_profiles() {
             r#"
         assert(C_Sound.GetSoundScaledVolume(424242) == 1)
         assert(C_Sound.IsPlaying(424242) == false)
-        assert(MuteSoundFile(123) == true and UnmuteSoundFile(123) == true)
     "#,
         )
         .unwrap();
