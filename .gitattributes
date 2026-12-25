@@ -1,0 +1,2 @@
+# Files are checked out as they are stored, on Windows too: the client reads them as they are and some tests compare them.
+* -text
