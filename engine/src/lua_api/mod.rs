@@ -43,6 +43,9 @@ mod layout;
 pub(crate) mod loader_env;
 pub(crate) mod manual_clock;
 mod manual_timers;
+pub(crate) mod mouseover;
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) mod nameplates;
 pub mod message_frame;
 pub mod manifest_api;
 mod manifest_results;
@@ -98,6 +101,7 @@ pub(crate) mod tracked_recipes;
 pub(crate) mod warnings;
 pub mod workarounds;
 pub(crate) mod workarounds_editmode;
+pub(crate) mod world_units;
 pub(crate) mod wrath_arguments;
 
 // Re-export public types

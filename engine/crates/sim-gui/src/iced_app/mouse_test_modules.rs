@@ -31,3 +31,7 @@ mod hit_grid_tests;
 
 #[path = "mouse_wheel_tests.rs"]
 mod wheel_tests;
+
+#[cfg(feature = "retail-12-2-0")]
+#[path = "mouse_nameplate_tests.rs"]
+mod nameplate_tests;

@@ -43,6 +43,11 @@ impl SimState {
         self.fog_of_war_frames.clear();
         self.unit_position_frames.clear();
         self.message_frames.clear();
+        #[cfg(feature = "retail-12-2-0")]
+        {
+            self.nameplates = Default::default();
+        }
+        self.world_units.forget_nameplates();
         self.private_aura_anchors = Default::default();
         #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
         {

@@ -160,6 +160,7 @@ fn represented_guid_is_player(sim: &SimState, guid: &str) -> bool {
             .iter()
             .enumerate()
             .any(|(index, _)| party_guid_for_index(index) == guid))
+        || (sim.world_units.by_guid(guid)).is_some_and(|unit| unit.info.is_player)
 }
 
 #[cfg(feature = "client-wowforever")]

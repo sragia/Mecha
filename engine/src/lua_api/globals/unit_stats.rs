@@ -26,7 +26,7 @@ use crate::c_api::c_secrets::push_stat_number;
 use crate::lua_api::game_data::PartyMember;
 use crate::lua_api::globals::group_queries::{Pair, is_attackable_unit, unit_pair};
 use crate::lua_api::globals::unit_api::{
-    active_group_member_index, canonical_unit, is_absent, parse_party_index,
+    active_group_member_index, canonical_unit, is_absent, parse_party_index, unit_record,
 };
 use crate::lua_api::methods::{borrow_state, val_to_string};
 use crate::lua_api::state::{PlayerState, SimState};
@@ -172,28 +172,21 @@ fn lookup_unit_stats(sim: &SimState, unit: &str) -> UnitStats {
     match canonical_unit(sim, unit) {
         absent if is_absent(sim, absent) => UnitStats::default(),
         "player" | "pet" => player_stats(&sim.player),
-        arena if sim.arena_opponents.contains_key(arena) => UnitStats {
-            level: sim.player.level,
-            reaction: HOSTILE,
-            ..UnitStats::default()
-        },
-        "target" => sim
-            .current_target
-            .as_ref()
-            .map(target_stats)
-            .unwrap_or_default(),
-        "focus" => sim
-            .current_focus
-            .as_ref()
-            .map(target_stats)
-            .unwrap_or_default(),
         // The mouse is over no unit frame.
         "mouseover" => UnitStats::default(),
-        other => active_group_member_index(sim, other)
-            .or_else(|| parse_party_index(other))
-            .and_then(|index| sim.party_members.get(index))
-            .map(party_stats)
-            .unwrap_or_default(),
+        other => match unit_record(sim, other) {
+            Some(unit) => target_stats(unit),
+            None if sim.arena_opponents.contains_key(other) => UnitStats {
+                level: sim.player.level,
+                reaction: HOSTILE,
+                ..UnitStats::default()
+            },
+            None => active_group_member_index(sim, other)
+                .or_else(|| parse_party_index(other))
+                .and_then(|index| sim.party_members.get(index))
+                .map(party_stats)
+                .unwrap_or_default(),
+        },
     }
 }
 

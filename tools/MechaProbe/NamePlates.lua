@@ -43,6 +43,20 @@ watcher:SetScript("OnEvent", function(_, event, value, ...)
 	end
 end)
 
+-- Which tokens of a unit get its events, in which order a cast ends, and whether the mouse also reports that it left a unit.
+local heard, count, listener = {}, {}, CreateFrame("Frame")
+for _, event in ipairs({ "UPDATE_MOUSEOVER_UNIT", "UNIT_HEALTH", "UNIT_TARGET", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED",
+	"UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+	listener:RegisterEvent(event)
+end
+listener:SetScript("OnEvent", function(_, event, unit)
+	local mouse = event == "UPDATE_MOUSEOVER_UNIT"
+	if not mouse and (issecretvalue(unit) or unit ~= "target" and unit ~= "focus" and not unit:find("^nameplate") and not unit:find("^boss")) then return end
+	count[event] = (count[event] or 0) + 1
+	if count[event] > 12 then return end
+	heard[#heard + 1] = ("%.3f %s %s"):format(GetTime() % 1000, event, mouse and "exists" .. got(UnitExists, "mouseover") or unit)
+end)
+
 local function points(region)
 	local out = {}
 	for i = 1, region:GetNumPoints() do
@@ -105,6 +119,14 @@ end
 function probe.parts.nameplates()
 	ask("nameplate.events", function() return table.concat(log, "; ") end)
 	ask("nameplate.registered", function() return table.concat(registered, "; ") end)
+	ask("nameplate.unit-events", function() return table.concat(heard, "; ") end)
+	ask("nameplate.boss-tokens", function()
+		local out = {}
+		for name, value in pairs(Enum.UnitTokenType or {}) do if name:find("^Boss") then out[#out + 1] = name .. "=" .. tostring(value) end end
+		table.sort(out)
+		local legacy, default = C_CVar.GetCVarInfo("useLegacyBossFrames")
+		return GetNumBossTokens(), type(Enum.UnitTokenType), table.concat(out, " "), legacy, default
+	end)
 	ask("nameplate.size", C_NamePlate.GetNamePlateSize)
 	ask("nameplate.methods", function()
 		local plate = C_NamePlate.GetNamePlates()[1]

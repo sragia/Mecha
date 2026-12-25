@@ -1022,6 +1022,9 @@ pub struct SimState {
     #[cfg(modern_retail_api)]
     pub unit_cursor_art: HashMap<String, String>,
     pub enemy_pool: Vec<TargetInfo>,
+    pub(crate) world_units: crate::lua_api::world_units::WorldUnits,
+    #[cfg(feature = "retail-12-2-0")]
+    pub(crate) nameplates: crate::lua_api::nameplates::NamePlates,
     #[cfg(feature = "client-retail")]
     pub nearest_target_world: Option<sim_input::NearestTargetWorld>,
     #[cfg(feature = "client-retail")]

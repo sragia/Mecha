@@ -64,6 +64,7 @@ Mecha.LeaveCombat = I.entry(leaveCombat)
 -- info: name, type, difficulty, maxPlayers, zoneID, restricted (default true)
 local function changeWorld(apply)
 	I.fire("PLAYER_LEAVING_WORLD")
+	A_Admin.ClearWorldUnits()
 	apply()
 	I.fire("PLAYER_ENTERING_WORLD", false, false)
 	I.fire("UPDATE_INSTANCE_INFO")
@@ -128,8 +129,13 @@ local function startEncounter(info)
 		size = info.size or (IsInRaid() and GetNumGroupMembers()) or maxPlayers,
 	}
 	local e = I.encounter
-	A_Admin.SetTarget(e.name, 93, 1, true)
-	A_Admin.SetTargetHealth(info.health or 900000000, info.maxHealth or 1000000000)
+	-- The level of a raid boss is hidden.
+	local boss = A_Admin.AddWorldUnit({
+		name = e.name, npc = 90100, token = "boss1", level = IsInRaid() and -1 or UnitLevel("player") + 2,
+		classification = IsInRaid() and "worldboss" or "elite",
+		health = info.health or 900000000, healthMax = info.maxHealth or 1000000000,
+	})
+	A_Admin.TargetWorldUnit(boss)
 	targetBoss("target")
 	enterCombat()
 	I.ctx.encounter = true
@@ -149,6 +155,9 @@ local function endEncounter(success)
 	pushContext()
 	if success then
 		I.fire("BOSS_KILL", e.id, e.name)
+	end
+	if UnitExists("boss1") then
+		A_Admin.RemoveWorldUnit("boss1")
 	end
 	I.fire("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
 	targetBoss(nil)
@@ -215,8 +224,9 @@ end)
 
 local MATCH = Enum.PvPMatchState or { Inactive = 0, Waiting = 1, StartUp = 2, Engaged = 3 }
 local OPPONENTS = {
-	{ class = 8, spec = 64 }, { class = 4, spec = 259 }, { class = 5, spec = 256 },
-	{ class = 1, spec = 71 }, { class = 11, spec = 105 },
+	{ name = "Enemymage", class = 8, spec = 64 }, { name = "Enemyrogue", class = 4, spec = 259 },
+	{ name = "Enemypriest", class = 5, spec = 256 }, { name = "Enemywarrior", class = 1, spec = 71 },
+	{ name = "Enemydruid", class = 11, spec = 105 },
 }
 
 local function setMatchState(stage)
@@ -225,16 +235,17 @@ local function setMatchState(stage)
 	pushContext()
 end
 
-local function startArena(info)
-	local size = info.size or 3
-	I.arena = size
-	A_Admin.SetBattlefieldArena(true)
-	A_Admin.SetPvPMatch({ brawl = false, soloShuffle = false, factional = false })
+-- info: size, the arena opponents, or with `battleground` the enemy players around the player
+local function startMatch(info)
+	I.match = true
+	A_Admin.SetBattlefieldArena(not info.battleground)
+	A_Admin.SetPvPMatch({ brawl = false, soloShuffle = false, factional = info.battleground == true })
 	A_Admin.SetPvPEnabled(true)
 	I.fire("PLAYER_ENTERING_BATTLEGROUND")
-	for i = 1, size do
-		local o = OPPONENTS[i]
-		A_Admin.SetArenaOpponent("arena" .. i, true, ("Player-9999-%08d"):format(i), o.class, o.spec)
+	for i = 1, info.size or 3 do
+		local o = OPPONENTS[(i - 1) % #OPPONENTS + 1]
+		local token = not info.battleground and "arena" .. i or nil
+		A_Admin.AddWorldUnit({ name = o.name, player = true, class = o.class, spec = o.spec, token = token })
 	end
 	setMatchState(MATCH.StartUp or 2)
 	I.fire("PVP_MATCH_ACTIVE")
@@ -242,22 +253,19 @@ local function startArena(info)
 	I.fire("PVP_MATCH_STATE_CHANGED")
 end
 
-local function endArena()
-	if not I.arena then
+local function endMatch()
+	if not I.match then
 		return
 	end
 	setMatchState(MATCH.Inactive or 0)
 	I.fire("PVP_MATCH_INACTIVE")
 	I.fire("PVP_MATCH_STATE_CHANGED")
-	for i = 1, I.arena do
-		A_Admin.SetArenaOpponent("arena" .. i, false)
-	end
+	A_Admin.ClearWorldUnits()
 	A_Admin.SetBattlefieldArena(false)
 	A_Admin.SetPvPEnabled(false)
-	I.arena = nil
+	I.match = nil
 end
-I.startArena = startArena
-Mecha.EndArena = I.entry(endArena)
+Mecha.EndArena = I.entry(endMatch)
 
 -- Death ----------------------------------------------------------------------------------------
 
@@ -367,15 +375,21 @@ end
 
 I.state = {
 	enterCombat = enterCombat, enterInstance = enterInstance, startEncounter = startEncounter,
-	startKeystone = startKeystone, startArena = startArena, die = die, enterVehicle = enterVehicle,
+	startKeystone = startKeystone, startMatch = startMatch, die = die, enterVehicle = enterVehicle,
 	addAura = addAura, setParty = setParty, setRaid = setRaid, raidLimit = raidLimit,
 }
 
 -- Ends everything a scenario or transition started, in the order the client would. One failing step
 -- must not leave the others in place for the next test.
 local steps = {
-	exitVehicle, resurrect, endEncounter, leaveCombat, clearKeystone, endArena, leaveInstance, clearAuras,
-	function() A_Admin.ClearTarget() end,
+	exitVehicle, resurrect, endEncounter, leaveCombat, clearKeystone, endMatch, leaveInstance, clearAuras,
+	function()
+		A_Admin.ClearWorldUnits()
+		A_Admin.SetWorldUnitCasts(true)
+		if UnitExists("target") then
+			A_Admin.ClearTarget()
+		end
+	end,
 	restoreGroup,
 }
 I.resetState = function()

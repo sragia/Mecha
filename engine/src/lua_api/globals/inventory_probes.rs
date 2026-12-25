@@ -72,20 +72,8 @@ fn is_inventory_item_locked(state: &mut LuaState) -> LuaResult<u32> {
 /// Sim only models combat-relevant loot windows on current_target.
 fn can_loot_unit(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
-    let can = {
-        let st = borrow_state(state)?;
-        match unit.as_str() {
-            "target" => st
-                .current_target
-                .as_ref()
-                .is_some_and(|t| t.health <= 0 && t.is_enemy),
-            "focus" => st
-                .current_focus
-                .as_ref()
-                .is_some_and(|t| t.health <= 0 && t.is_enemy),
-            _ => false,
-        }
-    };
+    let can = (super::unit_api::unit_record(&*borrow_state(state)?, &unit))
+        .is_some_and(|unit| unit.health <= 0 && unit.is_enemy);
     state.push(Val::Bool(can));
     Ok(1)
 }
@@ -146,15 +134,10 @@ fn notify_inspect(state: &mut LuaState) -> LuaResult<u32> {
 fn can_inspect_unit(st: &SimState, unit: &str) -> bool {
     match unit {
         "player" | "pet" | "vehicle" => true,
-        "target" => st
-            .current_target
-            .as_ref()
-            .is_some_and(|target| target.is_player),
-        "focus" => st
-            .current_focus
-            .as_ref()
-            .is_some_and(|target| target.is_player),
-        other => crate::lua_api::globals::unit_api::active_group_member_index(&st, other).is_some(),
+        other => {
+            super::unit_api::unit_record(st, other).is_some_and(|unit| unit.is_player)
+                || super::unit_api::active_group_member_index(st, other).is_some()
+        }
     }
 }
 

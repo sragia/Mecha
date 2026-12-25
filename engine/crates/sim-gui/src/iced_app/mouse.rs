@@ -23,6 +23,13 @@ fn refresh_hovered_button_fonts(env: &wow_ui_sim::lua_api::WowLuaEnv, hovered: [
     }
 }
 
+/// Does nothing for other frames.
+fn click_nameplate(env: &wow_ui_sim::lua_api::WowLuaEnv, frame_id: u64) {
+    if let Err(error) = env.click_nameplate(frame_id) {
+        eprintln!("click on nameplate {frame_id} failed: {error}");
+    }
+}
+
 impl App {
     pub(super) fn handle_mouse_move(&mut self, pos: Point) {
         let previous_pos = self.mouse_position;
@@ -181,9 +188,11 @@ impl App {
         self.hovered_frame = new_hovered;
         {
             let env = self.env.borrow();
+            if let Err(error) = env.set_hovered_frame(new_hovered) {
+                eprintln!("mouseover dispatch failed: {error}");
+            }
             {
                 let mut state = env.state().borrow_mut();
-                state.hovered_frame = new_hovered;
                 mark_button_state_visuals_dirty(&mut state, old_hovered);
                 mark_button_state_visuals_dirty(&mut state, new_hovered);
             }
@@ -348,6 +357,7 @@ impl App {
         }
 
         if click_target == Some(frame_id) {
+            click_nameplate(&env, frame_id);
             self.dispatch_simple_html_link(frame_id, &env);
             if clicks_on_up && !dispatch_double_click(&env, frame_id, &button_val, double_click) {
                 self.fire_left_click_sequence(frame_id, &env, &button_val, false);
@@ -509,6 +519,9 @@ impl App {
         if let Some(frame_id) = pressed {
             let env = self.env.borrow();
             let button_val = env.lua_string("RightButton");
+            if released_on == Some(frame_id) && !clear_cursor {
+                click_nameplate(&env, frame_id);
+            }
 
             if click.is_some() && !dispatch_double_click(&env, frame_id, &button_val, double_click)
             {

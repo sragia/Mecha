@@ -2,7 +2,7 @@ use super::super::{LINE_TYPE_UNIT_NAME, TOOLTIP_TYPE_UNIT};
 use super::builders::{empty_tooltip, push_plain_line, push_tooltip_line, stamp_data_instance};
 use super::spell::tooltip_for_spell_id;
 use crate::lua_api::game_data::CLASS_LABELS;
-use crate::lua_api::globals::unit_api::{active_group_member_index, canonical_unit};
+use crate::lua_api::globals::unit_api::{active_group_member_index, canonical_unit, unit_record};
 use crate::lua_api::globals::unit_misc::party_guid_for_index;
 use crate::lua_api::methods::{borrow_state, create_string, table_get, table_set};
 use crate::lua_api::state::{
@@ -107,11 +107,11 @@ fn active_party_member<'a>(sim: &'a SimState, unit: &str) -> Option<&'a PartyMem
 pub(super) fn unit_tooltip_info(state: &LuaState, unit: &str) -> Option<UnitTooltipInfo> {
     let sim = borrow_state(state).ok()?;
     match canonical_unit(&sim, unit) {
-        "target" => sim.current_target.as_ref().map(target_tooltip_info),
-        "focus" => sim.current_focus.as_ref().map(target_tooltip_info),
         "player" => Some(player_tooltip_info(&sim.player)),
-        other => active_party_member(&sim, other)
-            .map(|member| party_tooltip_info(member, sim.player.race_index)),
+        other => (unit_record(&sim, other).map(target_tooltip_info)).or_else(|| {
+            active_party_member(&sim, other)
+                .map(|member| party_tooltip_info(member, sim.player.race_index))
+        }),
     }
 }
 
@@ -119,12 +119,8 @@ fn unit_guid(state: &LuaState, unit: &str) -> Option<String> {
     let sim = borrow_state(state).ok()?;
     match canonical_unit(&sim, unit) {
         "player" => Some(SEEDED_LOCAL_CHARACTER_GUID.to_string()),
-        "target" => sim
-            .current_target
-            .as_ref()
-            .map(|target| target.guid.clone()),
-        "focus" => sim.current_focus.as_ref().map(|target| target.guid.clone()),
-        other => active_group_member_index(&sim, other).map(party_guid_for_index),
+        other => (unit_record(&sim, other).map(|unit| unit.guid.clone()))
+            .or_else(|| active_group_member_index(&sim, other).map(party_guid_for_index)),
     }
 }
 
@@ -138,7 +134,11 @@ fn push_unit_tooltip_lines(state: &mut LuaState, lines: Val, info: &UnitTooltipI
         Some(info.color),
         false,
     );
-    let level_text = format!("Level {}", info.level);
+    // A level of -1 is one the player may not know (UNIT_LETHAL_LEVEL_TEMPLATE).
+    let level_text = match info.level {
+        ..=-1 => "Level ??".to_string(),
+        level => format!("Level {level}"),
+    };
     push_plain_line(state, lines, 2, &level_text);
     push_plain_line(state, lines, 3, &info.race);
     if !info.class_name.is_empty() {
@@ -202,7 +202,22 @@ fn tooltip_for_world_record(
 pub(super) fn tooltip_for_world_cursor(state: &mut LuaState) -> Result<Option<Val>, LuaError> {
     match cursor_world_loot_record(state)? {
         Some((guid, object)) => Ok(tooltip_for_world_record(state, &guid, &object)),
+        None if is_on_nameplate(state)? => Ok(Some(tooltip_for_unit(state, "mouseover"))),
         None => Ok(None),
+    }
+}
+
+fn is_on_nameplate(state: &LuaState) -> Result<bool, LuaError> {
+    #[cfg(feature = "retail-12-2-0")]
+    {
+        let sim = borrow_state(state)?;
+        let hovered = sim.hovered_frame;
+        Ok(hovered.is_some_and(|frame| sim.nameplates.unit_of(frame).is_some()))
+    }
+    #[cfg(not(feature = "retail-12-2-0"))]
+    {
+        let _ = state;
+        Ok(false)
     }
 }
 

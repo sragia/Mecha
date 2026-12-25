@@ -74,7 +74,13 @@ Checked before the call, so a rejected call changes nothing:
 - A structure without documented fields, such as `TooltipData`, gets secret fields when an argument was secret, except
   `type` and `dataInstanceID` (inferred). A tooltip line with secret text is added, and its `GetText` is secret
   until `ClearLines` (inferred).
-- Getters of a duration object with secret timing give secrets with the documented capabilities (inferred).
+- A duration object is no secret itself. With secret times its getters give secrets with the documented capabilities
+  (inferred). Addon code gets such an object where the function with the same times as numbers returns secrets: for casts,
+  channels, cooldowns, charges, loss of control and totems (documented for `UnitCastingDuration`, inferred for the others).
+  `C_UnitAuras.GetAuraDuration` needs access to the aura instead.
+- After a secret value, range or timer the texture of a linear StatusBar has a secret size, place and texture coordinates,
+  and so has what is anchored to it. The bar itself has not, and neither has a radial bar (inferred).
+- `OnSizeChanged` passes a secret size as a secret (inferred).
 - `SetTexture` needs the Asset capability from addon code. `C_Spell.GetSpellTexture` gives it also for a secret spell;
   `C_Spell.GetSpellInfo(secret).iconID` has none (documented).
 - `OnValueChanged` receives a secret after a secret `SetValue` (measured).
@@ -163,8 +169,8 @@ Not answered by the client files yet. MechaProbe asks all of these (`open.*`), a
    an error? The engine raises.
 3. `/run print(pcall(function() return next(secretwrap({})) end))` The text for a secret table. The engine says `attempt to
    iterate a secret table value`.
-4. `/run print(issecretvalue(C_Spell.GetSpellChargeDuration(secretwrap(121253)):GetStartTime()))` Is a duration object from
-   a secret spell secret? The engine says no.
+4. `/run print(issecretvalue(C_Spell.GetSpellChargeDuration(secretwrap(121253)):GetStartTime()))` Are the times of a
+   duration object from a secret spell secret? The engine says yes.
 5. `/dump C_TooltipInfo.GetSpellByID(secretwrap(19750))` Which fields are secret? The engine: all but `type` and
    `dataInstanceID`.
 6. `/run local a = secretwrap({}) print(pcall(function() return a == a end), pcall(function() return a == nil end))` The

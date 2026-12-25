@@ -17,7 +17,7 @@ const quit = () => {
 };
 process.on('exit', () => rmSync(file, { force: true }));
 
-const world = { players: 5, moving: false, mounted: false, flying: false, falling: false, swimming: false };
+const world = { players: 5, enemies: 0, moving: false, mounted: false, flying: false, falling: false, swimming: false };
 const sound = { muted: process.env.WOW_SIM_NO_SOUND === '1', volume: 1 };
 let combat = false;
 const lines = (...items) => ({ Output: items.map((item) => `@@MECHA ${JSON.stringify(item)}`).join('\n') });

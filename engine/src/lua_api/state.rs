@@ -843,6 +843,9 @@ macro_rules! build_empty_sim_state {
             #[cfg(modern_retail_api)]
             unit_cursor_art: HashMap::new(),
             enemy_pool: Vec::new(),
+            world_units: Default::default(),
+            #[cfg(feature = "retail-12-2-0")]
+            nameplates: Default::default(),
             #[cfg(feature = "client-retail")]
             nearest_target_world: None,
             #[cfg(feature = "client-retail")]

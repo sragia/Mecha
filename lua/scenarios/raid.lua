@@ -1,4 +1,4 @@
--- opts.size (players, 2 to 40, default 30), opts.difficulty (default 15, heroic), opts.combat
+-- opts.size (players, 2 to 40, default 30), opts.difficulty (default 15, heroic), opts.enemies (default 5), opts.combat
 I.scenario {
 	name = "raid",
 	description = "In a raid instance with 30 players, between bosses. Map restriction only, as in a dungeon (assumed); pass combat = true to pull trash, size = 10 for a smaller raid.",
@@ -11,9 +11,6 @@ I.scenario {
 		local difficulty = opts.difficulty or 15
 		state.setRaid(opts.size or 30)
 		state.enterInstance({ name = "Mecha Test Raid", type = "raid", difficulty = difficulty, maxPlayers = state.raidLimit(difficulty) })
-		if opts.combat then
-			A_Admin.SetTarget("Mecha Raid Trash", 92, 1, true)
-			state.enterCombat()
-		end
+		state.addEnemies(opts.enemies or 5, opts.combat)
 	end,
 }

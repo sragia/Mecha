@@ -45,38 +45,33 @@ fn set_arena_opponent(state: &mut LuaState) -> LuaResult<u32> {
             "A_Admin.SetArenaOpponent: unit must be arena1 through arena5",
         ));
     }
-    update_arena_opponent(state, &unit, exists, guid, class_index, spec_id)?;
-    dispatch_arena_opponent_update(state, &unit)?;
+    let opponent = if exists {
+        Some(ArenaOpponent {
+            guid: required_opponent_guid(guid)?,
+            class_index: required_opponent_class(class_index)?,
+            spec_id: spec_id
+                .ok_or_else(|| runtime_error("A_Admin.SetArenaOpponent: specID is required"))?,
+        })
+    } else {
+        validate_absent_opponent_details(guid, class_index, spec_id)?;
+        None
+    };
+    set_opponent(state, &unit, opponent)?;
     Ok(0)
 }
 
-fn update_arena_opponent(
+/// An opponent of the match comes, or leaves with `None`.
+pub(crate) fn set_opponent(
     state: &mut LuaState,
     unit: &str,
-    exists: bool,
-    guid: Option<String>,
-    class_index: Option<i32>,
-    spec_id: Option<u32>,
+    opponent: Option<ArenaOpponent>,
 ) -> LuaResult<()> {
-    if exists {
-        let guid = required_opponent_guid(guid)?;
-        let class_index = required_opponent_class(class_index)?;
-        let spec_id =
-            spec_id.ok_or_else(|| runtime_error("A_Admin.SetArenaOpponent: specID is required"))?;
-        replace_arena_opponent(
-            state,
-            unit,
-            ArenaOpponent {
-                guid,
-                class_index,
-                spec_id,
-            },
-        )?;
-    } else {
-        validate_absent_opponent_details(guid, class_index, spec_id)?;
-        remove_arena_opponent(state, unit)?;
+    let exists = opponent.is_some();
+    match opponent {
+        Some(opponent) => replace_arena_opponent(state, unit, opponent)?,
+        None => remove_arena_opponent(state, unit)?,
     }
-    Ok(())
+    dispatch_arena_opponent_update(state, unit, exists)
 }
 
 fn validate_absent_opponent_details(
@@ -132,17 +127,21 @@ fn required_opponent_class(class_index: Option<i32>) -> LuaResult<i32> {
 }
 
 /// INFERRED R88g9 (native evidence pending): supplied host roster changes signal these events.
-fn dispatch_arena_opponent_update(state: &mut LuaState, unit: &str) -> LuaResult<()> {
-    let value = Val::Str(state.gc.intern_string(unit.as_bytes()));
+/// Blizzard's `Deprecated_ArenaUI.lua` knows two more reasons, "unseen" and "destroyed", for an
+/// opponent who hides or leaves early; here one is in the match or not.
+fn dispatch_arena_opponent_update(state: &mut LuaState, unit: &str, exists: bool) -> LuaResult<()> {
     crate::lua_api::globals::state_backed_queries::dispatch_event_now(
         state,
         "ARENA_PREP_OPPONENT_SPECIALIZATIONS",
         &[],
     )?;
+    let unit = Val::Str(state.gc.intern_string(unit.as_bytes()));
+    let reason = if exists { "seen" } else { "cleared" };
+    let reason = Val::Str(state.gc.intern_string(reason.as_bytes()));
     crate::lua_api::globals::state_backed_queries::dispatch_event_now(
         state,
         "ARENA_OPPONENT_UPDATE",
-        &[value],
+        &[unit, reason],
     )
 }
 

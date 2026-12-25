@@ -139,7 +139,7 @@ async function screenshot() {
 
 const SCENARIOS = {
   'solo-idle': 'Open world', combat: 'Open world, fighting', 'party-dungeon': 'Dungeon', 'mythic-plus': 'Mythic+', raid: 'Raid', 'raid-boss': 'Raid boss',
-  'pvp-arena': 'Arena', 'max-auras': '40 buffs and debuffs', vehicle: 'In a vehicle', dead: 'Dead',
+  'pvp-arena': 'Arena', 'pvp-battleground': 'Battleground', 'max-auras': '40 buffs and debuffs', vehicle: 'In a vehicle', dead: 'Dead',
 };
 const ORDER = Object.keys(SCENARIOS);
 const controls = []; // each puts what the backend says into one control
@@ -186,6 +186,7 @@ function buildSituation() {
   const looks = () => session().character;
   const groups = () => [...new Set([1, 2, 3, 4, 5, 10, 15, 20, 25, 30, now().players])].sort((a, b) => a - b)
     .map((players) => [players, players === 1 ? 'Alone' : players > 5 ? `Raid of ${players}` : `${players} players`]);
+  const enemies = () => [...new Set([0, 1, 3, 5, 10, 20, now().enemies])].sort((a, b) => a - b).map((count) => [count, count ? String(count) : 'None']);
   const sizes = () => {
     const { screen, display } = session();
     const all = [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160], [screen?.width, screen?.height], [display.width, display.height]].filter(([width]) => width);
@@ -197,6 +198,7 @@ function buildSituation() {
     h('div', {}, h('h2', {}, 'Right now'),
       check('In combat', () => session().combat, (on) => run('setCombat', { on })),
       choose('Group', groups, () => now().players, (value) => live('players', value)),
+      choose('Enemies', enemies, () => now().enemies, (value) => live('enemies', value)),
       choose('Damage taken', () => ['None', 'Light', 'Medium', 'Heavy', 'Deadly'].map((name, index) => [index, name]), () => now().rotDamage, (value) => live('rotDamage', value)),
       h('div', { className: 'pair' },
         ['Moving', 'Mounted', 'Flying', 'Falling', 'Swimming'].map((label) => check(label, () => now()[label.toLowerCase()], (on) => live(label.toLowerCase(), on))))),

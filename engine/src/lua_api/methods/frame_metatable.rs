@@ -18,6 +18,8 @@ enum MethodVariant {
     ModelSceneActor,
     Browser,
     Checkout,
+    #[cfg(feature = "retail-12-2-0")]
+    NamePlate,
 }
 
 impl MethodVariant {
@@ -36,6 +38,10 @@ impl MethodVariant {
             WidgetType::Frame if !is_wrath && name == "ModelSceneActor" => Self::ModelSceneActor,
             WidgetType::Frame if name.eq_ignore_ascii_case("Browser") => Self::Browser,
             WidgetType::Frame if name.eq_ignore_ascii_case("Checkout") => Self::Checkout,
+            #[cfg(feature = "retail-12-2-0")]
+            WidgetType::Frame if name == crate::lua_api::nameplates::hit_test::OBJECT_TYPE => {
+                Self::NamePlate
+            }
             _ => Self::Standard,
         }
     }
@@ -48,6 +54,8 @@ impl MethodVariant {
             Self::ModelSceneActor => "ModelSceneActor",
             Self::Browser => "Browser",
             Self::Checkout => "Checkout",
+            #[cfg(feature = "retail-12-2-0")]
+            Self::NamePlate => crate::lua_api::nameplates::hit_test::OBJECT_TYPE,
         }
     }
 }
@@ -80,6 +88,11 @@ impl MethodSource {
 
     fn cache_key(self) -> &'static str {
         match self.client_type {
+            // `CreateFrame` does not know this type, so it is missing in the client's list.
+            #[cfg(feature = "retail-12-2-0")]
+            Some(_) if self.variant == MethodVariant::NamePlate => {
+                self.variant.cache_key(self.widget_type)
+            }
             Some(client_type) => client_type.name,
             None => self.variant.cache_key(self.widget_type),
         }
@@ -173,10 +186,15 @@ fn build_widget_metatable(
             widgets::register_model_scene_actor_methods(state, index_clone)
                 .expect("register ModelSceneActor methods");
         }
-        MethodVariant::Standard | MethodVariant::Browser | MethodVariant::Checkout => {}
+        _ => {}
     }
     if let Some(client_type) = source.client_type {
         complete_client_methods(state, index_clone, client_type);
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if source.variant == MethodVariant::NamePlate {
+        crate::lua_api::nameplates::hit_test::register_methods(state, index_clone)
+            .expect("register nameplate methods");
     }
     #[cfg(feature = "retail-12-2-0")]
     crate::lua_api::secret_boundary::guard_methods(state, Val::Table(index_clone), None);

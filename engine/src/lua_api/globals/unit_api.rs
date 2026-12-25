@@ -1,7 +1,10 @@
 //! Minimal unit helpers still referenced outside the deleted mlua module.
 
-use crate::lua_api::state::SimState;
+use crate::lua_api::game_data::{CastTargetSnapshot, CastingState};
+use crate::lua_api::state::{SEEDED_LOCAL_CHARACTER_GUID, SimState};
+use crate::lua_api::world_units::{WorldUnit, member_index};
 use crate::widget::AttributeValue;
+use sim_input::TargetInfo;
 
 pub fn parse_party_index(unit: &str) -> Option<usize> {
     let suffix = unit.strip_prefix("party")?;
@@ -103,16 +106,104 @@ pub(crate) fn group_unit_tokens(sim: &SimState, unit: &str) -> Vec<String> {
         .collect()
 }
 
-/// Resolve tokens that name another token: the player's raid row, the unit of the frame under
-/// the mouse, and `<unit>target` when that target has a token of its own.
+/// Resolve tokens that name another token: the player's raid row, the unit under the mouse, that
+/// of a nameplate, an encounter or an arena match, and `<unit>target`.
 pub(crate) fn canonical_unit<'a>(sim: &'a SimState, unit: &'a str) -> &'a str {
     if unit == "mouseover" {
-        return hovered_unit(sim).map_or(unit, |hovered| canonical_group_unit(sim, hovered));
+        let hovered = sim.hovered_frame;
+        return hovered
+            .and_then(|frame| frame_unit(sim, frame))
+            .unwrap_or(unit);
     }
     match unit.strip_suffix("target") {
         Some(base) if !base.is_empty() => target_token(sim, base).unwrap_or(unit),
-        _ => canonical_group_unit(sim, unit),
+        _ => named_token(sim, unit),
     }
+}
+
+fn named_token<'a>(sim: &'a SimState, unit: &'a str) -> &'a str {
+    (sim.world_units.guid_of_token(unit))
+        .and_then(|guid| guid_token(sim, guid))
+        .unwrap_or_else(|| canonical_group_unit(sim, unit))
+}
+
+/// The token that the unit functions resolve themselves: of the player, a group member, the
+/// target, the focus or, without any of these, the simulator's own name of a unit of the world.
+fn guid_token<'a>(sim: &'a SimState, guid: &str) -> Option<&'a str> {
+    if guid == SEEDED_LOCAL_CHARACTER_GUID {
+        return Some("player");
+    }
+    if let Some(index) = member_index(sim, guid) {
+        let token = member_unit_token(sim, index);
+        return UNIT_TOKENS.into_iter().find(|known| *known == token);
+    }
+    selected_tokens(sim, guid)
+        .next()
+        .or_else(|| sim.world_units.by_guid(guid).map(WorldUnit::key))
+}
+
+fn selected_tokens(sim: &SimState, guid: &str) -> impl Iterator<Item = &'static str> {
+    let is_unit = |unit: &Option<TargetInfo>| unit.as_ref().is_some_and(|unit| unit.guid == guid);
+    let target = is_unit(&sim.current_target).then_some("target");
+    let focus = is_unit(&sim.current_focus).then_some("focus");
+    target.into_iter().chain(focus)
+}
+
+/// What is known of a unit outside of the player's group.
+pub(crate) fn unit_record<'a>(sim: &'a SimState, unit: &str) -> Option<&'a TargetInfo> {
+    match canonical_unit(sim, unit) {
+        "target" => sim.current_target.as_ref(),
+        "focus" => sim.current_focus.as_ref(),
+        key => sim.world_units.by_key(key).map(|unit| &unit.info),
+    }
+}
+
+/// The unit of the world behind a token.
+pub(crate) fn world_unit<'a>(sim: &'a SimState, unit: &str) -> Option<&'a WorldUnit> {
+    if sim.world_units.is_empty() {
+        return None;
+    }
+    sim.world_units.by_guid(&unit_record(sim, unit)?.guid)
+}
+
+/// What a unit casts or channels, and whether it can be interrupted. Modelled for the player and
+/// for the units of the world.
+pub(crate) fn unit_cast<'a>(
+    sim: &'a SimState,
+    unit: &str,
+    channel: bool,
+) -> Option<(&'a CastingState, bool)> {
+    if canonical_unit(sim, unit) == "player" {
+        let cast = if channel {
+            &sim.channeling
+        } else {
+            &sim.casting
+        };
+        return Some((cast.as_ref()?, true));
+    }
+    world_unit(sim, unit)?.cast(channel)
+}
+
+/// The target of the spell that a unit casts. INFERRED: not of one that it channels.
+pub(crate) fn cast_target<'a>(sim: &'a SimState, unit: &str) -> Option<&'a CastTargetSnapshot> {
+    unit_cast(sim, unit, false)?.0.target.as_ref()
+}
+
+/// Every token of the unit behind one of them. `None` for a token that is no lasting name, like
+/// `pet` or `mouseover`. INFERRED: their order.
+pub(crate) fn unit_tokens(sim: &SimState, unit: &str) -> Option<Vec<String>> {
+    let guid = super::unit_misc::existing_guid_for_unit(sim, unit)?;
+    let mut tokens = if guid == SEEDED_LOCAL_CHARACTER_GUID {
+        group_unit_tokens(sim, "player")
+    } else {
+        member_index(sim, &guid).map_or_else(Vec::new, |index| {
+            group_unit_tokens(sim, &member_unit_token(sim, index))
+        })
+    };
+    tokens.extend(selected_tokens(sim, &guid).map(str::to_owned));
+    tokens.extend(sim.world_units.tokens_of(&guid));
+    let is_known = |token: &String| token.eq_ignore_ascii_case(unit);
+    (unit.starts_with('#') || tokens.iter().any(is_known)).then_some(tokens)
 }
 
 fn canonical_group_unit<'a>(sim: &SimState, unit: &'a str) -> &'a str {
@@ -148,37 +239,38 @@ pub(crate) fn is_absent(sim: &SimState, unit: &str) -> bool {
         && !super::group_queries::unit_exists_in_state(sim, unit)
 }
 
-/// INFERRED: the `unit` attribute of the frame under the mouse is the mouseover unit.
-fn hovered_unit(sim: &SimState) -> Option<&str> {
-    let frame = sim.widgets.get(sim.hovered_frame?)?;
-    match frame.attributes.get("unit")? {
-        AttributeValue::String(unit) if unit != "mouseover" => Some(unit),
+/// INFERRED: the mouse on a frame with a `unit` attribute, or on a nameplate, is on that unit.
+pub(crate) fn frame_unit(sim: &SimState, frame: u64) -> Option<&str> {
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(guid) = sim.nameplates.unit_of(frame) {
+        return guid_token(sim, guid);
+    }
+    match sim.widgets.get(frame)?.attributes.get("unit")? {
+        AttributeValue::String(unit) if unit != "mouseover" => Some(named_token(sim, unit)),
         _ => None,
     }
 }
 
-/// The supplied target GUID of a unit, under any of its group tokens.
+/// The supplied target GUID of a unit, under any of its group tokens, or whom it attacks.
 pub(crate) fn supplied_target_guid<'a>(sim: &'a SimState, unit: &str) -> Option<&'a String> {
-    if sim.unit_target_guids.is_empty() {
-        return None;
-    }
-    sim.unit_target_guids.get(unit).or_else(|| {
-        group_unit_tokens(sim, unit)
-            .iter()
-            .find_map(|token| sim.unit_target_guids.get(token))
-    })
+    let supplied = if sim.unit_target_guids.is_empty() {
+        None
+    } else {
+        sim.unit_target_guids.get(unit).or_else(|| {
+            group_unit_tokens(sim, unit)
+                .iter()
+                .find_map(|token| sim.unit_target_guids.get(token))
+        })
+    };
+    supplied.or_else(|| world_unit(sim, unit)?.target())
 }
 
-fn target_token(sim: &SimState, base: &str) -> Option<&'static str> {
+fn target_token<'a>(sim: &'a SimState, base: &str) -> Option<&'a str> {
     let base = canonical_unit(sim, base);
     if base == "player" {
         return Some("target");
     }
-    let guid = supplied_target_guid(sim, base)?;
-    let token = super::unit_misc::unit_token_for_guid(sim, guid)?;
-    UNIT_TOKENS
-        .into_iter()
-        .find(|candidate| *candidate == token)
+    guid_token(sim, supplied_target_guid(sim, base)?)
 }
 
 pub(crate) fn raid_roster_index(sim: &SimState, unit: &str) -> Option<usize> {

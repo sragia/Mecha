@@ -455,10 +455,15 @@ local function mouseClick(frame, button)
 	end
 end
 
+-- A click on a nameplate targets its unit.
 Mecha.Click = I.entry(function(frame, button)
 	button = button or "LeftButton"
 	interactive(frame, "click")
-	if not frame:IsMouseEnabled() then
+	local nameplate = A_Admin.ClickNamePlate(frame)
+	if nameplate then
+		return true
+	end
+	if nameplate == false or not frame:IsMouseEnabled() then
 		error("cannot click " .. (frame:GetDebugName() or "frame") .. ": it ignores the mouse", 0)
 	end
 	if frame.IsEnabled and not frame:IsEnabled() then
@@ -710,6 +715,7 @@ Mecha.LeaveCombat = I.entry(leaveCombat)
 -- info: name, type, difficulty, maxPlayers, zoneID, restricted (default true)
 local function changeWorld(apply)
 	I.fire("PLAYER_LEAVING_WORLD")
+	A_Admin.ClearWorldUnits()
 	apply()
 	I.fire("PLAYER_ENTERING_WORLD", false, false)
 	I.fire("UPDATE_INSTANCE_INFO")
@@ -774,8 +780,13 @@ local function startEncounter(info)
 		size = info.size or (IsInRaid() and GetNumGroupMembers()) or maxPlayers,
 	}
 	local e = I.encounter
-	A_Admin.SetTarget(e.name, 93, 1, true)
-	A_Admin.SetTargetHealth(info.health or 900000000, info.maxHealth or 1000000000)
+	-- The level of a raid boss is hidden.
+	local boss = A_Admin.AddWorldUnit({
+		name = e.name, npc = 90100, token = "boss1", level = IsInRaid() and -1 or UnitLevel("player") + 2,
+		classification = IsInRaid() and "worldboss" or "elite",
+		health = info.health or 900000000, healthMax = info.maxHealth or 1000000000,
+	})
+	A_Admin.TargetWorldUnit(boss)
 	targetBoss("target")
 	enterCombat()
 	I.ctx.encounter = true
@@ -795,6 +806,9 @@ local function endEncounter(success)
 	pushContext()
 	if success then
 		I.fire("BOSS_KILL", e.id, e.name)
+	end
+	if UnitExists("boss1") then
+		A_Admin.RemoveWorldUnit("boss1")
 	end
 	I.fire("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
 	targetBoss(nil)
@@ -861,8 +875,9 @@ end)
 
 local MATCH = Enum.PvPMatchState or { Inactive = 0, Waiting = 1, StartUp = 2, Engaged = 3 }
 local OPPONENTS = {
-	{ class = 8, spec = 64 }, { class = 4, spec = 259 }, { class = 5, spec = 256 },
-	{ class = 1, spec = 71 }, { class = 11, spec = 105 },
+	{ name = "Enemymage", class = 8, spec = 64 }, { name = "Enemyrogue", class = 4, spec = 259 },
+	{ name = "Enemypriest", class = 5, spec = 256 }, { name = "Enemywarrior", class = 1, spec = 71 },
+	{ name = "Enemydruid", class = 11, spec = 105 },
 }
 
 local function setMatchState(stage)
@@ -871,16 +886,17 @@ local function setMatchState(stage)
 	pushContext()
 end
 
-local function startArena(info)
-	local size = info.size or 3
-	I.arena = size
-	A_Admin.SetBattlefieldArena(true)
-	A_Admin.SetPvPMatch({ brawl = false, soloShuffle = false, factional = false })
+-- info: size, the arena opponents, or with `battleground` the enemy players around the player
+local function startMatch(info)
+	I.match = true
+	A_Admin.SetBattlefieldArena(not info.battleground)
+	A_Admin.SetPvPMatch({ brawl = false, soloShuffle = false, factional = info.battleground == true })
 	A_Admin.SetPvPEnabled(true)
 	I.fire("PLAYER_ENTERING_BATTLEGROUND")
-	for i = 1, size do
-		local o = OPPONENTS[i]
-		A_Admin.SetArenaOpponent("arena" .. i, true, ("Player-9999-%08d"):format(i), o.class, o.spec)
+	for i = 1, info.size or 3 do
+		local o = OPPONENTS[(i - 1) % #OPPONENTS + 1]
+		local token = not info.battleground and "arena" .. i or nil
+		A_Admin.AddWorldUnit({ name = o.name, player = true, class = o.class, spec = o.spec, token = token })
 	end
 	setMatchState(MATCH.StartUp or 2)
 	I.fire("PVP_MATCH_ACTIVE")
@@ -888,22 +904,19 @@ local function startArena(info)
 	I.fire("PVP_MATCH_STATE_CHANGED")
 end
 
-local function endArena()
-	if not I.arena then
+local function endMatch()
+	if not I.match then
 		return
 	end
 	setMatchState(MATCH.Inactive or 0)
 	I.fire("PVP_MATCH_INACTIVE")
 	I.fire("PVP_MATCH_STATE_CHANGED")
-	for i = 1, I.arena do
-		A_Admin.SetArenaOpponent("arena" .. i, false)
-	end
+	A_Admin.ClearWorldUnits()
 	A_Admin.SetBattlefieldArena(false)
 	A_Admin.SetPvPEnabled(false)
-	I.arena = nil
+	I.match = nil
 end
-I.startArena = startArena
-Mecha.EndArena = I.entry(endArena)
+Mecha.EndArena = I.entry(endMatch)
 
 -- Death ----------------------------------------------------------------------------------------
 
@@ -1013,15 +1026,21 @@ end
 
 I.state = {
 	enterCombat = enterCombat, enterInstance = enterInstance, startEncounter = startEncounter,
-	startKeystone = startKeystone, startArena = startArena, die = die, enterVehicle = enterVehicle,
+	startKeystone = startKeystone, startMatch = startMatch, die = die, enterVehicle = enterVehicle,
 	addAura = addAura, setParty = setParty, setRaid = setRaid, raidLimit = raidLimit,
 }
 
 -- Ends everything a scenario or transition started, in the order the client would. One failing step
 -- must not leave the others in place for the next test.
 local steps = {
-	exitVehicle, resurrect, endEncounter, leaveCombat, clearKeystone, endArena, leaveInstance, clearAuras,
-	function() A_Admin.ClearTarget() end,
+	exitVehicle, resurrect, endEncounter, leaveCombat, clearKeystone, endMatch, leaveInstance, clearAuras,
+	function()
+		A_Admin.ClearWorldUnits()
+		A_Admin.SetWorldUnitCasts(true)
+		if UnitExists("target") then
+			A_Admin.ClearTarget()
+		end
+	end,
 	restoreGroup,
 }
 I.resetState = function()
@@ -1036,6 +1055,112 @@ I.resetState = function()
 		error("Mecha.Reset: " .. table.concat(errors, "; "), 0)
 	end
 end
+end
+
+do -- src/45-units.lua
+-- The creatures and enemy players around the player. The engine gives them tokens, nameplates, targets
+-- and casts, and lets them lose health; this file says who is there. As in the game, a unit shows its
+-- nameplate in combat, as the target, or always with the CVar nameplateShowAll.
+
+local MOST = 20
+
+-- The list starts again after the last one. `health` is the part that is left.
+local CREATURES = {
+	{ name = "Mecha Enforcer", npc = 90101, class = 1, health = 0.7 },
+	{ name = "Mecha Arcanist", npc = 90102, class = 8, health = 1 },
+	{ name = "Mecha Scrapper", npc = 90103, class = 4, health = 0.45 },
+	{ name = "Mecha Overseer", npc = 90104, class = 2, health = 0.9 },
+	{ name = "Mecha Gnat", npc = 90105, class = 1, health = 0.3, classification = "minus" },
+}
+-- What the player has put on the first two, and a buff that an addon can offer to remove.
+local AURAS = {
+	{ { spell = 589, duration = 16 }, { spell = 980, duration = 18, stacks = 6 } },
+	{ { spell = 589, duration = 16 }, { spell = 11426, duration = 60, helpful = true, dispel = "Magic" } },
+}
+
+local function creatures()
+	local list = {}
+	for _, unit in ipairs(A_Admin.GetWorldUnits()) do
+		if unit.hostile and not unit.token then
+			list[#list + 1] = unit.guid
+		end
+	end
+	return list
+end
+
+local function addCreature(index)
+	local kind = CREATURES[(index - 1) % #CREATURES + 1]
+	local _, place = IsInInstance()
+	local strong = place == "party" or place == "raid"
+	local health = kind.classification and 500000 or strong and 25000000 or 4000000
+	local guid = A_Admin.AddWorldUnit({
+		name = kind.name, npc = kind.npc, class = kind.class, healthMax = health, health = health * kind.health,
+		classification = kind.classification or strong and "elite" or "normal",
+	})
+	for _, aura in ipairs(AURAS[index] or {}) do
+		A_Admin.AddWorldUnitAura(guid, aura)
+	end
+end
+
+-- Mecha.SetEnemies(count) -> { GUID, ... }: 0 to 20 creatures around the player, besides a boss or
+-- arena opponents.
+local function setEnemies(count)
+	if type(count) ~= "number" or count % 1 ~= 0 or count < 0 or count > MOST then
+		error(("Mecha.SetEnemies: expected a whole number from 0 to %d"):format(MOST), 0)
+	end
+	local list = creatures()
+	for i = #list, count + 1, -1 do
+		A_Admin.RemoveWorldUnit(list[i])
+	end
+	for i = #list + 1, count do
+		addCreature(i)
+	end
+	return creatures()
+end
+Mecha.SetEnemies = I.entry(setEnemies)
+Mecha.GetEnemies = I.entry(creatures)
+
+-- Scenarios: a number of creatures, and with `combat` a fight with the first of them as the target.
+function I.state.addEnemies(count, combat)
+	local first = setEnemies(count)[1]
+	if combat then
+		if first then
+			A_Admin.TargetWorldUnit(first)
+		end
+		I.state.enterCombat()
+	end
+	return first
+end
+
+-- Mecha.AddUnit(def) -> GUID. def: name, level, class (ID), health, healthMax, classification ("normal",
+-- "elite", "rare", "minus", "worldboss"), player = true for a player, hostile = false for a friendly
+-- unit, token ("boss1", "arena2"), spec (ID, of an arena opponent), distance in yards.
+-- UnitTokenFromGUID gives a token for the GUID.
+Mecha.AddUnit = I.entry(function(def)
+	def = I.clean(def or {})
+	def.name = def.name or "Mecha Test Unit"
+	return A_Admin.AddWorldUnit(def)
+end)
+
+-- The other functions take a token, such as "target" or "nameplate1", or a GUID.
+Mecha.RemoveUnit = I.entry(function(unit)
+	A_Admin.RemoveWorldUnit(unit)
+end)
+Mecha.SetUnitHealth = I.entry(function(unit, health, healthMax)
+	A_Admin.SetWorldUnitHealth(unit, health, healthMax)
+end)
+
+-- Mecha.StartCast(unit, spellID, seconds [, { channel = true, interruptible = false }])
+-- From then on the units cast nothing by themselves until Mecha.Reset().
+Mecha.StartCast = I.entry(function(unit, spellID, seconds, opts)
+	opts = I.clean(opts or {})
+	A_Admin.SetWorldUnitCasts(false)
+	A_Admin.StartWorldUnitCast(unit, spellID, seconds, opts.channel == true, opts.interruptible ~= false)
+end)
+-- Mecha.StopCast(unit [, interruptedBy]): complete, or interrupted by a unit.
+Mecha.StopCast = I.entry(function(unit, interruptedBy)
+	A_Admin.StopWorldUnitCast(unit, interruptedBy and (UnitGUID(interruptedBy) or interruptedBy))
+end)
 end
 
 do -- src/50-registry.lua
@@ -1101,18 +1226,14 @@ I.gaps = {
 	},
 	raidMembers = { "raid members stand still: they do not move, cast or lose health by themselves, and they have no pets" },
 	enemies = {
-		"no enemy units besides target: no nameplates, no threat table, no combat log or damage meter data",
+		"enemies stand in fixed places: their nameplates neither overlap nor stack, and no camera moves them; one group member has all their threat; there is no combat log or damage meter data",
 	},
-	enemyCasts = { "enemies do not cast, so secret cast data (SecretWhenUnitSpellCastRestricted) cannot be seen" },
 	inferredOrder = { "event order of entering an instance and of a PvP match is inferred; combat, encounter and keystone events follow a client of 12.2.0.71601" },
 	assumedRaidBoss = { "ASSUMED, not measured: a raid encounter restricts as much as the measured Mythic+ boss" },
 	assumedRaid = { "ASSUMED, not measured: a raid outside an encounter restricts as much as the measured dungeon outside an encounter" },
 	loadingScreen = { "entering an instance fires the world events only; there is no reload of zone data or map" },
-	arenaHealth = {
-		"arena opponents exist but have no health",
-		function() return I.arena and UnitExists("arena1") and (secretForAddons(UnitHealth, "arena1") or UnitHealth("arena1") > 0) end,
-	},
-	arenaMap = { "whether an arena sets the Map restriction is inferred from the chat lockdown rule" },
+	pvpMap = { "whether a PvP map sets the Map restriction is inferred from the chat lockdown rule" },
+	battlegroundScore = { "the battleground has no score, flags or bases, and its scoreboard is empty" },
 	ghost = { "releasing the spirit and the ghost form are not part of this scenario" },
 	vehicleBar = {
 		"the vehicle action bar is empty and HasVehicleActionBar() is false, so the override bar does not show",
@@ -1228,17 +1349,18 @@ end)
 end
 
 do -- scenarios/combat.lua
--- opts.health, opts.maxHealth: target health
+-- opts.enemies (default 3); opts.health, opts.maxHealth: target health
 I.scenario {
 	name = "combat",
-	description = "Alone in the open world, fighting one enemy. Combat lockdown and combat secrets are on.",
+	description = "Alone in the open world, fighting three enemies. Combat lockdown and combat secrets are on.",
 	restrictions = { "Combat" },
-	gaps = { "capabilities", "healthSecret", "powerSecret", "targetHealthMaxSecret", "cooldownsSecret", "regenOrder", "enemies", "enemyCasts" },
+	gaps = { "capabilities", "healthSecret", "powerSecret", "targetHealthMaxSecret", "cooldownsSecret", "regenOrder", "enemies" },
 	apply = function(opts, state)
 		state.setParty(0)
-		A_Admin.SetTarget("Mecha Training Dummy", 90, 1, true)
-		A_Admin.SetTargetHealth(opts.health or 7000000, opts.maxHealth or 10000000)
-		state.enterCombat()
+		state.addEnemies(opts.enemies or 3, true)
+		if UnitExists("target") then
+			A_Admin.SetWorldUnitHealth("target", opts.health or 7000000, opts.maxHealth or 10000000)
+		end
 	end,
 }
 end
@@ -1283,7 +1405,8 @@ I.scenario {
 end
 
 do -- scenarios/mythic-plus.lua
--- opts.level, affixes, deaths, elapsed, forces, timeLimit; opts.combat, or opts.boss for a boss fight
+-- opts.level, affixes, deaths, elapsed, forces, timeLimit; opts.enemies (default 5); opts.combat, or
+-- opts.boss for a boss fight
 I.scenario {
 	name = "mythic-plus",
 	description = "Active keystone run with a running timer. Challenge mode, map and chat restrictions; pass combat = true to pull, boss = true for a boss fight.",
@@ -1299,16 +1422,15 @@ I.scenario {
 		state.startKeystone(opts)
 		if opts.boss then
 			state.startEncounter(type(opts.boss) == "table" and opts.boss or nil)
-		elseif opts.combat then
-			A_Admin.SetTarget("Mecha Dungeon Trash", 91, 1, true)
-			state.enterCombat()
+		else
+			state.addEnemies(opts.enemies or 5, opts.combat)
 		end
 	end,
 }
 end
 
 do -- scenarios/party-dungeon.lua
--- opts.difficulty (default 2, heroic), opts.combat
+-- opts.difficulty (default 2, heroic), opts.enemies (default 5), opts.combat
 I.scenario {
 	name = "party-dungeon",
 	description = "In a five-player dungeon with a full party, between pulls. Map restriction only; pass combat = true to pull.",
@@ -1320,10 +1442,7 @@ I.scenario {
 	apply = function(opts, state)
 		state.setParty(4)
 		state.enterInstance({ name = "Mecha Test Dungeon", type = "party", difficulty = opts.difficulty or 2, maxPlayers = 5 })
-		if opts.combat then
-			A_Admin.SetTarget("Mecha Dungeon Trash", 91, 1, true)
-			state.enterCombat()
-		end
+		state.addEnemies(opts.enemies or 5, opts.combat)
 	end,
 }
 end
@@ -1340,14 +1459,41 @@ I.scenario {
 		end
 	end,
 	gaps = {
-		"chatLockdown", "capabilities", "healthSecret", "powerSecret", "cooldownsSecret", "regenOrder", "arenaHealth", "arenaMap", "enemies",
-		"enemyCasts", "loadingScreen", "inferredOrder",
+		"chatLockdown", "capabilities", "healthSecret", "powerSecret", "cooldownsSecret", "regenOrder", "pvpMap", "enemies", "loadingScreen",
+		"inferredOrder",
 	},
 	apply = function(opts, state)
 		local size = opts.size or 3
 		state.setParty(size - 1)
 		state.enterInstance({ name = "Mecha Test Arena", type = "arena", difficulty = 0, maxPlayers = size })
-		state.startArena({ size = size })
+		state.startMatch({ size = size })
+		if opts.combat ~= false then
+			state.enterCombat()
+		end
+	end,
+}
+end
+
+do -- scenarios/pvp-battleground.lua
+-- opts.size (players of a team, default 10), opts.enemies (players of the other team near the player, default 4), opts.combat (default true)
+I.scenario {
+	name = "pvp-battleground",
+	description = "Fighting four enemy players in a battleground, in a raid group of ten. PvP match, map, chat and combat restrictions, as in an arena.",
+	restrictions = { "PvPMatch", "Map", "Chat", "Combat" },
+	adjust = function(expected, opts)
+		if opts.combat == false then
+			expected.Combat = nil
+		end
+	end,
+	gaps = {
+		"chatLockdown", "capabilities", "healthSecret", "powerSecret", "cooldownsSecret", "regenOrder", "pvpMap", "raidMembers", "enemies",
+		"loadingScreen", "inferredOrder", "battlegroundScore",
+	},
+	apply = function(opts, state)
+		local size = opts.size or 10
+		state.setRaid(size)
+		state.enterInstance({ name = "Mecha Test Battleground", type = "pvp", difficulty = 0, maxPlayers = size })
+		state.startMatch({ size = opts.enemies or 4, battleground = true })
 		if opts.combat ~= false then
 			state.enterCombat()
 		end
@@ -1356,26 +1502,27 @@ I.scenario {
 end
 
 do -- scenarios/raid-boss.lua
--- opts.size (players, 2 to 40, default 20), difficulty (default 15, heroic, for 10 to 30 players; 16 is mythic, for 20), id, name (encounter), health, maxHealth
+-- opts.size (players, 2 to 40, default 20), difficulty (default 15, heroic, for 10 to 30 players; 16 is mythic, for 20), id, name (encounter), health, maxHealth, enemies (besides the boss, default 3)
 I.scenario {
 	name = "raid-boss",
 	description = "Fighting a raid boss with 20 players. Combat, encounter, map and chat restrictions, as for a Mythic+ boss (assumed); pass size = 30 for a larger raid.",
 	restrictions = { "Combat", "Encounter", "Map", "Chat" },
 	gaps = {
 		"chatLockdown", "capabilities", "healthSecret", "powerSecret", "targetHealthMaxSecret", "identitySecret", "cooldownsSecret", "regenOrder",
-		"bossUnits", "raidMembers", "enemies", "enemyCasts", "loadingScreen", "inferredOrder", "assumedRaidBoss",
+		"bossUnits", "raidMembers", "enemies", "loadingScreen", "inferredOrder", "assumedRaidBoss",
 	},
 	apply = function(opts, state)
 		state.setRaid(opts.size or 20)
 		local difficulty = opts.difficulty or 15
 		state.enterInstance({ name = "Mecha Test Raid", type = "raid", difficulty = difficulty, maxPlayers = state.raidLimit(difficulty) })
 		state.startEncounter(opts)
+		state.addEnemies(opts.enemies or 3)
 	end,
 }
 end
 
 do -- scenarios/raid.lua
--- opts.size (players, 2 to 40, default 30), opts.difficulty (default 15, heroic), opts.combat
+-- opts.size (players, 2 to 40, default 30), opts.difficulty (default 15, heroic), opts.enemies (default 5), opts.combat
 I.scenario {
 	name = "raid",
 	description = "In a raid instance with 30 players, between bosses. Map restriction only, as in a dungeon (assumed); pass combat = true to pull trash, size = 10 for a smaller raid.",
@@ -1388,10 +1535,7 @@ I.scenario {
 		local difficulty = opts.difficulty or 15
 		state.setRaid(opts.size or 30)
 		state.enterInstance({ name = "Mecha Test Raid", type = "raid", difficulty = difficulty, maxPlayers = state.raidLimit(difficulty) })
-		if opts.combat then
-			A_Admin.SetTarget("Mecha Raid Trash", 92, 1, true)
-			state.enterCombat()
-		end
+		state.addEnemies(opts.enemies or 5, opts.combat)
 	end,
 }
 end

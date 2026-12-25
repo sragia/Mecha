@@ -15,7 +15,7 @@ const CENTER: u8 = 2;
 const REVERSE: u8 = 3;
 
 /// The bar that shows its value with `frame`.
-pub(super) fn filled_bar<'a>(registry: &'a WidgetRegistry, frame: &Frame) -> Option<&'a Frame> {
+pub(crate) fn filled_bar<'a>(registry: &'a WidgetRegistry, frame: &Frame) -> Option<&'a Frame> {
     let bar = registry.get(frame.parent_id?)?;
     (bar.statusbar_bar_id == Some(frame.id)).then_some(bar)
 }

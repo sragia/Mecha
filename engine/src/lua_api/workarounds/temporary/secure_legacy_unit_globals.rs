@@ -525,7 +525,7 @@ const MASTER_SNAPSHOT_UNIT_GLOBALS: &[MasterUnitGlobal] = &[
         "UnitIsBossMob",
         ALL_PROFILES,
         ALL_PROFILES,
-        "src/lua_api/globals/stubs/global_stubs.rs:136",
+        "src/lua_api/globals/unit_misc.rs:642",
     ),
     unit_global(
         "UnitIsCharmed",

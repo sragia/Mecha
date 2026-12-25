@@ -50,7 +50,7 @@ Commands for the game run one after another, so they may be sent without waiting
 | `setAutoReload` | `on` | |
 | `setScenario` | `name` or null | |
 | `setCombat` | `on` | |
-| `setLive` | any of `players` 1 to 40 (the whole group; more than 5 make a raid), `rotDamage` 0 to 4, `xp` 0 to 1 or null for the maximum level, `moving`, `mounted`, `flying`, `falling`, `swimming` | Changes the simulated world at once. |
+| `setLive` | any of `players` 1 to 40 (the whole group; more than 5 make a raid), `enemies` 0 to 20 (creatures around the player; a boss and arena opponents do not count), `rotDamage` 0 to 4 (damage that the group takes, and in combat the enemies too), `xp` 0 to 1 or null for the maximum level, `moving`, `mounted`, `flying`, `falling`, `swimming` | Changes the simulated world at once. |
 | `setCharacter` | any of `class`, `spec`, `race` | A specialization of the same class changes at once. |
 | `setDisplay` | `size` `{width, height}` or null, `uiScale` or null | A UI scale changes at once. |
 | `setSound` | any of `muted`, `volume` 0 to 1 | See below. |

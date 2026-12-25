@@ -1,7 +1,8 @@
 //! Rot damage: a simulator option (`A_Admin.SetRotDamage`) that keeps health bars moving.
 //!
-//! Every two seconds of the environment clock the player and the party lose some health. The
-//! amounts depend only on the number of the tick, so a run with a manual clock repeats exactly.
+//! Every two seconds of the environment clock the player and the party lose some health, in a
+//! fight also the enemies around them. The amounts depend only on the number of the tick, so a
+//! run with a manual clock repeats exactly.
 
 use super::globals::admin::{dispatch_health_events, dispatch_member_life_events};
 use super::methods::borrow_state_mut;
@@ -16,6 +17,8 @@ const RESURRECT_AFTER: Duration = Duration::from_secs(30);
 const PLAYER_FLOOR: f64 = 0.05;
 const PLAYER_RECOVERED: f64 = 0.95;
 const HEAL_FACTOR: f64 = 3.0;
+/// Numbers of units for `amount`: the player is 0, then come the group and the enemies.
+const FIRST_ENEMY: u64 = 64;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RotDamage {
@@ -32,7 +35,7 @@ enum MemberChange {
 
 pub(crate) fn tick(state: &mut LuaState) -> LuaResult<()> {
     while let Some((fraction, now)) = take_due_tick(state)? {
-        let (player_changed, members) = {
+        let (player_changed, members, enemies) = {
             let mut sim = borrow_state_mut(state)?;
             let sim = &mut *sim;
             let tick = sim.rot_damage.ticks;
@@ -47,7 +50,10 @@ pub(crate) fn tick(state: &mut LuaState) -> LuaResult<()> {
             } else {
                 Vec::new()
             };
-            (player_changed, members)
+            let enemies = super::world_units::damage(sim, |max, index| {
+                amount(max * fraction, tick, FIRST_ENEMY + index)
+            });
+            (player_changed, members, enemies)
         };
         if player_changed {
             dispatch_health_events(state, "player", false)?;
@@ -61,6 +67,9 @@ pub(crate) fn tick(state: &mut LuaState) -> LuaResult<()> {
                 MemberChange::Health => dispatch_health_events(state, &unit, false)?,
                 MemberChange::Life => dispatch_member_life_events(state, &unit)?,
             }
+        }
+        for unit in enemies {
+            dispatch_health_events(state, &unit, false)?;
         }
     }
     Ok(())

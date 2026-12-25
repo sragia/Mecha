@@ -137,7 +137,6 @@ static GLOBAL_FALSE_STUBS: &[&str] = &[
     "UnitIsBattlePetCompanion",
     "UnitIsOtherPlayersBattlePet",
     "UnitIsWildBattlePet",
-    "UnitIsBossMob",
     "UnitIsPVPSanctioned",
     "UnitIsQuestBoss",
     "UnitIsTapDenied",

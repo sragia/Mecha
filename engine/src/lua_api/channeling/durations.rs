@@ -1,5 +1,6 @@
-//! Duration snapshots from the modeled player cast/channel timeline.
+//! Duration snapshots from the modeled cast/channel timelines.
 use crate::lua_api::globals::lua_duration_object::push_timed_duration_object;
+use crate::lua_api::globals::unit_api::unit_cast;
 use crate::lua_api::methods::{borrow_state, table_set_num};
 use crate::lua_bridge::FromStack;
 use rilua::vm::state::LuaState;
@@ -105,25 +106,22 @@ fn push_stage_durations(
 }
 
 fn push_duration(state: &mut LuaState, kind: DurationKind) -> LuaResult<u32> {
-    if String::from_stack(state, 1)? != "player" {
-        return Ok(0);
-    }
+    let unit = String::from_stack(state, 1)?;
     let timing = {
         let sim = borrow_state(state)?;
-        let cast = match kind {
-            DurationKind::Cast => sim.casting.as_ref(),
-            DurationKind::Channel => sim.channeling.as_ref(),
-            DurationKind::Empower { .. } => sim.channeling.as_ref().filter(|c| c.empower.is_some()),
-        };
-        cast.map(|cast| {
-            let seconds = match kind {
-                DurationKind::Empower { include_hold: true } => {
-                    cast.duration + cast.empower.as_ref().unwrap().hold_at_max
-                }
-                _ => cast.duration,
-            };
-            (cast.start_time, seconds)
-        })
+        let channel = !matches!(kind, DurationKind::Cast);
+        let empower = matches!(kind, DurationKind::Empower { .. });
+        let cast = unit_cast(&sim, &unit, channel).map(|(cast, _)| cast);
+        cast.filter(|cast| !empower || cast.empower.is_some())
+            .map(|cast| {
+                let seconds = match kind {
+                    DurationKind::Empower { include_hold: true } => {
+                        cast.duration + cast.empower.as_ref().unwrap().hold_at_max
+                    }
+                    _ => cast.duration,
+                };
+                (cast.start_time, seconds)
+            })
     };
     let Some((start, seconds)) = timing else {
         return Ok(0);

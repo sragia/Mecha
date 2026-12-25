@@ -1,10 +1,13 @@
 //! Retail role, cast-recipient and threat queries using explicit host snapshots.
-//! INFERRED: unknown roles false, unknown lead snapshot nil; only player casts
-//! are modeled. Native display policies and threat thresholds are not invented.
+//! INFERRED: unknown roles false, unknown lead snapshot nil. Native display
+//! policies and threat thresholds are not invented.
 
 use super::publication_12_0_0::PlainGlobalInputs;
+use crate::lua_api::globals::targeting_verbs::target_snapshot_for_guid;
+use crate::lua_api::globals::unit_api::cast_target;
 use crate::lua_api::globals::unit_misc::existing_guid_for_unit;
 use crate::lua_api::methods::{borrow_state, val_to_string};
+use crate::lua_api::state::SimState;
 use crate::lua_bridge::stack_val;
 use rilua::table_security::{unwrap_secret, wrap_host_secret_number, wrap_host_secret_string};
 use rilua::vm::state::LuaState;
@@ -51,33 +54,24 @@ fn npc_as_player(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn should_display_spell_target_name(state: &mut LuaState) -> LuaResult<u32> {
-    let unit = read_unit(state, 1, false)?;
-    // INFERRED display policy: an explicit target on the modeled player cast
-    // is displayable. Channels and unsupported casters are not player casts.
-    let display = unit.as_deref() == Some("player")
-        && borrow_state(state)?
-            .casting
-            .as_ref()
-            .is_some_and(|cast| cast.target.is_some());
+    let unit = read_unit(state, 1, false)?.expect("required unit");
+    // INFERRED display policy: an explicit target on a modeled cast is displayable.
+    let display = cast_target(&*borrow_state(state)?, &unit).is_some();
     state.push(Val::Bool(display));
     Ok(1)
 }
 
 fn spell_target_class(state: &mut LuaState) -> LuaResult<u32> {
-    let unit = read_unit(state, 1, false)?;
-    let class = if unit.as_deref() == Some("player") {
+    let unit = read_unit(state, 1, false)?.expect("required unit");
+    let class = {
         let sim = borrow_state(state)?;
-        sim.casting
-            .as_ref()
-            .and_then(|cast| cast.target.as_ref())
-            .and_then(|target| {
-                sim.plain_global_inputs
-                    .cast_target_classes
-                    .get(&target.guid)
-            })
-            .cloned()
-    } else {
-        None
+        cast_target(&sim, &unit).and_then(|target| {
+            let supplied = &sim.plain_global_inputs.cast_target_classes;
+            supplied
+                .get(&target.guid)
+                .cloned()
+                .or_else(|| known_class(&sim, &target.guid))
+        })
     };
     let result = match class {
         Some(class) => wrap_host_secret_string(state, &class),
@@ -85,6 +79,13 @@ fn spell_target_class(state: &mut LuaState) -> LuaResult<u32> {
     };
     state.push(result);
     Ok(1)
+}
+
+/// The class file of a player who is modelled.
+fn known_class(sim: &SimState, guid: &str) -> Option<String> {
+    let unit = target_snapshot_for_guid(sim, guid).filter(|unit| unit.is_player)?;
+    let (_, class, _) = crate::lua_api::game_data::class_info_by_index(unit.class_index);
+    Some(class.to_owned())
 }
 
 fn threat_lead_situation(state: &mut LuaState) -> LuaResult<u32> {

@@ -179,6 +179,13 @@ pub(crate) fn read_cooldown_widget_timing(state: &mut LuaState) -> LuaResult<[f6
     core::read_widget_timing(state, object)
 }
 
+/// Make the times of a duration secret; does nothing to other values.
+pub(crate) fn hide_timing(state: &mut LuaState, value: Val) {
+    if is_duration_object(state, value) {
+        core::hide_timing(state, value).expect("a duration object holds its times");
+    }
+}
+
 /// Inspect authenticated timing wrappers without exposing their payloads.
 pub(crate) fn duration_has_secret_values(state: &LuaState, value: Val) -> bool {
     core::has_secret_values(state, value)

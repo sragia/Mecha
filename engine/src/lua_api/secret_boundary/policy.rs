@@ -686,7 +686,33 @@ fn predicates(name: &str, doc: &FunctionDoc) -> Vec<Predicate> {
     ]
     .into_iter()
     .filter_map(|(documented, predicate)| documented.then_some(predicate))
+    .chain(duration_predicate(name, doc))
     .collect()
+}
+
+/// INFERRED: a duration object hides its times where the function that gives the same times as
+/// numbers returns secrets. The documentation says so (`SecretReturns`) for `UnitCastingDuration`
+/// only. `C_UnitAuras.GetAuraDuration` needs access to the aura and so never has secrets.
+fn duration_predicate(name: &str, doc: &FunctionDoc) -> Option<Predicate> {
+    let is_duration = |value: &ValueDoc| {
+        [Some(value.kind.as_str()), value.inner_type.as_deref()]
+            .contains(&Some("LuaDurationObject"))
+    };
+    if !doc.returns.iter().any(is_duration) {
+        return None;
+    }
+    let name = name.rsplit('.').next()?;
+    if name.contains("LossOfControl") || name.contains("CrowdControl") {
+        Some(Predicate::LossOfControl)
+    } else if name.contains("Cooldown") || name.contains("Charge") {
+        Some(Predicate::Cooldowns)
+    } else if name.starts_with("UnitChannel") || name.starts_with("UnitEmpowered") {
+        Some(Predicate::UnitSpellCast)
+    } else if name.contains("Totem") {
+        Some(Predicate::TotemSlot)
+    } else {
+        None
+    }
 }
 
 /// What a client accepts for a parameter. The documentation of widget methods names their

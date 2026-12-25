@@ -349,6 +349,9 @@ fn collect_existing_unit_auras(
     if let Some(index) = super::unit_api::active_group_member_index(sim, unit).or(party_index) {
         return party_member_auras(sim, index, filter);
     }
+    if let Some(unit) = super::unit_api::world_unit(sim, unit) {
+        return matching_auras(unit.auras(), filter);
+    }
     if unit == "target" {
         return target_unit_auras(sim, filter);
     }
@@ -1276,7 +1279,9 @@ fn write_aura_icon(state: &mut LuaState, table: Val, icon: &AuraIcon) {
 
 fn write_aura_flags(state: &mut LuaState, t: Val, aura: &AuraInfo) {
     table_set(state, t, "isStealable", Val::Bool(aura.is_stealable));
-    table_set(state, t, "nameplateShowPersonal", Val::Bool(false));
+    // INFERRED: a flag of the spell, which nearly every debuff of a player has.
+    let show_personal = !aura.is_helpful && aura.is_from_player_or_player_pet;
+    table_set(state, t, "nameplateShowPersonal", Val::Bool(show_personal));
     table_set(state, t, "canApplyAura", Val::Bool(aura.can_apply_aura));
     table_set(state, t, "isBossAura", Val::Bool(false));
     table_set(

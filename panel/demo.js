@@ -17,17 +17,17 @@ export function demo(receive, useDemo, setTab) {
     problem({ kind: 'unmodelledApi', severity: 'note', side: 'simulator', path: 'ExalityUI/Core.lua', line: 30, message: 'C_Housing.GetCurrentHouseInfo is missing in the simulator' }),
   ];
   const broken = problem({ id: 'held:1', kind: 'syntax', path: 'ExalityUI/Locales/enUS.lua', line: 42, message: "')' expected near 'then'" });
-  const place = (name, description) => ({ name, description, unmodelled: ['no nameplates or threat table besides the target', 'no combat log or damage meter data'] });
+  const place = (name, description) => ({ name, description, unmodelled: ['enemies stand in fixed places, and no camera moves their nameplates', 'no combat log or damage meter data'] });
   const session = {
     addons: [{ name: 'ExalityUI', dir: `${home}/ExalityUI`, role: 'addon' }], phase: 'running', message: null, held: kind === 'broken', pendingChanges: false, autoReload: true, needsRestart: [],
     lastLoad: { kind: 'reloaded', at, ms: 1870, files: ['Modules/UnitFrames/Health.lua'] }, scenario: 'party-dungeon', combat: true,
     scenarios: [
-      place('combat', 'Alone in the open world, fighting one enemy. Combat lockdown and combat secrets are on.'), place('dead', 'The player died in the open world.'), place('max-auras', '40 buffs and 40 debuffs.'),
-      place('mythic-plus', 'Active keystone run.'), place('party-dungeon', 'In a five-player dungeon with a full party, between pulls. Map restriction only; pass combat = true to pull.'), place('pvp-arena', 'Arena match.'), place('raid', 'In a raid instance with 30 players, between bosses. Map restriction only, as in a dungeon (assumed); pass combat = true to pull trash.'), place('raid-boss', 'Raid encounter.'), place('solo-idle', 'Alone in the open world.'), place('vehicle', 'Driving a vehicle.'),
+      place('combat', 'Alone in the open world, fighting three enemies. Combat lockdown and combat secrets are on.'), place('dead', 'The player died in the open world.'), place('max-auras', '40 buffs and 40 debuffs.'),
+      place('mythic-plus', 'Active keystone run.'), place('party-dungeon', 'In a five-player dungeon with a full party, between pulls. Map restriction only; pass combat = true to pull.'), place('pvp-arena', 'Arena match.'), place('pvp-battleground', 'Battleground.'), place('raid', 'In a raid instance with 30 players, between bosses. Map restriction only, as in a dungeon (assumed); pass combat = true to pull trash.'), place('raid-boss', 'Raid encounter.'), place('solo-idle', 'Alone in the open world.'), place('vehicle', 'Driving a vehicle.'),
     ],
     classes: [{ name: 'Paladin', specs: ['Holy', 'Protection', 'Retribution'] }, { name: 'Monk', specs: ['Brewmaster', 'Mistweaver', 'Windwalker'] }], races: ['Human', 'Dwarf'],
     character: { class: 'Paladin', spec: 'Retribution', race: 'Human' }, display: { width: null, height: null, uiScale: null }, screen: { width: 3024, height: 1964 },
-    live: { players: 5, rotDamage: 0, xp: null, moving: false, mounted: false, flying: false, falling: false, swimming: false },
+    live: { players: 5, enemies: 5, rotDamage: 0, xp: null, moving: false, mounted: false, flying: false, falling: false, swimming: false },
     savedVariables: { dir: '', savedAt: at, problem: null, files: [{ addon: 'ExalityUI', scope: 'account', file: '', bytes: 48210, modifiedAt: at }] },
   };
   const frame = (name, type, width, height, x, y, strata, level) => ({ name, type, width, height, x, y, strata, level, visible: true, addon: 'ExalityUI', details: ['anchored CENTER to UIParent CENTER 0, 0'] });

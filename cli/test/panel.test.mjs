@@ -35,6 +35,8 @@ test('live state: only known settings with sound values become Lua', () => {
   assert.equal(liveCode(checkLive({ players: 1, moving: true })), 'A_Admin.SetPartySize(0)\nA_Admin.SetMoving(true)');
   assert.equal(liveCode(checkLive({ players: 5 })), 'A_Admin.SetPartySize(4)');
   assert.equal(liveCode(checkLive({ players: 30 })), 'A_Admin.SetRaidSize(30)');
+  assert.equal(liveCode(checkLive({ enemies: 20 })), 'Mecha.SetEnemies(20)');
+  assert.throws(() => checkLive({ enemies: 21 }), /cannot be 21/);
   assert.match(liveCode({ xp: 0.5 }), /return 50000 end/);
   assert.throws(() => slashCode('reload'), /starts with/);
   assert.ok(slashCode(' /x ]] y ').includes('[=[\n/x ]] y]=]'));

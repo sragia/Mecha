@@ -1,6 +1,8 @@
 //! Player identity globals backed by `SimState`.
 
 use crate::lua_api::game_data::{RACE_DATA, class_info_by_index};
+#[cfg(feature = "player-cast-durations")]
+use crate::lua_api::globals::targeting_verbs::target_snapshot_for_guid;
 use crate::lua_api::methods::{borrow_state, create_string};
 use crate::lua_api::state::SEEDED_LOCAL_CHARACTER_GUID;
 use crate::lua_bridge::FromStack;
@@ -126,18 +128,29 @@ fn get_player_info_by_guid(state: &mut LuaState) -> LuaResult<u32> {
     Ok(7)
 }
 
+/// INFERRED: the client knows the units that have a token now, and a creature has no realm.
 #[cfg(feature = "player-cast-durations")]
 fn unit_name_from_guid(state: &mut LuaState) -> LuaResult<u32> {
     let guid = String::from_stack(state, 1)?;
-    if guid != SEEDED_LOCAL_CHARACTER_GUID {
-        return Ok(0);
-    }
-    let (name, realm) = {
+    let known = {
         let sim = borrow_state(state)?;
-        (sim.player.name.clone(), sim.player.realm_name.clone())
+        let realm = sim.player.realm_name.as_deref().unwrap_or(SIM_REALM);
+        target_snapshot_for_guid(&sim, &guid).map(|unit| {
+            (
+                unit.name,
+                if unit.is_player {
+                    realm.to_owned()
+                } else {
+                    String::new()
+                },
+            )
+        })
+    };
+    let Some((name, realm)) = known else {
+        return Ok(0);
     };
     let name = create_string(state, &name);
-    let realm = create_string(state, realm.as_deref().unwrap_or(SIM_REALM));
+    let realm = create_string(state, &realm);
     state.push(name);
     state.push(realm);
     Ok(2)
@@ -146,10 +159,10 @@ fn unit_name_from_guid(state: &mut LuaState) -> LuaResult<u32> {
 #[cfg(feature = "player-cast-durations")]
 fn unit_class_from_guid(state: &mut LuaState) -> LuaResult<u32> {
     let guid = String::from_stack(state, 1)?;
-    if guid != SEEDED_LOCAL_CHARACTER_GUID {
-        return Ok(0);
-    }
-    let (localized, token, id) = class_info_by_index(borrow_state(state)?.player.class_index);
+    let class =
+        target_snapshot_for_guid(&*borrow_state(state)?, &guid).map(|unit| unit.class_index);
+    let Some(class) = class else { return Ok(0) };
+    let (localized, token, id) = class_info_by_index(class);
     let localized = create_string(state, localized);
     let token = create_string(state, token);
     state.push(localized);

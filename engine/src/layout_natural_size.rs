@@ -40,6 +40,9 @@ pub(crate) fn or_natural_size(frame: &Frame, size: (f32, f32)) -> (f32, f32) {
 
 /// The size for the layout, with the natural size on each axis that has none.
 pub(super) fn size_or_natural_size(registry: &WidgetRegistry, frame: &Frame) -> (f32, f32) {
+    if frame.is_collapsed() {
+        return (0.0, 0.0);
+    }
     let (width, height) = or_natural_size(frame, rounded_intrinsic_size(registry, frame));
     (
         registry.round_layout_dimension(frame, width),

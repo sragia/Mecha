@@ -1116,7 +1116,9 @@ fn get_spell_cooldown_duration(state: &mut LuaState) -> LuaResult<u32> {
     if uses_r17_duration_behavior() {
         let known = {
             let sim = borrow_state(state)?;
-            spells::get_spell(spell_id).is_some() || sim.spell_cooldowns.contains_key(&spell_id)
+            spells::get_spell(spell_id).is_some()
+                || sim.spell_cooldowns.contains_key(&spell_id)
+                || super::secrecy::is_global_cooldown(spell_id as i32)
         };
         if !known {
             return Ok(0);

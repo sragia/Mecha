@@ -9,6 +9,7 @@
 use crate::lua_api::game_data::{PartyMember, ROT_DAMAGE_LEVELS};
 use crate::lua_api::methods::borrow_state_mut;
 use crate::lua_api::state::SimState;
+use crate::lua_api::world_units;
 use crate::lua_bridge::FromStack;
 use rilua::{LuaResult, runtime_error};
 use rilua::vm::state::LuaState;
@@ -93,12 +94,14 @@ pub(super) fn set_target(state: &mut LuaState) -> LuaResult<u32> {
         super::targeting_verbs::replace_target(st, Some(unit));
     })?;
     super::state_backed_queries::dispatch_event_now(state, "PLAYER_TARGET_CHANGED", &[])?;
+    world_units::refresh(state)?;
     Ok(0)
 }
 
 pub(super) fn clear_target(state: &mut LuaState) -> LuaResult<u32> {
     super::targeting_verbs::replace_target(&mut *borrow_state_mut(state)?, None);
     super::state_backed_queries::dispatch_event_now(state, "PLAYER_TARGET_CHANGED", &[])?;
+    world_units::refresh(state)?;
     Ok(0)
 }
 
@@ -134,24 +137,48 @@ pub(super) fn clear_focus(state: &mut LuaState) -> LuaResult<u32> {
 
 pub(super) fn set_target_interactable(state: &mut LuaState) -> LuaResult<u32> {
     let interactable = bool::from_stack(state, 1)?;
-    if let Some(target) = borrow_state_mut(state)?.current_target.as_mut() {
-        target.interaction.interactable = interactable;
-    }
+    update_selected(state, target, |unit| {
+        unit.interaction.interactable = interactable
+    })?;
     Ok(0)
 }
 
+type Selected = fn(&SimState) -> Option<&TargetInfo>;
+
+fn target(sim: &SimState) -> Option<&TargetInfo> {
+    sim.current_target.as_ref()
+}
+
+fn focus(sim: &SimState) -> Option<&TargetInfo> {
+    sim.current_focus.as_ref()
+}
+
+/// Change the selected unit and every other copy of it. Returns how it was before.
+fn update_selected(
+    state: &mut LuaState,
+    selected: Selected,
+    change: impl Fn(&mut TargetInfo),
+) -> LuaResult<Option<TargetInfo>> {
+    let mut sim = borrow_state_mut(state)?;
+    let before = selected(&sim).cloned();
+    if let Some(unit) = &before {
+        world_units::update_unit(&mut sim, &unit.guid, change);
+    }
+    Ok(before)
+}
+
 pub(super) fn set_target_power(state: &mut LuaState) -> LuaResult<u32> {
-    set_selected_unit_power(state, "target", |st| st.current_target.as_mut())
+    set_selected_unit_power(state, "target", target)
 }
 
 pub(super) fn set_focus_power(state: &mut LuaState) -> LuaResult<u32> {
-    set_selected_unit_power(state, "focus", |st| st.current_focus.as_mut())
+    set_selected_unit_power(state, "focus", focus)
 }
 
 fn set_selected_unit_power(
     state: &mut LuaState,
     token: &str,
-    select_unit: impl for<'a> FnOnce(&'a mut SimState) -> Option<&'a mut TargetInfo>,
+    select_unit: Selected,
 ) -> LuaResult<u32> {
     if let Some((power_type, max_changed)) = update_selected_unit_power(state, select_unit)? {
         super::admin::dispatch_power_events(state, token, power_type, max_changed)?;
@@ -161,25 +188,21 @@ fn set_selected_unit_power(
 
 fn update_selected_unit_power(
     state: &mut LuaState,
-    select_unit: impl for<'a> FnOnce(&'a mut SimState) -> Option<&'a mut TargetInfo>,
+    select_unit: Selected,
 ) -> LuaResult<Option<(i32, bool)>> {
     let cur = i32::from_stack(state, 1)?;
     let max = i32::from_stack(state, 2)?;
     let power_type = Option::<i32>::from_stack(state, 3)?;
-    let mut st = borrow_state_mut(state)?;
-    Ok(select_unit(&mut st).map(|unit| {
-        let max_changed = unit.power_max != max;
+    let before = update_selected(state, select_unit, |unit| {
         unit.power = cur;
         unit.power_max = max;
-        if let Some(pt) = power_type {
-            unit.power_type = pt;
-        }
-        (unit.power_type, max_changed)
-    }))
+        unit.power_type = power_type.unwrap_or(unit.power_type);
+    })?;
+    Ok(before.map(|unit| (power_type.unwrap_or(unit.power_type), unit.power_max != max)))
 }
 
 pub(super) fn set_target_type(state: &mut LuaState) -> LuaResult<u32> {
-    let changed = update_selected_unit_type(state, |sim| sim.current_target.as_mut())?;
+    let changed = update_selected_unit_type(state, target)?;
     let forever = crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::WowForever;
     // INFERRED (R88h248): publish the supplied change without replacing the target.
     if forever && changed {
@@ -194,45 +217,48 @@ pub(super) fn set_target_type(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(super) fn set_focus_type(state: &mut LuaState) -> LuaResult<u32> {
-    update_selected_unit_type(state, |sim| sim.current_focus.as_mut())?;
+    update_selected_unit_type(state, focus)?;
     Ok(0)
 }
 
-fn update_selected_unit_type(
-    state: &mut LuaState,
-    select_unit: impl for<'a> FnOnce(&'a mut SimState) -> Option<&'a mut TargetInfo>,
-) -> LuaResult<bool> {
+fn update_selected_unit_type(state: &mut LuaState, select_unit: Selected) -> LuaResult<bool> {
     let classification = Option::<String>::from_stack(state, 1)?;
     let creature_type = Option::<String>::from_stack(state, 2)?;
     let reaction = Option::<i32>::from_stack(state, 3)?;
-    let mut sim = borrow_state_mut(state)?;
-    let Some(unit) = select_unit(&mut sim) else {
-        return Ok(false);
-    };
-    if let Some(creature_type) = creature_type {
-        unit.creature_type = creature_type;
+    let before = update_selected(state, select_unit, |unit| {
+        if let Some(creature_type) = &creature_type {
+            unit.creature_type.clone_from(creature_type);
+        }
+        if let Some(classification) = &classification {
+            unit.classification.clone_from(classification);
+        }
+        unit.reaction = reaction.unwrap_or(unit.reaction);
+    })?;
+    Ok(before
+        .zip(classification)
+        .is_some_and(|(unit, classification)| unit.classification != classification))
+}
+
+/// Returns whether the maximum changed, without the unit `None`.
+fn set_selected_unit_health(state: &mut LuaState, unit: Selected) -> LuaResult<Option<bool>> {
+    let cur = i32::from_stack(state, 1)?;
+    let max = i32::from_stack(state, 2)?;
+    let before = update_selected(state, unit, |unit| {
+        unit.health = cur;
+        unit.health_max = max;
+    })?;
+    Ok(before.map(|unit| unit.health_max != max))
+}
+
+pub(super) fn set_target_health(state: &mut LuaState) -> LuaResult<u32> {
+    if let Some(max_changed) = set_selected_unit_health(state, target)? {
+        super::admin::dispatch_health_events(state, "target", max_changed)?;
     }
-    if let Some(reaction) = reaction {
-        unit.reaction = reaction;
-    }
-    Ok(classification.is_some_and(|classification| {
-        let previous = std::mem::replace(&mut unit.classification, classification);
-        previous != unit.classification
-    }))
+    Ok(0)
 }
 
 pub(super) fn set_focus_health(state: &mut LuaState) -> LuaResult<u32> {
-    let cur = i32::from_stack(state, 1)?;
-    let max = i32::from_stack(state, 2)?;
-    let changed = {
-        let mut st = borrow_state_mut(state)?;
-        st.current_focus.as_mut().map(|unit| {
-            let changed = unit.health_max != max;
-            unit.health = cur;
-            unit.health_max = max;
-            changed
-        })
-    };
+    let changed = set_selected_unit_health(state, focus)?;
     // INFERRED: Forever focus health uses the same supplied-health notifications as target.
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::WowForever
         && let Some(changed) = changed

@@ -3,7 +3,7 @@ use super::super::real::unit_secret_predicates::{
 };
 use super::super::unit_api::{
     active_group_member_index, canonical_unit, is_absent, is_raid_group, own_subgroup,
-    raid_roster_index,
+    raid_roster_index, unit_record,
 };
 use super::super::unit_misc::party_guid_for_index;
 use super::{is_friendly_unit, unit_exists_in_state, visible_party_member};
@@ -325,10 +325,10 @@ fn unit_is_in_range(state: &LuaState, unit: &str) -> LuaResult<bool> {
     let st = borrow_state(state)?;
     let in_range = match canonical_unit(&st, unit) {
         "player" | "pet" | "vehicle" => true,
-        "target" => st.current_target.is_some(),
-        "focus" => st.current_focus.is_some(),
-        other => active_group_member_index(&st, other)
-            .is_some_and(|index| !st.raid.out_of_range.contains(&index)),
+        other => match active_group_member_index(&st, other) {
+            Some(index) => !st.raid.out_of_range.contains(&index),
+            None => unit_record(&st, other).is_some(),
+        },
     };
     Ok(in_range)
 }
@@ -399,16 +399,11 @@ fn faction_group_for_unit(
     unit: &str,
     player_faction: &str,
 ) -> Option<String> {
+    if let Some(record) = unit_record(st, unit) {
+        return Some(target_faction(record.is_enemy, player_faction).to_owned());
+    }
     match canonical_unit(st, unit) {
         "player" | "pet" | "vehicle" => Some(player_faction.to_owned()),
-        "target" => st
-            .current_target
-            .as_ref()
-            .map(|target| target_faction(target.is_enemy, player_faction).to_owned()),
-        "focus" => st
-            .current_focus
-            .as_ref()
-            .map(|target| target_faction(target.is_enemy, player_faction).to_owned()),
         #[cfg(feature = "client-retail")]
         other => visible_party_member(st, other).map(|member| {
             member
@@ -553,9 +548,10 @@ pub(super) fn unit_leads_any_group(state: &mut LuaState) -> LuaResult<u32> {
 fn is_unit_dead(st: &crate::lua_api::state::SimState, unit: &str) -> bool {
     match canonical_unit(st, unit) {
         "player" | "pet" | "vehicle" => st.player.health <= 0,
-        "target" => st.current_target.as_ref().is_some_and(|t| t.health <= 0),
-        "focus" => st.current_focus.as_ref().is_some_and(|t| t.health <= 0),
-        other => visible_party_member(st, other).is_some_and(|m| m.dead_since.is_some()),
+        other => match unit_record(st, other) {
+            Some(unit) => unit.health <= 0,
+            None => visible_party_member(st, other).is_some_and(|m| m.dead_since.is_some()),
+        },
     }
 }
 
@@ -606,9 +602,10 @@ pub(crate) fn unit_is_connected_in_state(st: &SimState, unit: &str) -> bool {
     match canonical_unit(st, unit) {
         "player" => true,
         "pet" | "vehicle" => unit_exists_in_state(st, unit),
-        "target" => st.current_target.is_some(),
-        "focus" => st.current_focus.is_some(),
-        other => visible_party_member(st, other).is_some_and(|member| member.connected),
+        other => {
+            unit_record(st, other).is_some()
+                || visible_party_member(st, other).is_some_and(|member| member.connected)
+        }
     }
 }
 
@@ -673,9 +670,9 @@ pub(super) fn unit_is_visible(state: &mut LuaState) -> LuaResult<u32> {
             "" => false,
             "player" => true,
             "pet" | "vehicle" => unit_exists_in_state(&st, &unit),
-            "target" => st.current_target.is_some(),
-            "focus" => st.current_focus.is_some(),
-            other => visible_party_member(&st, other).is_some(),
+            other => {
+                unit_record(&st, other).is_some() || visible_party_member(&st, other).is_some()
+            }
         }
     };
     state.push(Val::Bool(visible));

@@ -443,8 +443,13 @@ pub fn set_collapses_layout(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     }
     let mut sim = borrow_state_mut(state)?;
-    if let Some(frame) = sim.widgets.get_mut_visual(id) {
-        frame.collapses_layout = val;
+    let Some(frame) = sim.widgets.get_mut_visual(id) else {
+        return Ok(0);
+    };
+    let was_collapsed = frame.is_collapsed();
+    frame.collapses_layout = val;
+    if frame.is_collapsed() != was_collapsed {
+        sim.widgets.mark_rect_dirty(id);
     }
     Ok(0)
 }

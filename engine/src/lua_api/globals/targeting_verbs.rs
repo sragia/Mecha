@@ -66,7 +66,9 @@ pub(crate) fn resolve_unit_snapshot(
         "player" | "self" => Some(player_target_info(&st)),
         "target" => st.current_target.clone(),
         "focus" => st.current_focus.clone(),
-        other => resolve_party_token(&st, other).or_else(|| resolve_enemy_token(&st, other)),
+        other => resolve_party_token(&st, other)
+            .or_else(|| st.world_units.by_key(other).map(|unit| unit.info.clone()))
+            .or_else(|| resolve_enemy_token(&st, other)),
     }
 }
 
@@ -166,7 +168,7 @@ fn party_member_to_target_info(m: &PartyMember, guid: String) -> TargetInfo {
 fn push_target_changed(state: &mut LuaState) -> LuaResult<()> {
     fire_event_now(state, "PLAYER_TARGET_CHANGED", &[]);
     sync_target_frame_visibility(state)?;
-    Ok(())
+    crate::lua_api::world_units::refresh(state)
 }
 
 fn push_focus_changed(state: &mut LuaState) -> LuaResult<()> {
@@ -226,7 +228,15 @@ pub fn target_unit(state: &mut LuaState) -> LuaResult<u32> {
         None => return Ok(0),
     };
     let new_target = resolve_token_to_target_info(state, &token)?;
+    let new_target = new_target.or(living_unit_by_name(&*borrow_state(state)?, &token));
     select_target(state, new_target)
+}
+
+/// `/target Name` passes the name on to `TargetUnit`.
+fn living_unit_by_name(sim: &SimState, name: &str) -> Option<TargetInfo> {
+    (sim.world_units.iter())
+        .find(|unit| unit.is_alive() && unit.info.name.eq_ignore_ascii_case(name))
+        .map(|unit| unit.info.clone())
 }
 
 /// `FocusUnit(unit)` — resolve token, set `current_focus`.
@@ -245,7 +255,7 @@ pub fn focus_unit(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-fn target_snapshot_for_guid(sim: &SimState, guid: &str) -> Option<TargetInfo> {
+pub(crate) fn target_snapshot_for_guid(sim: &SimState, guid: &str) -> Option<TargetInfo> {
     let player = player_target_info(sim);
     if player.guid == guid {
         return Some(player);
@@ -255,6 +265,7 @@ fn target_snapshot_for_guid(sim: &SimState, guid: &str) -> Option<TargetInfo> {
         .iter()
         .chain(sim.current_focus.iter())
         .chain(sim.enemy_pool.iter())
+        .chain(sim.world_units.iter().map(|unit| &unit.info))
         .find(|unit| unit.guid == guid)
     {
         return Some(unit.clone());
@@ -440,7 +451,7 @@ pub(crate) fn replace_target(sim: &mut SimState, target: Option<TargetInfo>) -> 
     had_target
 }
 
-fn select_target(state: &mut LuaState, candidate: Option<TargetInfo>) -> LuaResult<u32> {
+pub(crate) fn select_target(state: &mut LuaState, candidate: Option<TargetInfo>) -> LuaResult<u32> {
     replace_target(&mut *borrow_state_mut(state)?, candidate);
     push_target_changed(state)?;
     Ok(0)
@@ -523,8 +534,8 @@ fn target_nearest_friend_player(state: &mut LuaState) -> LuaResult<u32> {
 
 fn last_hostile_candidate(sim: &SimState) -> Option<TargetInfo> {
     let guid = sim.previous_hostile_guid.as_deref()?;
-    sim.enemy_pool
-        .iter()
+    (sim.world_units.hostile().map(|unit| &unit.info))
+        .chain(&sim.enemy_pool)
         .chain(sim.current_focus.iter())
         .chain(sim.previous_target.iter())
         .find(|unit| unit.guid == guid && unit.is_enemy)
@@ -545,20 +556,35 @@ fn cycle_candidate<'a>(
     }
 }
 
+/// The enemies who stand in the world, else the ones that the host supplied in their order.
+pub(super) fn hostile_candidates(sim: &SimState) -> Vec<TargetInfo> {
+    let world: Vec<_> = (sim.world_units.hostile())
+        .map(|unit| unit.info.clone())
+        .collect();
+    if world.is_empty() {
+        sim.enemy_pool.clone()
+    } else {
+        world
+    }
+}
+
 pub fn target_nearest_enemy(state: &mut LuaState) -> LuaResult<u32> {
     select_nearest(state, NearestCategory::Enemy, |sim, reverse| {
-        cycle_candidate(&sim.enemy_pool, sim.current_target.as_ref(), reverse).cloned()
+        cycle_candidate(
+            &hostile_candidates(sim),
+            sim.current_target.as_ref(),
+            reverse,
+        )
+        .cloned()
     })
 }
 
 fn target_nearest_enemy_player(state: &mut LuaState) -> LuaResult<u32> {
     select_nearest(state, NearestCategory::EnemyPlayer, |sim, reverse| {
-        let candidates: Vec<_> = sim
-            .enemy_pool
-            .iter()
+        let candidates: Vec<_> = hostile_candidates(sim)
+            .into_iter()
             .filter(|unit| unit.is_enemy && unit.is_player)
             .filter(|unit| !cfg!(feature = "client-wowforever") || unit.health > 0)
-            .cloned()
             .collect();
         cycle_candidate(&candidates, sim.current_target.as_ref(), reverse).cloned()
     })

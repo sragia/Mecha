@@ -378,7 +378,9 @@ pub(super) fn set_timer_duration(state: &mut LuaState) -> LuaResult<u32> {
         ));
     }
     let secret = duration_has_secret_values(state, duration);
-    require_readable(state, secret)?;
+    if !cfg!(feature = "retail-12-2-0") {
+        require_readable(state, secret)?;
+    }
     let fields = get_or_create_frame_fields(state, id);
     table_set_static(state, fields, TIMER_DURATION_FIELD, duration);
     if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut(id) {

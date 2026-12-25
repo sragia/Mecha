@@ -28,7 +28,7 @@ mod raid_assignments;
 
 use super::unit_api::{
     active_group_member_index, canonical_unit, is_absent, is_raid_group, member_unit_token,
-    own_subgroup, supplied_target_guid,
+    own_subgroup, supplied_target_guid, unit_record,
 };
 use super::unit_misc::identity_output;
 use crate::lua_api::game_data::CLASS_LABELS;
@@ -641,13 +641,10 @@ pub(crate) fn unit_exists_in_state(st: &crate::lua_api::state::SimState, unit: &
         "npc" => st.active_trade.is_some() || st.active_merchant_npc().is_some(),
         "softinteract" => super::targeting_verbs::resolve_unit_snapshot(st, unit)
             .is_some_and(|unit| !unit.interaction.is_game_object),
-        "target" => st.current_target.is_some(),
-        "focus" => st.current_focus.is_some(),
         other => {
-            if st.arena_opponents.contains_key(other) {
-                return true;
-            }
-            active_group_member_index(st, other).is_some()
+            st.arena_opponents.contains_key(other)
+                || unit_record(st, other).is_some()
+                || active_group_member_index(st, other).is_some()
         }
     }
 }
@@ -744,18 +741,9 @@ pub(crate) fn unit_name_for(state: &mut LuaState, unit: &str) -> LuaResult<Strin
                     "Unknown".to_string()
                 }
             }
-            "target" => st
-                .current_target
-                .as_ref()
-                .map(|target| target.name.clone())
-                .unwrap_or_else(|| "Unknown".to_string()),
-            "focus" => st
-                .current_focus
-                .as_ref()
-                .map(|target| target.name.clone())
-                .unwrap_or_else(|| "Unknown".to_string()),
-            other => visible_party_member(&st, other)
-                .map(|member| member.name.clone())
+            other => (unit_record(&st, other).map(|unit| &unit.name))
+                .or_else(|| visible_party_member(&st, other).map(|member| &member.name))
+                .cloned()
                 .unwrap_or_else(|| "Unknown".to_string()),
         }
     };
@@ -775,21 +763,11 @@ fn unit_level(state: &mut LuaState) -> LuaResult<u32> {
         match canonical_unit(&st, &unit) {
             // INFERRED: the number of a unit without a level.
             absent if is_absent(&st, absent) => 0,
-            // INFERRED: an arena is for characters of the highest level.
-            arena if st.arena_opponents.contains_key(arena) => st.player.level,
             "player" | "pet" | "vehicle" => st.player.level,
-            "target" => st
-                .current_target
-                .as_ref()
-                .map(|target| target.level)
-                .unwrap_or(1),
-            "focus" => st
-                .current_focus
-                .as_ref()
-                .map(|target| target.level)
-                .unwrap_or(1),
-            other => visible_party_member(&st, other)
-                .map(|member| member.level)
+            other => (unit_record(&st, other).map(|unit| unit.level))
+                .or_else(|| visible_party_member(&st, other).map(|member| member.level))
+                // INFERRED: an arena is for characters of the highest level.
+                .or_else(|| (st.arena_opponents.contains_key(other)).then_some(st.player.level))
                 .unwrap_or(1),
         }
     };
@@ -819,25 +797,25 @@ fn unit_class(state: &mut LuaState) -> LuaResult<u32> {
     if is_absent(&*borrow_state(state)?, &unit) {
         return Ok(0);
     }
-    let class_index = {
+    let (class_index, creature) = {
         let st = borrow_state(state)?;
         match canonical_unit(&st, &unit) {
-            "player" | "pet" | "vehicle" => st.player.class_index,
-            "target" => st
-                .current_target
-                .as_ref()
-                .map(|target| target.class_index)
-                .unwrap_or(2),
-            "focus" => st
-                .current_focus
-                .as_ref()
-                .map(|target| target.class_index)
-                .unwrap_or(2),
-            other => arena_or_group_class(&st, other),
+            "player" | "pet" | "vehicle" => (st.player.class_index, None),
+            other => match unit_record(&st, other) {
+                // Measured in 12.2.0.71601: the class of a creature is localized as its name.
+                Some(unit) if !unit.is_player && cfg!(feature = "retail-12-2-0") => {
+                    (unit.class_index, Some(unit.name.clone()))
+                }
+                Some(unit) => (unit.class_index, None),
+                None => (arena_or_group_class(&st, other), None),
+            },
         }
     };
     let (class_name, class_file, class_id) = class_info(class_index);
-    let class_name_val = create_string_static(state, class_name);
+    let class_name_val = match creature {
+        Some(name) => create_string(state, &name),
+        None => create_string_static(state, class_name),
+    };
     let class_file_val = create_string_static(state, class_file);
     state.push(class_name_val);
     state.push(class_file_val);
@@ -863,23 +841,9 @@ pub(super) fn visible_party_member<'a>(
 
 fn unit_classification(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
-    let classification = {
-        let st = borrow_state(state)?;
-        match canonical_unit(&st, &unit) {
-            "target" => st
-                .current_target
-                .as_ref()
-                .map(|target| target.classification.clone())
-                .unwrap_or_else(|| "normal".to_string()),
-            "focus" => st
-                .current_focus
-                .as_ref()
-                .map(|target| target.classification.clone())
-                .unwrap_or_else(|| "normal".to_string()),
-            _ => "normal".to_string(),
-        }
-    };
-    let value = create_string(state, &classification);
+    let classification =
+        (unit_record(&*borrow_state(state)?, &unit)).map(|unit| unit.classification.clone());
+    let value = create_string(state, classification.as_deref().unwrap_or("normal"));
     state.push(value);
     Ok(1)
 }
@@ -890,22 +854,8 @@ fn unit_creature_type(state: &mut LuaState) -> LuaResult<u32> {
         state.push(Val::Nil);
         return Ok(1);
     }
-    let creature_type = {
-        let st = borrow_state(state)?;
-        match canonical_unit(&st, &unit) {
-            "target" => st
-                .current_target
-                .as_ref()
-                .map(|target| target.creature_type.clone())
-                .unwrap_or_else(|| "Humanoid".to_string()),
-            "focus" => st
-                .current_focus
-                .as_ref()
-                .map(|target| target.creature_type.clone())
-                .unwrap_or_else(|| "Humanoid".to_string()),
-            _ => "Humanoid".to_string(),
-        }
-    };
+    let creature_type = (unit_record(&*borrow_state(state)?, &unit))
+        .map_or_else(|| "Humanoid".to_string(), |unit| unit.creature_type.clone());
     let value = create_string(state, &creature_type);
     state.push(value);
     #[cfg(feature = "retail-12-2-0")]
@@ -928,17 +878,10 @@ fn unit_treat_as_player_for_display(state: &mut LuaState) -> LuaResult<u32> {
         let st = borrow_state(state)?;
         match unit.as_str() {
             "player" | "pet" | "vehicle" => true,
-            "target" => st
-                .current_target
-                .as_ref()
-                .map(|target| target.is_player)
-                .unwrap_or(false),
-            "focus" => st
-                .current_focus
-                .as_ref()
-                .map(|target| target.is_player)
-                .unwrap_or(false),
-            other => visible_party_member(&st, other).is_some(),
+            other => unit_record(&st, other).map_or_else(
+                || visible_party_member(&st, other).is_some(),
+                |unit| unit.is_player,
+            ),
         }
     };
     state.push(Val::Bool(treat_as_player));
@@ -1021,34 +964,20 @@ fn is_friendly_unit(state: &mut LuaState, unit: &str) -> LuaResult<bool> {
     let st = borrow_state(state)?;
     Ok(match canonical_unit(&st, unit) {
         "player" | "pet" | "vehicle" => true,
-        "target" => st
-            .current_target
-            .as_ref()
-            .map(|target| !target.is_enemy || target.reaction >= 4)
-            .unwrap_or(true),
-        "focus" => st
-            .current_focus
-            .as_ref()
-            .map(|target| !target.is_enemy || target.reaction >= 4)
-            .unwrap_or(true),
-        other => visible_party_member(&st, other).is_some(),
+        other => match unit_record(&st, other) {
+            Some(unit) => !unit.is_enemy || unit.reaction >= 4,
+            None => {
+                matches!(other, "target" | "focus") || visible_party_member(&st, other).is_some()
+            }
+        },
     })
 }
 
 pub(crate) fn is_attackable_unit(state: &mut LuaState, unit: &str) -> LuaResult<bool> {
     let st = borrow_state(state)?;
-    Ok(match canonical_unit(&st, unit) {
-        "target" => st
-            .current_target
-            .as_ref()
-            .map(|target| target.is_enemy || target.reaction < 4)
-            .unwrap_or(false),
-        "focus" => st
-            .current_focus
-            .as_ref()
-            .map(|target| target.is_enemy || target.reaction < 4)
-            .unwrap_or(false),
-        other => st.arena_opponents.contains_key(other),
+    Ok(match unit_record(&st, unit) {
+        Some(unit) => unit.is_enemy || unit.reaction < 4,
+        None => st.arena_opponents.contains_key(canonical_unit(&st, unit)),
     })
 }
 

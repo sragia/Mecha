@@ -1,4 +1,4 @@
--- opts.difficulty (default 2, heroic), opts.combat
+-- opts.difficulty (default 2, heroic), opts.enemies (default 5), opts.combat
 I.scenario {
 	name = "party-dungeon",
 	description = "In a five-player dungeon with a full party, between pulls. Map restriction only; pass combat = true to pull.",
@@ -10,9 +10,6 @@ I.scenario {
 	apply = function(opts, state)
 		state.setParty(4)
 		state.enterInstance({ name = "Mecha Test Dungeon", type = "party", difficulty = opts.difficulty or 2, maxPlayers = 5 })
-		if opts.combat then
-			A_Admin.SetTarget("Mecha Dungeon Trash", 91, 1, true)
-			state.enterCombat()
-		end
+		state.addEnemies(opts.enemies or 5, opts.combat)
 	end,
 }

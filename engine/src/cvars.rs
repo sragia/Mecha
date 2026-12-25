@@ -675,6 +675,8 @@ fn insert_profile_cvars(
     insert_cvar_defaults(defaults, original_names, PATCH_12_0_7_CVARS);
     #[cfg(feature = "retail-12-1-0")]
     insert_cvar_defaults(defaults, original_names, PATCH_12_1_CVARS);
+    #[cfg(feature = "retail-12-2-0")]
+    insert_cvar_defaults(defaults, original_names, PATCH_12_2_CVARS);
     if crate::client_profile::is_active_retail_12_1_5() {
         // Clean-room 2026-12-20 item 11: Retail 70688 float registrations.
         // VERIFIED (12.1.0 wikitext:1333): Retail userFontScaleGlue default=1.390000.
@@ -968,6 +970,15 @@ const PATCH_12_1_CVARS: &[(&str, &str)] = &[
     ("userFontScaleGlue", "1.0"),
     ("worldMapShowCursorCoords", "0"),
     ("worldMapShowPlayerCoords", "0"),
+];
+
+/// Where the client's own defaults (`cvar_profile_retail.rs`) differ from the 12.1.0 page.
+#[cfg(feature = "retail-12-2-0")]
+const PATCH_12_2_CVARS: &[(&str, &str)] = &[
+    ("nameplateCheckDistanceForTarget", "0"),
+    ("nameplateNotSelectedAlpha", "-1.000000"),
+    ("nameplateShowAllPersonalAuras", "0"),
+    ("nameplateShowFriendlyRealmName", "1"),
 ];
 
 /// CVars whose value resets every session (lowercase keys). The 12.1.0 page:

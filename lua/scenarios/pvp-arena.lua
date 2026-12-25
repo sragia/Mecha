@@ -9,14 +9,14 @@ I.scenario {
 		end
 	end,
 	gaps = {
-		"chatLockdown", "capabilities", "healthSecret", "powerSecret", "cooldownsSecret", "regenOrder", "arenaHealth", "arenaMap", "enemies",
-		"enemyCasts", "loadingScreen", "inferredOrder",
+		"chatLockdown", "capabilities", "healthSecret", "powerSecret", "cooldownsSecret", "regenOrder", "pvpMap", "enemies", "loadingScreen",
+		"inferredOrder",
 	},
 	apply = function(opts, state)
 		local size = opts.size or 3
 		state.setParty(size - 1)
 		state.enterInstance({ name = "Mecha Test Arena", type = "arena", difficulty = 0, maxPlayers = size })
-		state.startArena({ size = size })
+		state.startMatch({ size = size })
 		if opts.combat ~= false then
 			state.enterCombat()
 		end

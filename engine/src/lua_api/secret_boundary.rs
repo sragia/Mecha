@@ -13,6 +13,7 @@ mod policy;
 mod usage;
 
 use crate::c_api::secrecy::{self, Subject};
+use crate::lua_api::globals::lua_duration_object;
 use crate::lua_api::globals::security::{secure_env_table, secure_replay_env_table};
 use crate::lua_api::manifest_results;
 use crate::lua_api::methods::{
@@ -56,6 +57,7 @@ pub(super) static TAINT_OUTLIVES_CALLS: AtomicBool = AtomicBool::new(false);
 mod aspect {
     pub const TEXT: u32 = 8;
     pub const SHOWN: u32 = 32;
+    pub const TEX_COORDS: u32 = 8_192;
     pub const BAR_VALUE: u32 = 16_384;
     pub const COOLDOWN: u32 = 32_768;
     pub const BUTTON_STATE: u32 = 2_097_152;
@@ -404,6 +406,7 @@ fn named_objects(name: &str) -> Option<(Objects, Objects)> {
         ),
         "Browser" => (&["SimpleBrowserAPI"], FRAME),
         "Checkout" => (&["FrameAPISimpleCheckout"], FRAME),
+        "NamePlate" => (&["FrameAPINamePlate"], FRAME),
         "AnimationGroup" => (&["SimpleAnimGroupAPI"], OBJECT),
         "ControlPoint" => (&["SimpleControlPointAPI"], OBJECT),
         "Animation" => (&[], ANIMATION),
@@ -954,7 +957,11 @@ fn is_secret_source(state: &LuaState, policy: &Policy) -> LuaResult<bool> {
         }
         current = frame.parent_id;
     }
-    Ok(false)
+    // The coordinates end where the filled part of the bar ends.
+    Ok(policy.return_aspects & aspect::TEX_COORDS != 0
+        && (sim.widgets.get(id)).is_some_and(|frame| {
+            super::frame::methods::secret_origin::shows_secret_bar_value(&sim.widgets, frame)
+        }))
 }
 
 fn subject(state: &LuaState, policy: &Policy) -> Subject {
@@ -1085,10 +1092,11 @@ fn mark_texture(state: &LuaState) -> LuaResult<()> {
 }
 
 pub(crate) fn has_secret_bar_value(state: &LuaState, id: u64) -> LuaResult<bool> {
-    Ok(borrow_state(state)?
-        .widgets
-        .get(id)
-        .is_some_and(|frame| secret_aspects(frame) & aspect::BAR_VALUE != 0))
+    Ok((borrow_state(state)?.widgets.get(id)).is_some_and(bar_value_is_secret))
+}
+
+pub(crate) fn bar_value_is_secret(bar: &Frame) -> bool {
+    secret_aspects(bar) & aspect::BAR_VALUE != 0
 }
 
 /// The value that replaces a result, or `None` to keep it. `inherited` are the
@@ -1121,6 +1129,11 @@ fn secret_result(
         }
         Val::Table(table) if depth < MAX_TABLE_DEPTH => {
             secret_table(state, table, rule?, caps, context, wrap, depth)
+        }
+        Val::Userdata(_) if wrap => {
+            // The object is made for this call. It is no secret itself, but its times are.
+            lua_duration_object::hide_timing(state, value);
+            None
         }
         _ => None,
     }

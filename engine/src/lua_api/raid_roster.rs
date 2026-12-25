@@ -475,29 +475,15 @@ pub(crate) fn set_unit_target(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-/// In a raid the client sends a unit event once for each group token of the unit. Returns the
-/// arguments for the tokens after the one that the caller names.
-pub(crate) fn repeated_unit_events(
+/// The client sends a unit event once for each token of the unit. Returns the arguments of these
+/// events.
+pub(crate) fn unit_event_arguments(
     state: &mut LuaState,
     event: &str,
     args: &[Val],
 ) -> Vec<Vec<Val>> {
-    if !event.starts_with("UNIT_") {
-        return Vec::new();
-    }
-    let tokens = {
-        let Ok(sim) = borrow_state(state) else {
-            return Vec::new();
-        };
-        if !is_raid_group(&sim) {
-            return Vec::new();
-        }
-        let Some(unit) = args.first().and_then(|value| val_to_string(state, *value)) else {
-            return Vec::new();
-        };
-        let mut tokens = super::globals::unit_api::group_unit_tokens(&sim, &unit);
-        tokens.retain(|token| *token != unit);
-        tokens
+    let Some(tokens) = event_tokens(state, event, args) else {
+        return vec![args.to_vec()];
     };
     tokens
         .iter()
@@ -509,4 +495,18 @@ pub(crate) fn repeated_unit_events(
             args
         })
         .collect()
+}
+
+/// `None` if the event goes out as it is.
+fn event_tokens(state: &LuaState, event: &str, args: &[Val]) -> Option<Vec<String>> {
+    if !event.starts_with("UNIT_") {
+        return None;
+    }
+    let sim = borrow_state(state).ok()?;
+    let unit = val_to_string(state, *args.first()?)?;
+    if cfg!(feature = "retail-12-2-0") || unit.starts_with('#') {
+        super::globals::unit_api::unit_tokens(&sim, &unit)
+    } else {
+        is_raid_group(&sim).then(|| super::globals::unit_api::group_unit_tokens(&sim, &unit))
+    }
 }

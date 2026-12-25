@@ -239,10 +239,15 @@ local function mouseClick(frame, button)
 	end
 end
 
+-- A click on a nameplate targets its unit.
 Mecha.Click = I.entry(function(frame, button)
 	button = button or "LeftButton"
 	interactive(frame, "click")
-	if not frame:IsMouseEnabled() then
+	local nameplate = A_Admin.ClickNamePlate(frame)
+	if nameplate then
+		return true
+	end
+	if nameplate == false or not frame:IsMouseEnabled() then
 		error("cannot click " .. (frame:GetDebugName() or "frame") .. ": it ignores the mouse", 0)
 	end
 	if frame.IsEnabled and not frame:IsEnabled() then

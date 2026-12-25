@@ -68,8 +68,7 @@ pub fn fire_named_event_state(state: &mut LuaState, event_name: &str, args: &[Va
     for value in args {
         state.push(*value);
     }
-    fire_to_listeners(state, event_name, args);
-    for args in crate::lua_api::raid_roster::repeated_unit_events(state, event_name, args) {
+    for args in crate::lua_api::raid_roster::unit_event_arguments(state, event_name, args) {
         fire_to_listeners(state, event_name, &args);
     }
     state.top = saved_top;

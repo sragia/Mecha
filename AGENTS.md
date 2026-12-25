@@ -55,6 +55,9 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
   `assertNotBlocked(fn)`, `assertTainted(table, key)`, `assertNotTainted`, `assertSecret(value)`, `assertNotSecret`, `assertNoErrors(fn)`.
 - `Mecha` has `ApplyScenario(name)`, `Reset()`, `EnterCombat()`, `LeaveCombat()`, `StartEncounter()`, `Secret(value)`, `Click(frame)`,
   `Hover(frame)`, `WaitForEvent(event)`, `CaptureErrors(fn)`, `RunTainted(addon, fn)` and more; see `lua/src/` in the Mecha folder.
+- `Mecha.SetEnemies(5)` puts creatures around the player, `AddUnit{ name = "...", classification = "elite" }` one of your choice, and
+  `StartCast(unit, spellID, seconds)` lets one cast. As in the game, they have nameplates in combat, as the target, or with
+  `SetCVar("nameplateShowAll", 1)`. A click or hover on a nameplate works with `Mecha.Click` and `Mecha.Hover`.
 
 ## With a window open
 

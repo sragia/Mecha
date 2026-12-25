@@ -1,6 +1,7 @@
 //! Bounded secret-origin widget policy; not general secret-aspect enforcement.
 
 use crate::lua_api::methods::borrow_state;
+use crate::widget::{Frame, WidgetRegistry};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
@@ -73,6 +74,9 @@ pub(crate) fn geometry_is_secret(state: &LuaState, start: u64) -> LuaResult<bool
         if id != start && frame.has_secret_text_size() {
             return Ok(true);
         }
+        if shows_secret_bar_value(&sim.widgets, frame) {
+            return Ok(true);
+        }
         pending.extend(frame.parent_id);
         pending.extend(
             frame
@@ -82,6 +86,33 @@ pub(crate) fn geometry_is_secret(state: &LuaState, start: u64) -> LuaResult<bool
         );
     }
     Ok(false)
+}
+
+/// The arguments of `OnSizeChanged`. INFERRED: as secret as what `GetSize` returns to addons. New
+/// values are on the stack; the caller resets its top.
+pub(crate) fn size_arguments(state: &mut LuaState, id: u64, size: [f32; 2]) -> LuaResult<Vec<Val>> {
+    use rilua::table_security::{secret_caps, wrap_secret_with_caps};
+    let secret = cfg!(feature = "retail-12-2-0") && geometry_is_secret(state, id)?;
+    let argument = |side: f32| {
+        let side = Val::Num(f64::from(side));
+        if !secret {
+            return side;
+        }
+        let side = wrap_secret_with_caps(state, side, secret_caps::NONE);
+        state.push(side);
+        side
+    };
+    Ok(size.into_iter().map(argument).collect())
+}
+
+/// INFERRED: the texture of a linear bar is as long as the value is large, so with a secret value
+/// its size, place and coordinates are secret, and so is what hangs on it. A radial bar has "the
+/// managed texture's radial progress fill percent" instead.
+pub(crate) fn shows_secret_bar_value(widgets: &WidgetRegistry, texture: &Frame) -> bool {
+    cfg!(feature = "retail-12-2-0")
+        && crate::layout::filled_bar(widgets, texture).is_some_and(|bar| {
+            !bar.statusbar_radial && crate::lua_api::secret_boundary::bar_value_is_secret(bar)
+        })
 }
 
 pub(crate) fn require_texture_readable(state: &LuaState, id: u64) -> LuaResult<()> {

@@ -21,18 +21,10 @@ fn unit_name_for(state: &mut LuaState, unit: &str) -> String {
     match super::unit_api::canonical_unit(&sim, unit) {
         "player" | "pet" | "vehicle" => sim.player.name.clone(),
         "npc" => sim.merchant_npc_name(),
-        "target" => sim
-            .current_target
-            .as_ref()
-            .map(|target| target.name.clone())
-            .unwrap_or_else(|| "Unknown".to_string()),
-        "focus" => sim
-            .current_focus
-            .as_ref()
-            .map(|target| target.name.clone())
-            .unwrap_or_else(|| "Unknown".to_string()),
         other => {
-            if let Some(idx) = super::unit_api::active_group_member_index(&sim, other)
+            if let Some(unit) = super::unit_api::unit_record(&sim, other) {
+                unit.name.clone()
+            } else if let Some(idx) = super::unit_api::active_group_member_index(&sim, other)
                 .or_else(|| super::unit_api::parse_party_index(other))
             {
                 sim.party_members
@@ -191,20 +183,13 @@ fn unit_class_base(state: &mut LuaState) -> LuaResult<u32> {
         };
         match super::unit_api::canonical_unit(&sim, &unit) {
             "player" | "pet" | "vehicle" => sim.player.class_index,
-            "target" => sim
-                .current_target
-                .as_ref()
-                .map(|target| target.class_index)
-                .unwrap_or(0),
-            "focus" => sim
-                .current_focus
-                .as_ref()
-                .map(|target| target.class_index)
-                .unwrap_or(0),
-            other => super::group_queries::visible_party_member(&sim, other).map_or_else(
-                || i32::from(super::unit_api::parse_party_index(other).is_some()),
-                |member| member.class_index,
-            ),
+            other => match super::unit_api::unit_record(&sim, other) {
+                Some(unit) => unit.class_index,
+                None => super::group_queries::visible_party_member(&sim, other).map_or_else(
+                    || i32::from(super::unit_api::parse_party_index(other).is_some()),
+                    |member| member.class_index,
+                ),
+            },
         }
     };
     let (_, class_file, _) = crate::lua_api::game_data::class_info_by_index(class_index);
@@ -371,27 +356,13 @@ pub(crate) fn guid_for_unit(sim: &crate::lua_api::state::SimState, unit: &str) -
             .active_merchant_npc()
             .map(|npc| format!("Creature-0-0-0-0-{}-0000000001", npc.creature_id))
             .unwrap_or_else(|| UNKNOWN_CREATURE_GUID.to_string()),
-        "target" => target_guid(sim),
-        "focus" => focus_guid(sim),
-        other => super::unit_api::active_group_member_index(&sim, other)
-            .map(party_guid_for_index)
+        other => (super::unit_api::unit_record(sim, other).map(|unit| unit.guid.clone()))
+            .or_else(|| {
+                super::unit_api::active_group_member_index(sim, other).map(party_guid_for_index)
+            })
             .or_else(|| party_guid_for_unit(other))
             .unwrap_or_else(|| UNKNOWN_CREATURE_GUID.to_string()),
     }
-}
-
-fn target_guid(sim: &crate::lua_api::state::SimState) -> String {
-    sim.current_target
-        .as_ref()
-        .map(|target| target.guid.clone())
-        .unwrap_or_else(|| UNKNOWN_CREATURE_GUID.to_string())
-}
-
-fn focus_guid(sim: &crate::lua_api::state::SimState) -> String {
-    sim.current_focus
-        .as_ref()
-        .map(|target| target.guid.clone())
-        .unwrap_or_else(|| UNKNOWN_CREATURE_GUID.to_string())
 }
 
 pub(crate) fn party_guid_for_index(index: usize) -> String {
@@ -447,9 +418,11 @@ pub(crate) fn unit_token_for_guid(
     if guid == SEEDED_LOCAL_CHARACTER_GUID {
         return Some("player".to_string());
     }
+    // INFERRED: which token is answered for a unit with several of them.
     target_or_focus_token_from_guid(sim, guid)
         .map(str::to_string)
         .or_else(|| party_token_from_guid(sim, guid))
+        .or_else(|| sim.world_units.tokens_of(guid).next())
 }
 
 fn unit_token_from_guid(state: &mut LuaState) -> LuaResult<u32> {
@@ -480,19 +453,28 @@ fn unit_creature_family(state: &mut LuaState) -> LuaResult<u32> {
 pub(crate) fn unit_is_player_controlled(sim: &crate::lua_api::state::SimState, unit: &str) -> bool {
     match super::unit_api::canonical_unit(sim, unit) {
         "player" | "pet" | "vehicle" => true,
-        "target" => sim
-            .current_target
-            .as_ref()
-            .is_some_and(|target| target.is_player),
-        "focus" => sim
-            .current_focus
-            .as_ref()
-            .is_some_and(|target| target.is_player),
         other => {
-            super::unit_api::parse_party_index(other).is_some()
+            super::unit_api::unit_record(sim, other).is_some_and(|unit| unit.is_player)
+                || super::unit_api::parse_party_index(other).is_some()
                 || super::unit_api::active_group_member_index(sim, other).is_some()
         }
     }
+}
+
+fn unit_is_boss_mob(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
+    let is_boss = super::unit_api::world_unit(&*borrow_state(state)?, &unit)
+        .is_some_and(crate::lua_api::world_units::WorldUnit::is_boss);
+    state.push(Val::Bool(is_boss));
+    Ok(1)
+}
+
+#[cfg(feature = "retail-12-2-0")]
+fn get_num_boss_tokens(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Num(f64::from(
+        crate::lua_api::world_units::BOSS_TOKENS,
+    )));
+    Ok(1)
 }
 
 fn unit_player_controlled(state: &mut LuaState) -> LuaResult<u32> {
@@ -571,13 +553,15 @@ fn unit_affecting_combat(state: &mut LuaState) -> LuaResult<u32> {
             && match super::unit_api::canonical_unit(&sim, &unit) {
                 "player" | "pet" | "vehicle" => true,
                 // INFERRED: a raid fights together with the player.
-                other => super::group_queries::visible_party_member(&sim, other).is_some_and(
-                    |member| {
+                other => match super::group_queries::visible_party_member(&sim, other) {
+                    Some(member) => {
                         super::unit_api::is_raid_group(&sim)
                             && member.connected
                             && member.dead_since.is_none()
-                    },
-                ),
+                    }
+                    None => (super::unit_api::world_unit(&sim, other))
+                        .is_some_and(|unit| unit.target().is_some()),
+                },
             }
     };
     state.push(Val::Bool(in_combat));
@@ -619,32 +603,42 @@ fn get_negative_corruption_effect_info(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// The highest `arenaN` that counts. INFERRED: the others keep their tokens when an opponent leaves,
+/// and both counts are there to go through the tokens, so a gap does not make them smaller.
+fn arena_size(
+    sim: &crate::lua_api::state::SimState,
+    counts: impl Fn(&crate::c_api::c_pvp::ArenaOpponent) -> bool,
+) -> u32 {
+    (1..=crate::lua_api::world_units::ARENA_TOKENS)
+        .rev()
+        .find(|number| (sim.arena_opponents.get(&format!("arena{number}"))).is_some_and(&counts))
+        .unwrap_or_default()
+}
+
 fn get_num_arena_opponents(state: &mut LuaState) -> LuaResult<u32> {
-    let count = borrow_state(state)?.arena_opponents.len();
-    state.push(Val::Num(count as f64));
+    let count = arena_size(&*borrow_state(state)?, |_| true);
+    state.push(Val::Num(f64::from(count)));
     Ok(1)
 }
 
 fn get_num_arena_opponent_specs(state: &mut LuaState) -> LuaResult<u32> {
-    let count = borrow_state(state)?
-        .arena_opponents
-        .values()
-        .filter(|opponent| opponent.spec_id != 0)
-        .count();
-    state.push(Val::Num(count as f64));
+    let count = arena_size(&*borrow_state(state)?, |opponent| opponent.spec_id != 0);
+    state.push(Val::Num(f64::from(count)));
     Ok(1)
 }
 
-/// 0 for an opponent whose spec is not known yet. INFERRED: nothing for a slot without an
-/// opponent, because oUF shows its arena frames for any value and they stay hidden in the client.
+/// 0 for an opponent whose spec is not known yet or who left. INFERRED: nothing for a slot behind
+/// the last opponent, because oUF shows its arena frames for any value and they stay hidden in the
+/// client.
 fn get_arena_opponent_spec(state: &mut LuaState) -> LuaResult<u32> {
     let index = i32::from_stack(state, 1)?;
-    let Some(spec_id) = borrow_state(state)?
-        .arena_opponents
-        .get(&format!("arena{index}"))
-        .map(|opponent| opponent.spec_id)
-    else {
-        return Ok(0);
+    let spec_id = {
+        let sim = borrow_state(state)?;
+        match sim.arena_opponents.get(&format!("arena{index}")) {
+            Some(opponent) => opponent.spec_id,
+            None if (1..=arena_size(&sim, |_| true) as i32).contains(&index) => 0,
+            None => return Ok(0),
+        }
     };
     state.push(Val::Num(f64::from(spec_id)));
     Ok(1)
@@ -671,6 +665,9 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     LuaApiMut::register_function(lua, "UnitPlayerControlled", unit_player_controlled)?;
     LuaApiMut::register_function(lua, "UnitIsAFK", unit_is_afk)?;
     LuaApiMut::register_function(lua, "UnitIsDND", unit_is_dnd)?;
+    LuaApiMut::register_function(lua, "UnitIsBossMob", unit_is_boss_mob)?;
+    #[cfg(feature = "retail-12-2-0")]
+    LuaApiMut::register_function(lua, "GetNumBossTokens", get_num_boss_tokens)?;
     LuaApiMut::register_function(lua, "UnitIsUnit", unit_is_unit)?;
     super::real::unit_threat::register_api(lua)?;
     LuaApiMut::register_function(lua, "UnitAffectingCombat", unit_affecting_combat)?;

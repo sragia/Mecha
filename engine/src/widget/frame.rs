@@ -768,6 +768,12 @@ impl Frame {
         selection
     }
 
+    /// A hidden region with `collapsesLayout` has no size for the regions anchored to it.
+    /// INFERRED from Blizzard's use of it: the offsets of its own anchors still count.
+    pub(crate) fn is_collapsed(&self) -> bool {
+        self.collapses_layout && !self.visible
+    }
+
     /// Own shown state after roleset filtering; ancestors are not consulted.
     pub fn is_displayed(&self) -> bool {
         self.visible && !self.roleset_filtered

@@ -746,8 +746,13 @@ impl SimState {
     /// Surgically updates strata_buckets: inserts on show, removes on hide.
     pub fn set_frame_visible(&mut self, id: u64, visible: bool) {
         let was_displayed = self.is_frame_displayed(id);
+        let frame = self.widgets.get(id);
+        let resizes = frame.is_some_and(|frame| frame.collapses_layout && frame.visible != visible);
         self.widgets.set_visible(id, visible);
         self.apply_display_change(id, was_displayed);
+        if resizes {
+            self.widgets.mark_rect_dirty(id);
+        }
     }
 
     /// Set whether active roleset filters hide a frame, keeping its shown state.

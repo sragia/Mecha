@@ -38,13 +38,16 @@ impl App {
 
         let env = self.env.borrow();
         let state = env.state().borrow();
-        let initial_id = grid.topmost_matching_at(pos, |id| {
+        let topmost = grid.topmost_matching_at(pos, |id| {
             state
                 .widgets
                 .get(id)
                 .is_some_and(|frame| frame.accepts_mouse())
-        })?;
-        deepest_hover_target_through_visible_children(&state.widgets, initial_id, pos)
+        });
+        match topmost {
+            Some(id) => deepest_hover_target_through_visible_children(&state.widgets, id, pos),
+            None => state.nameplate_at(pos.x, pos.y),
+        }
     }
 
     pub(crate) fn hit_test_mouse_wheel(&self, pos: iced::Point) -> Option<u64> {
@@ -80,7 +83,7 @@ impl App {
 
         let env = self.env.borrow();
         let state = env.state().borrow();
-        grid.topmost_target_at(pos, |id| {
+        let frame = grid.topmost_target_at(pos, |id| {
             if !state
                 .widgets
                 .get(id)
@@ -96,7 +99,8 @@ impl App {
                 button_name,
                 down,
             )
-        })
+        });
+        frame.or_else(|| state.nameplate_at(pos.x, pos.y))
     }
 }
 

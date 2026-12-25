@@ -62,8 +62,19 @@ fn read_token(state: &LuaState) -> LuaResult<String> {
         .ok_or_else(|| rilua::runtime_error("unitToken must be UTF-8"))
 }
 
+/// INFERRED: a function with `HasRestrictions` is protected in combat, as the older functions for
+/// the size of nameplates were.
+#[cfg(feature = "retail-12-2-0")]
+fn refused_in_combat(state: &mut LuaState, name: &str) -> LuaResult<bool> {
+    crate::lua_api::globals::real::protected_globals::protected_call_refused(state, name, true)
+}
+
 #[cfg(feature = "nameplate-configuration")]
 fn set_size(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-2-0")]
+    if refused_in_combat(state, "C_NamePlate.SetNamePlateSize")? {
+        return Ok(0);
+    }
     let mut size = [0.0; 2];
     for (offset, dimension) in size.iter_mut().enumerate() {
         let Val::Num(value) = stack_val(state, offset as i32 + 1) else {
@@ -77,6 +88,8 @@ fn set_size(state: &mut LuaState) -> LuaResult<u32> {
         *dimension = value;
     }
     borrow_state_mut(state)?.nameplate_configuration.size = size;
+    #[cfg(feature = "retail-12-2-0")]
+    crate::lua_api::nameplates::update(state)?;
     Ok(0)
 }
 
@@ -93,6 +106,15 @@ mod hit_test {
     pub(crate) struct NamePlateHitTestInsets {
         // Inferred empty default, not a native-observed initial configuration.
         by_type: [[f32; 4]; 2],
+    }
+
+    #[cfg(feature = "retail-12-2-0")]
+    impl NamePlateHitTestInsets {
+        /// Left, right, top and bottom as they were given to `SetNamePlateHitTestInsets`.
+        pub(crate) fn of(&self, enemy: bool) -> [f32; 4] {
+            self.by_type[usize::from(enemy)]
+                .map(|inset| inset / UI_UNIT_SCALE / NAMEPLATE_INSET_SCALE)
+        }
     }
 
     pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
@@ -212,8 +234,11 @@ mod hit_test {
         // denies only for nonzero source metadata, and other modes allow.
         // VERIFIED (Retail 12.1.5.70688): The exact native denial reason is:
         // "Usage: C_NamePlateManager.SetNamePlateHitTestInsets(type, left, right, top, bottom). Secret values are not allowed for this argument."
-        // UNKNOWN in simulator: neither conditional access rule is modeled. The
-        // meaning of the native permission value is also UNKNOWN.
+        // INFERRED: the permission is missing in combat, as for the size.
+        #[cfg(feature = "retail-12-2-0")]
+        if super::refused_in_combat(state, "C_NamePlateManager.SetNamePlateHitTestInsets")? {
+            return Ok(0);
+        }
         let kind = parse_set_name_plate_type(state, stack_val(state, 1))?;
         let insets = [
             read_inset(state, 2)?,

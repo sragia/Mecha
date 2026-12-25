@@ -5,7 +5,7 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
 use crate::lua_api::globals::group_queries::visible_party_member;
-use crate::lua_api::globals::unit_api::{canonical_unit, is_raid_group};
+use crate::lua_api::globals::unit_api::{canonical_unit, is_raid_group, unit_record};
 use crate::lua_api::methods::borrow_state;
 
 pub(super) fn secure_cmd_option_parse(state: &mut LuaState) -> LuaResult<u32> {
@@ -195,9 +195,7 @@ fn unit_exists_for_option(unit: &str, sim: &crate::lua_api::SimState) -> bool {
         "pet" | "vehicle" => {
             crate::lua_api::globals::group_queries::unit_exists_in_state(sim, unit)
         }
-        "target" => sim.current_target.is_some(),
-        "focus" => sim.current_focus.is_some(),
-        other => visible_party_member(sim, other).is_some(),
+        other => unit_record(sim, other).is_some() || visible_party_member(sim, other).is_some(),
     }
 }
 
@@ -229,9 +227,5 @@ fn unit_target_info<'a>(
     unit: &str,
     sim: &'a crate::lua_api::SimState,
 ) -> Option<&'a sim_input::TargetInfo> {
-    match unit {
-        "target" => sim.current_target.as_ref(),
-        "focus" => sim.current_focus.as_ref(),
-        _ => None,
-    }
+    unit_record(sim, unit)
 }

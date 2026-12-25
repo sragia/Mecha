@@ -102,6 +102,7 @@ fn publish_host_deadlines(state: &mut LuaState) -> crate::Result<()> {
     super::globals::group_verbs::expire_ready_check(state)?;
     super::globals::real::totems::expire_totems(state)?;
     super::rot_damage::tick(state)?;
+    super::world_units::tick(state)?;
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
     super::globals::admin_encounter::expire_loot_rolls(state)?;
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
@@ -205,12 +206,11 @@ fn fire_layout_size_changes(state: &mut LuaState) -> crate::Result<()> {
         if !borrow_state(state)?.widgets.is_ancestor_visible(id) {
             continue;
         }
-        super::env_events::fire_script_handler_state(
-            state,
-            id,
-            "OnSizeChanged",
-            vec![Val::Num(width as f64), Val::Num(height as f64)],
-        )?;
+        let saved_top = state.top;
+        let size =
+            super::frame::methods::secret_origin::size_arguments(state, id, [width, height])?;
+        super::env_events::fire_script_handler_state(state, id, "OnSizeChanged", size)?;
+        state.top = saved_top;
     }
     Ok(())
 }

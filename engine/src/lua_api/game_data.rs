@@ -254,15 +254,14 @@ fn damage_explicit_unit(
     guid: &str,
     amount: i32,
 ) -> Option<String> {
-    let enemy = sim
-        .enemy_pool
-        .iter_mut()
-        .chain(&mut sim.current_target)
-        .chain(&mut sim.current_focus)
-        .find(|unit| unit.guid == guid && unit.is_enemy && unit.health > 0)?;
-    enemy.health = (enemy.health - amount).max(0);
-    let (token, health) = (enemy.unit_id.clone(), enemy.health);
-    sync_target_health(sim, guid, health);
+    let token = (sim.enemy_pool.iter())
+        .chain(&sim.current_target)
+        .chain(&sim.current_focus)
+        .chain(sim.world_units.iter().map(|unit| &unit.info))
+        .find(|unit| unit.guid == guid && unit.is_enemy && unit.health > 0)?
+        .unit_id
+        .clone();
+    super::world_units::deal_damage(sim, guid, amount);
     Some(token)
 }
 
@@ -376,12 +375,8 @@ fn apply_damage_to_target(
     amount: i32,
 ) -> Option<String> {
     let mut s = state.borrow_mut();
-    let t = s.current_target.as_mut()?;
-    if !t.is_enemy || t.health <= 0 {
-        return None;
-    }
-    t.health = (t.health - amount).max(0);
-    Some(t.unit_id.clone())
+    let guid = s.current_target.as_ref()?.guid.clone();
+    damage_explicit_unit(&mut s, &guid, amount)
 }
 
 fn apply_heal_to_target(

@@ -60,18 +60,14 @@ I.gaps = {
 	},
 	raidMembers = { "raid members stand still: they do not move, cast or lose health by themselves, and they have no pets" },
 	enemies = {
-		"no enemy units besides target: no nameplates, no threat table, no combat log or damage meter data",
+		"enemies stand in fixed places: their nameplates neither overlap nor stack, and no camera moves them; one group member has all their threat; there is no combat log or damage meter data",
 	},
-	enemyCasts = { "enemies do not cast, so secret cast data (SecretWhenUnitSpellCastRestricted) cannot be seen" },
 	inferredOrder = { "event order of entering an instance and of a PvP match is inferred; combat, encounter and keystone events follow a client of 12.2.0.71601" },
 	assumedRaidBoss = { "ASSUMED, not measured: a raid encounter restricts as much as the measured Mythic+ boss" },
 	assumedRaid = { "ASSUMED, not measured: a raid outside an encounter restricts as much as the measured dungeon outside an encounter" },
 	loadingScreen = { "entering an instance fires the world events only; there is no reload of zone data or map" },
-	arenaHealth = {
-		"arena opponents exist but have no health",
-		function() return I.arena and UnitExists("arena1") and (secretForAddons(UnitHealth, "arena1") or UnitHealth("arena1") > 0) end,
-	},
-	arenaMap = { "whether an arena sets the Map restriction is inferred from the chat lockdown rule" },
+	pvpMap = { "whether a PvP map sets the Map restriction is inferred from the chat lockdown rule" },
+	battlegroundScore = { "the battleground has no score, flags or bases, and its scoreboard is empty" },
 	ghost = { "releasing the spirit and the ghost form are not part of this scenario" },
 	vehicleBar = {
 		"the vehicle action bar is empty and HasVehicleActionBar() is false, so the override bar does not show",

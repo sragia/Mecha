@@ -6,9 +6,11 @@ import { luaString } from './execlua.mjs';
 
 const MAX_PARTY = 5;
 const MAX_RAID = 40;
+const MAX_ENEMIES = 20;
 
 export const liveDefaults = {
   players: 5, // in the group, the player among them; more than MAX_PARTY make a raid
+  enemies: 0, // creatures around the player, besides a boss or arena opponents
   rotDamage: 0, // index into the engine's damage levels, 0 is off
   xp: null, // filled part of the bar, or null at the maximum level
   moving: false, mounted: false, flying: false, falling: false, swimming: false,
@@ -19,6 +21,7 @@ const capital = (word) => word[0].toUpperCase() + word.slice(1);
 export function checkLive(changes) {
   const known = {
     players: (value) => Number.isInteger(value) && value >= 1 && value <= MAX_RAID,
+    enemies: (value) => Number.isInteger(value) && value >= 0 && value <= MAX_ENEMIES,
     rotDamage: (value) => Number.isInteger(value) && value >= 0 && value <= 4,
     xp: (value) => value === null || (typeof value === 'number' && value >= 0 && value <= 1),
     ...Object.fromEntries(FLAGS.map((flag) => [flag, (value) => typeof value === 'boolean'])),
@@ -46,6 +49,7 @@ const xpCode = (part) => `
 export const liveCode = (changes) =>
   Object.entries(changes).map(([key, value]) => {
     if (key === 'players') return value > MAX_PARTY ? `A_Admin.SetRaidSize(${value})` : `A_Admin.SetPartySize(${value - 1})`;
+    if (key === 'enemies') return `Mecha.SetEnemies(${value})`;
     if (key === 'rotDamage') return `A_Admin.SetRotDamage(${value})`;
     if (key === 'xp') return `do ${xpCode(value)}\nend`;
     return `A_Admin.Set${capital(key)}(${value})`;

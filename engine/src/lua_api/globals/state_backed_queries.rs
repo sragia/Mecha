@@ -93,9 +93,8 @@ pub(crate) fn dispatch_event_now(
     #[cfg(feature = "retail-12-2-0")]
     let result = {
         let saved_top = state.top;
-        let mut result = crate::lua_api::secret_events::payload(state, event_name, args)
-            .and_then(|args| dispatch_event_clean(state, event_name, &args));
-        for args in crate::lua_api::raid_roster::repeated_unit_events(state, event_name, args) {
+        let mut result = Ok(());
+        for args in crate::lua_api::raid_roster::unit_event_arguments(state, event_name, args) {
             result = result.and_then(|()| {
                 crate::lua_api::secret_events::payload(state, event_name, &args)
                     .and_then(|args| dispatch_event_clean(state, event_name, &args))

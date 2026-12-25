@@ -136,8 +136,12 @@ pub(crate) fn unit_stats_restricted(sim: &SimState) -> bool {
 /// The client's per-spell flags are not published. The global cooldown is public in combat
 /// (measured in 12.2.0.71601); every other spell is INFERRED to follow the restrictions.
 pub(crate) fn cooldown_is_never_secret(spell: i32) -> bool {
-    const GLOBAL_COOLDOWN: i32 = 61304;
-    spell == GLOBAL_COOLDOWN
+    is_global_cooldown(spell)
+}
+
+/// Addons ask for the global cooldown by a spell that has nothing else.
+pub(crate) fn is_global_cooldown(spell: i32) -> bool {
+    spell == 61304
 }
 
 /// Secret if any unit in the chain of a compound token such as `boss1target` is.

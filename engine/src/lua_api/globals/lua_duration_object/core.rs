@@ -81,6 +81,14 @@ pub(super) fn has_secret_values(state: &LuaState, object: Val) -> bool {
         .any(|value| is_secret_value(state, value))
 }
 
+pub(super) fn hide_timing(state: &mut LuaState, object: Val) -> LuaResult<()> {
+    if has_secret_values(state, object) {
+        return Ok(());
+    }
+    let values = read_slots(state, object);
+    write_protected_slots(state, object, values, true)
+}
+
 pub(super) fn require_secret_access(state: &LuaState, object: Val) -> LuaResult<()> {
     for value in read_slots(state, object) {
         unwrap_secret(state, value)?;

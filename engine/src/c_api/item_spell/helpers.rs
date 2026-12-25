@@ -371,10 +371,9 @@ pub(crate) fn unit_is_reachable(state: &SimState, unit: &str) -> bool {
     match unit {
         "" => false,
         "player" | "pet" | "vehicle" => true,
-        "target" => state.current_target.is_some(),
-        "focus" => state.current_focus.is_some(),
         other => {
-            crate::lua_api::globals::unit_api::active_group_member_index(state, other).is_some()
+            use crate::lua_api::globals::unit_api::{active_group_member_index, unit_record};
+            unit_record(state, other).is_some() || active_group_member_index(state, other).is_some()
         }
     }
 }

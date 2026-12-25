@@ -12,16 +12,22 @@ local function restrictions()
 	return table.concat(out, " ")
 end
 
-for _, row in ipairs({
+-- scenario, options, active restrictions
+local situations = {
 	{ "solo-idle", {}, "" }, { "combat", {}, "Combat" }, { "party-dungeon", {}, "Map" },
 	{ "party-dungeon", { combat = true }, "Combat Map" }, { "mythic-plus", {}, "ChallengeMode Chat Map" },
-	{ "mythic-plus", { combat = true }, "ChallengeMode Chat Combat Map" }, { "raid-boss", {}, "Chat Combat Encounter Map" },
+	{ "mythic-plus", { combat = true }, "ChallengeMode Chat Combat Map" },
+	{ "mythic-plus", { boss = true }, "ChallengeMode Chat Combat Encounter Map" }, { "raid-boss", {}, "Chat Combat Encounter Map" },
 	{ "raid", {}, "Map" }, { "raid", { combat = true }, "Combat Map" }, -- assumed: as in a dungeon, no raid was measured
 	{ "pvp-arena", {}, "Chat Combat Map PvPMatch" }, { "pvp-arena", { combat = false }, "Chat Map PvPMatch" },
+	{ "pvp-battleground", {}, "Chat Combat Map PvPMatch" },
 	{ "dead", {}, "" }, { "vehicle", {}, "" }, { "max-auras", {}, "" }, { "max-auras", { combat = true }, "Combat" },
-}) do
+}
+for _, row in ipairs(situations) do
 	local name, opts, expected = unpack(row)
-	C.documented(("scenario.%s%s"):format(name, next(opts) and ".combat-" .. tostring(opts.combat) or ""), TYPES, function()
+	local option, value = next(opts)
+	local id = option and ("%s.%s-%s"):format(name, option, tostring(value)) or name
+	C.documented("scenario." .. id, TYPES, function()
 		Mecha.ApplyScenario(name, opts)
 		C.eq(restrictions(), expected, "active restrictions")
 		C.eq(InCombatLockdown(), expected:find("Combat") ~= nil, "InCombatLockdown")
@@ -30,16 +36,25 @@ for _, row in ipairs({
 		C.eq(restrictions(), "", "restrictions after Reset")
 		C.eq((IsInInstance()), false, "in an instance after Reset")
 	end)
-end
-
-for _, name in ipairs({ "solo-idle", "combat", "party-dungeon", "mythic-plus", "raid", "raid-boss", "pvp-arena", "dead", "vehicle", "max-auras" }) do
-	C.inferred("scenario.no-blizzard-ui-errors." .. name, "lua:Blizzard UI (raises no errors in these situations in game)", function()
+	C.inferred("scenario.no-blizzard-ui-errors." .. id, "lua:Blizzard UI (raises no errors in these situations in game)", function()
 		assertNoErrors(function()
-			Mecha.ApplyScenario(name)
+			Mecha.ApplyScenario(name, opts)
+			Mecha.AdvanceTime(3)
+			Mecha.Reset()
 			Mecha.AdvanceTime(0.5)
 		end)
 	end)
 end
+
+C.inferred("scenario.situations", "Mecha: every scenario is in the list above", function()
+	local listed = {}
+	for _, row in ipairs(situations) do
+		listed[row[1]] = true
+	end
+	for _, scenario in ipairs(Mecha.ListScenarios()) do
+		C.eq(listed[scenario.name], true, scenario.name)
+	end
+end)
 
 C.documented("scenario.dead-state", "doc:UnitDocumentation.lua UnitIsDead", function()
 	Mecha.ApplyScenario("dead")
@@ -54,6 +69,19 @@ C.documented("scenario.arena-state", "doc:PvpInfoDocumentation.lua IsArena; wiki
 	C.eq(select(2, IsInInstance()), "arena", "instance type")
 	C.eq(C_PvP.IsArena(), true, "C_PvP.IsArena")
 	C.eq(UnitExists("arena1"), true, "arena1 exists")
+	C.eq(GetNumArenaOpponentSpecs(), 3, "GetNumArenaOpponentSpecs")
+	C.eq(GetArenaOpponentSpec(1), 64, "spec of arena1")
+	Mecha.Reset()
+	C.eq(GetNumArenaOpponentSpecs(), 0, "GetNumArenaOpponentSpecs after Reset")
+end)
+
+C.documented("scenario.battleground-state", "doc:PvpInfoDocumentation.lua IsBattleground; wiki:API IsInInstance", function()
+	Mecha.ApplyScenario("pvp-battleground")
+	C.eq(select(2, IsInInstance()), "pvp", "instance type")
+	C.eq(C_PvP.IsBattleground(), true, "C_PvP.IsBattleground")
+	C.eq(C_PvP.IsArena(), false, "C_PvP.IsArena")
+	C.eq(IsInRaid(), true, "IsInRaid")
+	C.eq(UnitExists("arena1"), false, "arena1 exists")
 end)
 
 C.documented("scenario.mythic-plus-state", "doc:ChallengeModeInfoDocumentation.lua", function()
@@ -140,6 +168,79 @@ C.inferred("scenario.raid-secure-header", "lua:SecureGroupHeaders.lua SecureGrou
 	C.eq(roles(), "TT" .. "HHHH" .. ("D"):rep(14), "20 players, changed in combat")
 	Mecha.LeaveCombat()
 	header:Hide()
+end)
+
+-- How many creatures stand there is the simulator's choice. The client shows their plates in combat, or
+-- always with nameplateShowAll.
+C.inferred("scenario.enemies", "wiki:UnitId nameplateN; wiki:CVar nameplateShowAll; the units are the simulator's", function()
+	for _, row in ipairs({
+		{ "solo-idle", {}, 0 }, { "combat", {}, 3 }, { "combat", { enemies = 7 }, 7 }, { "party-dungeon", {}, 0 },
+		{ "party-dungeon", { combat = true }, 5 }, { "mythic-plus", { combat = true }, 5 }, { "mythic-plus", { boss = true }, 1 },
+		{ "raid", { combat = true }, 5 }, { "raid-boss", {}, 4 }, { "pvp-arena", {}, 3 }, { "pvp-battleground", {}, 4 },
+	}) do
+		local name, opts, expected = unpack(row)
+		Mecha.ApplyScenario(name, opts)
+		C.eq(#C_NamePlate.GetNamePlates(), expected, name .. " nameplates")
+		for i = 1, expected do
+			C.eq(UnitCanAttack("player", "nameplate" .. i), true, ("%s: nameplate%d can be attacked"):format(name, i))
+		end
+		C.eq(UnitExists("nameplate" .. expected + 1), false, name .. ": one more unit")
+	end
+	Mecha.Reset()
+	C.eq(#C_NamePlate.GetNamePlates(), 0, "nameplates after Reset")
+end)
+
+-- The client's default for useLegacyBossFrames is 1; with 0 the boss frames are compact unit frames.
+C.inferred("scenario.boss-frames", "lua:Blizzard_UnitFrame/Mainline/TargetFrame.lua BossTargetFrameMixin, BossFrame/BossFrame.lua BossFrameContainerMixin", function()
+	local before = C_CVar.GetCVar("useLegacyBossFrames")
+	for _, row in ipairs({ { "1", BossTargetFrameContainer, BossFrameContainer }, { "0", BossFrameContainer, BossTargetFrameContainer } }) do
+		local value, used, other = unpack(row)
+		C_CVar.SetCVar("useLegacyBossFrames", value)
+		Mecha.ApplyScenario("raid-boss")
+		C.eq(used:IsVisible(), true, "useLegacyBossFrames " .. value .. ": its container")
+		C.eq(other:IsVisible(), false, "useLegacyBossFrames " .. value .. ": the other container")
+		Mecha.Reset()
+		C.eq(used:IsVisible(), false, "useLegacyBossFrames " .. value .. ": after Reset")
+	end
+	C_CVar.SetCVar("useLegacyBossFrames", before)
+end)
+
+C.documented("scenario.nameplate-events", "doc:NamePlateDocumentation.lua NAME_PLATE_UNIT_ADDED, NAME_PLATE_UNIT_REMOVED", function()
+	local log, frame = {}, CreateFrame("Frame")
+	frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+	frame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+	frame:SetScript("OnEvent", function(_, event, unit)
+		local plate = C_NamePlate.GetNamePlateForUnit(unit)
+		log[#log + 1] = (event:find("ADDED") and "+" or "-") .. unit:match("%d+$") .. (plate and "" or " without a plate")
+	end)
+	Mecha.ApplyScenario("combat", { enemies = 2 })
+	Mecha.SetEnemies(1)
+	Mecha.Reset()
+	C.eq(table.concat(log, " "), "+1 +2 -2 -1", "plates")
+end)
+
+C.documented("mecha.units", "doc:UnitDocumentation.lua UNIT_SPELLCAST_START, UNIT_SPELLCAST_INTERRUPTED, UNIT_SPELLCAST_SUCCEEDED, UNIT_HEALTH", function()
+	Mecha.ApplyScenario("combat", { enemies = 0 })
+	local guid = Mecha.AddUnit({ name = "Mecha Test Unit", level = 7, healthMax = 200 })
+	local unit = UnitTokenFromGUID(guid)
+	C.eq(unit, "nameplate1", "token")
+	C.eq(UnitName(unit), "Mecha Test Unit", "name")
+	C.eq(UnitLevel(unit), 7, "level")
+	local seen, frame = {}, CreateFrame("Frame")
+	for _, event in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_HEALTH" }) do
+		frame:RegisterUnitEvent(event, unit)
+	end
+	frame:SetScript("OnEvent", function(_, event) seen[#seen + 1] = event:match("[^_]+$") end)
+	Mecha.StartCast(unit, 133, 2)
+	C.eq(issecretvalue((UnitCastingInfo(unit))), true, "a cast in combat is secret")
+	Mecha.StopCast(unit, "player")
+	C.eq(UnitCastingInfo(unit), nil, "after the interrupt")
+	Mecha.StartCast(unit, 133, 2)
+	Mecha.AdvanceTime(2.2)
+	Mecha.SetUnitHealth(unit, 50)
+	C.eq(table.concat(seen, " "), "START INTERRUPTED START SUCCEEDED HEALTH", "events")
+	Mecha.RemoveUnit(guid)
+	C.eq(UnitExists(unit), false, "exists after RemoveUnit")
 end)
 
 C.documented("scenario.aura-count", "doc:UnitAuraDocumentation.lua GetUnitAuras", function()

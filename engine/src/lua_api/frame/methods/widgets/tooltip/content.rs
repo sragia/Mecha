@@ -179,21 +179,16 @@ fn unit_guid_for_token(state: &LuaState, unit_token: &str) -> Option<String> {
     let sim = borrow_state(state).ok()?;
     match unit_token {
         "player" => Some(SEEDED_LOCAL_CHARACTER_GUID.to_string()),
-        "target" => Some(
-            sim.current_target
-                .as_ref()
-                .map(|target| target.guid.clone())
-                .unwrap_or_else(|| "Creature-0000-00000000".to_string()),
-        ),
-        "focus" => Some(
-            sim.current_focus
-                .as_ref()
-                .map(|target| target.guid.clone())
-                .unwrap_or_else(|| "Creature-0000-00000000".to_string()),
-        ),
-        other => crate::lua_api::globals::unit_api::active_group_member_index(&sim, other).map(|idx| {
-            crate::lua_api::globals::unit_misc::party_guid_for_index(idx)
-        }),
+        other => {
+            use crate::lua_api::globals::{unit_api, unit_misc};
+            if let Some(unit) = unit_api::unit_record(&sim, other) {
+                return Some(unit.guid.clone());
+            }
+            if matches!(other, "target" | "focus") {
+                return Some("Creature-0000-00000000".to_string());
+            }
+            unit_api::active_group_member_index(&sim, other).map(unit_misc::party_guid_for_index)
+        }
     }
 }
 

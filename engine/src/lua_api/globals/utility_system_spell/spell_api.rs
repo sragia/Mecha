@@ -260,10 +260,16 @@ fn guid_unit_token(state: &LuaState, guid: &str) -> Option<String> {
     let fixed = ["player", "target", "focus", "mouseover"].map(String::from);
     let party = (1..=4).map(|index| format!("party{index}"));
     let raid = (1..=40).map(|index| format!("raid{index}"));
-    fixed.into_iter().chain(party).chain(raid).find(|unit| {
-        crate::lua_api::globals::unit_misc::existing_guid_for_unit(&sim, unit).as_deref()
-            == Some(guid)
-    })
+    let own = sim.world_units.tokens_of(guid);
+    fixed
+        .into_iter()
+        .chain(party)
+        .chain(raid)
+        .chain(own)
+        .find(|unit| {
+            crate::lua_api::globals::unit_misc::existing_guid_for_unit(&sim, unit).as_deref()
+                == Some(guid)
+        })
 }
 
 #[cfg(modern_retail_api)]
@@ -515,6 +521,7 @@ struct CastInfoSnapshot {
     cast_id: u32,
     spell_id: u32,
     num_empower_stages: u32,
+    not_interruptible: bool,
     #[cfg(feature = "player-cast-durations")]
     delay_time: f64,
 }
@@ -538,10 +545,7 @@ fn push_unit_cast_info(state: &mut LuaState, slot: CastSlot) -> LuaResult<u32> {
         return Err(rilua::runtime_error(usage));
     }
     let unit = val_to_string(state, stack_val(state, 1)).unwrap_or_default();
-    if unit != "player" {
-        return Ok(0);
-    }
-    let Some(cast_info) = extract_cast_info(state, slot)? else {
+    let Some(cast_info) = extract_cast_info(state, &unit, slot)? else {
         return Ok(0);
     };
     if matches!(slot, CastSlot::Channeling) {
@@ -550,13 +554,15 @@ fn push_unit_cast_info(state: &mut LuaState, slot: CastSlot) -> LuaResult<u32> {
     Ok(push_cast_info(state, &cast_info))
 }
 
-fn extract_cast_info(state: &mut LuaState, slot: CastSlot) -> LuaResult<Option<CastInfoSnapshot>> {
+fn extract_cast_info(
+    state: &mut LuaState,
+    unit: &str,
+    slot: CastSlot,
+) -> LuaResult<Option<CastInfoSnapshot>> {
     let sim = borrow_state(state)?;
-    let source = match slot {
-        CastSlot::Casting => sim.casting.as_ref(),
-        CastSlot::Channeling => sim.channeling.as_ref(),
-    };
-    let Some(cast) = source else {
+    let channel = matches!(slot, CastSlot::Channeling);
+    let current = crate::lua_api::globals::unit_api::unit_cast(&sim, unit, channel);
+    let Some((cast, interruptible)) = current else {
         return Ok(None);
     };
     let Some(spell_subtext) = read_cast_subtext(&sim, cast) else {
@@ -571,6 +577,7 @@ fn extract_cast_info(state: &mut LuaState, slot: CastSlot) -> LuaResult<Option<C
         cast_id: cast.cast_id,
         spell_id: cast.spell_id,
         num_empower_stages: cast.empower_stage_count() as u32,
+        not_interruptible: !interruptible,
         #[cfg(feature = "player-cast-durations")]
         delay_time: cast.delay_time,
     }))
@@ -601,6 +608,29 @@ fn legacy_cast_icon_filename(path: &str) -> String {
     }
 }
 
+/// `textureID` is documented as a file ID, which matters for a secret one: `SetTexture` takes a
+/// secret number from addon code, but no secret path.
+#[cfg(feature = "retail-12-2-0")]
+fn cast_icon(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> Val {
+    let path = &cast_info.icon_path;
+    let has_own_icon =
+        *path == crate::lua_api::globals::combat_verbs::spell_icon(cast_info.spell_id);
+    let own = crate::spells::get_spell(cast_info.spell_id).filter(|_| has_own_icon);
+    let file_id = own.map_or_else(
+        || crate::limited_listfile::lookup_texture_path(path),
+        |spell| Some(spell.icon_file_data_id),
+    );
+    match file_id {
+        Some(file_id) => Val::Num(f64::from(file_id)),
+        None => create_string(state, path),
+    }
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
+fn cast_icon(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> Val {
+    create_string(state, &cast_info.icon_path)
+}
+
 fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot) {
     let spell_name_val = create_string(state, &cast_info.spell_name);
     // INFERRED: display-override and localized-channel inputs are not modeled.
@@ -610,7 +640,7 @@ fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot) {
             let filename = legacy_cast_icon_filename(&cast_info.icon_path);
             create_string(state, &filename)
         } else {
-            create_string(state, &cast_info.icon_path)
+            cast_icon(state, cast_info)
         };
     state.push(spell_name_val);
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
@@ -639,7 +669,7 @@ fn push_cast_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 {
     }
     #[cfg(not(feature = "player-cast-durations"))]
     state.push(Val::Num(cast_info.cast_id as f64));
-    state.push(Val::Bool(false));
+    state.push(Val::Bool(cast_info.not_interruptible));
     state.push(Val::Num(cast_info.spell_id as f64));
     #[cfg(feature = "player-cast-durations")]
     {
@@ -659,7 +689,7 @@ fn push_channel_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 
         state.push(Val::Bool(false));
         return 8;
     }
-    state.push(Val::Bool(false));
+    state.push(Val::Bool(cast_info.not_interruptible));
     state.push(Val::Num(cast_info.spell_id as f64));
     state.push(Val::Bool(cast_info.num_empower_stages > 0));
     state.push(Val::Num(cast_info.num_empower_stages as f64));

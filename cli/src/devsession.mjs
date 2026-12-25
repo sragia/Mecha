@@ -576,7 +576,8 @@ export class DevSession {
     return this.exclusive(async () => {
       this.requireRunning();
       this.combat = null;
-      delete this.world.players; // a scenario brings its own group
+      delete this.world.players; // a scenario brings its own group and enemies
+      delete this.world.enemies;
       const code = name ? `Mecha.ApplyScenario(${luaString(name)})` : 'Mecha.Reset()';
       const run = await this.exec({ library: false, code });
       this.options.scenario = run.failedStep ? undefined : name || undefined;

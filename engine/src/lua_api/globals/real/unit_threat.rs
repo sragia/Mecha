@@ -1,4 +1,5 @@
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
+use crate::lua_api::world_units::is_attacked_by;
 use crate::lua_bridge::{FromStack, TableBuilder, stack_val};
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val};
@@ -11,6 +12,22 @@ pub struct ThreatEntry {
     pub raw_percent: f64,
     pub threat_value: f64,
     pub percentage_of_lead: f64,
+}
+
+impl ThreatEntry {
+    /// INFERRED: the member whom a unit of the world attacks is tanking securely with all of the
+    /// threat, and the others have none.
+    fn of_member(attacked: bool) -> Self {
+        let share = if attacked { 100.0 } else { 0.0 };
+        Self {
+            is_tanking: attacked,
+            status: if attacked { 3 } else { 0 },
+            scaled_percent: share,
+            raw_percent: share,
+            threat_value: share * 1000.0,
+            percentage_of_lead: share,
+        }
+    }
 }
 
 /// Simulator palette. The initial colors preserve the previous scenario, not native evidence.
@@ -92,7 +109,10 @@ fn set_threat_status_color(state: &mut LuaState) -> LuaResult<u32> {
 fn threat_entry(state: &LuaState) -> LuaResult<Option<ThreatEntry>> {
     let unit = threat_unit(state, 1)?;
     let mob = threat_unit(state, 2)?;
-    Ok(borrow_state(state)?.unit_threats.get(&(unit, mob)).copied())
+    let sim = borrow_state(state)?;
+    let attacked = is_attacked_by(&sim, &unit, Some(&mob));
+    let supplied = sim.unit_threats.get(&(unit, mob)).copied();
+    Ok(supplied.or_else(|| attacked.map(ThreatEntry::of_member)))
 }
 
 fn threat_unit(state: &LuaState, index: i32) -> LuaResult<String> {
@@ -129,13 +149,18 @@ fn situation(state: &mut LuaState) -> LuaResult<u32> {
     let mob = Option::<String>::from_stack(state, 2)?;
     let status = {
         let sim = borrow_state(state)?;
-        sim.unit_threats
+        let supplied = sim
+            .unit_threats
             .iter()
             .filter(|((candidate, target), _)| {
                 candidate == &unit && mob.as_ref().is_none_or(|mob| mob == target)
             })
             .map(|(_, entry)| entry.status)
-            .max()
+            .max();
+        supplied.or_else(|| {
+            is_attacked_by(&sim, &unit, mob.as_deref())
+                .map(|attacked| ThreatEntry::of_member(attacked).status)
+        })
     };
     if let Some(status) = status {
         state.push(Val::Num(status as f64));

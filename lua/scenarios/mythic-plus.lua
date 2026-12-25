@@ -1,4 +1,5 @@
--- opts.level, affixes, deaths, elapsed, forces, timeLimit; opts.combat, or opts.boss for a boss fight
+-- opts.level, affixes, deaths, elapsed, forces, timeLimit; opts.enemies (default 5); opts.combat, or
+-- opts.boss for a boss fight
 I.scenario {
 	name = "mythic-plus",
 	description = "Active keystone run with a running timer. Challenge mode, map and chat restrictions; pass combat = true to pull, boss = true for a boss fight.",
@@ -14,9 +15,8 @@ I.scenario {
 		state.startKeystone(opts)
 		if opts.boss then
 			state.startEncounter(type(opts.boss) == "table" and opts.boss or nil)
-		elseif opts.combat then
-			A_Admin.SetTarget("Mecha Dungeon Trash", 91, 1, true)
-			state.enterCombat()
+		else
+			state.addEnemies(opts.enemies or 5, opts.combat)
 		end
 	end,
 }

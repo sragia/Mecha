@@ -14,6 +14,8 @@
 //! | `player` / `self`      | always true (sim has a player character)             |
 //! | `target`               | `sim.current_target.is_player`                       |
 //! | `focus`                | `sim.current_focus.is_player`                        |
+//! | `nameplateN`, `bossN`, | `is_player` of that unit of the world                |
+//! | `arenaN`               |                                                      |
 //! | `partyN` (N=1..4)      | true iff party slot N is populated (PartyMembers are |
 //! |                        | player-characters by definition)                     |
 //! | `raid1`..`raid40`      | not supported yet (sim has no raid roster) → false   |
@@ -69,11 +71,8 @@ pub(crate) fn resolve_unit_is_player(sim: &SimState, token: &str) -> bool {
     if token.eq_ignore_ascii_case("player") || token.eq_ignore_ascii_case("self") {
         return true;
     }
-    if token.eq_ignore_ascii_case("target") {
-        return sim.current_target.as_ref().is_some_and(|t| t.is_player);
-    }
-    if token.eq_ignore_ascii_case("focus") {
-        return sim.current_focus.as_ref().is_some_and(|t| t.is_player);
+    if let Some(unit) = super::unit_api::unit_record(sim, token) {
+        return unit.is_player;
     }
     let token = super::unit_api::canonical_unit(sim, token);
     if token == "player" || super::unit_api::active_group_member_index(sim, token).is_some() {

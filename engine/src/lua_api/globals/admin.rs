@@ -84,7 +84,7 @@ use super::admin_party_target_helpers::{
     clear_focus, clear_target, kill_party_member, res_party_member, set_focus, set_focus_health,
     set_focus_power, set_focus_type, set_party_leader, set_party_member,
     set_party_member_connected, set_party_member_health, set_party_size, set_rot_damage,
-    set_target, set_target_interactable, set_target_power, set_target_type,
+    set_target, set_target_health, set_target_interactable, set_target_power, set_target_type,
 };
 #[cfg(feature = "client-retail")]
 use super::admin_party_target_helpers::{set_party_member_faction, set_party_member_pvp};
@@ -127,6 +127,9 @@ pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
     let builder = builder.set_function("RunSecure", super::real::protected_globals::run_secure)?;
     #[cfg(feature = "gui")]
     let builder = builder.set_function("SetWorldBackground", set_world_background)?;
+    #[cfg(feature = "retail-12-2-0")]
+    let builder =
+        builder.set_function("ClickNamePlate", crate::lua_api::mouseover::click_from_lua)?;
     #[cfg(feature = "client-retail")]
     let builder = crate::c_api::c_frame_manager::register_admin(builder)?;
     #[cfg(any(
@@ -873,10 +876,12 @@ fn register_targeting_party(b: TableBuilder) -> LuaResult<TableBuilder> {
     let b = b
         .set_function("SetPartyMemberFaction", set_party_member_faction)?
         .set_function("SetPartyMemberPvP", set_party_member_pvp)?;
-    b.set_function("KillPartyMember", kill_party_member)?
+    let b = b
+        .set_function("KillPartyMember", kill_party_member)?
         .set_function("ResPartyMember", res_party_member)?
         .set_function("SetRotDamage", set_rot_damage)?
-        .set_function("SetEnemyPool", super::targeting_verbs::admin_set_enemy_pool)
+        .set_function("SetEnemyPool", super::targeting_verbs::admin_set_enemy_pool)?;
+    crate::lua_api::world_units::register_admin(b)
 }
 
 fn register_world(b: TableBuilder) -> LuaResult<TableBuilder> {
@@ -1759,6 +1764,7 @@ fn set_in_combat(state: &mut LuaState) -> LuaResult<u32> {
     let dispatched = dispatch_combat_change(state, v);
     borrow_state_mut(state)?.player.lockdown_pending = false;
     dispatched?;
+    crate::lua_api::world_units::refresh(state)?;
     Ok(0)
 }
 
@@ -2079,24 +2085,6 @@ fn is_secondary_player_power_type(power_type: i32) -> bool {
         power_type,
         4 | 5 | 6 | 7 | 8 | 9 | 11 | 12 | 13 | 16 | 17 | 18
     )
-}
-
-fn set_target_health(state: &mut LuaState) -> LuaResult<u32> {
-    let cur = i32::from_stack(state, 1)?;
-    let max = i32::from_stack(state, 2)?;
-    let changed = {
-        let mut st = borrow_state_mut(state)?;
-        st.current_target.as_mut().map(|t| {
-            let changed = t.health_max != max;
-            t.health = cur;
-            t.health_max = max;
-            changed
-        })
-    };
-    if let Some(changed) = changed {
-        dispatch_health_events(state, "target", changed)?;
-    }
-    Ok(0)
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────

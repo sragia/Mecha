@@ -12,6 +12,7 @@ local info = {
 }
 info.world = {
 	players = math.max(GetNumGroupMembers(), 1),
+	enemies = Mecha and #Mecha.GetEnemies() or 0,
 	moving = IsPlayerMoving() and true or false,
 	mounted = IsMounted() and true or false,
 	flying = IsFlying() and true or false,

@@ -32,6 +32,7 @@ const GROUPS = {
 	font: ["font"],
 	unit: ["unit", "aura", "cooldown", "secrets", "power", "restriction", "state"],
 	screen: ["screen", "cvar"],
+	nameplates: ["nameplate"],
 	frames: ["layers", "levels", "portrait", "alpha", "format", "points", "ignored-alpha"],
 	sizes: ["natural", "natural-loaded"],
 	fontObjects: ["fonts"],
@@ -112,6 +113,8 @@ function script(run) {
 	// On a restricted map only the names of the group are public.
 	else if (target && map && knownTarget && "unit.party1.UnitName" in run.client) steps.push(`TargetUnit("party1")`);
 	else if (target) steps.push(`A_Admin.SetTarget("Probe Target", 90, 1, ${target === "creature"})`);
+	// The boss has the first nameplate. What else had one while the player did not fight was the target or shown by a setting.
+	if ("unit.nameplate1.UnitName" in run.client && !encounter) steps.push(`SetCVar("nameplateShowAll", 1)`, "Mecha.SetEnemies(1)");
 	if (encounter) steps.push("Mecha.StartEncounter()");
 	else if (combat) steps.push("Mecha.EnterCombat()");
 	// These answers come some seconds later, and one from the chat that the player opens before the logout.

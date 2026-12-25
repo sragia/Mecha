@@ -57,13 +57,13 @@ const AUTO_ATTACK_NAME: &str = "Auto Attack";
 const DEFAULT_ICON: &str = "Interface/Icons/INV_Misc_QuestionMark";
 const DEFAULT_GCD_SECONDS: f64 = 1.5;
 
-fn spell_name(spell_id: u32) -> String {
+pub(crate) fn spell_name(spell_id: u32) -> String {
     crate::spells::get_spell(spell_id)
         .map(|spell| spell.name.to_string())
         .unwrap_or_else(|| format!("Spell {spell_id}"))
 }
 
-fn spell_icon(spell_id: u32) -> String {
+pub(crate) fn spell_icon(spell_id: u32) -> String {
     crate::spells::get_spell(spell_id)
         .and_then(|spell| crate::manifest_interface_data::get_texture_path(spell.icon_file_data_id))
         .unwrap_or(DEFAULT_ICON)
@@ -182,13 +182,10 @@ fn find_enemy_by_attack_name(
         return None;
     }
     let name = name.to_ascii_lowercase();
-    sim.enemy_pool
-        .iter()
-        .find(|unit| {
-            let candidate = unit.name.to_ascii_lowercase();
-            candidate == name || (!exact && candidate.starts_with(&name))
-        })
-        .cloned()
+    (super::targeting_verbs::hostile_candidates(sim).into_iter()).find(|unit| {
+        let candidate = unit.name.to_ascii_lowercase();
+        candidate == name || (!exact && candidate.starts_with(&name))
+    })
 }
 
 /// `StopAttack()` — drop the auto-attack marker if present.

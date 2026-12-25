@@ -335,11 +335,16 @@ impl WowLuaEnv {
         // Individual calls unroot their arguments before invoking error handlers.
         #[cfg(feature = "retail-12-2-0")]
         let result = {
-            let payload =
-                super::secret_events::payload(self.lua.borrow_mut().state_mut(), event, args);
-            payload
-                .map_err(Into::into)
-                .and_then(|payload| self.fire_rooted_event(event, &payload))
+            let calls = super::raid_roster::unit_event_arguments(
+                self.lua.borrow_mut().state_mut(),
+                event,
+                args,
+            );
+            calls.iter().try_for_each(|args| {
+                let payload =
+                    super::secret_events::payload(self.lua.borrow_mut().state_mut(), event, args)?;
+                self.fire_rooted_event(event, &payload)
+            })
         };
         #[cfg(not(feature = "retail-12-2-0"))]
         let result = self.fire_rooted_event(event, args);

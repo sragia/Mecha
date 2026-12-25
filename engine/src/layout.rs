@@ -26,6 +26,7 @@ pub(crate) use layout_natural_size::{depends_on_natural_size, or_natural_size};
 pub use layout_render_eligibility::{RenderLayouts, frame_has_layout_anchor};
 pub(crate) use layout_slider_thumb::has_sized_slider_thumb_binding;
 pub use layout_slider_thumb::resolved_slider_thumb_rect;
+pub(crate) use layout_status_bar_fill::filled_bar;
 pub use layout_status_bar_fill::{status_bar_fill_fraction, status_bar_value_fraction};
 
 /// Offset contributed by the designated scroll-child edge, in screen pixels.
@@ -308,6 +309,9 @@ fn intrinsic_layout_height(frame: &crate::widget::Frame) -> f32 {
 }
 
 fn rounded_intrinsic_size(registry: &WidgetRegistry, frame: &crate::widget::Frame) -> (f32, f32) {
+    if frame.is_collapsed() {
+        return (0.0, 0.0);
+    }
     // The stored size can still be the unanchored FontString's unit default.
     let empty_text = frame.uses_fontstring_auto_size_floor()
         && frame.text.as_deref().is_none_or(str::is_empty)
