@@ -1,4 +1,5 @@
 import { ask, connect, native, useDemo } from './link.js';
+import { settings } from './settings.js';
 
 // The control window. It shows what the backend says and asks it for things; it decides nothing.
 
@@ -137,89 +138,66 @@ async function screenshot() {
 
 // Situation: where the player is and what is going on ------------------------------------------------
 
-const SCENARIOS = {
-  'solo-idle': 'Open world', combat: 'Open world, fighting', 'party-dungeon': 'Dungeon', 'mythic-plus': 'Mythic+', raid: 'Raid', 'raid-boss': 'Raid boss',
-  'pvp-arena': 'Arena', 'pvp-battleground': 'Battleground', 'max-auras': '40 buffs and debuffs', vehicle: 'In a vehicle', dead: 'Dead',
+const controls = new Map(); // by the id of a setting: puts what the backend says into its control
+
+const change = ({ act }, value) => {
+  const [command, args] = act(value);
+  return command === 'chooseBackground' ? chooseBackground() : run(command, args);
 };
-const ORDER = Object.keys(SCENARIOS);
-const controls = []; // each puts what the backend says into one control
 
-const live = (name, value) => run('setLive', { [name]: value });
-
-function check(label, read, write) {
-  const box = h('input', { type: 'checkbox', onchange: () => write(box.checked) });
-  controls.push(() => { box.checked = read(); });
-  return h('label', { className: 'check' }, box, label);
+function toggle(setting) {
+  const box = h('input', { type: 'checkbox', onchange: () => change(setting, box.checked) });
+  controls.set(setting.id, ({ value }) => { box.checked = value; });
+  return h('label', { className: 'check' }, box, setting.label);
 }
 
-/** `options()` returns [value, label] pairs. The list is only rebuilt when it changes, so an open one stays open. */
-function choose(label, options, read, write) {
-  const select = h('select', { onchange: () => write(JSON.parse(select.value)) });
+/** The list is only rebuilt when it changes, so an open one stays open. */
+function choice(setting) {
+  const select = h('select', { onchange: () => change(setting, JSON.parse(select.value)) });
   let shown;
-  controls.push(() => {
-    const list = options();
-    const text = JSON.stringify(list);
-    if (text !== shown) select.replaceChildren(...list.map(([value, name]) => h('option', { value: JSON.stringify(value) }, name)));
+  controls.set(setting.id, ({ value, options }) => {
+    const text = JSON.stringify(options);
+    if (text !== shown) select.replaceChildren(...options.map(([each, name]) => h('option', { value: JSON.stringify(each) }, name)));
     shown = text;
-    select.value = JSON.stringify(read());
+    select.value = JSON.stringify(value);
   });
-  return h('label', { className: 'row' }, label, select);
+  return h('label', { className: 'row' }, setting.label, select);
 }
 
-function buildSituation() {
-  const list = h('div', { className: 'scenarios', role: 'radiogroup', 'aria-label': 'Place' });
+/** Every place at once, the chosen one with what it is and what the simulator leaves out there. */
+function places(setting) {
+  const list = h('div', { className: 'scenarios', role: 'radiogroup', 'aria-label': setting.label });
   let shown;
-  controls.push(() => {
-    const known = [...session().scenarios].sort((a, b) => ((ORDER.indexOf(a.name) + 99) % 99) - ((ORDER.indexOf(b.name) + 99) % 99));
-    const text = JSON.stringify(known);
+  controls.set(setting.id, ({ value, options }) => {
+    const text = JSON.stringify(options);
     if (text !== shown) {
-      list.replaceChildren(...known.map(({ name, description, unmodelled }) => h('label', {},
-        h('input', { type: 'radio', name: 'scenario', value: name, onchange: () => run('setScenario', { name }) }),
-        h('span', {}, SCENARIOS[name] ?? name),
-        h('p', {}, description.replace(/ (Pass|pass) .*$/, '').replace(/[;,]$/, '.')),
-        unmodelled?.length ? h('details', {}, h('summary', {}, 'What Mecha leaves out here'), h('ul', {}, unmodelled.map((item) => h('li', {}, item)))) : null)));
+      list.replaceChildren(...options.map(([name, label]) => {
+        const { description, unmodelled } = session().scenarios.find((place) => place.name === name);
+        return h('label', {},
+          h('input', { type: 'radio', name: 'scenario', value: name, onchange: () => change(setting, name) }),
+          h('span', {}, label),
+          h('p', {}, description.replace(/ (Pass|pass) .*$/, '').replace(/[;,]$/, '.')),
+          unmodelled?.length ? h('details', {}, h('summary', {}, 'What Mecha leaves out here'), h('ul', {}, unmodelled.map((item) => h('li', {}, item)))) : null);
+      }));
     }
     shown = text;
-    for (const input of list.querySelectorAll('input')) input.checked = input.value === (session().scenario ?? 'solo-idle');
+    for (const input of list.querySelectorAll('input')) input.checked = input.value === value;
   });
-  const now = () => session().live;
-  const looks = () => session().character;
-  const groups = () => [...new Set([1, 2, 3, 4, 5, 10, 15, 20, 25, 30, now().players])].sort((a, b) => a - b)
-    .map((players) => [players, players === 1 ? 'Alone' : players > 5 ? `Raid of ${players}` : `${players} players`]);
-  const enemies = () => [...new Set([0, 1, 3, 5, 10, 20, now().enemies])].sort((a, b) => a - b).map((count) => [count, count ? String(count) : 'None']);
-  const sizes = () => {
-    const { screen, display } = session();
-    const all = [[1280, 720], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160], [screen?.width, screen?.height], [display.width, display.height]].filter(([width]) => width);
-    const unique = [...new Map(all.map((size) => [size.join(), size])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    return [[null, 'Fit the window'], ...unique.map((size) => [size, size.join(' × ')])];
-  };
-  $('situation').append(
-    h('div', {}, h('h2', {}, 'Place'), list),
-    h('div', {}, h('h2', {}, 'Right now'),
-      check('In combat', () => session().combat, (on) => run('setCombat', { on })),
-      choose('Group', groups, () => now().players, (value) => live('players', value)),
-      choose('Enemies', enemies, () => now().enemies, (value) => live('enemies', value)),
-      choose('Damage taken', () => ['None', 'Light', 'Medium', 'Heavy', 'Deadly'].map((name, index) => [index, name]), () => now().rotDamage, (value) => live('rotDamage', value)),
-      h('div', { className: 'pair' },
-        ['Moving', 'Mounted', 'Flying', 'Falling', 'Swimming'].map((label) => check(label, () => now()[label.toLowerCase()], (on) => live(label.toLowerCase(), on))))),
-    h('div', {}, h('h2', {}, 'Character'),
-      choose('Class', () => session().classes.map(({ name }) => [name, name]), () => looks().class, (value) => run('setCharacter', { class: value })),
-      choose('Spec', () => (session().classes.find(({ name }) => name === looks().class)?.specs ?? []).map((name) => [name, name]), () => looks().spec, (value) => run('setCharacter', { spec: value })),
-      choose('Race', () => session().races.map((name) => [name, name]), () => looks().race, (value) => run('setCharacter', { race: value })),
-      choose('Experience', () => [[null, 'Max level'], [0, 'Empty bar'], [0.35, 'Third full'], [0.95, 'Almost full'], ...([null, 0, 0.35, 0.95].includes(now().xp) ? [] : [[now().xp, `${Math.round(now().xp * 100)} %`]])], () => now().xp, (value) => live('xp', value))),
-    h('div', {}, h('h2', {}, 'Display'),
-      choose('Resolution', sizes, () => (session().display.width ? [session().display.width, session().display.height] : null), (value) => run('setDisplay', { size: value && { width: value[0], height: value[1] } })),
-      choose('UI scale', () => {
-        const scale = session().display.uiScale;
-        const usual = [0.64, 0.7, 0.8, 0.9, 1];
-        return [[null, 'Automatic'], ...[...new Set([...usual, scale ?? 1])].sort().map((value) => [value, String(value)])];
-      }, () => session().display.uiScale, (value) => run('setDisplay', { uiScale: value })),
-      choose('Background', () => {
-        const { file } = state.background;
-        return [['default', 'Picture'], ['black', 'Black'], ...(file ? [['image', file.split(/[\\/]/).pop()]] : []), ['choose', 'Choose a picture…']];
-      }, () => state.background.kind, (kind) => (kind === 'choose' ? chooseBackground() : run('setBackground', { kind }))),
-      check('Sound', () => !state.sound.muted, (on) => run('setSound', { muted: !on }))),
-  );
+  return list;
+}
+
+const control = (setting) => (setting.id === 'place' ? places(setting) : setting.kind === 'switch' ? toggle(setting) : choice(setting));
+
+function syncSituation() {
+  const groups = settings(state);
+  if (!controls.size) {
+    $('situation').replaceChildren(...groups.map(({ title, items }) => {
+      const half = items.filter((item) => item.half);
+      return h('div', {}, h('h2', {}, title), items.filter((item) => !item.half).map(control),
+        half.length > 0 && h('div', { className: 'pair' }, half.map(control)));
+    }));
+  }
+  for (const item of groups.flatMap(({ items }) => items)) controls.get(item.id)(item);
 }
 
 // Problems -------------------------------------------------------------------------------------------
@@ -506,7 +484,7 @@ window.mechaOpen = (paths) => run('open', { paths });
 window.mechaAdd = (paths) => run('setDependencies', { paths: [...new Set([...needed().map(({ dir }) => dir), ...paths])] });
 window.mechaBackground = ([file]) => run('setBackground', { kind: 'image', file });
 async function chooseBackground() {
-  controls.forEach((put) => put()); // the list goes back to what is shown now, in case nothing is chosen
+  syncSituation(); // the list goes back to what is shown now, in case nothing is chosen
   if (native('chooseImage')) return;
   const chosen = await run('chooseImage');
   if (chosen?.path) window.mechaBackground([chosen.path]);
@@ -564,7 +542,7 @@ function sync() {
   $('welcome').replaceChildren();
   native('game', now.pid ?? 0);
   syncBar();
-  controls.forEach((put) => put());
+  syncSituation();
   syncConsole();
   syncTabs();
 }
@@ -639,7 +617,6 @@ $('tabs').addEventListener('keydown', (press) => {
 });
 
 buildBar();
-buildSituation();
 buildConsole();
 if (new URLSearchParams(location.search).has('demo')) import('./demo.js').then(({ demo }) => demo(receive, useDemo, (name) => { tab = name; }));
 else connect(receive, lost);
