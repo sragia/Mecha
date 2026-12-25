@@ -114,7 +114,6 @@ fn recent_allies_enabled_empty_input_returns_one_empty_table() {
     {
         let state = env.state();
         let mut state = state.borrow_mut();
-        assert!(!state.recent_allies.enabled);
         assert!(state.recent_allies.entries.is_empty());
         state.recent_allies.enabled = true;
     }

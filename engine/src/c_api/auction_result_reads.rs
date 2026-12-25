@@ -3,6 +3,7 @@
 // C_AuctionHouse.GetNumReplicateItems: Retail AuctionHouseDocumentation.lua:536; Forever AuctionHouseDocumentation.lua:552.
 // C_AuctionHouse.GetOwnedAuctions: Retail AuctionHouseDocumentation.lua:575; Forever AuctionHouseDocumentation.lua:591.
 use super::{ensure_namespace, helpers::set_table_array};
+use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::{
     borrow_state, create_string, create_table, create_table_with_fields,
 };
@@ -15,6 +16,7 @@ pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
     let ns = ensure_namespace(state, "C_AuctionHouse")?;
     table_set_rust_fn_static(state, ns, "GetNumReplicateItems", replicate_count)?;
     table_set_rust_fn_static(state, ns, "GetOwnedAuctions", owned_auctions)?;
+    table_set_rust_fn_static(state, ns, "ReplicateItems", replicate)?;
     // Retail AuctionHouseDocumentation.lua:642,657; Forever:658,673.
     table_set_rust_fn_static(state, ns, "GetReplicateItemLink", replicate_link)?;
     table_set_rust_fn_static(state, ns, "GetReplicateItemTimeLeft", replicate_time_left)?;
@@ -26,6 +28,12 @@ pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
         replicate_battle_pet,
     )?;
     table_set_rust_fn_static(state, ns, "GetBids", bids)
+}
+
+/// The whole auction house is there at once; the event tells the addon to read it.
+fn replicate(state: &mut LuaState) -> LuaResult<u32> {
+    dispatch_event_now(state, "REPLICATE_ITEM_LIST_UPDATE", &[])?;
+    Ok(0)
 }
 
 fn replicate_count(state: &mut LuaState) -> LuaResult<u32> {

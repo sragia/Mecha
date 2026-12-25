@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct GroupActivity {
-    invitations_allowed: bool,
+    invitations_allowed: Option<bool>,
     delve_complete: bool,
     delve_in_progress: bool,
     abandon_vote_cooldown: Option<VoteCooldown>,
@@ -78,7 +78,8 @@ fn invitations_allowed(state: &mut LuaState) -> LuaResult<u32> {
     let allowed = {
         let sim = super::borrow_state(state)?;
         let supplied = sim.scenario_observations.group_activity.invitations_allowed;
-        supplied || crate::client_profile::LIVE_CHARACTER && player_leads_or_is_alone(&sim)
+        let may_invite = || crate::client_profile::LIVE_CHARACTER && player_leads_or_is_alone(&sim);
+        supplied.unwrap_or_else(may_invite)
     };
     state.push(Val::Bool(allowed));
     Ok(1)

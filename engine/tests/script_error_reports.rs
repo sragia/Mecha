@@ -151,6 +151,8 @@ function ways.OnPlay()
 end
 function ways.OnTooltipCleared()
     local tooltip = CreateFrame("GameTooltip", "ProbeTooltip")
+    tooltip:SetOwner(UIParent, "ANCHOR_NONE")
+    tooltip:AddLine("text")
     tooltip:SetScript("OnTooltipCleared", fail)
     tooltip:ClearLines()
 end

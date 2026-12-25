@@ -24,6 +24,18 @@ pub(crate) fn read_untainted_ignore_gcd(state: &LuaState, index: i32) -> rilua::
     Ok(matches!(input, Val::Bool(true)))
 }
 
+/// Start and length of the cooldown that runs for this spell alone: its own or, with no charge
+/// left, the recharge, whichever ends later.
+pub(crate) fn own_cooldown(sim: &SimState, spell_id: u32, now: f64) -> Option<(f64, f64)> {
+    let own = (sim.spell_cooldowns.get(&spell_id))
+        .map(|cooldown| (cooldown.start, cooldown.duration))
+        .filter(|(start, duration)| start + duration > now);
+    let recharge = super::charge_state::empty_since(sim, spell_id, now);
+    own.into_iter()
+        .chain(recharge)
+        .max_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)))
+}
+
 pub(crate) fn select_cooldown_duration_times(
     sim: &SimState,
     spell_id: u32,
@@ -31,11 +43,7 @@ pub(crate) fn select_cooldown_duration_times(
     ignore_gcd: bool,
 ) -> (f64, f64) {
     let (start, duration) = if ignore_gcd {
-        sim.spell_cooldowns
-            .get(&spell_id)
-            .filter(|cooldown| cooldown.start + cooldown.duration > now)
-            .map(|cooldown| (cooldown.start, cooldown.duration))
-            .unwrap_or((0.0, 0.0))
+        own_cooldown(sim, spell_id, now).unwrap_or((0.0, 0.0))
     } else {
         spell_cooldown_times(sim, spell_id, now)
     };

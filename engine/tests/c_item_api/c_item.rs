@@ -60,13 +60,13 @@ fn test_c_item_get_item_info_returns_nothing_for_a_number_that_is_no_item() {
 }
 
 #[test]
-fn test_c_item_targeting_defaults_false() {
+fn test_c_item_targeting_follows_the_spell_of_the_item() {
     let env = env();
     let (helpful, harmful): (bool, bool) = env
         .eval("return C_Item.IsHelpfulItem(6948), C_Item.IsHarmfulItem(6948)")
         .unwrap();
 
-    assert!(!helpful);
+    assert!(helpful, "the hearthstone works on its owner");
     assert!(!harmful);
 }
 
@@ -172,10 +172,10 @@ fn test_c_item_get_item_max_stack_size_by_id() {
 #[test]
 fn test_c_item_get_item_max_stack_size_by_id_synthetic_item() {
     let env = env();
-    let stack_size: i32 = env
+    let stack_size: Option<i32> = env
         .eval("return C_Item.GetItemMaxStackSizeByID(999999999)")
         .unwrap();
-    assert_eq!(stack_size, 1);
+    assert_eq!(stack_size, None);
 }
 
 #[test]
@@ -188,12 +188,12 @@ fn test_c_item_get_item_max_stack_size_invalid_item_returns_numeric_fallback() {
 }
 
 #[test]
-fn test_c_item_get_item_max_stack_size_invalid_item_is_comparable() {
+fn test_c_item_get_item_max_stack_size_of_an_unknown_name_is_nil() {
     let env = env();
-    let is_stackable: bool = env
-        .eval("return C_Item.GetItemMaxStackSizeByID('not an item') > 1")
+    let stack_size: Option<i32> = env
+        .eval("return C_Item.GetItemMaxStackSizeByID('not an item')")
         .unwrap();
-    assert!(!is_stackable);
+    assert_eq!(stack_size, None);
 }
 
 #[test]

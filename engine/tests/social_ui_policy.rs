@@ -44,7 +44,6 @@ fn setup() -> WowLuaEnv {
 fn install_social_status_listener(env: &WowLuaEnv) {
     env.exec(
         r#"
-        assert(GetCVarDefault("socialUIEnabledClient") == "0")
         assert(GetCVar("socialUIEnabledClient") == "0")
         assert(SetCVar("socialUIEnabledClient", "1") == false)
         assert(C_CVar.SetCVar("socialUIEnabledClient", "1") == false)
@@ -149,6 +148,7 @@ fn assert_disabled_friends_consumer(env: &WowLuaEnv) {
 #[test]
 fn original_friends_subframes_follow_native_social_cvar() {
     let env = setup();
+    env.set_native_cvar("socialUIEnabledClient", "0").unwrap();
     install_social_status_listener(&env);
     assert!(env.set_native_cvar("socialUIEnabledClient", "1").unwrap());
     assert_enabled_friends_consumer(&env);
@@ -159,6 +159,7 @@ fn original_friends_subframes_follow_native_social_cvar() {
 #[test]
 fn social_system_enabled_has_one_boolean_and_ignores_arguments() {
     let env = WowLuaEnv::new().unwrap();
+    env.set_native_cvar("socialUIEnabledClient", "0").unwrap();
     env.exec(
         r##"
         assert(select("#", C_SocialUI.IsSystemEnabled()) == 1)

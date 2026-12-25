@@ -422,7 +422,7 @@ fn test_c_tooltip_info_get_hyperlink_returns_item_and_spell_tooltips() {
                 and itemNameLine.leftText == "Entombed Seraph's Greaves"
                 and itemLevelLine
                 and itemLevelLine.type == Enum.TooltipDataLineType.ItemLevel
-                and itemLevelLine.leftText == "Item Level 571"
+                and itemLevelLine.leftText == "Item Level 80"
                 and spellNameLine
                 and spellNameLine.type == Enum.TooltipDataLineType.SpellName
                 and spellNameLine.leftText == "Flash of Light"

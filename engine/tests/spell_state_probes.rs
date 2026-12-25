@@ -124,7 +124,9 @@ fn is_spell_in_range_requires_known_spell_and_visible_unit() {
     let env = env();
     env.state().borrow_mut().known_spells.insert(7);
     // No target → nil; known spell and reachable player → 1.
-    let missing: bool = env.eval(r#"return IsSpellInRange(7, "target") == nil"#).unwrap();
+    let missing: bool = env
+        .eval(r#"return IsSpellInRange(7, "target") == nil"#)
+        .unwrap();
     assert!(missing);
     let result: i32 = env.eval(r#"return IsSpellInRange(7, "player")"#).unwrap();
     assert_eq!(result, 1);
@@ -133,10 +135,18 @@ fn is_spell_in_range_requires_known_spell_and_visible_unit() {
 #[test]
 fn is_item_in_range_follows_unit_reachability() {
     let env = env();
-    let function = if wow_ui_sim::client_profile::ACTIVE.has_legacy_item_globals() { "IsItemInRange" } else { "C_Item.IsItemInRange" };
-    let b: bool = env.eval(&format!(r#"return {function}(6948, "player")"#)).unwrap();
+    let function = if wow_ui_sim::client_profile::ACTIVE.has_legacy_item_globals() {
+        "IsItemInRange"
+    } else {
+        "C_Item.IsItemInRange"
+    };
+    let b: bool = env
+        .eval(&format!(r#"return {function}(6948, "player")"#))
+        .unwrap();
     assert!(b);
-    let b: bool = env.eval(&format!(r#"return {function}(6948, "")"#)).unwrap();
+    let b: bool = env
+        .eval(&format!(r#"return {function}(6948, "")"#))
+        .unwrap();
     assert!(!b);
 }
 
@@ -157,10 +167,10 @@ fn spell_readiness_false_on_cooldown() {
     {
         use wow_ui_sim::lua_api::state::SpellCooldownState;
         let mut st = env.state().borrow_mut();
-        st.known_spells.insert(10);
+        st.known_spells.insert(853);
         let start = st.start_time.elapsed().as_secs_f64();
         st.spell_cooldowns.insert(
-            10,
+            853,
             SpellCooldownState {
                 start,
                 duration: 3.0,
@@ -169,7 +179,7 @@ fn spell_readiness_false_on_cooldown() {
     }
     // Usability and cooldown readiness are separate successor observables.
     let (usable, active): (bool, bool) = env
-        .eval("return C_Spell.IsSpellUsable(10), C_Spell.GetSpellCooldown(10).isActive")
+        .eval("return C_Spell.IsSpellUsable(853), C_Spell.GetSpellCooldown(853).isActive")
         .unwrap();
     assert!(usable);
     assert!(active);

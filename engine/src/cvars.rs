@@ -976,13 +976,23 @@ const PATCH_12_1_CVARS: &[(&str, &str)] = &[
     ("worldMapShowPlayerCoords", "0"),
 ];
 
-/// Where the client's own defaults (`cvar_profile_retail.rs`) differ from the 12.1.0 page.
+/// Where the client's own defaults (`cvar_profile_retail.rs`, and the CVar list of 12.2.0 in
+/// github.com/Ketho/BlizzardInterfaceResources) differ from the 12.1.0 page and from cvars.yaml.
 #[cfg(feature = "retail-12-2-0")]
 const PATCH_12_2_CVARS: &[(&str, &str)] = &[
+    ("lockActionBars", "1"),
+    ("luaErrorExceptions", "1"),
+    ("movieSubtitleBackground", "2"),
     ("nameplateCheckDistanceForTarget", "0"),
     ("nameplateNotSelectedAlpha", "-1.000000"),
     ("nameplateShowAllPersonalAuras", "0"),
     ("nameplateShowFriendlyRealmName", "1"),
+    ("raidFramesDispelIndicatorOverlayAnimation", "0"),
+    ("RenderScale", "1.000000"),
+    ("Sound_EnableSoundWhenGameIsInBG", "0"),
+    ("TTSUseCharacterSettings", "1"),
+    ("worldMapShowCursorCoords", "1"),
+    ("worldMapShowPlayerCoords", "1"),
 ];
 
 /// CVars whose value resets every session (lowercase keys). The 12.1.0 page:

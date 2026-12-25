@@ -18,6 +18,10 @@
       "url": "https://wago.tools/db2/SpellCastTimes/csv?build=12.2.0.71601",
       "sha256": "5f71725c917598e71dfbd408e8f66e8f370952e516f79de9eec96f4720887405"
     },
+    "SpellDuration.csv": {
+      "url": "https://wago.tools/db2/SpellDuration/csv?build=12.2.0.71601",
+      "sha256": "6a4bdc9c245f684abf43ab88743e7ae5b1668d1cadc904027b7296ff2fb5d44f"
+    },
     "SpellRange.csv": {
       "url": "https://wago.tools/db2/SpellRange/csv?build=12.2.0.71601",
       "sha256": "129a006c680d2d6c4425d6dc6f8d78705f813a5ca211b5cb52c1247c3d64ecca"
@@ -62,7 +66,7 @@
   "outputs": {
     "client_spells.bin": {
       "rows": 428738,
-      "sha256": "db658011e2689edf0ac48599b017248bbbb7f3c15707918501212c7294787726"
+      "sha256": "ae7d25e5ee581028008427710fc33aef04e52b9e8aa14e158328af84c9a35400"
     },
     "client_items.bin": {
       "rows": 217717,

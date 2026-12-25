@@ -1433,24 +1433,30 @@ fn is_auto_attack_spell(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-fn spell_is_helpful(spell_id: u32) -> bool {
-    spells::get_spell(spell_id)
-        .map(|spell| spell.implicit_target == 1)
-        .unwrap_or(false)
+/// Whether the spell can be cast on enemies, and on the player or friends.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn harmful_and_helpful(spell_id: u32) -> (bool, bool) {
+    let spell = sim_data::client_catalog::spell_use(spell_id).unwrap_or_default();
+    (spell.on_enemies, spell.on_friends)
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
+fn harmful_and_helpful(spell_id: u32) -> (bool, bool) {
+    spells::get_spell(spell_id).map_or((false, false), |spell| {
+        let helpful = spell.implicit_target == 1;
+        (!helpful, helpful)
+    })
 }
 
 fn is_spell_helpful(state: &mut LuaState) -> LuaResult<u32> {
     let spell_id = u32::from_stack(state, 1)?;
-    state.push(Val::Bool(spell_is_helpful(spell_id)));
+    state.push(Val::Bool(harmful_and_helpful(spell_id).1));
     Ok(1)
 }
 
 fn is_spell_harmful(state: &mut LuaState) -> LuaResult<u32> {
     let spell_id = u32::from_stack(state, 1)?;
-    let harmful = spells::get_spell(spell_id)
-        .map(|_| !spell_is_helpful(spell_id))
-        .unwrap_or(false);
-    state.push(Val::Bool(harmful));
+    state.push(Val::Bool(harmful_and_helpful(spell_id).0));
     Ok(1)
 }
 
@@ -1523,6 +1529,27 @@ pub(super) fn numeric_spell_id_value(state: &LuaState, value: Val) -> Option<u32
         }
         _ => None,
     }
+}
+
+/// The spell that a text means: an ID, a link, or the name of a spell of the player, also with
+/// the subtext behind it. INFERRED from https://warcraft.wiki.gg/wiki/API_C_Spell.GetSpellInfo:
+/// the client finds no other spells by name.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn spell_of_text(state: &LuaState, value: Val) -> LuaResult<Option<u32>> {
+    if let Some(alias) = read_spell_identifier_value(state, value)? {
+        return Ok(Some(alias));
+    }
+    let Some(text) = val_to_string(state, value) else {
+        return Ok(None);
+    };
+    let own = |name: &str| {
+        spellbook_data::find_catalogue_spell(spellbook_data::catalogue_for_lua(state), name)
+    };
+    let without_subtext = || Some(text.strip_suffix(')')?.rsplit_once('(')?.0.trim_end());
+    Ok(parse_spell_number_text(&text)
+        .or_else(|| parse_prefixed_id(&text, "spell"))
+        .or_else(|| own(&text))
+        .or_else(|| own(without_subtext()?)))
 }
 
 /// Spells of the same name are common: the player's own one comes first.

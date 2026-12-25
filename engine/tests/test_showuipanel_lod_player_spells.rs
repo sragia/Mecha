@@ -175,7 +175,7 @@ fn raw_toggle_spellbook_frame_loads_blizzard_player_spells_and_shows_spellbook()
 
 post_wrath_ui_fixture! {
 #[test]
-fn keybind_s_loads_blizzard_player_spells_and_shows_spellbook() {
+fn keybind_p_loads_blizzard_player_spells_and_shows_spellbook() {
     test_timeout! {
         let env = setup_env();
         common::install_error_collector(&env, "__spellbook_keybind_errors");
@@ -183,11 +183,11 @@ fn keybind_s_loads_blizzard_player_spells_and_shows_spellbook() {
         let (loaded, has_toggle, action): (bool, bool, String) = env.eval(r#"
             return C_AddOns.IsAddOnLoaded("Blizzard_PlayerSpells"),
                 PlayerSpellsUtil ~= nil and type(PlayerSpellsUtil.ToggleSpellBookFrame) == "function",
-                GetBindingAction("S")
+                GetBindingAction("P")
         "#).unwrap();
         assert!(!loaded, "Blizzard_PlayerSpells must start unloaded");
         assert!(has_toggle, "the spellbook demand-load entry point must exist");
-        assert_eq!(action, "TOGGLESPELLBOOK", "S must have its working default");
+        assert_eq!(action, "TOGGLESPELLBOOK", "P must have its working default");
 
         common::press_command(&env, "TOGGLESPELLBOOK");
         assert_spellbook_keybind_has_no_errors(&env);
@@ -197,9 +197,9 @@ fn keybind_s_loads_blizzard_player_spells_and_shows_spellbook() {
                 PlayerSpellsFrame ~= nil and PlayerSpellsFrame.SpellBookFrame ~= nil
                     and PlayerSpellsFrame.SpellBookFrame:IsShown()
         "#).unwrap();
-        assert!(loaded, "pressing S must load Blizzard_PlayerSpells");
-        assert!(panel, "pressing S must show PlayerSpellsFrame");
-        assert!(tab, "pressing S must show the SpellBook tab");
+        assert!(loaded, "pressing P must load Blizzard_PlayerSpells");
+        assert!(panel, "pressing P must show PlayerSpellsFrame");
+        assert!(tab, "pressing P must show the SpellBook tab");
     }
 }
 
@@ -208,13 +208,13 @@ fn assert_spellbook_keybind_has_no_errors(env: &wow_ui_sim::lua_api::WowLuaEnv) 
     let handler_errors = common::drain_string_table(env, "__spellbook_keybind_errors");
     assert!(
         recorded_errors.is_empty(),
-        "Opening spellbook through S produced {} recorded Lua error(s):\n{:#?}\nhandler_errors:\n{}\n{}",
+        "Opening spellbook through P produced {} recorded Lua error(s):\n{:#?}\nhandler_errors:\n{}\n{}",
         recorded_errors.len(),
         recorded_errors,
         handler_errors.join("\n"),
         player_spells_panel_debug_snapshot(env),
     );
-    assert!(handler_errors.is_empty(), "Opening spellbook through S produced {} Lua error(s):\n{}", handler_errors.len(), handler_errors.join("\n"));
+    assert!(handler_errors.is_empty(), "Opening spellbook through P produced {} Lua error(s):\n{}", handler_errors.len(), handler_errors.join("\n"));
 }
 }
 
@@ -299,7 +299,7 @@ const TALENTS_KEYBIND_BEFORE: &str = r#"
     assert(not C_AddOns.IsAddOnLoaded('Blizzard_PlayerSpells'), 'addon already loaded')
     assert(type(PlayerSpellsUtil.ToggleClassTalentFrame) == 'function', 'missing talent toggle')
     assert(GetBindingAction('N') == 'TOGGLETALENTS', 'N must report its working action')
-    assert(GetBindingAction('S') == 'TOGGLESPELLBOOK', 'S must retain its distinct action')
+    assert(GetBindingAction('P') == 'TOGGLESPELLBOOK', 'P must retain its distinct action')
 "#;
 
 const TALENTS_KEYBIND_AFTER: &str = r#"

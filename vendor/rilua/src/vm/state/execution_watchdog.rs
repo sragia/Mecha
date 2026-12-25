@@ -12,7 +12,7 @@ pub const DEFAULT_WATCHDOG_DISPATCH_INTERVAL: u32 = 10_001;
 /// Script time is counted in executed VM instructions, so a limit is reached at the same
 /// instruction on every machine and under any load. INFERRED: about what Lua 5.1 executes
 /// in a millisecond on a current computer. Time inside native functions is not counted.
-pub const DISPATCHES_PER_MS: u64 = 100_000;
+pub(super) const DISPATCHES_PER_MS: u64 = 100_000;
 
 /// Ends loops that spend their time in native functions, which the budget does not count.
 const WALL_CLOCK_FALLBACK: Duration = Duration::from_secs(60);

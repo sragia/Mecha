@@ -621,8 +621,6 @@ mod current {
         publish_secret(&env, "SecretSpell", 19750.0);
         for argument in [
             "nil",
-            "'19750'",
-            "'Flash of Light'",
             "false",
             "{}",
             "-1",
@@ -659,8 +657,10 @@ mod current {
         "#,
         )
         .unwrap();
-        check(&env, "C_Spell.GetSpellCooldown(0)", EMPTY, false);
-        check(&env, "C_Spell.GetSpellCooldown(4294967295)", EMPTY, false);
+        env.exec("assert(select('#', C_Spell.GetSpellCooldown(0)) == 0)")
+            .expect("no spell has the number 0");
+        env.exec("assert(select('#', C_Spell.GetSpellCooldown(4294967295)) == 0)")
+            .expect("no spell has the largest number");
         check_both(&env, SPELL, false);
     }
 }

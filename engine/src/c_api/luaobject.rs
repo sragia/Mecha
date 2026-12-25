@@ -221,30 +221,6 @@ fn type_cache_entry(state: &mut LuaState, type_name: &str) -> LuaResult<Option<(
     Ok(Some((metatable, methods)))
 }
 
-pub(crate) fn is_type(state: &mut LuaState, value: Val, type_name: &str) -> bool {
-    let Val::Userdata(reference) = value else {
-        return false;
-    };
-    let Some(metatable) = state
-        .gc
-        .userdata
-        .get(reference)
-        .and_then(|object| object.metatable())
-    else {
-        return false;
-    };
-    let key = create_string(state, "__wow_luaobject_type");
-    let marker = raw_table_get(state, metatable, key);
-    let Val::Str(string_ref) = marker else {
-        return false;
-    };
-    state
-        .gc
-        .string_arena
-        .get(string_ref)
-        .is_some_and(|string| string.data() == type_name.as_bytes())
-}
-
 fn install_mt_index_newindex(state: &mut LuaState, mt: Val, methods_value: Val) -> LuaResult<()> {
     let index = rust_closure(
         state,

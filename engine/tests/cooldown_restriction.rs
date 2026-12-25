@@ -182,11 +182,13 @@ fn restriction_never_fabricates_missing_spell_action_or_book_charge_data() {
     }
 }
 
+/// INFERRED for 12.2: a duration hides its times where `GetSpellCharges` hides them.
 #[test]
-fn restriction_does_not_make_charge_durations_or_their_timing_secret() {
+fn restriction_hides_the_times_of_charge_durations() {
     let env = seed_charge_fixture(false);
     for restricted in [false, true] {
         env.state().borrow_mut().cooldowns_restricted = restricted;
+        env.exec(&format!("Restricted = {restricted}")).unwrap();
         env.exec(
             r#"
             local function addon()
@@ -197,11 +199,13 @@ fn restriction_does_not_make_charge_durations_or_their_timing_secret() {
                 }) do
                     local duration = query()
                     assert(duration ~= nil and not issecretvalue(duration))
+                    assert(duration:HasSecretValues() == Restricted)
                     local values = {duration:GetStartTime(), duration:GetTotalDuration(),
                         duration:GetTotalDuration(1), duration:GetModRate(), duration:GetEndTime()}
                     local expected = {12, 20, 40, 2, 32}
                     for index, value in ipairs(values) do
-                        assert(not issecretvalue(value) and value == expected[index])
+                        assert(issecretvalue(value) == Restricted)
+                        assert(Restricted or value == expected[index])
                     end
                     assert(debug.getstacktaint() == 'CooldownDurationProbe')
                 end
@@ -210,7 +214,7 @@ fn restriction_does_not_make_charge_durations_or_their_timing_secret() {
             addon()
             "#,
         )
-        .expect("no return-secret annotation on charge durations; original timing preserved");
+        .expect("the times of charge durations");
     }
 }
 
@@ -533,14 +537,23 @@ mod ssp1 {
         }
     }
 
-    fn assert_duration(env: &WowLuaEnv, expected: [f64; 5]) {
-        env.exec(
+    /// INFERRED for 12.2: a duration hides its times from an addon where the numbers of the same
+    /// state are secret. For the loss of control that is always so.
+    fn hides_duration(api: &str, selector: &str, restricted: bool, tainted: bool) -> bool {
+        let from_addons = restricted || api.contains("LossOfControl");
+        is_secret_selector(selector) || (tainted && from_addons)
+    }
+
+    fn assert_duration(env: &WowLuaEnv, query: &str, expected: [f64; 5], secret: bool) {
+        env.exec(&format!(
             r#"
-            assert(Ssp1Count == 1 and Ssp1Result ~= nil)
-            assert(not issecretvalue(Ssp1Result) and not Ssp1Result:HasSecretValues())
-        "#,
-        )
-        .expect("existing ordinary duration object policy");
+            assert(Ssp1Count == 1 and Ssp1Result ~= nil, 'one object')
+            assert(not issecretvalue(Ssp1Result), 'the object itself')
+            local hidden = Ssp1Result:HasSecretValues()
+            assert(hidden == {secret}, 'expected {secret}, got ' .. tostring(hidden))
+        "#
+        ))
+        .expect(query);
         for (method, expected) in [
             "GetStartTime()",
             "GetTotalDuration()",
@@ -555,8 +568,8 @@ mod ssp1 {
                 r#"
                 local function addon()
                     local value = Ssp1Result:{method}
-                    assert(not issecretvalue(value) and canaccessvalue(value))
-                    assert(value == {expected})
+                    assert(issecretvalue(value) == {secret} and canaccessvalue(value) ~= {secret})
+                    assert({secret} or value == {expected})
                     assert(debug.getstacktaint() == 'Ssp1DurationProbe')
                 end
                 debug.setobjecttaint(addon, 'Ssp1DurationProbe'); addon()
@@ -571,15 +584,13 @@ mod ssp1 {
         for restricted in [false, true, false] {
             env.state().borrow_mut().cooldowns_restricted = restricted;
             for tainted in [false, true] {
-                for selector in ["19750", "Ssp1Selector"] {
+                let aliases = ["900001", "Ssp1Alias"];
+                let aliases = aliases.iter().filter(|_| alias_aware);
+                for selector in ["19750", "Ssp1Selector"].iter().chain(aliases) {
                     capture(&env, &format!("C_Spell.{api}({selector})"), tainted);
-                    assert_duration(&env, expected);
-                }
-                if alias_aware {
-                    for selector in ["900001", "Ssp1Alias"] {
-                        capture(&env, &format!("C_Spell.{api}({selector})"), tainted);
-                        assert_duration(&env, expected);
-                    }
+                    let query = format!("{selector}, restricted {restricted}, tainted {tainted}");
+                    let secret = hides_duration(api, selector, restricted, tainted);
+                    assert_duration(&env, &query, expected, secret);
                 }
             }
         }
@@ -653,7 +664,9 @@ mod ssp1 {
                     );
                     // R17 separates valid unknown identifiers from supported inactive spells.
                     if !r17 || matches!(selector, "19750" | "Ssp1Selector") {
-                        assert_duration(&env, [0.0, 0.0, 0.0, 1.0, 0.0]);
+                        let api = "GetSpellCooldownDuration";
+                        let secret = hides_duration(api, selector, restricted, tainted);
+                        assert_duration(&env, selector, [0.0, 0.0, 0.0, 1.0, 0.0], secret);
                     } else {
                         env.exec("assert(Ssp1Count == 0 and Ssp1Result == nil)")
                             .unwrap();
@@ -692,8 +705,8 @@ mod ssp1 {
     }
 
     fn load_original_action_button_consumer(env: &WowLuaEnv) {
-        let path = crate::common::blizzard_ui_dir()
-            .join("Blizzard_ActionBar/Shared/ActionButton.lua");
+        let path =
+            crate::common::blizzard_ui_dir().join("Blizzard_ActionBar/Shared/ActionButton.lua");
         let source =
             std::fs::read_to_string(path).expect("original cached Retail consumer required");
         let start = source

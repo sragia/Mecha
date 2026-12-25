@@ -1172,6 +1172,8 @@ pub struct SimState {
     pub gcd: Option<(f64, f64)>,
     pub spell_cooldowns: HashMap<u32, SpellCooldownState>,
     pub spell_charges: HashMap<u32, crate::c_api::charge_state::SpellChargeState>,
+    /// By charge category, which several spells can share.
+    pub(crate) used_charges: HashMap<u32, crate::c_api::charge_state::UsedCharges>,
     /// Explicit ranged identifier input; zero is the pre-runtime image value, not a login claim.
     pub ranged_auto_attack_spell_id: u32,
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]

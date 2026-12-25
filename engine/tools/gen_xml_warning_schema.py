@@ -66,11 +66,10 @@ def runtime_config(product):
         for key in (
             "bareScriptWarning",
             "duplicatefileload",
-            "scripterror",
             "createframetaint",
         )
     ]
-    return flags[0], flags[1], flags[2], flags[3], runtime_warners(lines)
+    return flags[0], flags[1], flags[2], runtime_warners(lines)
 
 
 def script_types(product):
@@ -362,7 +361,7 @@ def runtime_constant_parts():
     parts = []
     for name, product in SCRIPT_TYPE_PRODUCTS.items():
         types = ",".join(script_types(product))
-        bare, duplicate, scripterror, create_frame_taint, warners = runtime_config(product)
+        bare, duplicate, create_frame_taint, warners = runtime_config(product)
         warners_text = ",".join(warners)
         parts += [
             f'const {name}_SCRIPT_TYPES: &str = "{types}";',
@@ -370,7 +369,6 @@ def runtime_constant_parts():
             f"const {name}_RUNTIME: ProductRuntime = ProductRuntime {{",
             f"    bare_script_warning: {str(bare).lower()},",
             f"    duplicate_file_load: {str(duplicate).lower()},",
-            f"    script_error: {str(scripterror).lower()},",
             f"    create_frame_taint: {str(create_frame_taint).lower()},",
             "};",
             "",
@@ -383,7 +381,6 @@ def profile_api_parts():
         "pub struct ProductRuntime {",
         "    pub bare_script_warning: bool,",
         "    pub duplicate_file_load: bool,",
-        "    pub script_error: bool,",
         "    pub create_frame_taint: bool,",
         "}",
         "",

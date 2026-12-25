@@ -1271,7 +1271,6 @@ const MAINLINE_WARNERS: &str = "fontstring,line,texture,vectorgraphics,worldfram
 const MAINLINE_RUNTIME: ProductRuntime = ProductRuntime {
     bare_script_warning: true,
     duplicate_file_load: true,
-    script_error: false,
     create_frame_taint: true,
 };
 
@@ -1280,7 +1279,6 @@ const MAINLINE_PTR_WARNERS: &str = "fontstring,line,texture,vectorgraphics,world
 const MAINLINE_PTR_RUNTIME: ProductRuntime = ProductRuntime {
     bare_script_warning: true,
     duplicate_file_load: true,
-    script_error: false,
     create_frame_taint: true,
 };
 
@@ -1289,7 +1287,6 @@ const FOREVER_WARNERS: &str = "fontstring,line,texture,vectorgraphics,worldframe
 const FOREVER_RUNTIME: ProductRuntime = ProductRuntime {
     bare_script_warning: true,
     duplicate_file_load: false,
-    script_error: false,
     create_frame_taint: true,
 };
 
@@ -1299,7 +1296,6 @@ const CLASSIC_WARNERS: &str =
 const CLASSIC_RUNTIME: ProductRuntime = ProductRuntime {
     bare_script_warning: false,
     duplicate_file_load: false,
-    script_error: false,
     create_frame_taint: false,
 };
 
@@ -1309,7 +1305,6 @@ const CLASSIC_ERA_WARNERS: &str =
 const CLASSIC_ERA_RUNTIME: ProductRuntime = ProductRuntime {
     bare_script_warning: false,
     duplicate_file_load: false,
-    script_error: false,
     create_frame_taint: false,
 };
 
@@ -1319,14 +1314,12 @@ const ANNIVERSARY_WARNERS: &str =
 const ANNIVERSARY_RUNTIME: ProductRuntime = ProductRuntime {
     bare_script_warning: false,
     duplicate_file_load: false,
-    script_error: false,
     create_frame_taint: false,
 };
 
 pub struct ProductRuntime {
     pub bare_script_warning: bool,
     pub duplicate_file_load: bool,
-    pub script_error: bool,
     pub create_frame_taint: bool,
 }
 

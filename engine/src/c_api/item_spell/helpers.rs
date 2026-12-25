@@ -28,6 +28,8 @@ const ITEM_CLASS_NAMES: &[(i32, &str)] = &[
     (20, "Housing"),
 ];
 
+const BATTLE_PET_CLASS: i32 = 17;
+
 const ITEM_SUBCLASS_NAMES: &[(i32, i32, &str)] = &[
     (0, 0, "Explosives and Devices"),
     (0, 1, "Potions"),
@@ -110,6 +112,7 @@ const ITEM_SUBCLASS_NAMES: &[(i32, i32, &str)] = &[
     (17, 6, "Elemental"),
     (17, 7, "Beast"),
     (17, 8, "Aquatic"),
+    (17, 9, "Mechanical"),
     // ItemSubClass 12.1.0.69497 rows 329..342; docs/item-profession-subclass-data.md.
     (19, 0, "Blacksmithing"),
     (19, 1, "Leatherworking"),
@@ -221,7 +224,8 @@ pub(crate) fn item_subclass_name(class_id: i32, subclass_id: i32) -> &'static st
         return name;
     }
 
-    let names = if cfg!(feature = "client-retail") {
+    // The client's table has one row for battle pets; the auction house gets their types.
+    let names = if cfg!(feature = "client-retail") && class_id != BATTLE_PET_CLASS {
         sim_data::item_class_names::SUBCLASSES
     } else {
         ITEM_SUBCLASS_NAMES

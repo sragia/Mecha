@@ -261,6 +261,13 @@ Mecha.Click = I.entry(function(frame, button)
 	return true
 end)
 
+-- Mecha.PressKey(key): presses and releases a key like a player, such as "F5" or "SHIFT-T". A frame
+-- that listens to the keyboard gets it, or else its key binding runs.
+Mecha.PressKey = I.entry(function(key)
+	I.need("PressKey")(key)
+	I.need("ReleaseKey")(key)
+end)
+
 Mecha.Hover = I.entry(function(frame)
 	interactive(frame, "hover")
 	if I.hovered then

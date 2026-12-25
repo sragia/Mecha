@@ -152,8 +152,9 @@ fn set_bool_static(state: &mut LuaState, info_ref: GcRef<Table>, key: &'static s
 fn set_title_icon_texture(state: &mut LuaState) -> LuaResult<u32> {
     let texture = stack_val(state, 1);
     let title = String::from_stack(state, 2)?;
-    let version = i32::from_stack(state, 3)?;
-    if !(0..=2).contains(&version) {
+    // The atlases have one size, so it does not matter which version nil stands for.
+    let version = Option::<i32>::from_stack(state, 3)?;
+    if version.is_some_and(|version| !(0..=2).contains(&version)) {
         return Err(rilua::runtime_error("invalid TitleIconVersion"));
     }
     let sub_icon = Option::<String>::from_stack(state, 4)?;

@@ -15,7 +15,11 @@ fn listen(env: &WowLuaEnv) {
             row.bar = select(10, UnitCastingInfo('player'))
             row.delay = select(11, UnitCastingInfo('player'))
             inputEvents[#inputEvents+1] = row
-            if restartOn == event then restartOn=nil; CastSpellByID(82326) end
+            if restartOn == event then
+                restartOn = nil
+                A_Admin.ClearSpellCooldowns() -- also the global one
+                CastSpellByID(82326)
+            end
         end)
     "#,
     )

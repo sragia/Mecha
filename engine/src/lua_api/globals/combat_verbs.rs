@@ -30,6 +30,9 @@
 //! `missing_surface` so the real Rust bodies overwrite any pre-existing
 //! stub_nil entries that slipped through the stubs pass.
 
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) mod cast_rules;
+
 #[cfg(feature = "client-retail")]
 use crate::c_api::character_spells;
 use crate::lua_api::env::WowLuaAppData;
@@ -209,8 +212,7 @@ pub(super) fn resolve_spell_id_by_name(state: &LuaState, name: &str) -> Option<u
     spellbook_data::find_catalogue_spell(spellbook_data::catalogue_for_lua(state), name)
 }
 
-/// Without haste. The recharge time of a single charge is a cooldown; several charges are not
-/// used up.
+/// Without haste. The recharge time of a single charge is a cooldown.
 fn instant_spell_cooldown_seconds(state: &LuaState, spell_id: u32) -> f64 {
     #[cfg(feature = "client-retail")]
     if let Some(numbers) = sim_data::class_spells::NUMBERS.get(&spell_id) {
@@ -222,6 +224,10 @@ fn instant_spell_cooldown_seconds(state: &LuaState, spell_id: u32) -> f64 {
         };
     }
     let _ = state;
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(times) = sim_data::client_catalog::spell_times(spell_id) {
+        return f64::from(times.cooldown_ms) / 1000.0;
+    }
     match spell_id {
         642 => 300.0,
         _ => 0.0,
@@ -232,6 +238,10 @@ fn global_cooldown_seconds(spell_id: u32) -> f64 {
     #[cfg(feature = "client-retail")]
     if let Some(numbers) = sim_data::class_spells::NUMBERS.get(&spell_id) {
         return f64::from(numbers.global_cooldown_ms) / 1000.0;
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(times) = sim_data::client_catalog::spell_times(spell_id) {
+        return f64::from(times.global_cooldown_ms) / 1000.0;
     }
     let _ = spell_id;
     DEFAULT_GCD_SECONDS
@@ -284,6 +294,13 @@ fn start_spell_cooldown(state: &mut LuaState, spell_id: u32, duration: f64) {
     );
 }
 
+/// A cooldown started or was reset. Action buttons listen to the second event only.
+pub(super) fn publish_cooldowns(state: &mut LuaState) {
+    fire_named_event_state(state, "SPELL_UPDATE_COOLDOWN", &[]);
+    fire_named_event_state(state, "ACTIONBAR_UPDATE_COOLDOWN", &[]);
+}
+
+#[cfg(not(feature = "retail-12-2-0"))]
 fn start_instant_spell_cooldowns(state: &mut LuaState, spell_id: u32) {
     match game_data::spell_target_type(spell_id) {
         SpellTargetType::Harmful | SpellTargetType::Helpful => {
@@ -293,7 +310,7 @@ fn start_instant_spell_cooldowns(state: &mut LuaState, spell_id: u32) {
     }
     let cooldown = instant_spell_cooldown_seconds(state, spell_id);
     start_spell_cooldown(state, spell_id, cooldown);
-    fire_named_event_state(state, "SPELL_UPDATE_COOLDOWN", &[]);
+    publish_cooldowns(state);
 }
 
 pub(crate) fn execute_spell_on_unit(
@@ -328,7 +345,15 @@ fn execute_spell(
     }
     let spell_id = spellbook_data::override_spell(&*borrow_state(state)?, spell_id);
 
-    if !spell_can_execute_now(state, spell_id, recipient)? {
+    let allowed = spell_can_execute_now(state, spell_id, recipient)?;
+    #[cfg(feature = "retail-12-2-0")]
+    {
+        let refusal = cast_rules::refusal(&*borrow_state(state)?, spell_id, allowed);
+        if let Some(refusal) = refusal {
+            return cast_rules::refuse(state, spell_id, refusal);
+        }
+    }
+    if !allowed {
         crate::logging::eprintln_elapsed(&format!(
             "[spellcast] BLOCKED spell_id={spell_id} reason=spell_can_execute_now_false"
         ));
@@ -343,9 +368,16 @@ fn execute_spell(
         return Ok(());
     }
 
+    #[cfg(feature = "retail-12-2-0")]
+    if cast_rules::channel(state, spell_id, recipient)? {
+        return Ok(());
+    }
     crate::logging::eprintln_elapsed(&format!("[spellcast] INSTANT spell_id={spell_id}"));
+    #[cfg(feature = "retail-12-2-0")]
+    cast_rules::cast_instantly(state, spell_id, recipient)?;
+    #[cfg(not(feature = "retail-12-2-0"))]
     start_instant_spell_cooldowns(state, spell_id);
-    dispatch_instant_spell_effect(state, spell_id, recipient.map(|unit| unit.guid.as_str()))
+    dispatch_spell_effect(state, spell_id, recipient.map(|unit| unit.guid.as_str()))
 }
 
 fn open_spell_profession(state: &mut LuaState, spell_id: u32, skill_line: i32) -> LuaResult<()> {
@@ -375,8 +407,14 @@ fn start_timed_spell_cast(
     crate::logging::eprintln_elapsed(&format!(
         "[spellcast] START spell_id={spell_id} name={spell_name} duration_ms={cast_time_ms}"
     ));
+    #[cfg(feature = "retail-12-2-0")]
+    if let Err(error) = cast_rules::sent(state, cast_id, spell_id, recipient) {
+        tracing::error!(%error, "failed to announce a cast");
+    }
     crate::lua_api::spellcast_events::fire_player_cast_start(state, cast_id, spell_id);
-    fire_named_event_state(state, "SPELL_UPDATE_COOLDOWN", &[]);
+    publish_cooldowns(state);
+    #[cfg(feature = "retail-12-2-0")]
+    fire_named_event_state(state, "ACTIONBAR_UPDATE_STATE", &[]);
     true
 }
 
@@ -407,7 +445,7 @@ fn cast_time_ms_for_spell(spell_id: u32) -> i32 {
     (DEFAULT_CAST_DURATION * 1000.0) as i32
 }
 
-fn dispatch_instant_spell_effect(
+pub(crate) fn dispatch_spell_effect(
     state: &mut LuaState,
     spell_id: u32,
     recipient: Option<&str>,

@@ -103,8 +103,12 @@ fn publish_host_deadlines(state: &mut LuaState) -> crate::Result<()> {
     super::globals::real::totems::expire_totems(state)?;
     super::rot_damage::tick(state)?;
     super::world_units::tick(state)?;
+    super::cast_completion::tick(state)?;
     #[cfg(feature = "retail-12-2-0")]
-    crate::c_api::c_damage_meter::fights::tick(state)?;
+    {
+        super::globals::combat_verbs::cast_rules::tick(state)?;
+        crate::c_api::c_damage_meter::fights::tick(state)?;
+    }
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
     super::globals::admin_encounter::expire_loot_rolls(state)?;
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]

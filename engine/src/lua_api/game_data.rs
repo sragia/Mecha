@@ -179,6 +179,14 @@ fn is_paladin_aura_spell(spell_id: u32) -> bool {
 ///   57=TARGET_ALLY_OR_RAID, 59=DEST_AREA_ALLY, 87=DEST_CASTER_GROUND,
 ///   104=CONE_TO_DEST_ENEMY
 pub fn spell_target_type(spell_id: u32) -> SpellTargetType {
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(spell) = sim_data::client_catalog::spell_use(spell_id) {
+        return match (spell.needs_enemy, spell.needs_friend) {
+            (true, _) => SpellTargetType::Harmful,
+            (_, true) => SpellTargetType::Helpful,
+            _ => SpellTargetType::SelfOnly,
+        };
+    }
     let target = crate::spells::get_spell(spell_id)
         .map(|s| s.implicit_target)
         .unwrap_or(0);

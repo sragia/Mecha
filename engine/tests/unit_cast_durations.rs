@@ -133,10 +133,7 @@ fn unit_cast_durations_cast_tracks_time_replacement_cancel_and_expiry() {
     )
     .unwrap();
     advance(&env, 2);
-    // OnUpdate advances duration clocks; the GUI cast-completion stage removes
-    // ordinary casts. That boundary is covered by casting::duration_tests.
-    env.exec("assert(UnitCastingDuration('player'):HasExpired())")
-        .unwrap();
+    env.exec("absent(UnitCastingDuration, 'player')").unwrap();
 }
 
 #[test]

@@ -781,10 +781,8 @@ fn keybind_o_opens_social() {
             let errors = common::panel_fixtures::recorded_lua_errors(&env);
             assert!(errors.is_empty(), "native friends keybind errors: {errors:?}");
         }
-        assert!(
-            frame_is_shown(&env, "FriendsFrame"),
-            "FriendsFrame should be shown after pressing O"
-        );
+        let window = if cfg!(feature = "retail-12-2-0") { "SocialUIFrame" } else { "FriendsFrame" };
+        assert!(frame_is_shown(&env, window), "O should show {window}");
     }
 }
 

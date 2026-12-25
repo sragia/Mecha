@@ -74,13 +74,13 @@ fn cast_spell_forwards_to_cast_spell_by_id() {
     let spell_id: f64 = env
         .eval(
             r#"
-            CastSpell(77)
+            CastSpell(19750) -- Flash of Light
             local _, _, _, _, _, _, _, _, spellId = UnitCastingInfo("player")
             return spellId
             "#,
         )
         .unwrap();
-    assert_eq!(spell_id as u32, 77);
+    assert_eq!(spell_id as u32, 19750);
 }
 
 // ── AttackTarget / StopAttack ─────────────────────────────────────────────────
@@ -88,7 +88,7 @@ fn cast_spell_forwards_to_cast_spell_by_id() {
 #[test]
 fn attack_target_starts_auto_attack_marker() {
     let env = env();
-    let name: String = env
+    let name: Option<String> = env
         .eval(
             r#"
             AttackTarget()
@@ -96,7 +96,11 @@ fn attack_target_starts_auto_attack_marker() {
             "#,
         )
         .unwrap();
-    assert_eq!(name, "Auto Attack");
+    // The client does not call auto attack a cast.
+    let shown = (!cfg!(feature = "retail-12-2-0")).then_some("Auto Attack");
+    assert_eq!(name.as_deref(), shown);
+    let attacking = env.state().borrow().casting.is_some();
+    assert!(attacking, "the player attacks");
 }
 
 #[test]
@@ -205,12 +209,18 @@ fn successive_casts_advance_cast_id() {
     let env = env();
     // The cast GUID tuple (player-cast-durations, also on Forever since 180d08b696)
     // moves numeric identity to the castBarID slot.
-    let identity_slot = if cfg!(feature = "player-cast-durations") { 10 } else { 7 };
+    let identity_slot = if cfg!(feature = "player-cast-durations") {
+        10
+    } else {
+        7
+    };
     let (id1, id2): (f64, f64) = env
         .eval(&format!(
             r#"
             CastSpellByID(1)
             local castId1 = select({identity_slot}, UnitCastingInfo("player"))
+            SpellStopCasting()
+            A_Admin.ClearSpellCooldowns()
             CastSpellByID(2)
             local castId2 = select({identity_slot}, UnitCastingInfo("player"))
             return castId1, castId2

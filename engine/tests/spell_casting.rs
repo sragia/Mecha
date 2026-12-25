@@ -711,6 +711,7 @@ fn paladin_aura_spell_replaces_previous_paladin_aura() {
         env.exec("A_Admin.ClearBuffs()").expect("clear seeded buffs");
 
         env.exec("CastSpellByID(465)").expect("cast Devotion Aura");
+        env.exec("A_Admin.ClearSpellCooldowns()").expect("end the global cooldown");
         env.exec("CastSpellByID(32223)").expect("cast Crusader Aura");
 
         let (devotion_present, crusader_name, helpful_count): (bool, Option<String>, i32) = env

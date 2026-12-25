@@ -8,6 +8,15 @@ use wow_ui_sim::paths::default_blizzard_ui_addons_path;
 
 const UNSUPPLIED_REASON: &str = "Availability not supplied";
 
+/// Without input from a host: the character of 12.2 has the cooldown manager.
+fn unsupplied() -> (bool, String) {
+    if cfg!(feature = "retail-12-2-0") {
+        (true, String::new())
+    } else {
+        (false, UNSUPPLIED_REASON.to_owned())
+    }
+}
+
 fn new_env() -> WowLuaEnv {
     WowLuaEnv::new().expect("initialize independent availability environment")
 }
@@ -112,11 +121,8 @@ fn availability_zero_argument_query_returns_exactly_bool_and_string() {
 }
 
 #[test]
-fn availability_unsupplied_state_is_explicitly_unavailable() {
-    assert_eq!(
-        query_availability(&new_env()),
-        (false, UNSUPPLIED_REASON.to_owned())
-    );
+fn availability_unsupplied_state_is_that_of_the_profile() {
+    assert_eq!(query_availability(&new_env()), unsupplied());
 }
 
 #[test]
@@ -166,10 +172,7 @@ fn availability_state_is_isolated_between_live_and_new_environments() {
         query_availability(&second),
         (false, "Second environment only".to_owned())
     );
-    assert_eq!(
-        query_availability(&new_env()),
-        (false, UNSUPPLIED_REASON.to_owned())
-    );
+    assert_eq!(query_availability(&new_env()), unsupplied());
 }
 
 #[test]

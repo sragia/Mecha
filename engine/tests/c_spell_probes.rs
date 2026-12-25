@@ -18,9 +18,8 @@ fn spell_subtext_returns_catalog_text_and_distinguishes_empty_from_unknown() {
         r#"
         local getSubtext = assert(rawget(C_Spell, "GetSpellSubtext"))
         assert(getSubtext(395296) == "Black")
-        assert(getSubtext("ebon might(Black)") == "Black")
         assert(getSubtext(C_Spell.GetSpellLink(395296)) == "Black")
-        assert(getSubtext("Brown Horse") == "")
+        assert(getSubtext("flash of light") == "" and getSubtext("Ebon Might(Black)") == nil)
         assert(select('#', getSubtext(458)) == 1)
         assert(select('#', getSubtext(999999999)) == 0)
         assert(select('#', getSubtext("Ebon Might(Unknown)")) == 0)
@@ -529,7 +528,7 @@ fn test_original_spell_tooltip_resolves_token_descriptions() {
 fn test_get_spell_cooldown_returns_table() {
     let env = env();
     let is_table: bool = env
-        .eval("return type(C_Spell.GetSpellCooldown(12345)) == 'table'")
+        .eval("return type(C_Spell.GetSpellCooldown(853)) == 'table'")
         .unwrap();
     assert!(is_table);
 }
@@ -539,7 +538,7 @@ fn test_get_spell_cooldown_no_cooldown_has_zero_duration() {
     let env = env();
     let duration: f64 = env
         .eval(
-            "local info = C_Spell.GetSpellCooldown(12345)
+            "local info = C_Spell.GetSpellCooldown(853)
              return info.duration",
         )
         .unwrap();
@@ -554,7 +553,7 @@ fn test_get_spell_cooldown_is_enabled_true() {
     let env = env();
     let enabled: bool = env
         .eval(
-            "local info = C_Spell.GetSpellCooldown(12345)
+            "local info = C_Spell.GetSpellCooldown(853)
              return info.isEnabled",
         )
         .unwrap();
@@ -566,7 +565,7 @@ fn test_get_spell_cooldown_mod_rate_is_one() {
     let env = env();
     let mod_rate: f64 = env
         .eval(
-            "local info = C_Spell.GetSpellCooldown(12345)
+            "local info = C_Spell.GetSpellCooldown(853)
              return info.modRate",
         )
         .unwrap();
@@ -578,8 +577,8 @@ fn test_get_spell_cooldown_active_after_set() {
     let env = env();
     let (duration, is_active): (f64, bool) = env
         .eval(
-            "A_Admin.SetSpellCooldown(42, 8.0)
-             local info = C_Spell.GetSpellCooldown(42)
+            "A_Admin.SetSpellCooldown(853, 8.0)
+             local info = C_Spell.GetSpellCooldown(853)
              return info.duration, info.isActive",
         )
         .unwrap();

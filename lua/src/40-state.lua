@@ -384,6 +384,9 @@ I.state = {
 local steps = {
 	exitVehicle, resurrect, endEncounter, leaveCombat, clearKeystone, endMatch, leaveInstance, clearAuras,
 	function()
+		A_Admin.ClearSpellCooldowns()
+	end,
+	function()
 		A_Admin.ClearWorldUnits()
 		A_Admin.SetWorldUnitCasts(true)
 		if UnitExists("target") then

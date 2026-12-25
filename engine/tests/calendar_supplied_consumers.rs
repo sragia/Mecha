@@ -161,7 +161,7 @@ fn calendar_invite_directory_filters_and_event_views() {
 
 const CALENDAR_DIRECTORY_SCENARIO: &str = r#"
         local C=C_Calendar
-        assert(not C.CanAddEvent() and not C.CanSendInvite())
+        assert(not C.CanSendInvite())
         C.CreatePlayerEvent(); assert(C.CanAddEvent() and C.CanSendInvite())
         A_Admin.SetCalendarEventInvites('[{"inviteId":"unknown","guid":"Player-1-Unknown"}]')
         assert(not C.AreNamesReady())

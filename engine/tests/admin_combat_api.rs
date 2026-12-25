@@ -212,7 +212,7 @@ fn test_set_gcd_shows_on_spell_cooldown() {
         .eval(
             r#"
             A_Admin.SetGCD(1.5)
-            local info = C_Spell.GetSpellCooldown(12345)
+            local info = C_Spell.GetSpellCooldown(853)
             return info.duration
             "#,
         )
@@ -230,7 +230,7 @@ fn test_set_gcd_is_enabled() {
         .eval(
             r#"
             A_Admin.SetGCD(1.5)
-            local info = C_Spell.GetSpellCooldown(12345)
+            local info = C_Spell.GetSpellCooldown(853)
             return info.isEnabled
             "#,
         )
@@ -248,8 +248,8 @@ fn test_set_spell_cooldown_duration() {
     let duration: f64 = env
         .eval(
             r#"
-            A_Admin.SetSpellCooldown(12345, 8.0)
-            local info = C_Spell.GetSpellCooldown(12345)
+            A_Admin.SetSpellCooldown(853, 8.0)
+            local info = C_Spell.GetSpellCooldown(853)
             return info.duration
             "#,
         )
@@ -266,21 +266,21 @@ fn test_set_spell_cooldown_different_spells_independent() {
     let (dur_a, dur_b): (f64, f64) = env
         .eval(
             r#"
-            A_Admin.SetSpellCooldown(11111, 3.0)
-            A_Admin.SetSpellCooldown(22222, 15.0)
-            local a = C_Spell.GetSpellCooldown(11111)
-            local b = C_Spell.GetSpellCooldown(22222)
+            A_Admin.SetSpellCooldown(853, 3.0)
+            A_Admin.SetSpellCooldown(642, 15.0)
+            local a = C_Spell.GetSpellCooldown(853)
+            local b = C_Spell.GetSpellCooldown(642)
             return a.duration, b.duration
             "#,
         )
         .unwrap();
     assert!(
         (dur_a - 3.0).abs() < 0.01,
-        "spell 11111 duration ~3.0, got {dur_a}"
+        "spell 853 duration ~3.0, got {dur_a}"
     );
     assert!(
         (dur_b - 15.0).abs() < 0.01,
-        "spell 22222 duration ~15.0, got {dur_b}"
+        "spell 642 duration ~15.0, got {dur_b}"
     );
 }
 
@@ -290,8 +290,8 @@ fn test_set_spell_cooldown_mod_rate_is_one() {
     let mod_rate: f64 = env
         .eval(
             r#"
-            A_Admin.SetSpellCooldown(12345, 8.0)
-            local info = C_Spell.GetSpellCooldown(12345)
+            A_Admin.SetSpellCooldown(853, 8.0)
+            local info = C_Spell.GetSpellCooldown(853)
             return info.modRate
             "#,
         )

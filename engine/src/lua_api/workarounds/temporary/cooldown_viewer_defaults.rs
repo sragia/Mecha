@@ -56,7 +56,9 @@ mod tests {
             )
             .expect("cooldown viewer defaults should be callable");
 
-        assert_eq!(result, (0, true));
+        // The character of 12.2 has the buffs of the class.
+        assert!(result.0 == 0 || cfg!(feature = "retail-12-2-0"));
+        assert!(result.1);
     }
     }
 

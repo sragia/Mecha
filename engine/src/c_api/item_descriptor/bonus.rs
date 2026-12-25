@@ -170,7 +170,9 @@ impl Accumulator {
 
     /// WM97b Type 52 chooser: intervening eras with the squish-disable flag clear
     /// select `Value_2`; otherwise `Value_0`. The selected delta is narrowed to i16.
-    pub(super) fn squish_delta(&self, scaling: &tables::ItemScaling) -> i32 {
+    /// `Value_1` is the era of `Value_0`: bonus 9627 (13, era 2, 4) gives 13 levels on 12.0,
+    /// see the links that raidbots published (`global_squish_enabled`).
+    pub(super) fn squish_delta(&self) -> i32 {
         let Some(values) = self.squish.value else {
             return 0;
         };
@@ -178,13 +180,7 @@ impl Accumulator {
         let Some(target) = eras.iter().rposition(|row| row.patch <= 120_105) else {
             return 0;
         };
-        let explicit_era = self.family.era;
-        let source_id = if explicit_era > 0 {
-            explicit_era as u32
-        } else {
-            scaling.squish_era.max(1)
-        };
-        let Some(source) = tables::squish_era_index(source_id) else {
+        let Some(source) = tables::squish_era_index(values[1].max(1) as u32) else {
             return 0;
         };
         let chosen = if source >= target {

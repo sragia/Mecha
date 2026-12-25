@@ -182,8 +182,9 @@ def main():
         if not rows:
             continue
         who = conditions.get(chosen["PlayerConditionID"], {})
+        races = sum((int(who.get(f"RaceMasks_{word}", 0)) & 0xFFFFFFFF) << 32 * word for word in (0, 1))
         lines.append(
-            f"    CooldownSet {{ spec: {chosen['ChrSpecialization']}, races: {int(who.get('RaceMasks_0', 0))},"
+            f"    CooldownSet {{ spec: {chosen['ChrSpecialization']}, races: {races},"
             f" classes: {int(who.get('ClassMask', 0))}, entries: &[\n"
         )
         for row in sorted(rows, key=lambda row: (int(row["Category"]), int(row["OrderIndex"]), int(row["ID"]))):

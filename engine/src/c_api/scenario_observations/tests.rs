@@ -1,14 +1,17 @@
 use crate::lua_api::WowLuaEnv;
 
+/// `live` is true on 12.2, where the simulated character starts with the features of one in use.
 fn run_scenario(lua: &str) {
-    WowLuaEnv::new().unwrap().exec(lua).unwrap();
+    let live = cfg!(feature = "retail-12-2-0");
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(&format!("local live = {live}\n{lua}")).unwrap();
 }
 
 const PLAYER_FEATURES_CASE: &str = r##"
         assert(C_PlayerInfo.CanPlayerUseAreaLoot() == false)
         assert(C_PlayerInfo.HasAccountInventoryLock() == false)
-        assert(C_PlayerInfo.IsAccountBankEnabled() == false)
-        assert(C_PlayerInfo.IsCharacterBankEnabled() == false)
+        assert(C_PlayerInfo.IsAccountBankEnabled() == live)
+        assert(C_PlayerInfo.IsCharacterBankEnabled() == live)
         assert(C_PlayerInfo.IsPlayerInTimerunningHeroicWorldTier() == false)
         assert(C_PlayerInfo.IsSelfFoundActive() == false)
         A_Admin.SetPlayerFeatureState('{"areaLootAllowed":true,"accountInventoryLocked":false,"accountBankEnabled":true,"characterBankEnabled":false,"heroicWorldTier":true,"selfFoundActive":false}')
@@ -40,7 +43,7 @@ fn player_features_reflects_replaced_observation() {
 }
 
 const GROUP_ACTIVITY_CASE: &str = r##"
-        assert(C_PartyInfo.CanInvite() == false)
+        assert(C_PartyInfo.CanInvite() == live)
         assert(C_PartyInfo.IsDelveComplete() == false)
         A_Admin.SetGroupActivityState('{"invitationsAllowed":true,"delveComplete":false}')
         assert(C_PartyInfo.CanInvite() == true)
@@ -63,7 +66,7 @@ const PVP_PROGRESS_CASE: &str = r##"
         assert(C_PvP.HasRandomTrainingGroundArenaWinToday() == false)
         assert(C_PvP.HasRandomTrainingGroundBGWinToday() == false)
         assert(C_PvP.IsActiveMatchRegistered() == false)
-        assert(C_PvP.IsWarModeFeatureEnabled() == false)
+        assert(C_PvP.IsWarModeFeatureEnabled() == live)
         A_Admin.SetPvpProgressState('{"arenaSkirmishWonToday":true,"trainingArenaWonToday":false,"trainingBgWonToday":true,"activeMatchRegistered":false,"warModeEnabled":true}')
         assert(C_PvP.HasArenaSkirmishWinToday() == true)
         assert(C_PvP.HasRandomTrainingGroundArenaWinToday() == false)
@@ -109,12 +112,12 @@ fn weekly_reward_status_reflects_replaced_observation() {
 }
 
 const CONTENT_AVAILABILITY_CASE: &str = r##"
-        assert(C_ClubFinder.ShouldShowClubFinder() == false)
+        assert(C_ClubFinder.ShouldShowClubFinder() == live)
         assert(C_CovenantSanctumUI.CanAccessReservoir() == false)
         assert(C_CovenantSanctumUI.GetSanctumType() == nil)
         assert(C_InvasionInfo.AreInvasionsAvailable() == false)
         assert(C_ImmersiveInteraction.HasImmersiveInteraction() == false)
-        assert(C_RaidLocks.IsRaidLockExtendFeatureEnabled() == false)
+        assert(C_RaidLocks.IsRaidLockExtendFeatureEnabled() == live)
         assert(#C_CampaignInfo.GetAvailableCampaigns() == 0)
         assert(C_CraftingOrders.GetDefaultOrdersSkillLine() == nil)
         assert(#C_DelvesUI.GetDelvesAffixSpellsForSeason() == 0)

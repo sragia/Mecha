@@ -101,3 +101,17 @@ end)
 Mecha.StopCast = I.entry(function(unit, interruptedBy)
 	A_Admin.StopWorldUnitCast(unit, interruptedBy and (UnitGUID(interruptedBy) or interruptedBy))
 end)
+
+-- Mecha.Cast(spell): the player casts a spell, by ID or name, at the target. It has the events, the
+-- cast bar, the cooldown and the charges of the game, and costs nothing.
+Mecha.Cast = I.entry(function(spell)
+	if type(spell) == "number" then
+		CastSpellByID(spell)
+	else
+		CastSpellByName(spell)
+	end
+end)
+-- Mecha.SetCooldown(spellID, seconds): starts a cooldown of the player, or ends it with 0 seconds.
+Mecha.SetCooldown = I.entry(function(spellID, seconds)
+	A_Admin.SetSpellCooldown(spellID, seconds)
+end)

@@ -24,6 +24,7 @@ const HEADER: usize = 16;
 const STAT_SLOTS: usize = 10;
 /// SpellRange.Flags.
 const MELEE: u32 = 1;
+const CHANNELED: u8 = 16;
 
 thread_local! {
     static SPELL_ROWS: RefCell<HashMap<u32, &'static SpellInfo>> = RefCell::default();
@@ -34,10 +35,24 @@ thread_local! {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SpellTimes {
     pub cast_ms: u32,
+    /// Length of the channel, 0 for other spells.
+    pub channel_ms: u32,
     pub cooldown_ms: u32,
     pub global_cooldown_ms: u32,
     pub range: (f32, f32),
     pub melee: bool,
+}
+
+/// What a spell can be cast on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpellUse {
+    pub on_enemies: bool,
+    /// Also on the player.
+    pub on_friends: bool,
+    /// Only with an enemy as the target.
+    pub needs_enemy: bool,
+    /// On a friend as the target, or else on the player.
+    pub needs_friend: bool,
 }
 
 /// What the client knows about an item before the rest of its data is loaded.
@@ -68,12 +83,27 @@ pub fn spell_times(id: u32) -> Option<SpellTimes> {
     let at = SPELLS.find(id)?;
     let range = SPELLS.side_row(SPELLS.short(at + 28));
     let yards = |place| f32::from_bits(SPELLS.number(range + place));
+    let channeled = SPELLS.byte(at + 31) & CHANNELED != 0;
+    let time = SPELLS.number(at + 16);
     Some(SpellTimes {
-        cast_ms: SPELLS.number(at + 16),
+        cast_ms: if channeled { 0 } else { time },
+        channel_ms: if channeled { time } else { 0 },
         cooldown_ms: SPELLS.number(at + 20),
         global_cooldown_ms: SPELLS.short(at + 24).into(),
         range: (yards(0), yards(4)),
         melee: SPELLS.number(range + 8) & MELEE != 0,
+    })
+}
+
+pub fn spell_use(id: u32) -> Option<SpellUse> {
+    let flags = SPELLS.byte(SPELLS.find(id)? + 31);
+    let [on_enemies, on_friends, needs_enemy, needs_friend] =
+        std::array::from_fn(|bit| flags & (1 << bit) != 0);
+    Some(SpellUse {
+        on_enemies,
+        on_friends,
+        needs_enemy,
+        needs_friend,
     })
 }
 
@@ -245,6 +275,22 @@ mod tests {
         );
         assert!(spell(47540).is_some_and(|penance| penance.icon_file_data_id != 136243));
         assert!(spell(0).is_none() && spell(u32::MAX).is_none());
+    }
+
+    #[test]
+    fn spells_know_what_they_can_be_cast_on() {
+        let uses = |id| spell_use(id).map(|spell| (spell.on_enemies, spell.on_friends));
+        let (flash_heal, fireball, penance, divine_shield) = (2061, 133, 47540, 642);
+        assert_eq!(uses(flash_heal), Some((false, true)));
+        assert_eq!(uses(fireball), Some((true, false)));
+        assert_eq!(uses(penance), Some((true, true)));
+        assert_eq!(uses(divine_shield), Some((false, true)));
+        let needs = |id| spell_use(id).map(|spell| (spell.needs_enemy, spell.needs_friend));
+        assert_eq!(needs(flash_heal), Some((false, true)));
+        assert_eq!(needs(fireball), Some((true, false)));
+        assert_eq!(needs(penance), Some((false, false)));
+        let mind_flay = spell_times(15407).expect("Mind Flay");
+        assert_eq!((mind_flay.cast_ms, mind_flay.channel_ms), (0, 4500));
     }
 
     #[test]

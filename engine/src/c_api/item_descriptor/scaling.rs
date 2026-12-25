@@ -44,7 +44,7 @@ pub(super) fn resolve_level(
     )?;
     level = reset_level(level.wrapping_add(accumulator.pre_conversion()));
     level = convert_eras(accumulator, scaling, level)?;
-    level = reset_level(level.wrapping_add(accumulator.squish_delta(scaling)));
+    level = reset_level(level.wrapping_add(accumulator.squish_delta()));
     Ok(working_level(level))
 }
 

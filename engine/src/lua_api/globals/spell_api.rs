@@ -14,6 +14,10 @@ pub fn spell_cast_time(spell_id: i32) -> i32 {
     if let Some(numbers) = sim_data::class_spells::NUMBERS.get(&(spell_id as u32)) {
         return numbers.cast_ms as i32;
     }
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(times) = sim_data::client_catalog::spell_times(spell_id as u32) {
+        return times.cast_ms as i32;
+    }
     match spell_id {
         19750 => 1500, // Flash of Light
         82326 => 2500, // Holy Light

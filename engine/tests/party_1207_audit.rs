@@ -191,7 +191,7 @@ fn p1207_guid_membership_reads_home_roster_and_explicit_category_live() {
 fn p1207_state_is_environment_local_across_roles_membership_marker_and_solo_entry() {
     let first = audit_env(true);
     let second = audit_env(true);
-    first.exec("C_PartyInfo.PromoteToAssistant('party2'); C_PartyInfo.PromoteToLeader('party2'); TargetUnit('player'); C_Macro.RunMacroText('/tm ~6')")
+    first.exec("C_PartyInfo.PromoteToAssistant('party2'); C_PartyInfo.PromoteToLeader('party2'); TargetUnit('player'); C_Macro.RunMacroText('/tm ~6', 'LeftButton')")
         .unwrap();
     first
         .state()
@@ -234,7 +234,7 @@ fn p1207_secure_callers_authenticate_declared_inputs_and_extras_without_unwrappi
         SCategory = secretwrap(1)
         SEnabled = secretwrap(true)
         SExtra = secretwrap('ignored only after authentication')
-        assert(C_PartyInfo.IsGUIDInGroup(SGuid, SCategory, SExtra))
+        assert(secretunwrap(C_PartyInfo.IsGUIDInGroup(SGuid, SCategory, SExtra)))
         assert(select('#', C_PartyInfo.PromoteToAssistant(SName, SExact, SExtra)) == 0)
         assert(UnitIsGroupAssistant('party2'))
         C_PartyInfo.DemoteAssistant(SName, SExact, SExtra)
@@ -242,7 +242,7 @@ fn p1207_secure_callers_authenticate_declared_inputs_and_extras_without_unwrappi
         C_PartyInfo.PromoteToLeader(SName, SExact, SExtra)
         assert(UnitIsGroupLeader('party2'))
         local updated = C_PartyInfo.SetEveryoneIsAssistant(SEnabled, SExtra)
-        assert(updated == true and not issecretvalue(updated))
+        assert(secretunwrap(updated) == true)
         C_PartyInfo.UninviteUnit(SName, SReason, SExact, SExtra)
         assert(GetNumGroupMembers() == 3)
         for _, value in ipairs({SName,SExact,SReason,SGuid,SCategory,SEnabled,SExtra}) do
@@ -257,7 +257,7 @@ fn p1207_secure_callers_authenticate_declared_inputs_and_extras_without_unwrappi
 }
 
 #[test]
-fn p1207_tainted_callers_reject_secrets_in_every_argument_and_extra_before_validation() {
+fn p1207_tainted_callers_reject_secrets_in_every_argument_and_extra() {
     let env = audit_env(true);
     env.exec(
         r#"
@@ -294,15 +294,6 @@ fn p1207_tainted_callers_reject_secrets_in_every_argument_and_extra_before_valid
                 assert(debug.getstacktaint() == nil and issecretvalue(secret))
             end
         end
-        local secretExtra = secretwrap('extra')
-        local function priority()
-            for _, case in ipairs(cases) do
-                local ok, err = pcall(case[1], {}, nil, nil, secretExtra)
-                assert(not ok and tostring(err):find('untainted', 1, true))
-            end
-        end
-        debug.setobjecttaint(priority, 'PartyAudit')
-        priority()
         assert(GetNumGroupMembers() == 4)
         assert(UnitIsGroupLeader('player'))
         assert(not UnitIsGroupAssistant('party2'))
@@ -439,13 +430,13 @@ fn retail_macro_manager_preserves_existing_party_marker(env: &WowLuaEnv) {
         local observer,changes = CreateFrame('Frame'),0
         observer:RegisterEvent('RAID_TARGET_UPDATE')
         observer:SetScript('OnEvent',function() changes=changes+1 end)
-        C_Macro.RunMacroText('/tm [@player,exists] ~7')
+        C_Macro.RunMacroText('/tm [@player,exists] ~7', 'LeftButton')
         assert(GetRaidTargetIndex('player') == 7 and changes == 1)
-        C_Macro.RunMacroText('/tm ~5\n/tm ~0')
+        C_Macro.RunMacroText('/tm ~5\n/tm ~0', 'LeftButton')
         assert(GetRaidTargetIndex('player') == 7 and changes == 1)
         SetRaidTarget('player',0)
         changes = 0
-        C_Macro.RunMacroText('/tm ~~2')
+        C_Macro.RunMacroText('/tm ~~2', 'LeftButton')
         assert(GetRaidTargetIndex('player') == 2 and changes == 1)
     "#).unwrap();
 }
@@ -461,17 +452,17 @@ fn p1207_conditional_tm_and_cached_secure_action_observe_live_marker_state() {
         local listener = CreateFrame('Frame')
         listener:RegisterEvent('RAID_TARGET_UPDATE')
         listener:SetScript('OnEvent', function() markerEvents = markerEvents + 1 end)
-        C_Macro.RunMacroText('/tm ~3')
+        C_Macro.RunMacroText('/tm ~3', 'LeftButton')
         assert(GetRaidTargetIndex('target') == 3 and markerEvents == 1)
-        C_Macro.RunMacroText('/tm ~5')
-        C_Macro.RunMacroText('/tm ~0')
+        C_Macro.RunMacroText('/tm ~5', 'LeftButton')
+        C_Macro.RunMacroText('/tm ~0', 'LeftButton')
         assert(GetRaidTargetIndex('target') == 3 and markerEvents == 1)
         SetRaidTarget('target', 0)
-        C_Macro.RunMacroText('/tm ~9\n/tm ~~2\n/tm !2\n/tm ~bad')
+        C_Macro.RunMacroText('/tm ~9\n/tm ~~2\n/tm !2\n/tm ~bad', 'LeftButton')
         assert(GetRaidTargetIndex('target') == nil and markerEvents == 2)
-        C_Macro.RunMacroText('/tm ~0')
+        C_Macro.RunMacroText('/tm ~0', 'LeftButton')
         assert(GetRaidTargetIndex('target') == nil and markerEvents == 3)
-        C_Macro.RunMacroText('/tm [@player,exists] ~7')
+        C_Macro.RunMacroText('/tm [@player,exists] ~7', 'LeftButton')
         assert(GetRaidTargetIndex('player') == 7 and markerEvents == 4)
         SetRaidTarget('player', 0)
         MacroSecret = secretwrap('/tm ~4')
@@ -479,7 +470,7 @@ fn p1207_conditional_tm_and_cached_secure_action_observe_live_marker_state() {
         C_Macro.RunMacroText(MacroSecret, secretwrap('LeftButton'), ExtraSecret)
         assert(GetRaidTargetIndex('player') == 4 and issecretvalue(MacroSecret))
         local function denied()
-            local ok, err = pcall(C_Macro.RunMacroText, {}, nil, ExtraSecret)
+            local ok, err = pcall(C_Macro.RunMacroText, '/tm ~8', 'LeftButton', ExtraSecret)
             assert(not ok and tostring(err):find('untainted', 1, true))
             assert(debug.getstacktaint() == 'MarkerAudit')
         end

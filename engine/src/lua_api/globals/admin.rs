@@ -831,6 +831,7 @@ fn register_combat_casting(b: TableBuilder) -> LuaResult<TableBuilder> {
         .set_function("FailCasting", cast_inputs::fail_casting)?
         .set_function("SetGCD", set_gcd)?
         .set_function("SetSpellCooldown", set_spell_cooldown)?
+        .set_function("ClearSpellCooldowns", clear_spell_cooldowns)?
         .set_function("SetItemCooldown", set_item_cooldown)?
         .set_function("SetSpellBookItemLowRank", set_spellbook_item_low_rank)?
         .set_function("SetMoving", set_moving)?
@@ -1898,15 +1899,15 @@ fn set_spell_cooldown(state: &mut LuaState) -> LuaResult<u32> {
     let spell_id = u32::from_stack(state, 1)?;
     let duration = f64::from_stack(state, 2)?;
     let mut st = borrow_state_mut(state)?;
-    let now = st.clock_elapsed().as_secs_f64();
-    st.spell_cooldowns.insert(
-        spell_id,
-        SpellCooldownState {
-            start: now,
-            duration,
-        },
-    );
+    if duration > 0.0 {
+        let start = st.clock_elapsed().as_secs_f64();
+        (st.spell_cooldowns).insert(spell_id, SpellCooldownState { start, duration });
+    } else {
+        st.spell_cooldowns.remove(&spell_id);
+    }
     drop(st);
+    #[cfg(feature = "retail-12-2-0")]
+    super::combat_verbs::publish_cooldowns(state);
     #[cfg(feature = "client-wowforever")]
     {
         super::state_backed_queries::dispatch_event_now(state, "UPDATE_SHAPESHIFT_COOLDOWN", &[])?;
@@ -1916,6 +1917,19 @@ fn set_spell_cooldown(state: &mut LuaState) -> LuaResult<u32> {
         super::state_backed_queries::dispatch_event_now(state, "ACTIONBAR_UPDATE_COOLDOWN", &[])?;
     }
     Ok(0)
+}
+
+/// Ends all cooldowns of the player's spells, and gives all charges back.
+fn clear_spell_cooldowns(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-2-0")]
+    return super::combat_verbs::cast_rules::clear_cooldowns(state);
+    #[cfg(not(feature = "retail-12-2-0"))]
+    {
+        let mut sim = borrow_state_mut(state)?;
+        sim.spell_cooldowns.clear();
+        sim.gcd = None;
+        Ok(0)
+    }
 }
 
 fn set_item_cooldown(state: &mut LuaState) -> LuaResult<u32> {

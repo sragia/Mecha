@@ -17,6 +17,7 @@ fn listen_for_cancellation(env: &WowLuaEnv) {
             table.insert(cancellationEvents, row)
             if restartOnEvent == event then
                 restartOnEvent = nil
+                A_Admin.ClearSpellCooldowns() -- also the global one
                 CastSpellByID(82326)
             end
         end)

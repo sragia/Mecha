@@ -110,8 +110,7 @@ fn get_item_quality_by_id_returns_db_quality() {
             "return C_Item.GetItemQualityByID({KNOWN_ITEM_ID})"
         ))
         .unwrap();
-    // Aqirite is quality 3 (Rare) in the seeded item database.
-    assert_eq!(quality, 3);
+    assert_eq!(quality, 2);
 }
 
 #[test]
@@ -126,11 +125,10 @@ fn get_item_quality_by_id_returns_nil_for_missing_item() {
 #[test]
 fn get_item_icon_by_id_returns_seeded_icon() {
     let env = env();
-    // Aqirite uses its seeded icon fileDataID.
     let icon: i32 = env
         .eval(&format!("return C_Item.GetItemIconByID({KNOWN_ITEM_ID})"))
         .unwrap();
-    assert_eq!(icon, 134573);
+    assert_eq!(icon, 5704419);
 }
 
 #[test]
@@ -154,7 +152,7 @@ fn c_item_probes_accept_item_hyperlinks() {
         ))
         .unwrap();
     assert_eq!(name, "Aqirite");
-    assert_eq!(quality, 3);
+    assert_eq!(quality, 2);
 }
 
 // Wrath pins no generated documentation; the reader is unpublished there.

@@ -477,6 +477,13 @@ Mecha.Click = I.entry(function(frame, button)
 	return true
 end)
 
+-- Mecha.PressKey(key): presses and releases a key like a player, such as "F5" or "SHIFT-T". A frame
+-- that listens to the keyboard gets it, or else its key binding runs.
+Mecha.PressKey = I.entry(function(key)
+	I.need("PressKey")(key)
+	I.need("ReleaseKey")(key)
+end)
+
 Mecha.Hover = I.entry(function(frame)
 	interactive(frame, "hover")
 	if I.hovered then
@@ -1035,6 +1042,9 @@ I.state = {
 local steps = {
 	exitVehicle, resurrect, endEncounter, leaveCombat, clearKeystone, endMatch, leaveInstance, clearAuras,
 	function()
+		A_Admin.ClearSpellCooldowns()
+	end,
+	function()
 		A_Admin.ClearWorldUnits()
 		A_Admin.SetWorldUnitCasts(true)
 		if UnitExists("target") then
@@ -1160,6 +1170,20 @@ end)
 -- Mecha.StopCast(unit [, interruptedBy]): complete, or interrupted by a unit.
 Mecha.StopCast = I.entry(function(unit, interruptedBy)
 	A_Admin.StopWorldUnitCast(unit, interruptedBy and (UnitGUID(interruptedBy) or interruptedBy))
+end)
+
+-- Mecha.Cast(spell): the player casts a spell, by ID or name, at the target. It has the events, the
+-- cast bar, the cooldown and the charges of the game, and costs nothing.
+Mecha.Cast = I.entry(function(spell)
+	if type(spell) == "number" then
+		CastSpellByID(spell)
+	else
+		CastSpellByName(spell)
+	end
+end)
+-- Mecha.SetCooldown(spellID, seconds): starts a cooldown of the player, or ends it with 0 seconds.
+Mecha.SetCooldown = I.entry(function(spellID, seconds)
+	A_Admin.SetSpellCooldown(spellID, seconds)
 end)
 end
 

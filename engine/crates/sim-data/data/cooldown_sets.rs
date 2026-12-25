@@ -3208,7 +3208,7 @@ pub static COOLDOWN_SETS: &[CooldownSet] = &[
         e(198846, Spell(265221), 1, 0, P, None, &[273104], 0),
         e(198847, Spell(265221), 2, 2, P, None, &[273104], 0),
     ] },
-    CooldownSet { spec: 0, races: -2147483648, classes: 0, entries: &[
+    CooldownSet { spec: 0, races: 2147483648, classes: 0, entries: &[
         e(198848, Spell(287712), 1, 0, T, None, &[], 0),
         e(198909, Spell(287712), 2, 2, T, None, &[], 0),
     ] },

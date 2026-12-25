@@ -179,7 +179,10 @@ pub(crate) fn unit_cast<'a>(
         } else {
             &sim.casting
         };
-        return Some((cast.as_ref()?, true));
+        let cast = cast.as_ref()?;
+        // Auto attack is kept as a cast without an end, which the client does not show.
+        let hidden = cfg!(feature = "retail-12-2-0") && !cast.end_time().is_finite();
+        return (!hidden).then_some((cast, true));
     }
     world_unit(sim, unit)?.cast(channel)
 }
@@ -277,10 +280,7 @@ pub(crate) fn raid_roster_index(sim: &SimState, unit: &str) -> Option<usize> {
     if !is_raid_group(sim) {
         return None;
     }
-    if matches!(
-        canonical_unit(sim, unit),
-        "player" | "pet" | "vehicle"
-    ) {
+    if matches!(canonical_unit(sim, unit), "player" | "pet" | "vehicle") {
         return Some(1);
     }
     active_group_member_index(sim, unit).map(|index| index + 2)

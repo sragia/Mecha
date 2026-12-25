@@ -9,6 +9,7 @@ const PRELUDE: &str = r#"
     A_Admin.SetWorldUnitCasts(false)
     -- As Blizzard's interface has it.
     WorldFrame:SetPoint("TOPLEFT"); WorldFrame:SetPoint("BOTTOMRIGHT")
+    C_NamePlate.SetNamePlateSize(190, 45)
     local log = {}
     -- "NAME_PLATE_UNIT_ADDED" is noted as "ADDED", the forbidden one as "FORBIDDEN ADDED".
     local watcher = CreateFrame("Frame")
@@ -190,6 +191,8 @@ fn friendly_plates_in_an_instance_are_forbidden() {
 #[test]
 fn twenty_plates_do_not_overlap() {
     run(r#"
+        -- Scale and plate size of Blizzard's interface on this screen of 1024 x 768.
+        UIParent:SetScale(0.64); C_NamePlate.SetNamePlateSize(172.5, 50.75)
         fight(20)
         local rects = {}
         for i, frame in ipairs(C_NamePlate.GetNamePlates()) do

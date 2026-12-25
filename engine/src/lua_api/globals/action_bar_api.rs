@@ -610,12 +610,12 @@ pub fn spell_cooldown_times(state: &SimState, spell_id: u32, now: f64) -> (f64, 
         }
     }
 
-    if let Some(cooldown) = state.spell_cooldowns.get(&spell_id) {
-        let cooldown_end = cooldown.start + cooldown.duration;
-        if cooldown_end > now && cooldown_end > best_end {
-            best_start = cooldown.start;
-            best_end = cooldown_end;
-        }
+    let own = crate::c_api::cooldown_duration::own_cooldown(state, spell_id, now);
+    if let Some((start, duration)) = own
+        && start + duration > best_end
+    {
+        best_start = start;
+        best_end = start + duration;
     }
 
     if best_end > now {

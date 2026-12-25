@@ -706,7 +706,7 @@ const HOST_VALUES_1: &str = r#"
         assert(CanDualWield() == false)
         assert(HasDualWieldPenalty() == true)
         assert(HasIgnoreDualWieldWeapon() == false)
-        assert(CanShowResetInstances() == false)
+        assert(CanShowResetInstances() == LiveCharacter)
         assert(ConsoleIsActive() == true)
         assert(GetJailersTowerLevel() == 12)
         assert(GetNativeRealmID() == 672)
@@ -714,7 +714,7 @@ const HOST_VALUES_1: &str = r#"
         assert(CanDualWield() == false)
         assert(HasDualWieldPenalty() == false)
         assert(HasIgnoreDualWieldWeapon() == false)
-        assert(CanShowResetInstances() == false)
+        assert(CanShowResetInstances() == LiveCharacter)
         assert(ConsoleIsActive() == false)
         assert(GetJailersTowerLevel() == 0)
         assert(GetNativeRealmID() == 0)
@@ -723,10 +723,11 @@ const HOST_VALUES_1: &str = r#"
 #[cfg(test)]
 #[test]
 fn global_observations_1_replace_host_values() {
-    crate::lua_api::WowLuaEnv::new()
-        .unwrap()
-        .exec(HOST_VALUES_1)
+    let env = crate::lua_api::WowLuaEnv::new().unwrap();
+    let live_character = crate::client_profile::LIVE_CHARACTER;
+    env.exec(&format!("LiveCharacter = {live_character}"))
         .unwrap();
+    env.exec(HOST_VALUES_1).unwrap();
 }
 
 #[cfg(test)]
@@ -848,7 +849,8 @@ fn islands_weekly_poi_reads_supplied_result() {
 #[cfg(test)]
 #[test]
 fn player_difficulty_permission_preserves_independent_flags() {
-    crate::lua_api::WowLuaEnv::new().unwrap().exec(r#"
+    let env = crate::lua_api::WowLuaEnv::new().unwrap();
+    env.exec(r#"
         A_Admin.SetGlobalObservations('{"playerDifficultyChange":[true,false],"currentMapDifficultyChangeAllowed":false}')
         local allowed, ready = CanChangePlayerDifficulty()
         assert(allowed == true and ready == false)
@@ -858,8 +860,18 @@ fn player_difficulty_permission_preserves_independent_flags() {
         assert(allowed == false and ready == true)
         assert(CanMapChangeDifficulty())
         A_Admin.SetGlobalObservations('{}')
-        assert(select('#', CanChangePlayerDifficulty()) == 0)
+        Answers = select('#', CanChangePlayerDifficulty())
     "#).unwrap();
+    let answers: i32 = env.eval("return Answers").unwrap();
+    let expected = if crate::client_profile::LIVE_CHARACTER {
+        2
+    } else {
+        0
+    };
+    assert_eq!(
+        answers, expected,
+        "only a character in a world may ask for a difficulty"
+    );
 }
 
 /// What the simulated character of 12.2 has played, in total and at its level.

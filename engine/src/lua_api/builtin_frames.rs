@@ -5,6 +5,7 @@
 //! Frames from loaded addons are created by the XML loader and should NOT
 //! be duplicated here — doing so creates orphan ghosts in the widget registry.
 
+use crate::widget::clamp_geometry::COORDINATE_ROOT;
 use crate::widget::{AnchorPoint, AttributeValue, Frame, FrameStrata, WidgetRegistry, WidgetType};
 
 // ---------------------------------------------------------------------------
@@ -179,7 +180,7 @@ fn create_world_frame(
         && let Some(frame) = widgets.get_mut(id)
     {
         for corner in [AnchorPoint::TopLeft, AnchorPoint::BottomRight] {
-            frame.set_point(corner, None, corner, 0.0, 0.0);
+            frame.set_point(corner, Some(COORDINATE_ROOT), corner, 0.0, 0.0);
         }
     }
 }

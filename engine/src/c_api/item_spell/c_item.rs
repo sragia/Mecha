@@ -245,11 +245,17 @@ fn item_spell_classification(
     let spell = super::item_effects::selected_use_spell(item).map(|(spell, _)| spell);
     let classified = if let Some(spell) = spell {
         let sim = borrow_state(state)?;
-        if helpful {
+        let input = if helpful {
             sim.helpful_spells.contains(&spell)
         } else {
             sim.harmful_spells.contains(&spell)
-        }
+        };
+        #[cfg(feature = "retail-12-2-0")]
+        let input = input || {
+            let (on_enemies, on_friends) = crate::c_api::c_spell::harmful_and_helpful(spell);
+            if helpful { on_friends } else { on_enemies }
+        };
+        input
     } else {
         false
     };

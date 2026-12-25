@@ -5,7 +5,8 @@ window that reloads when you save. For coding agents and CI it is a set of one-s
 codes, and no window.
 
 It simulates the client's API, taint, secret values and protected functions. It is close to the game, not identical: check
-anything important in the game too.
+anything important in the game too. [docs/FIDELITY.md](docs/FIDELITY.md) says what was compared with the real client and what is
+assumed.
 
 ## Setup
 

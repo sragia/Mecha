@@ -246,6 +246,16 @@ fn catalog_reach(
     reach: super::item_spell::item_range::Reach,
 ) -> LuaResult<u32> {
     let id = catalog_spell_id(state)?;
+    #[cfg(feature = "retail-12-2-0")]
+    let value = id.is_some_and(|id| {
+        let (harmful, helpful) = super::c_spell::harmful_and_helpful(id);
+        match reach {
+            super::item_spell::item_range::Reach::Harmful => harmful,
+            super::item_spell::item_range::Reach::Helpful => helpful,
+            super::item_spell::item_range::Reach::Neither => !harmful && !helpful,
+        }
+    });
+    #[cfg(not(feature = "retail-12-2-0"))]
     let value = id.and_then(spells::get_spell).is_some_and(|spell| {
         // The spell catalog carries the first effect's implicit target. An
         // unrestricted unit target can be friendly or hostile.

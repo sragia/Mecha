@@ -137,7 +137,7 @@ fn damage_meter_empty_input_has_no_fabricated_records() {
         &env,
         r#"
         local available, reason = C_DamageMeter.IsDamageMeterAvailable()
-        assert(available == false and type(reason) == "string")
+        assert(available == (select(4, GetBuildInfo()) >= 120200) and type(reason) == "string")
         assert(#C_DamageMeter.GetAvailableCombatSessions() == 0)
         assert(C_DamageMeter.GetCurrentCombatSessionID() == nil)
         assert(C_DamageMeter.GetSessionDurationSeconds(Enum.DamageMeterSessionType.Current) == nil)
@@ -426,10 +426,18 @@ fn damage_meter_patch_12_0_1_exact_values_and_snapshot_transitions() {
     {
         let state = env.state();
         let mut state = state.borrow_mut();
-        let session = state.damage_meter.sessions.get_mut(&(SESSION_ID, DAMAGE_DONE)).unwrap();
+        let session = state
+            .damage_meter
+            .sessions
+            .get_mut(&(SESSION_ID, DAMAGE_DONE))
+            .unwrap();
         session.total_amount = 1700.0;
         session.combat_sources[0].source_guid = None;
-        let details = state.damage_meter.source_details.get_mut(&(SESSION_ID, DAMAGE_DONE, source_key())).unwrap();
+        let details = state
+            .damage_meter
+            .source_details
+            .get_mut(&(SESSION_ID, DAMAGE_DONE, source_key()))
+            .unwrap();
         details.total_amount = 900.0;
         details.combat_spells[0].is_deadly = true;
     }

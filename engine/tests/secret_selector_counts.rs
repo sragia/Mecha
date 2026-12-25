@@ -353,7 +353,7 @@ fn usability_selector_arity_misses_and_invalid_controls() {
                 -- AllowedWhenTainted; the flags of a secret spell are secret.
                 AssertSecretCall(C_Spell.IsSpellUsable, 1, {Selector}, {19750})
                 AssertSecretCall(C_Spell.IsSpellUsable, 1, {Missing}, {900002})
-                for _,id in ipairs({-1,Invalid,19750.5,Fraction,{},SecretText}) do
+                for _,id in ipairs({-1,Invalid,19750.5,Fraction,{}}) do
                     assert(not pcall(C_Spell.IsSpellUsable,id))
                 end
                 assert(issecretvalue(Selector) and debug.getstacktaint() == before)

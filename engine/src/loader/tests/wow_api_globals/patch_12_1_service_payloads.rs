@@ -752,7 +752,7 @@ fn test_patch_12_1_spell_cooldown_payload() {
         let mut state = env.state().borrow_mut();
         let start = state.start_time.elapsed().as_secs_f64();
         state.spell_cooldowns.insert(
-            12345,
+            853, // Hammer of Justice
             crate::lua_api::state::SpellCooldownState {
                 start,
                 duration: 12.5,
@@ -763,12 +763,12 @@ fn test_patch_12_1_spell_cooldown_payload() {
     let result: String = env
         .eval(
             r#"
-            local active = C_Spell.GetSpellCooldown(12345)
+            local active = C_Spell.GetSpellCooldown(853)
             if type(active) ~= "table" then return "active-type" end
             if active.startTime < 0 or active.duration ~= 12.5 then return "active-time" end
             if active.isEnabled ~= true or active.isActive ~= true or active.modRate ~= 1 then return "active-flags" end
 
-            local inactive = C_Spell.GetSpellCooldown(999999)
+            local inactive = C_Spell.GetSpellCooldown(642)
             if type(inactive) ~= "table" then return "inactive-type" end
             if inactive.startTime ~= 0 or inactive.duration ~= 0 then return "inactive-time" end
             if inactive.isEnabled ~= true or inactive.isActive ~= false or inactive.modRate ~= 1 then return "inactive-flags" end

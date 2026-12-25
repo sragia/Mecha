@@ -21,7 +21,8 @@ use crate::lua_api::methods::{
 };
 use crate::widget::{Frame, WidgetType};
 use policy::{
-    Accepts, ArgRule, Arguments, CapsPolicy, Contents, Entry, Policies, Policy, ReturnRule, Shape, TypeRule, policies,
+    Accepts, ArgRule, Arguments, CapsPolicy, Contents, Entry, Policies, Policy, ReturnRule, Shape,
+    TypeRule, policies,
 };
 use rilua::stdlib::arg_error_at_caller;
 use rilua::table_security::{
@@ -488,6 +489,7 @@ fn enter(state: &mut LuaState, boundary: u32) -> LuaResult<BoundaryCall> {
     };
     check_types(state, policy)?;
     if !tainted && skips_secure_call(state, boundary) {
+        find_named_spell(state, policy)?;
         return Ok(BoundaryCall {
             inspect_results: policy.completes,
             ..BoundaryCall::default()
@@ -503,11 +505,29 @@ fn enter(state: &mut LuaState, boundary: u32) -> LuaResult<BoundaryCall> {
     if call.secret_args && !policy.keep_wrappers {
         replace_arguments(state, policy);
     }
+    find_named_spell(state, policy)?;
     Ok(BoundaryCall {
         grant: call.secret_source || (call.secret_args && policy.keep_wrappers),
         inspect_results: policy.completes || labels_results(policy, call),
         data: call.pack(),
     })
+}
+
+/// A `SpellIdentifier` is an ID, a name or a link. The functions get the ID, and 0, which no
+/// spell has, for a name that the client does not find.
+fn find_named_spell(state: &mut LuaState, policy: &Policy) -> LuaResult<()> {
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(index) = policy.spell_arg {
+        let slot = state.base + usize::from(policy.is_method()) + index;
+        if slot < state.top
+            && let name @ Val::Str(_) = state.stack_get(slot)
+        {
+            let id = crate::c_api::c_spell::spell_of_text(state, name)?.unwrap_or(0);
+            state.stack_set(slot, Val::Num(f64::from(id)));
+        }
+    }
+    let _ = (state, policy);
+    Ok(())
 }
 
 /// Whether plain results of this call can become secret.
@@ -526,17 +546,31 @@ fn check_types(state: &LuaState, policy: &Policy) -> LuaResult<()> {
     }
     let first = state.base + usize::from(policy.is_method());
     // A function without its object fails by itself.
-    if policy.is_method() && !matches!(state.stack_get(state.base), Val::Table(_) | Val::Userdata(_)) {
+    if policy.is_method()
+        && !matches!(
+            state.stack_get(state.base),
+            Val::Table(_) | Val::Userdata(_)
+        )
+    {
         return Ok(());
     }
     for (index, rule) in policy.types.iter().enumerate() {
         let slot = first + index;
-        let value = if slot < state.top { state.stack_get(slot) } else { Val::Nil };
+        let value = if slot < state.top {
+            state.stack_get(slot)
+        } else {
+            Val::Nil
+        };
         if !accepted(state, *rule, value) {
             let usage = format!("Usage: {}", policy.usage());
             let error = arg_error_at_caller(state, slot - state.base + 1, &usage);
             if std::env::var_os("WOW_SIM_TRACE_ARGUMENTS").is_some() {
-                eprintln!("[argument] {} {:?} got {} | {error}", policy.object, rule, value.type_name());
+                eprintln!(
+                    "[argument] {} {:?} got {} | {error}",
+                    policy.object,
+                    rule,
+                    value.type_name()
+                );
                 return Ok(());
             }
             return Err(error);
@@ -1018,12 +1052,7 @@ fn secret_aspects(frame: &Frame) -> u32 {
 
 // ── After the call ──────────────────────────────────────────────────────────
 
-fn exit(
-    state: &mut LuaState,
-    boundary: u32,
-    call: BoundaryCall,
-    mut count: u32,
-) -> LuaResult<u32> {
+fn exit(state: &mut LuaState, boundary: u32, call: BoundaryCall, mut count: u32) -> LuaResult<u32> {
     if matches!(boundary, LIBRARY | LIBRARY_JOIN) {
         for slot in state.top - count as usize..state.top {
             let value = state.stack_get(slot);
@@ -1051,7 +1080,9 @@ fn exit(
         count = manifest_results::complete(state, &policy.call, returns, count as usize)? as u32;
         let results = state.top - count as usize..state.top;
         let labels = labels_results(policy, context)
-            || results.into_iter().any(|slot| is_secret_value(state, state.stack_get(slot)));
+            || results
+                .into_iter()
+                .any(|slot| is_secret_value(state, state.stack_get(slot)));
         if !labels {
             return Ok(count);
         }

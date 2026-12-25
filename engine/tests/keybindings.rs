@@ -38,8 +38,8 @@ fn set_binding_round_trips_key_and_action() {
         .eval(
             r#"
             SetBinding("SPACE", "JUMP")
-            local k, _ = GetBindingKey("JUMP")
-            return k, GetBindingAction("SPACE")
+            -- NUMPAD0 jumps too; the key that was bound last comes last.
+            return select(-1, GetBindingKey("JUMP")), GetBindingAction("SPACE")
             "#,
         )
         .unwrap();
@@ -117,9 +117,9 @@ fn get_num_bindings_counts_user_set_entries() {
             r#"
             -- Commands that the simulator does not know become rows when they have a key.
             local baseCount = GetNumBindings()
-            SetBinding("A", "ACTIONA")
-            SetBinding("B", "ACTIONB")
-            SetBinding("A", "") -- unbind
+            SetBinding("CTRL-F23", "ACTIONA")
+            SetBinding("CTRL-F24", "ACTIONB")
+            SetBinding("CTRL-F23", "") -- unbind
             return baseCount, GetNumBindings()
             "#,
         )
@@ -388,7 +388,7 @@ fn c_keybindings_index_resolves_registry_rows() {
                    category,
                    key,
                    C_KeyBindings.GetCustomBindingType(index) == nil,
-                   type(tags) == "table" and #tags == 0
+                   tags == nil or #tags == 0
             "#,
         )
         .unwrap();
@@ -399,7 +399,7 @@ fn c_keybindings_index_resolves_registry_rows() {
     );
     assert_eq!(action, "INTERACTTARGET");
     assert_eq!(category, "BINDING_HEADER_TARGETING");
-    assert_eq!(key, None);
+    assert_eq!(key.as_deref(), Some("F"));
     assert!(custom_type_is_nil);
     assert!(tags_empty);
 }

@@ -28,13 +28,13 @@ ENGINE = Path(__file__).resolve().parent.parent
 BUILD = "12.2.0.71601"
 SOURCE_URL = "https://wago.tools/db2/{table}/csv?build={build}"
 
-SPELL_TABLES = ["Spell", "SpellMisc", "SpellEffect", "SpellCastTimes", "SpellRange", "SpellCooldowns"]
+SPELL_TABLES = ["Spell", "SpellMisc", "SpellEffect", "SpellCastTimes", "SpellDuration", "SpellRange", "SpellCooldowns"]
 ITEM_TABLES = ["Item", "ItemSparse", "ItemAppearance", "ItemModifiedAppearance", "ItemSquishEra", "CurvePoint"]
 NAME_TABLES = ["ItemClass", "ItemSubClass"]
 
 # name, subtext, icon, Attributes_9, cast ms, cooldown ms, global cooldown ms, school mask,
-# target of the first effect, row of the range table, 1 = the client has a SpellMisc row
-SPELL = struct.Struct("<IIIIIIHBBHBx")
+# target of the first effect, row of the range table, 1 = the client has a SpellMisc row, use (below)
+SPELL = struct.Struct("<IIIIIIHBBHBB")
 RANGE = struct.Struct("<ffI")  # minimum, maximum, SpellRange.Flags (1 is melee)
 
 # name, description, icon, sell price, stack, Flags_0, Flags_1, Flags_3, artifact, gem properties,
@@ -43,6 +43,16 @@ RANGE = struct.Struct("<ffI")  # minimum, maximum, SpellRange.Flags (1 is melee)
 # 1 = has an ItemSparse row
 ITEM = struct.Struct("<IIIIIIIIIIHHHHBBBBBBBBBB2x")
 STATS = struct.Struct("<10H10h")
+
+# What a spell can be cast on, from the targets of its effects (SpellEffect.ImplicitTarget).
+# INFERRED: a spell with a harmful effect is not helpful, whatever else it does.
+ON_ENEMIES, ON_FRIENDS, NEEDS_ENEMY, NEEDS_FRIEND = 1, 2, 4, 8
+CHANNELED = 16  # cast ms is the length of the channel
+HARMFUL_TARGETS = {2, 6, 15, 16, 24, 28, 53, 54, 93, 104, 129, 134}
+HELPFUL_TARGETS = {1, 3, 4, 5, 20, 21, 27, 29, 30, 31, 33, 34, 35, 45, 56, 57, 58, 59, 118, 119, 121, 128, 132, 133, 136}
+ONE_ENEMY, ONE_FRIEND, ANY_UNIT = {6, 53}, {21, 35, 45, 57, 118}, 25
+FORCE_HARMFUL = 4096  # SpellEffect.EffectAttributes
+CHANNEL_ATTRIBUTES = 0x44  # SpellMisc.Attributes_1
 
 NO_ICON = 136243  # trade_engineering, what the client shows for a spell without a SpellMisc row
 STAT_SLOTS = range(10)
@@ -105,16 +115,35 @@ def unsigned(value):
     return int(value) & 0xFFFFFFFF
 
 
+def use(targets, harmful):
+    """What a spell can be cast on, from all targets of its effects."""
+    harmful = harmful or bool(targets & HARMFUL_TARGETS)
+    if ANY_UNIT in targets:
+        return ON_ENEMIES | ON_FRIENDS
+    if harmful:
+        return ON_ENEMIES | (NEEDS_ENEMY if targets & ONE_ENEMY else 0)
+    return (ON_FRIENDS if targets & HELPFUL_TARGETS else 0) | (NEEDS_FRIEND if targets & ONE_FRIEND else 0)
+
+
 def spells(folders, out):
-    base = {}  # rows of difficulty 0
-    for spell, difficulty, icon, attributes, school, cast, reach in rows(folders, "SpellMisc", [
-            "SpellID", "DifficultyID", "SpellIconFileDataID", "Attributes_9", "SchoolMask", "CastingTimeIndex", "RangeIndex"]):
+    lengths = {key: int(time) for key, time in rows(folders, "SpellDuration", ["ID", "Duration"])}
+    base, channels = {}, {}  # rows of difficulty 0
+    for spell, difficulty, icon, attributes, school, cast, reach, attributes_1, length in rows(folders, "SpellMisc", [
+            "SpellID", "DifficultyID", "SpellIconFileDataID", "Attributes_9", "SchoolMask", "CastingTimeIndex", "RangeIndex",
+            "Attributes_1", "DurationIndex"]):
+        if difficulty == "0" and spell not in base:
+            base[spell] = int(icon), unsigned(attributes), int(school), cast, reach
+            if unsigned(attributes_1) & CHANNEL_ATTRIBUTES and lengths.get(length, 0) > 0:
+                channels[spell] = lengths[length]
+    first, targets, forced = {}, {}, set()
+    for spell, difficulty, index, target, second, attributes in rows(folders, "SpellEffect", [
+            "SpellID", "DifficultyID", "EffectIndex", "ImplicitTarget_0", "ImplicitTarget_1", "EffectAttributes"]):
         if difficulty == "0":
-            base.setdefault(spell, (int(icon), unsigned(attributes), int(school), cast, reach))
-    targets = {}
-    for spell, difficulty, index, target in rows(folders, "SpellEffect", ["SpellID", "DifficultyID", "EffectIndex", "ImplicitTarget_0"]):
-        if difficulty == "0" and index == "0":
-            targets.setdefault(spell, int(target))
+            if index == "0":
+                first.setdefault(spell, int(target))
+            targets.setdefault(spell, set()).update((int(target), int(second)))
+            if unsigned(attributes) & FORCE_HARMFUL:
+                forced.add(spell)
     cooldowns = {}
     for spell, difficulty, recovery, category, start in rows(folders, "SpellCooldowns", [
             "SpellID", "DifficultyID", "RecoveryTime", "CategoryRecoveryTime", "StartRecoveryTime"]):
@@ -132,9 +161,12 @@ def spells(folders, out):
             continue
         icon, attributes, school, cast, reach = base.get(spell, (NO_ICON, 0, 0, "", ""))
         cooldown, start = cooldowns.get(spell, (0, 0))
+        time, flags = casts.get(cast, 0), use(targets.get(spell, set()), spell in forced)
+        if not time and spell in channels:
+            time, flags = channels[spell], flags | CHANNELED
         records[int(spell)] = SPELL.pack(
-            text.add(name), text.add(subtext), icon, attributes, casts.get(cast, 0), cooldown, min(start, 0xFFFF),
-            school & 0xFF, min(targets.get(spell, 0), 0xFF), ranges.get(reach, 0), spell in base)
+            text.add(name), text.add(subtext), icon, attributes, time, cooldown, min(start, 0xFFFF),
+            school & 0xFF, min(first.get(spell, 0), 0xFF), ranges.get(reach, 0), spell in base, flags)
     return write(out / "client_spells.bin", b"MSP1", records, side, text)
 
 

@@ -1,5 +1,5 @@
-//! Spell-keyed charge input; no automatic charge progression. Without input the player's
-//! spells have the maximum and the recharge time of the client data, with all charges ready.
+//! Charges of spells. The player's spells have the maximum and the recharge time of the client
+//! data, casts use them up and time brings them back. Input for a spell stands as it is given.
 
 use crate::lua_api::SimState;
 use crate::lua_api::globals::lua_duration_object::push_timed_duration_object_with_rate;
@@ -16,6 +16,95 @@ pub struct SpellChargeState {
     pub charge_mod_rate: f64,
 }
 
+/// Charges that casts took, and since when the first of them recharges.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UsedCharges {
+    pub count: u32,
+    pub since: f64,
+    /// Recharge time of one charge.
+    pub seconds: f64,
+}
+
+impl UsedCharges {
+    /// What is still missing; `None` with all charges ready.
+    fn at(self, now: f64) -> Option<Self> {
+        let recharged = ((now - self.since) / self.seconds).max(0.0) as u32;
+        let count = self
+            .count
+            .checked_sub(recharged)
+            .filter(|count| *count > 0)?;
+        Some(Self {
+            count,
+            since: self.since + f64::from(recharged) * self.seconds,
+            seconds: self.seconds,
+        })
+    }
+}
+
+/// A cast takes one charge. False, and nothing taken, for a spell with no more than one.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn use_charge(sim: &mut SimState, spell_id: u32) -> bool {
+    let charges = super::character_spells::of(sim).charges(spell_id);
+    let Some((maximum, seconds)) = charges.filter(|(maximum, _)| *maximum > 1) else {
+        return false;
+    };
+    let now = sim.clock_elapsed().as_secs_f64();
+    let category = super::character_spells::charge_category(spell_id);
+    let used = sim
+        .used_charges
+        .get(&category)
+        .and_then(|used| used.at(now));
+    let used = match used {
+        Some(used) => UsedCharges {
+            count: (used.count + 1).min(maximum),
+            ..used
+        },
+        None => UsedCharges {
+            count: 1,
+            since: now,
+            seconds,
+        },
+    };
+    sim.used_charges.insert(category, used);
+    true
+}
+
+/// Whether a charge came back since the last time.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn recharge(sim: &mut SimState) -> bool {
+    let now = sim.clock_elapsed().as_secs_f64();
+    let mut recharged = false;
+    sim.used_charges.retain(|_, used| {
+        let left = used.at(now);
+        recharged |= left.is_none_or(|left| left.count != used.count);
+        *used = left.unwrap_or(*used);
+        left.is_some()
+    });
+    recharged
+}
+
+/// Start and length of the recharge while a spell with several charges has none left.
+#[cfg(feature = "client-retail")]
+pub(crate) fn empty_since(sim: &SimState, spell_id: u32, now: f64) -> Option<(f64, f64)> {
+    let used = used_charges(sim, spell_id, now)?;
+    let (maximum, _) = super::character_spells::of(sim).charges(spell_id)?;
+    (used.count >= maximum).then_some((used.since, used.seconds))
+}
+
+#[cfg(feature = "client-retail")]
+fn used_charges(sim: &SimState, spell_id: u32, now: f64) -> Option<UsedCharges> {
+    if sim.used_charges.is_empty() {
+        return None;
+    }
+    let category = super::character_spells::charge_category(spell_id);
+    sim.used_charges.get(&category)?.at(now)
+}
+
+#[cfg(not(feature = "client-retail"))]
+pub(crate) fn empty_since(_sim: &SimState, _spell_id: u32, _now: f64) -> Option<(f64, f64)> {
+    None
+}
+
 pub(crate) fn read_charge_input(sim: &SimState, spell_id: Option<u32>) -> Option<SpellChargeState> {
     let spell_id = spell_id?;
     let supplied = sim.spell_charges.get(&spell_id).copied();
@@ -24,19 +113,28 @@ pub(crate) fn read_charge_input(sim: &SimState, spell_id: Option<u32>) -> Option
         .filter(|charge| charge.max_charges > 0)
 }
 
-/// Casting does not use up charges here, but a single charge is gone during the cooldown.
+/// A single charge is gone during the cooldown of the spell.
 /// INFERRED: with all charges ready the start is 0 and the duration still the recharge time.
 #[cfg(feature = "client-retail")]
 fn ready_charges(sim: &SimState, spell_id: u32) -> Option<SpellChargeState> {
     let (charges, seconds) = super::character_spells::of(sim).charges(spell_id)?;
     let now = sim.clock_elapsed().as_secs_f64();
+    if charges > 1 {
+        let used = used_charges(sim, spell_id, now);
+        return Some(SpellChargeState {
+            current_charges: charges.saturating_sub(used.map_or(0, |used| used.count)),
+            max_charges: charges,
+            recharge_start: used.map_or(0.0, |used| used.since),
+            recharge_duration: used.map_or(seconds, |used| used.seconds),
+            charge_mod_rate: 1.0,
+        });
+    }
     let cooldown = sim.spell_cooldowns.get(&spell_id);
     let cooldown = cooldown.filter(|cooldown| now < cooldown.start + cooldown.duration);
-    let used_up = cooldown.filter(|_| charges == 1);
     Some(SpellChargeState {
-        current_charges: if used_up.is_some() { 0 } else { charges },
+        current_charges: if cooldown.is_some() { 0 } else { charges },
         max_charges: charges,
-        recharge_start: used_up.map_or(0.0, |cooldown| cooldown.start),
+        recharge_start: cooldown.map_or(0.0, |cooldown| cooldown.start),
         recharge_duration: seconds,
         charge_mod_rate: 1.0,
     })

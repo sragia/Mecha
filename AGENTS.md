@@ -58,6 +58,9 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
 - `Mecha.SetEnemies(5)` puts creatures around the player, `AddUnit{ name = "...", classification = "elite" }` one of your choice, and
   `StartCast(unit, spellID, seconds)` lets one cast. As in the game, they have nameplates in combat, as the target, or with
   `SetCVar("nameplateShowAll", 1)`. A click or hover on a nameplate works with `Mecha.Click` and `Mecha.Hover`.
+- `Mecha.PressKey("SHIFT-T")` presses a key like a player: the binding of your addon runs, or an action button casts its spell.
+  `Mecha.Cast(spell)` casts a spell of the player by ID or name, with the events, cast bar, cooldown and charges of the game, and
+  `Mecha.SetCooldown(spellID, seconds)` starts a cooldown without a cast; 0 ends it.
 
 ## With a window open
 
@@ -75,4 +78,5 @@ with Ctrl+C or `mecha lua 'Quit()' --window <pid>`.
 ## Limits
 
 Mecha never writes to the addon folder or the real WTF folder, and its SavedVariables start empty; `--wtf <folder>` imports real ones.
-The simulator is not the game. Report what you checked here as "checked in the simulator".
+The simulator is not the game. Report what you checked here as "checked in the simulator". `docs/FIDELITY.md` in the Mecha folder
+says what was compared with the real client, and what is assumed.

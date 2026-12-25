@@ -164,6 +164,11 @@ pub(super) fn race_bits(race_index: usize) -> u64 {
         .fold(0, |all, bits| all | bits)
 }
 
+/// `SpellCategory` of the charges, which several spells can share; 0 is a spell without charges.
+pub(crate) fn charge_category(spell: u32) -> u32 {
+    NUMBERS.get(&spell).map_or(0, |spell| spell.charge_category)
+}
+
 /// Level at which the class line or a specialization gives the spell; 0 is unknown.
 pub(crate) fn learn_level(spell: u32) -> u32 {
     NUMBERS.get(&spell).map_or(0, |spell| spell.level.into())
