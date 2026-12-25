@@ -1,0 +1,70 @@
+name: Upstream
+
+# Every Monday, and on demand: a pull request with what is new in wow-ui-sim, on which engine/ is based, and an issue when Blizzard
+# has a newer build than the one that Mecha simulates.
+
+on:
+  schedule:
+    - cron: '20 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream
+
+jobs:
+  merge:
+    name: Merge wow-ui-sim
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Merge
+        id: merge
+        run: node tools/upstream.mjs --branch upstream --summary "$RUNNER_TEMP/summary.md"
+      # GitHub only lets this through when Settings, Actions, General allows workflows to create pull requests.
+      - name: Pull request
+        if: steps.merge.outputs.commits != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: 'wow-ui-sim: ${{ steps.merge.outputs.commits }} new commits, ${{ steps.merge.outputs.conflicts }} files with conflicts'
+        run: |
+          number=$(gh pr list --head upstream --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ] && [ "$(gh pr view "$number" --json commits --jq '.commits | length')" -gt 1 ]; then
+            echo "::notice::Somebody already works on #$number, so it stays as it is. Merge or close it to get the newest changes."
+            exit 0
+          fi
+          git push --force origin upstream
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$TITLE" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh pr create --draft --head upstream --title "$TITLE" --body-file "$RUNNER_TEMP/summary.md"
+          fi
+
+  game:
+    name: Newer builds of the game
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            cli
+            tools
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node tools/client-builds.mjs --issues
+        env:
+          GH_TOKEN: ${{ github.token }}
