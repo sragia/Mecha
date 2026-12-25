@@ -222,7 +222,11 @@ impl App {
             return (std::array::from_fn(|_| None), false);
         }
 
-        let rebuilt = self.rebuild_dirty_strata(size, dirty);
+        let mut rebuilt = self.rebuild_dirty_strata(size, dirty);
+        if self.glyph_atlas.borrow_mut().start_over_if_full() {
+            self.mark_all_strata_dirty();
+            rebuilt = self.rebuild_dirty_strata(size, super::app::ALL_STRATA_MASK);
+        }
         self.strata_dirty.set(0);
         // Record current size so next frame detects resize.
         *size_cache = Some((size, Arc::new(QuadBatch::new())));

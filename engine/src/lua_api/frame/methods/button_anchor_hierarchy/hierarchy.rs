@@ -641,21 +641,8 @@ pub(super) fn add_mask_texture(state: &mut LuaState) -> LuaResult<u32> {
     if !is_mask {
         return Ok(0);
     }
-    if let Some(texture) = sim.widgets.get_mut_visual(texture_id) {
-        add_mask_texture_id(texture, mask_id);
-    }
+    sim.widgets.add_mask_texture(texture_id, mask_id);
     Ok(0)
-}
-
-fn add_mask_texture_id(texture: &mut crate::widget::Frame, mask_id: u64) {
-    if texture
-        .mask_textures
-        .iter()
-        .any(|existing| *existing == mask_id)
-    {
-        return;
-    }
-    texture.mask_textures.push(mask_id);
 }
 
 pub(super) fn remove_mask_texture(state: &mut LuaState) -> LuaResult<u32> {
@@ -664,8 +651,10 @@ pub(super) fn remove_mask_texture(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     };
     let mut sim = borrow_state_mut(state)?;
-    if let Some(texture) = sim.widgets.get_mut_visual(texture_id) {
-        texture.mask_textures.retain(|id| *id != mask_id);
+    if let Some(texture) = sim.widgets.get(texture_id) {
+        let mut masks = texture.mask_textures.clone();
+        masks.retain(|id| *id != mask_id);
+        sim.widgets.set_mask_textures(texture_id, masks);
     }
     Ok(0)
 }

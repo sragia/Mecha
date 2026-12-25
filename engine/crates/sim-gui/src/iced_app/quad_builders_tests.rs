@@ -126,6 +126,7 @@ fn fixed_width_fontstring_clips_no_wrap_text_to_bounds() {
             justify_v: TextJustify::Center,
             word_wrap: frame.word_wrap,
             max_lines: 0,
+            scale: 1.0,
             alpha: 1.0,
         },
     );
@@ -215,6 +216,7 @@ fn emit_widget_text_quads_uses_text_segment_colors() {
             justify_v: TextJustify::Center,
             word_wrap: false,
             max_lines: 0,
+            scale: 1.0,
             alpha: 1.0,
         },
     );
@@ -252,6 +254,7 @@ fn render_fontstring_spacing_with(
             justify_v: TextJustify::Left,
             word_wrap: frame.word_wrap,
             max_lines: 0,
+            scale: letter_scale(frame),
             alpha: 1.0,
         },
     );

@@ -927,6 +927,38 @@ mod tests {
     }
 
     #[test]
+    fn growing_text_stays_when_it_has_used_up_the_glyph_atlas() {
+        use wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX;
+        let app = build_test_app();
+        let exec = |code: &str| app.env.borrow().exec(code).unwrap();
+        exec("GrowingText = UIParent:CreateFontString()");
+        exec("GrowingText:SetPoint('CENTER')");
+        let mut rows = Vec::new();
+        for font_size in 500..515 {
+            exec(&format!(
+                r"GrowingText:SetFont('Fonts\\FRIZQT__.TTF', {font_size})"
+            ));
+            exec("GrowingText:SetText('MW')");
+            let (strata, ids) = {
+                let env = app.env.borrow();
+                env.state().borrow().widgets.take_render_dirty_with_ids()
+            };
+            app.mark_strata_dirty(strata);
+            app.merge_pending_dirty_ids(ids);
+            app.get_or_rebuild_quads(Size::new(640.0, 480.0));
+
+            let strata = app.cached_strata_quads.borrow();
+            let corners = strata.iter().flatten().flat_map(|batch| &batch.vertices);
+            let glyphs: Vec<_> = corners
+                .filter(|corner| corner.tex_index == GLYPH_ATLAS_TEX_INDEX)
+                .collect();
+            assert_eq!(glyphs.len(), 8, "font size {font_size}");
+            rows.push(glyphs[0].tex_coords[1]);
+        }
+        assert!(!rows.is_sorted(), "the atlas never was full: {rows:?}");
+    }
+
+    #[test]
     fn rebuild_dirty_strata_resets_consumed_full_rebuild_sentinel() {
         let app = build_test_app();
         app.pending_dirty_ids.borrow_mut().take();

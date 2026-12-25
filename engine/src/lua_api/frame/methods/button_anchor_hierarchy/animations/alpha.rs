@@ -1,0 +1,36 @@
+//! Alpha animations show their alpha instead of the region's own.
+//!
+//! INFERRED: the own alpha is back when the group has ended or was stopped. `SetToFinalAlpha` makes
+//! the last one the region's own, but only when the group has reached its end: Blizzard's pulses
+//! have this setting and are simply stopped, after which their glow must be gone (`readyLoopAnim` of
+//! the warlock's soul shards).
+use super::sampling::deciding_animations;
+use crate::lua_api::SimState;
+use crate::lua_api::animation::AnimationType;
+
+pub(super) fn apply_group_alpha(sim: &mut SimState, group_id: u64) {
+    let Some(group) = sim.animation_groups.get(&group_id) else {
+        return;
+    };
+    let ended = !group.playing && !group.paused;
+    let keeps_alpha = ended && group.set_to_final_alpha;
+    let alphas: Vec<_> = deciding_animations(sim, group, AnimationType::Alpha)
+        .into_iter()
+        .filter_map(|(target, sample)| {
+            let sample = sample?;
+            let alpha = sample.between(sample.animation.from_alpha, sample.animation.to_alpha);
+            Some((target, alpha as f32))
+        })
+        .collect();
+    sim.widgets.set_group_alphas(group_id, &alphas);
+    if keeps_alpha {
+        sim.widgets.keep_group_alphas(group_id);
+    }
+    if ended {
+        release_group_alpha(sim, group_id);
+    }
+}
+
+pub(super) fn release_group_alpha(sim: &mut SimState, group_id: u64) {
+    sim.widgets.set_group_alphas(group_id, &[]);
+}

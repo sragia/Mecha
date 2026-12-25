@@ -90,10 +90,6 @@ pub struct Frame {
     pub width_is_text_auto: bool,
     /// Whether height was set by text auto-sizing (vs explicit SetHeight/anchors).
     pub height_is_text_auto: bool,
-    /// Additive animation translation offset (from Animation Translation, not anchors).
-    pub anim_offset_x: f32,
-    /// Additive animation translation offset (from Animation Translation, not anchors).
-    pub anim_offset_y: f32,
     /// Clamp rect insets (left, right, top, bottom) applied during layout resolution.
     pub clamp_rect_insets: (f32, f32, f32, f32),
     pub clamped_to_screen: bool,
@@ -683,6 +679,10 @@ pub struct FrameCold {
     pub radial_progress: Option<RadialProgress>,
     /// The percent that a running RadialProgress animation shows instead.
     pub anim_radial_percent: Option<f64>,
+    /// How far a running TextureCoordTranslation animation has moved the texture coordinates.
+    pub anim_tex_coord_shift: [f32; 2],
+    /// Set once a FlipBook animation has written a cell into `tex_coords`.
+    pub flipbook: Option<Box<FlipbookSheet>>,
 }
 
 impl std::ops::Deref for Frame {

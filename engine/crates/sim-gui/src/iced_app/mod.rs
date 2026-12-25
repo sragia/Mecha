@@ -23,6 +23,8 @@ mod issue52_render_tests;
 mod issue89_render_tests;
 
 #[cfg(all(test, feature = "gui"))]
+mod animation_tests;
+#[cfg(all(test, feature = "gui"))]
 mod radial_progress_tests;
 
 // GUI-only submodules
@@ -46,6 +48,8 @@ mod loading_overlay;
 mod masking;
 #[cfg(feature = "gui")]
 mod message_frame_render;
+#[cfg(feature = "gui")]
+mod motion;
 #[cfg(feature = "gui")]
 mod mouse;
 #[cfg(feature = "gui")]

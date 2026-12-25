@@ -1,9 +1,10 @@
 //! Supplied Path points and modeled NONE/SMOOTH playback.
 //! Catmull–Rom geometry is simulator policy, not native or historical parity.
+//!
+//! INFERRED: the way starts at the region's own place and not at the first point. The icon that
+//! flies to its bag plays its path backwards, and has to end on the button.
 #![cfg(feature = "retail-12-0-0")]
 
-use wow_ui_sim::LayoutRect;
-use wow_ui_sim::layout::compute_frame_rect;
 use wow_ui_sim::loader::load_addon;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
@@ -49,37 +50,21 @@ fn create_path_scene(env: &WowLuaEnv) {
     .unwrap();
 }
 
-fn frame_rect(env: &WowLuaEnv, name: &str) -> LayoutRect {
+/// How far animations move a region, right and up. They change the picture only: the layout of the
+/// region, and of what is anchored to it, stays.
+fn moved(env: &WowLuaEnv, name: &str) -> [f32; 2] {
     let state = env.state().borrow();
     let id = state.widgets.get_id_by_name(name).unwrap();
-    compute_frame_rect(&state.widgets, id, 1024.0, 768.0)
+    let motions = state.widgets.motions_of(id);
+    motions.fold([0.0; 2], |[x, y], motion| {
+        [x + motion.offset[0], y + motion.offset[1]]
+    })
 }
 
-fn assert_shift(env: &WowLuaEnv, name: &str, baseline: LayoutRect, dx: f32, dy: f32) {
-    let actual = frame_rect(env, name);
-    let expected_x = baseline.x + dx;
-    let expected_y = baseline.y + dy;
-    assert!(
-        (actual.x - expected_x).abs() < 0.0001,
-        "{name}: x={} expected {expected_x}",
-        actual.x
-    );
-    assert!(
-        (actual.y - expected_y).abs() < 0.0001,
-        "{name}: y={} expected {expected_y}",
-        actual.y
-    );
-    assert_eq!(actual.width, baseline.width);
-    assert_eq!(actual.height, baseline.height);
-}
-
-// Fixture injection only: existing pre-play presentation state, not a new public API.
-fn seed_icon_offset(env: &WowLuaEnv, x: f32, y: f32) {
-    let mut state = env.state().borrow_mut();
-    let id = state.widgets.get_id_by_name("PathStageIcon").unwrap();
-    let icon = state.widgets.get_mut(id).unwrap();
-    icon.anim_offset_x = x;
-    icon.anim_offset_y = y;
+fn assert_moved(env: &WowLuaEnv, name: &str, expected: [f32; 2]) {
+    let actual = moved(env, name);
+    let close = |axis: usize| (actual[axis] - expected[axis]).abs() < 0.0001;
+    assert!(close(0) && close(1), "{name}: {actual:?} {expected:?}");
 }
 
 #[test]
@@ -158,15 +143,16 @@ fn path_xml_declared_points_reach_public_queries_and_none_playback() {
         "#,
     )
     .unwrap();
-    let baseline = frame_rect(&env, "PathStageXmlOwner");
     env.exec("PathStageXmlOwner.Motion:Play()").unwrap();
-    assert_shift(&env, "PathStageXmlOwner", baseline, 12.0, -6.0);
+    assert_moved(&env, "PathStageXmlOwner", [0.0, 0.0]);
     env.fire_on_update(1.0).unwrap();
-    assert_shift(&env, "PathStageXmlOwner", baseline, -4.0, 2.0);
+    assert_moved(&env, "PathStageXmlOwner", [12.0, -6.0]);
+    env.fire_on_update(0.5).unwrap();
+    assert_moved(&env, "PathStageXmlOwner", [-4.0, 2.0]);
     env.fire_on_update(1.0).unwrap();
     env.exec("assert(PathStageXmlOwner.Motion:IsDone())")
         .unwrap();
-    assert_shift(&env, "PathStageXmlOwner", baseline, 0.0, 0.0);
+    assert_moved(&env, "PathStageXmlOwner", [0.0, 0.0]);
 }
 
 #[test]
@@ -188,19 +174,14 @@ fn path_none_walks_sorted_supplied_points_without_moving_owner_or_sibling() {
         "#,
     )
     .unwrap();
-    let icon = frame_rect(&env, "PathStageIcon");
-    let owner = frame_rect(&env, "PathStageOwner");
-    let sibling = frame_rect(&env, "PathStageOther");
     env.exec("group:Play()").unwrap();
-    assert_shift(&env, "PathStageIcon", icon, 10.0, -4.0);
-    assert_shift(&env, "PathStageOwner", owner, 0.0, 0.0);
-    assert_shift(&env, "PathStageOther", sibling, 0.0, 0.0);
-    for (delta, x, y) in [(0.5, 20.0, 2.0), (0.5, 30.0, 8.0), (0.5, 10.0, 14.0)] {
-        env.fire_on_update(delta).unwrap();
+    assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
+    for expected in [[7.5, -3.0], [20.0, 2.0], [20.0, 11.0]] {
+        env.fire_on_update(0.5).unwrap();
         env.exec("assert(group:IsPlaying())").unwrap();
-        assert_shift(&env, "PathStageIcon", icon, x, y);
-        assert_shift(&env, "PathStageOwner", owner, 0.0, 0.0);
-        assert_shift(&env, "PathStageOther", sibling, 0.0, 0.0);
+        assert_moved(&env, "PathStageIcon", expected);
+        assert_moved(&env, "PathStageOwner", [0.0, 0.0]);
+        assert_moved(&env, "PathStageOther", [0.0, 0.0]);
     }
 }
 
@@ -212,26 +193,23 @@ fn path_smooth_uses_declared_catmull_rom_geometry_through_supplied_points() {
         r#"
         path:SetCurveType('SMOOTH')
         assert(path:GetCurveType() == 'SMOOTH')
-        for order, offset in ipairs({{0, 0}, {10, 10}, {20, 0}}) do
+        for order, offset in ipairs({{10, 10}, {20, 0}}) do
             local point = path:CreateControlPoint(nil, nil, order)
             point:SetOffset(offset[1], offset[2])
         end
         "#,
     )
     .expect("SMOOTH configuration, not a NONE substitution");
-    let icon = frame_rect(&env, "PathStageIcon");
-    let owner = frame_rect(&env, "PathStageOwner");
-    let sibling = frame_rect(&env, "PathStageOther");
     env.exec("group:Play()").unwrap();
-    assert_shift(&env, "PathStageIcon", icon, 0.0, 0.0);
-    for (delta, x, y) in [(0.5, 4.375, 5.625), (0.5, 10.0, 10.0), (0.5, 15.625, 5.625)] {
-        env.fire_on_update(delta).unwrap();
-        assert_shift(&env, "PathStageIcon", icon, x, y);
-        assert_shift(&env, "PathStageOwner", owner, 0.0, 0.0);
-        assert_shift(&env, "PathStageOther", sibling, 0.0, 0.0);
+    assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
+    for expected in [[4.375, 5.625], [10.0, 10.0], [15.625, 5.625]] {
+        env.fire_on_update(0.5).unwrap();
+        assert_moved(&env, "PathStageIcon", expected);
+        assert_moved(&env, "PathStageOwner", [0.0, 0.0]);
+        assert_moved(&env, "PathStageOther", [0.0, 0.0]);
     }
     env.exec("group:Stop()").unwrap();
-    assert_shift(&env, "PathStageIcon", icon, 0.0, 0.0);
+    assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
 }
 
 #[cfg(any(
@@ -332,19 +310,18 @@ fn path_actual_cached_smooth_xml_configures_points_and_restores_playback() {
         "#,
     )
     .expect("actual SMOOTH XML must not abort configuration before its points");
-    let icon = frame_rect(&env, "SmoothVendorIcon");
     env.exec("SmoothVendorOwner.Motion:Play()").unwrap();
-    assert_shift(&env, "SmoothVendorIcon", icon, -15.0, 30.0);
+    assert_moved(&env, "SmoothVendorIcon", [0.0, 0.0]);
     env.fire_on_update(0.25).unwrap();
-    assert_shift(&env, "SmoothVendorIcon", icon, -27.1875, 36.09375);
+    assert_moved(&env, "SmoothVendorIcon", [-3.75, 13.125]);
     env.fire_on_update(0.25).unwrap();
-    assert_shift(&env, "SmoothVendorIcon", icon, -45.0, 45.0);
+    assert_moved(&env, "SmoothVendorIcon", [-15.0, 30.0]);
     env.fire_on_update(0.5).unwrap();
-    assert_shift(&env, "SmoothVendorIcon", icon, 0.0, 0.0);
+    assert_moved(&env, "SmoothVendorIcon", [0.0, 0.0]);
 }
 
 #[test]
-fn path_stop_and_natural_finish_restore_each_playbacks_existing_offset() {
+fn path_stop_and_natural_finish_restore_the_own_place() {
     let env = new_env();
     create_path_scene(&env);
     env.exec(
@@ -358,30 +335,24 @@ fn path_stop_and_natural_finish_restore_each_playbacks_existing_offset() {
         "#,
     )
     .unwrap();
-    let anchored = frame_rect(&env, "PathStageIcon");
-    seed_icon_offset(&env, 3.0, -5.0);
-    assert_shift(&env, "PathStageIcon", anchored, 3.0, -5.0);
     env.exec("group:Play()").unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 13.0, -9.0);
     env.fire_on_update(1.0).unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 23.0, -3.0);
+    assert_moved(&env, "PathStageIcon", [10.0, -4.0]);
     env.exec("group:Stop(); assert(group:IsDone() and not group:IsPlaying())")
         .unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 3.0, -5.0);
+    assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
 
-    seed_icon_offset(&env, -7.0, 11.0);
     env.exec("group:Play()").unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 3.0, 7.0);
-    env.fire_on_update(1.0).unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 13.0, 13.0);
-    env.fire_on_update(1.0).unwrap();
+    env.fire_on_update(1.5).unwrap();
+    assert_moved(&env, "PathStageIcon", [20.0, 2.0]);
+    env.fire_on_update(0.5).unwrap();
     env.exec("assert(group:IsDone() and not group:IsPlaying())")
         .unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, -7.0, 11.0);
+    assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
 }
 
 #[test]
-fn path_hiding_owner_subtree_stops_playback_and_restores_existing_offset() {
+fn path_hiding_owner_subtree_stops_playback_and_restores_the_own_place() {
     let env = new_env();
     create_path_scene(&env);
     env.exec(
@@ -396,12 +367,10 @@ fn path_hiding_owner_subtree_stops_playback_and_restores_existing_offset() {
         "#,
     )
     .unwrap();
-    let anchored = frame_rect(&env, "PathStageIcon");
-    seed_icon_offset(&env, 3.0, -5.0);
     env.exec("group:Play()").unwrap();
     env.fire_on_update(1.0).unwrap();
     env.exec("assert(group:IsPlaying())").unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 23.0, -3.0);
+    assert_moved(&env, "PathStageIcon", [10.0, -4.0]);
     env.exec(
         r#"
         owner:Hide()
@@ -411,7 +380,7 @@ fn path_hiding_owner_subtree_stops_playback_and_restores_existing_offset() {
         "#,
     )
     .unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 3.0, -5.0);
+    assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
     env.exec(
         r#"
         group:Stop()
@@ -420,7 +389,7 @@ fn path_hiding_owner_subtree_stops_playback_and_restores_existing_offset() {
         "#,
     )
     .unwrap();
-    assert_shift(&env, "PathStageIcon", anchored, 3.0, -5.0);
+    assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
 }
 
 #[test]

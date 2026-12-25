@@ -60,3 +60,33 @@ fn alpha_animation_applies_to_the_explicit_target_not_its_owner() {
     env.exec("assert(Owner:GetAlpha() == 1 and Target:GetAlpha() == 0.5)")
         .unwrap();
 }
+
+#[test]
+fn animations_find_their_target_by_name_and_by_a_path_of_keys() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        local toast = CreateFrame('Frame', 'TargetToast')
+        toast.Text = toast:CreateTexture('TargetToastText')
+        toast.Box = CreateFrame('Frame', nil, toast)
+        toast.Box.Glow = toast.Box:CreateTexture()
+        local function targets(owner, method, name, expected)
+            local animation = owner:CreateAnimationGroup():CreateAnimation('Alpha')
+            local found = animation[method](animation, name)
+            assert(animation:GetTarget() == expected, method .. ' ' .. name)
+            return found, animation
+        end
+        targets(toast, 'SetChildKey', 'Box.Glow', toast.Box.Glow)
+        targets(toast.Box, 'SetChildKey', '$parent.Text', toast.Text)
+        assert(targets(toast, 'SetTargetName', '$parentText', toast.Text) == true)
+        assert(targets(toast, 'SetTargetKey', '$parent.Box.Glow', toast.Box.Glow) == true)
+        assert(targets(toast, 'SetTargetKey', '$parent', toast) == true)
+        local found, animation = targets(toast, 'SetTargetName', 'TargetLater', nil)
+        assert(found == false)
+        assert(animation:GetTarget() == nil)
+        local later = toast:CreateTexture('TargetLater')
+        assert(animation:GetTarget() == later)
+    "#,
+    )
+    .unwrap();
+}

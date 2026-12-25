@@ -11,8 +11,11 @@ use wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX;
 use wow_ui_sim::render::{BlendMode, QuadBatch};
 use wow_ui_sim::widget::{TextJustify, WidgetType};
 
-use super::masking::{apply_mask_textures, apply_mask_to_deformed_texture};
+use super::masking::{MaskedTexture, apply_mask_textures};
 use super::message_frame_render::{MessageFrameTextRenderer, emit_message_frame_text};
+use super::motion::{
+    Transform, animated_place, can_be_drawn_at, font_stretch, has_turned_mask, move_vertices,
+};
 use super::statusbar::StatusBarFill;
 use super::tooltip::TooltipRenderData;
 #[path = "quad_builders_backdrop.rs"]
@@ -37,7 +40,8 @@ pub(super) use clipping::{
 };
 use textures::{region_on_pixels, stretch_region, texture_is_sliced};
 pub(super) use textures::{
-    build_minimap_quads, build_texture_quads, slice_texel_size, snap_region_to_pixel_grid,
+    build_minimap_quads, build_texture_quads, remap_atlas_crop_uv4, shift_and_wrap_uvs,
+    slice_texel_size, snap_lone_corners, snap_region_to_pixel_grid,
 };
 
 /// Build quads for a Frame widget.
@@ -162,6 +166,8 @@ pub(super) struct WidgetTextLayout<'a> {
     pub(super) justify_v: TextJustify,
     pub(super) word_wrap: bool,
     pub(super) max_lines: u32,
+    /// Size of the letters, relative to the font of the widget.
+    pub(super) scale: f32,
     pub(super) alpha: f32,
 }
 
@@ -249,8 +255,8 @@ fn emit_plain_widget_text(
 }
 
 /// INFERRED: `SetTextScale` scales the letters as it scales their measured size.
-fn drawn_font_size(frame: &wow_ui_sim::widget::Frame) -> f32 {
-    frame.font_size * frame.effective_scale * frame.text_scale as f32
+fn letter_scale(frame: &wow_ui_sim::widget::Frame) -> f32 {
+    frame.effective_scale * frame.text_scale as f32
 }
 
 fn widget_text_shape<'a>(
@@ -261,10 +267,10 @@ fn widget_text_shape<'a>(
         text: layout.text,
         bounds: layout.bounds,
         font_path: frame.font.as_deref(),
-        font_size: drawn_font_size(frame),
+        font_size: frame.font_size * layout.scale,
         word_wrap: layout.word_wrap,
         max_lines: layout.max_lines,
-        spacing: frame.text_line_spacing * frame.effective_scale * frame.text_scale as f32,
+        spacing: frame.text_line_spacing * layout.scale,
         smooth_scaling: frame.font_string_smooth_scaling,
         truncate: (frame.widget_type == WidgetType::FontString
             && (frame.text_width_is_constrained() || !frame.height_is_text_auto))
@@ -310,13 +316,13 @@ fn emit_widget_inline_text_quads(
             runs: &runs,
             bounds: layout.bounds,
             font_path: f.font.as_deref(),
-            font_size: drawn_font_size(f),
-            icon_scale: f.effective_scale * f.text_scale as f32,
+            font_size: f.font_size * layout.scale,
+            icon_scale: layout.scale,
             justify_h: layout.justify_h,
             justify_v: layout.justify_v,
             word_wrap: layout.word_wrap,
             max_lines: layout.max_lines,
-            spacing: f.text_line_spacing * f.effective_scale * f.text_scale as f32,
+            spacing: f.text_line_spacing * layout.scale,
             smooth_scaling: f.font_string_smooth_scaling,
             glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
             shadow_color: shadow,
@@ -354,8 +360,11 @@ pub struct FrameQuadEmit<'a> {
 pub fn emit_frame_quads(
     batch: &mut QuadBatch,
     text_ctx: &mut Option<(&mut WowFontSystem, &mut GlyphAtlas)>,
-    frame: FrameQuadEmit<'_>,
+    mut frame: FrameQuadEmit<'_>,
 ) {
+    let Some(place) = draw_at_animated_place(&mut frame) else {
+        return;
+    };
     let vert_before = batch.vertices.len();
     // A native backdrop is below everything else the frame draws, for every
     // widget type that has one.
@@ -363,7 +372,7 @@ pub fn emit_frame_quads(
         backdrop::emit_backdrop_quads(batch, frame.bounds, frame.widget, frame.eff_alpha);
         snap_native_art_to_pixel_grid(batch, vert_before);
     }
-    dispatch_widget_quads(batch, text_ctx, &frame);
+    dispatch_widget_quads(batch, text_ctx, &frame, &place);
     // These have vertices inside their region, which keep their place.
     let places_itself = matches!(
         frame.widget.widget_type,
@@ -372,13 +381,10 @@ pub fn emit_frame_quads(
     if !places_itself {
         snap_native_art_to_pixel_grid(batch, vert_before);
     }
+    move_vertices(&mut batch.vertices[vert_before..], &place);
 
-    if let Some(clip_bounds) = frame.clip_bounds
-        // clip_recent_quads assumes axis-aligned quad vertex ordering.
-        // Line widgets emit rotated quads and need a different clip path.
-        && frame.widget.widget_type != WidgetType::Line
-    {
-        if has_inner_vertices(&frame) {
+    if let Some(clip_bounds) = frame.clip_bounds {
+        if has_inner_vertices(&frame, &place) {
             clip_deformed_texture(batch, vert_before, clip_bounds);
         } else {
             clip_recent_quads(batch, vert_before, clip_bounds);
@@ -387,10 +393,27 @@ pub fn emit_frame_quads(
     stretch_texture_onto_pixels(
         &mut batch.vertices[vert_before..],
         &frame,
+        &place,
         pixel_scale(text_ctx),
     );
 
+    let blobs_before = batch.vertices.len();
     emit_quest_blob_quads(batch, &frame);
+    move_vertices(&mut batch.vertices[blobs_before..], &place);
+}
+
+/// Put a frame where animations show it, as far as it can be drawn there. What is left of the way
+/// is for its vertices. None when animations leave nothing of it.
+fn draw_at_animated_place(frame: &mut FrameQuadEmit<'_>) -> Option<Transform> {
+    let Some(place) = animated_place(frame.registry, frame.id) else {
+        return Some(Transform::STILL);
+    };
+    place.inverse()?;
+    if can_be_drawn_at(frame.widget, &place) {
+        frame.bounds = place.box_around(frame.bounds);
+        return Some(Transform::STILL);
+    }
+    Some(place)
 }
 
 /// Backdrops and button art of the widget itself are ordinary textures in the
@@ -409,6 +432,7 @@ fn dispatch_widget_quads(
     batch: &mut QuadBatch,
     text_ctx: &mut Option<(&mut WowFontSystem, &mut GlyphAtlas)>,
     frame: &FrameQuadEmit<'_>,
+    place: &Transform,
 ) {
     match frame.widget.widget_type {
         WidgetType::Frame | WidgetType::StatusBar => {
@@ -420,7 +444,9 @@ fn dispatch_widget_quads(
             build_minimap_quads(batch, frame.bounds, frame.widget, frame.eff_alpha)
         }
         WidgetType::Button => button::emit_button_quads_with_text(batch, text_ctx, frame),
-        WidgetType::Texture => emit_texture_quads_with_mask(batch, frame, pixel_scale(text_ctx)),
+        WidgetType::Texture => {
+            emit_texture_quads_with_mask(batch, frame, place, pixel_scale(text_ctx))
+        }
         WidgetType::FontString => emit_fontstring_quads(batch, text_ctx, frame),
         WidgetType::SimpleHTML => {
             super::simple_html_render::emit_simple_html(batch, text_ctx, frame)
@@ -502,6 +528,7 @@ fn pixel_scale(text_ctx: &Option<(&mut WowFontSystem, &mut GlyphAtlas)>) -> Opti
 fn emit_texture_quads_with_mask(
     batch: &mut QuadBatch,
     frame: &FrameQuadEmit<'_>,
+    place: &Transform,
     pixel_scale: Option<f32>,
 ) {
     if frame.widget.is_mask {
@@ -511,7 +538,7 @@ fn emit_texture_quads_with_mask(
         return;
     }
     let vert_before = batch.vertices.len();
-    let bounds = texture_bounds(frame, pixel_scale);
+    let bounds = texture_bounds(frame, place, pixel_scale);
     build_texture_quads(
         batch,
         bounds,
@@ -520,7 +547,13 @@ fn emit_texture_quads_with_mask(
         texture_render_alpha(frame.widget, frame.registry, frame.eff_alpha),
     );
     if !frame.widget.mask_textures.is_empty() {
-        apply_frame_masks(batch, frame, vert_before);
+        let texture = MaskedTexture {
+            bounds: frame.bounds,
+            deformed: has_inner_vertices(frame, place),
+            place: *place,
+            masks: &frame.widget.mask_textures,
+        };
+        apply_mask_textures(batch, vert_before, texture, frame.registry);
     }
     snap_region_to_pixel_grid(batch, vert_before, bounds, frame.widget);
 }
@@ -533,13 +566,14 @@ fn emit_texture_quads_with_mask(
 fn stretch_texture_onto_pixels(
     vertices: &mut [wow_ui_sim::render::QuadVertex],
     frame: &FrameQuadEmit<'_>,
+    place: &Transform,
     pixel_scale: Option<f32>,
 ) {
-    let Some(scale) = pixel_scale.filter(|_| frame.widget.widget_type == WidgetType::Texture)
-    else {
+    let is_upright = frame.widget.widget_type == WidgetType::Texture && place.is_upright();
+    let Some(scale) = pixel_scale.filter(|_| is_upright) else {
         return;
     };
-    let region = texture_bounds(frame, pixel_scale);
+    let region = place.box_around(texture_bounds(frame, place, pixel_scale));
     let shown = match frame.clip_bounds {
         Some(clip) => region.intersection(&clip),
         None => Some(region),
@@ -555,40 +589,29 @@ fn stretch_texture_onto_pixels(
 
 /// Where a texture is laid out. MEASURED on 12.2.0.71601 (tests/render/reference):
 /// slices are laid out in the region after it is rounded to pixels.
-fn texture_bounds(frame: &FrameQuadEmit<'_>, pixel_scale: Option<f32>) -> Rectangle {
+fn texture_bounds(
+    frame: &FrameQuadEmit<'_>,
+    place: &Transform,
+    pixel_scale: Option<f32>,
+) -> Rectangle {
     match pixel_scale {
-        Some(scale) if texture_is_sliced(frame.widget) => {
+        Some(scale) if *place == Transform::STILL && texture_is_sliced(frame.widget) => {
             region_on_pixels(frame.bounds, frame.widget, scale)
         }
         _ => frame.bounds,
     }
 }
 
-/// Whether the widget draws other shapes than rectangles, so that a cut has to go through its
-/// triangles.
-fn has_inner_vertices(frame: &FrameQuadEmit<'_>) -> bool {
-    frame.widget.widget_type == WidgetType::Cooldown
-        || frame.bar_fill.is_some_and(|fill| fill.radial)
+/// Whether the widget draws other shapes than upright rectangles, so that a cut has to go through
+/// its triangles.
+fn has_inner_vertices(frame: &FrameQuadEmit<'_>, place: &Transform) -> bool {
+    matches!(
+        frame.widget.widget_type,
+        WidgetType::Cooldown | WidgetType::Line
+    ) || frame.bar_fill.is_some_and(|fill| fill.radial)
         || texture_is_deformed(frame.widget)
-}
-
-fn apply_frame_masks(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, vert_before: usize) {
-    if has_inner_vertices(frame) {
-        apply_mask_to_deformed_texture(
-            batch,
-            vert_before,
-            &frame.widget.mask_textures,
-            frame.registry,
-        );
-    } else {
-        apply_mask_textures(
-            batch,
-            vert_before,
-            frame.bounds,
-            &frame.widget.mask_textures,
-            frame.registry,
-        );
-    }
+        || !place.is_upright()
+        || has_turned_mask(frame.registry, place, &frame.widget.mask_textures)
 }
 
 fn is_inactive_button_highlight_texture(frame: &FrameQuadEmit<'_>) -> bool {
@@ -625,8 +648,9 @@ fn emit_fontstring_quads(
         && let Some((fs, ga)) = text_ctx
         && let Some(ref txt) = frame.widget.text
     {
-        let text_bounds =
-            fontstring_line_bounds(fs, frame.widget, button::button_text_bounds(frame));
+        let scale = letter_scale(frame.widget) * font_stretch(frame.registry, frame.widget);
+        let text_bounds = button::button_text_bounds(frame);
+        let text_bounds = fontstring_line_bounds(fs, frame.widget, text_bounds, scale);
         let mut text_renderer = WidgetTextRenderer {
             batch,
             font_sys: fs,
@@ -642,6 +666,7 @@ fn emit_fontstring_quads(
                 justify_v: frame.widget.justify_v,
                 word_wrap: frame.widget.word_wrap,
                 max_lines: frame.widget.max_lines,
+                scale,
                 alpha: frame.eff_alpha,
             },
         );
@@ -654,8 +679,9 @@ fn fontstring_line_bounds(
     fonts: &WowFontSystem,
     f: &wow_ui_sim::widget::Frame,
     mut bounds: Rectangle,
+    scale: f32,
 ) -> Rectangle {
-    let font_size = drawn_font_size(f);
+    let font_size = f.font_size * scale;
     let Some(line_height) = fonts.line_height(font_size, f.font_string_smooth_scaling) else {
         return bounds;
     };

@@ -1,4 +1,4 @@
-//! Supplied transform configuration. No Scale/Rotation rendering is implied.
+//! What scripts and XML say about moves, turns and changes of size. `motion` works with it.
 use super::fields::with_animation_state_mut;
 use crate::lua_api::animation::{AnimState, AnimationType};
 use crate::lua_api::methods::{borrow_state, create_string, frame_id_from_stack};

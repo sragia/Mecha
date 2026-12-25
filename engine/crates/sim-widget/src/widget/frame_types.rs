@@ -52,6 +52,15 @@ impl Default for RadialProgress {
     }
 }
 
+/// The sheet of a FlipBook animation, as left, right, top and bottom texture coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlipbookSheet {
+    /// What the texture showed before the animation, with all the cells in it.
+    pub sheet: (f32, f32, f32, f32),
+    /// The cell that the animation has written last.
+    pub cell: (f32, f32, f32, f32),
+}
+
 impl Color {
     pub fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
         Self { r, g, b, a }

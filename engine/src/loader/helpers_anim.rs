@@ -76,7 +76,11 @@ fn animation_group_parent_key(anim_group: &crate::xml::AnimationGroupXml) -> Opt
 
 fn emit_anim_group_props(code: &mut String, anim_group: &crate::xml::AnimationGroupXml) {
     emit_str_call(code, "__ag", "SetLooping", anim_group.looping.as_deref());
-    if anim_group.set_to_final_alpha == Some(true) {
+    emit_set_to_final_alpha(code, anim_group.set_to_final_alpha);
+}
+
+fn emit_set_to_final_alpha(code: &mut String, set_to_final_alpha: Option<bool>) {
+    if set_to_final_alpha == Some(true) {
         code.push_str("\n        __ag:SetToFinalAlpha(true)\n        ");
     }
 }
@@ -97,9 +101,12 @@ fn emit_inherited_anim_group_children(
     };
     for parent_name in inherits.split(',').map(|s| s.trim()) {
         if let Some(parent) = crate::xml::get_anim_group_template(parent_name) {
-            // Apply looping from template if not overridden
+            // Apply the attributes of the template if not overridden
             if anim_group.looping.is_none() {
                 emit_str_call(code, "__ag", "SetLooping", parent.looping.as_deref());
+            }
+            if anim_group.set_to_final_alpha.is_none() {
+                emit_set_to_final_alpha(code, parent.set_to_final_alpha);
             }
             emit_anim_group_children(code, &parent);
         }

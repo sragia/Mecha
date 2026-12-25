@@ -1,5 +1,5 @@
-//! Render invalidation for animated alpha: a pulse the player can see marks
-//! its texture dirty, one under a fully transparent parent does not.
+//! Render invalidation for animations: a pulse the player can see marks its texture dirty, one
+//! under a fully transparent parent does not, and a move marks all that moves along.
 
 use super::*;
 
@@ -33,10 +33,20 @@ struct PulseTick {
 /// and the glow alpha on either side of that frame.
 fn advance_pulse_one_tick(t: &TestCtx) -> PulseTick {
     t.env.fire_on_update(0.016).unwrap();
-    let _ = t.env.state().borrow().widgets.take_render_dirty_with_ids();
     let alpha_before: f64 = t.env.eval("return PulseGlow:GetAlpha()").unwrap();
-    t.env.fire_on_update(0.1).unwrap();
+    let dirtied = dirtied_by_a_tick(t);
     let alpha_after: f64 = t.env.eval("return PulseGlow:GetAlpha()").unwrap();
+    PulseTick {
+        dirtied,
+        alpha_before,
+        alpha_after,
+    }
+}
+
+/// The names of the pulse frames that have to be drawn again after a tenth of a second.
+fn dirtied_by_a_tick(t: &TestCtx) -> Vec<String> {
+    let _ = t.env.state().borrow().widgets.take_render_dirty_with_ids();
+    t.env.fire_on_update(0.1).unwrap();
     let state = t.env.state().borrow();
     let (_, ids) = state.widgets.take_render_dirty_with_ids();
     let mut names: Vec<String> = ids
@@ -46,11 +56,7 @@ fn advance_pulse_one_tick(t: &TestCtx) -> PulseTick {
         .filter(|name| name.starts_with("Pulse"))
         .collect();
     names.sort();
-    PulseTick {
-        dirtied: names,
-        alpha_before,
-        alpha_after,
-    }
+    names
 }
 
 #[test]
@@ -80,4 +86,36 @@ fn alpha_animation_under_transparent_parent_stays_clean() {
         tick.alpha_before,
         tick.alpha_after
     );
+}
+
+#[test]
+fn a_move_marks_what_moves_along_in_other_strata_until_it_stands_still() {
+    let (t, _) = load_test_lua(
+        "anim-dirty-move",
+        r#"
+        local frame = CreateFrame("Frame", "PulseFrame", UIParent)
+        frame:SetSize(100, 100)
+        frame:SetPoint("CENTER")
+        local dialog = CreateFrame("Frame", "PulseDialog", frame)
+        dialog:SetAllPoints()
+        dialog:SetFrameStrata("DIALOG")
+        local mask = dialog:CreateMaskTexture("PulseMask")
+        mask:SetAllPoints()
+        local masked = UIParent:CreateTexture("PulseMasked")
+        masked:SetAllPoints(frame)
+        masked:AddMaskTexture(mask)
+        local group = frame:CreateAnimationGroup()
+        local move = group:CreateAnimation("Translation")
+        move:SetOffset(10, 0)
+        move:SetDuration(1)
+        move:SetEndDelay(5)
+        group:Play()
+    "#,
+    );
+
+    // The masked texture stays and looks different.
+    let moving = ["PulseDialog", "PulseFrame", "PulseMask", "PulseMasked"];
+    assert_eq!(dirtied_by_a_tick(&t), moving);
+    t.env.fire_on_update(1.0).unwrap();
+    assert_eq!(dirtied_by_a_tick(&t), Vec::<String>::new());
 }

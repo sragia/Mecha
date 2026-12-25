@@ -133,19 +133,21 @@ pub(crate) fn snap_region_to_pixel_grid(
         return;
     }
     if f.rotation != 0.0 || f.vertex_offsets.is_some() {
-        // MEASURED on 12.2.0.71601 (tests/render/reference): the corners of a
-        // turned texture are rounded to whole pixels, one by one. Pieces of a
-        // clipped, masked or repeated one keep their place here.
-        if let [corners @ ..] = &mut batch.vertices[start..]
-            && corners.len() == 4
-        {
-            for vertex in corners {
-                vertex.flags |= FLAG_SNAP_X | FLAG_SNAP_Y;
-            }
-        }
+        snap_lone_corners(&mut batch.vertices[start..]);
         return;
     }
     snap_edges_to_pixel_grid(&mut batch.vertices[start..], region);
+}
+
+/// MEASURED on 12.2.0.71601 (tests/render/reference): the corners of a turned texture and of a
+/// line are rounded to whole pixels, one by one. Pieces of a clipped, masked or repeated one keep
+/// their place here.
+pub(crate) fn snap_lone_corners(vertices: &mut [wow_ui_sim::render::QuadVertex]) {
+    if vertices.len() == 4 {
+        for vertex in vertices {
+            vertex.flags |= FLAG_SNAP_X | FLAG_SNAP_Y;
+        }
+    }
 }
 
 /// Have the shader round the vertices that lie on an edge of `region` to physical pixels.
@@ -207,7 +209,8 @@ pub(super) fn stretch_region(
 pub(crate) fn texture_is_deformed(frame: &Frame) -> bool {
     let radial = frame.radial_progress.is_some() || frame.anim_radial_percent.is_some();
     let wrapped = || {
-        let uvs = region_uv_quad(frame);
+        let [across, down] = frame.anim_tex_coord_shift;
+        let uvs = region_uv_quad(frame).map(|[u, v]| [u + across, v + down]);
         uvs.into_iter().flatten().any(uv_outside_unit) && !repeats_atlas_entry(frame)
     };
     frame.widget_type == WidgetType::Texture
@@ -320,8 +323,19 @@ fn emit_texture_geometry(
         tint,
         alpha,
     );
-    wrap_texture_uvs(batch, vertex_start, effective_wrap_modes(f));
+    shift_and_wrap_uvs(batch, vertex_start, f);
     apply_texture_effects(batch, vertex_start, bounds, f, alpha);
+}
+
+/// Shift the texture coordinates as animations want, and repeat the picture where they leave it.
+/// INFERRED: the shift is a share of the picture, which is the atlas entry if there is one.
+pub(crate) fn shift_and_wrap_uvs(batch: &mut QuadBatch, start: usize, f: &Frame) {
+    let [across, down] = f.anim_tex_coord_shift;
+    for vertex in &mut batch.vertices[start..] {
+        vertex.tex_coords[0] += across;
+        vertex.tex_coords[1] += down;
+    }
+    wrap_texture_uvs(batch, start, effective_wrap_modes(f));
 }
 
 fn apply_texture_effects(
@@ -945,7 +959,7 @@ fn map_quad_into_atlas(uv4: [[f32; 2]; 4], atlas: Option<(f32, f32, f32, f32)>) 
 /// Apply atlas-slot cropping to 4-corner UVs. Returns the rewritten path
 /// (with `@crop:` key when the texture is a sub-region) and corner UVs in
 /// [0,1] of the slot's local space.
-fn remap_atlas_crop_uv4(
+pub(crate) fn remap_atlas_crop_uv4(
     tex_path: &str,
     uv4: [[f32; 2]; 4],
     atlas_tex_coords: Option<TextureUvs>,

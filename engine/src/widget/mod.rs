@@ -9,6 +9,7 @@ mod filter_mode;
 mod font_properties;
 mod frame;
 mod frame_id_cache;
+pub mod motion;
 mod wrap_mode;
 pub(crate) use frame_id_cache::FrameIdCache;
 use sim_widget::widget::frame_enums;
@@ -30,7 +31,9 @@ pub use frame::{
     TextOutline,
 };
 pub use frame_enums::{DrawLayer, FrameStrata};
-pub use frame_types::{RadialProgress, TextSegment, texture_alpha_byte, texture_alpha_from_byte};
+pub use frame_types::{
+    FlipbookSheet, RadialProgress, TextSegment, texture_alpha_byte, texture_alpha_from_byte,
+};
 #[cfg(feature = "client-wrath")]
 pub(crate) use registry::has_queryable_rect;
 pub use registry::{AnchorCyclePath, RenderDirtyBatch, RenderDirtySource, WidgetRegistry};

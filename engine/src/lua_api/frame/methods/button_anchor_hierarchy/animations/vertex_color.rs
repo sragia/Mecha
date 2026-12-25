@@ -126,7 +126,7 @@ fn resolve_vertex_color_update(
     Some((target_id, bytes))
 }
 
-pub(super) fn elapsed_within_order(group: &AnimGroupState, order: u32) -> f64 {
+fn elapsed_within_order(group: &AnimGroupState, order: u32) -> f64 {
     let mut durations = std::collections::BTreeMap::<u32, f64>::new();
     for animation in &group.animations {
         durations
@@ -158,7 +158,7 @@ fn blend_channel(start: u8, end: u8, weight: i32) -> u8 {
     (i32::from(start) + (difference >> 8)) as u8
 }
 
-pub(super) fn animation_progress(animation: &AnimState, elapsed: f64) -> f64 {
+fn animation_progress(animation: &AnimState, elapsed: f64) -> f64 {
     let progress = if elapsed <= animation.start_delay {
         0.0
     } else if animation.duration <= 0.0 {
@@ -166,15 +166,5 @@ pub(super) fn animation_progress(animation: &AnimState, elapsed: f64) -> f64 {
     } else {
         ((elapsed - animation.start_delay) / animation.duration).clamp(0.0, 1.0)
     };
-    smooth_progress(progress, &animation.smoothing)
-}
-
-fn smooth_progress(progress: f64, smoothing: &str) -> f64 {
-    match smoothing {
-        "IN" => progress * progress,
-        "OUT" => 1.0 - (1.0 - progress).powi(2),
-        "IN_OUT" if progress < 0.5 => 2.0 * progress * progress,
-        "IN_OUT" => 1.0 - 2.0 * (1.0 - progress).powi(2),
-        _ => progress,
-    }
+    super::sampling::smooth(progress, &animation.smoothing)
 }

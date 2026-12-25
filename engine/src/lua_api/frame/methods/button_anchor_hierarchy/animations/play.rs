@@ -13,14 +13,7 @@ use rilua::{LuaResult, Val};
 
 pub(crate) fn animation_group_play(state: &mut LuaState) -> LuaResult<u32> {
     let caller_id = frame_id_from_stack(state, 1)?;
-    let reverse = match stack_val(state, 2) {
-        Val::Nil => None,
-        value => Some(!matches!(value, Val::Bool(false))),
-    };
-    let offset = match stack_val(state, 3) {
-        Val::Num(value) => value,
-        _ => 0.0,
-    };
+    let (reverse, offset) = playback_arguments(state);
     let notification = start_group(state, caller_id, reverse, offset)?;
     if let Some(frame_id) = notification {
         let frame = frame_ref(state, frame_id)?;
@@ -32,6 +25,36 @@ pub(crate) fn animation_group_play(state: &mut LuaState) -> LuaResult<u32> {
         }
     }
     Ok(0)
+}
+
+/// `Restart(reverse, offset)` begins anew, whatever the group does at the time.
+pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_group_restart(
+    state: &mut LuaState,
+) -> LuaResult<u32> {
+    let caller_id = frame_id_from_stack(state, 1)?;
+    let (reverse, offset) = playback_arguments(state);
+    {
+        let mut sim = borrow_state_mut(state)?;
+        let group_id = resolve_animation_group_id(&sim, caller_id);
+        if let Some(group) = group_id.and_then(|id| sim.animation_groups.get_mut(&id)) {
+            group.playing = false;
+            group.paused = false;
+        }
+    }
+    start_group(state, caller_id, reverse, offset)?;
+    Ok(0)
+}
+
+fn playback_arguments(state: &LuaState) -> (Option<bool>, f64) {
+    let reverse = match stack_val(state, 2) {
+        Val::Nil => None,
+        value => Some(!matches!(value, Val::Bool(false))),
+    };
+    let offset = match stack_val(state, 3) {
+        Val::Num(value) => value,
+        _ => 0.0,
+    };
+    (reverse, offset)
 }
 
 fn start_group(
@@ -50,6 +73,7 @@ fn start_group(
         .map(|group| update_group_playback(group, reverse, offset))
         .unwrap_or(None);
     refresh_active_animation_group(&mut sim, group_id);
+    super::alpha::apply_group_alpha(&mut sim, group_id);
     apply_group_flipbook_state(&mut sim, group_id);
     apply_group_vertex_color_state(&mut sim, group_id);
     super::apply_group_motion_state(&mut sim, group_id);

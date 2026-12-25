@@ -2,6 +2,9 @@
 
 use wow_ui_sim::render::{BlendMode, QuadBatch};
 
+use super::motion::{Transform, place_along_line};
+use super::quad_builders::{remap_atlas_crop_uv4, shift_and_wrap_uvs, snap_lone_corners};
+
 fn is_talent_arrow_line(f: &wow_ui_sim::widget::Frame) -> bool {
     f.atlas
         .as_deref()
@@ -9,7 +12,7 @@ fn is_talent_arrow_line(f: &wow_ui_sim::widget::Frame) -> bool {
 }
 
 /// Resolve a line anchor to screen-space pixel coordinates.
-fn resolve_line_endpoint(
+pub(super) fn resolve_line_endpoint(
     anchor: &wow_ui_sim::widget::LineAnchor,
     line_scale: f32,
     registry: &wow_ui_sim::widget::WidgetRegistry,
@@ -52,10 +55,12 @@ fn adjust_talent_arrow_line_caps(
 }
 
 /// Compute the 4 corner positions of a rotated line quad from endpoints and thickness.
+/// `place_along_line` gets the length and moves the corners, seen along the line.
 fn line_quad_positions(
     start: (f32, f32),
     end: (f32, f32),
     thickness: f32,
+    place_along_line: impl FnOnce(f32) -> Transform,
 ) -> Option<[[f32; 2]; 4]> {
     let dx = end.0 - start.0;
     let dy = end.1 - start.1;
@@ -64,14 +69,15 @@ fn line_quad_positions(
         return None;
     }
     let half_t = thickness / 2.0;
-    let px = -dy / len * half_t;
-    let py = dx / len * half_t;
-    Some([
-        [start.0 + px, start.1 + py],
-        [start.0 - px, start.1 - py],
-        [end.0 - px, end.1 - py],
-        [end.0 + px, end.1 + py],
-    ])
+    let place = place_along_line(len);
+    let corners = [[0.0, half_t], [0.0, -half_t], [len, -half_t], [len, half_t]];
+    Some(corners.map(|corner| {
+        let [along, across] = place.point(corner).map(|distance| distance / len);
+        [
+            start.0 + dx * along - dy * across,
+            start.1 + dy * along + dx * across,
+        ]
+    }))
 }
 
 /// Build quads for a Line widget — a rotated quad between two anchor points.
@@ -84,7 +90,9 @@ pub(super) fn build_line_quads(
     let Some((positions, uvs, tint)) = resolve_line_quad_inputs(f, registry, alpha) else {
         return;
     };
+    let start = batch.vertices.len();
     emit_resolved_line_quad(batch, f, alpha, &positions, &uvs, tint);
+    snap_lone_corners(&mut batch.vertices[start..]);
 }
 
 fn resolve_line_quad_inputs(
@@ -113,7 +121,9 @@ fn resolve_line_quad_inputs(
     let ep = (ep.0 + offset.x * scale, ep.1 + offset.y * scale);
     let thickness = f.line_thickness * f.effective_scale * scale;
     let (sp, ep) = adjust_talent_arrow_line_caps(f, sp, ep, thickness);
-    let positions = line_quad_positions(sp, ep, thickness)?;
+    let positions = line_quad_positions(sp, ep, thickness, |length| {
+        place_along_line(registry, f, length, thickness)
+    })?;
     Some((positions, line_uvs(f), line_tint(f, alpha)))
 }
 
@@ -154,15 +164,21 @@ fn emit_resolved_line_quad(
         return;
     }
     if let Some(ref tex_path) = f.texture {
-        let vertex_start = batch.vertices.len() as u32;
-        emit_line_vertices(batch, positions, uvs, tint, -2, f.blend_mode);
+        let vertex_start = batch.vertices.len();
+        // A pattern that wanders through the line must not leave its atlas entry.
+        let entry = f
+            .atlas_tex_coords
+            .filter(|_| f.anim_tex_coord_shift != [0.0; 2]);
+        let (path, uvs) = remap_atlas_crop_uv4(tex_path, *uvs, entry);
+        emit_line_vertices(batch, positions, &uvs, tint, -2, f.blend_mode);
         batch
             .texture_requests
             .push(wow_ui_sim::render::shader::TextureRequest::new(
-                tex_path.clone(),
-                vertex_start,
+                path,
+                vertex_start as u32,
                 4,
             ));
+        shift_and_wrap_uvs(batch, vertex_start, f);
         return;
     }
     emit_line_vertices(batch, positions, uvs, tint, -1, f.blend_mode);
@@ -177,19 +193,16 @@ fn emit_line_vertices(
     tex_index: i32,
     blend_mode: BlendMode,
 ) {
-    use wow_ui_sim::render::shader::{FLAG_SNAP_X, FLAG_SNAP_Y, QuadVertex};
+    use wow_ui_sim::render::shader::QuadVertex;
 
     let base = batch.vertices.len() as u32;
-    // MEASURED on 12.2.0.71601 (tests/render/reference): the corners of a line
-    // are rounded to whole pixels, one by one.
-    let flags = blend_mode as u32 | FLAG_SNAP_X | FLAG_SNAP_Y;
     for i in 0..4 {
         batch.vertices.push(QuadVertex {
             position: positions[i],
             tex_coords: uvs[i],
             color,
             tex_index,
-            flags,
+            flags: blend_mode as u32,
             local_uv: uvs[i],
             ..QuadVertex::PLAIN
         });

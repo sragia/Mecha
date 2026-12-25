@@ -10,7 +10,7 @@ use wow_ui_sim::widget::{TextJustify, WidgetType};
 use super::textures::remap_atlas_crop;
 use super::{
     FrameQuadEmit, WidgetTextLayout, WidgetTextRenderer, clip_recent_quads, color_with_alpha,
-    emit_widget_text_quads,
+    emit_widget_text_quads, letter_scale,
 };
 
 const BUTTON_TEXT_CHILD_KEYS: [&str; 3] = ["Text", "text", "ButtonText"];
@@ -407,6 +407,7 @@ pub(super) fn emit_button_quads_with_text(
                 justify_v: frame.widget.justify_v,
                 word_wrap: false,
                 max_lines: 0,
+                scale: letter_scale(frame.widget),
                 alpha: frame.eff_alpha,
             },
         );
@@ -451,6 +452,7 @@ pub(super) fn emit_checkbutton_quads(
                 justify_v: TextJustify::Center,
                 word_wrap: false,
                 max_lines: 0,
+                scale: letter_scale(frame.widget),
                 alpha: frame.eff_alpha,
             },
         );

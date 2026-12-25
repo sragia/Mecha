@@ -2,8 +2,7 @@
 //!
 //! INFERRED: like the other animations they only change what is drawn, so the texture has its own
 //! percent again when the group has ended or was stopped.
-use super::resolve_anim_target_id;
-use super::vertex_color::{animation_progress, elapsed_within_order};
+use super::sampling::deciding_animations;
 use crate::lua_api::SimState;
 use crate::lua_api::animation::AnimationType;
 
@@ -12,16 +11,14 @@ pub(super) fn apply_group_radial_progress(sim: &mut SimState, group_id: u64) {
         return;
     };
     let runs = group.playing || group.paused;
-    let updates: Vec<_> = group
-        .animations
-        .iter()
-        .filter(|animation| animation.anim_type == AnimationType::RadialProgress)
-        .filter_map(|animation| {
-            let target_id = resolve_anim_target_id(sim, group.owner_frame_id, &animation.target)?;
-            let elapsed = elapsed_within_order(group, animation.order);
-            let progress = animation_progress(animation, elapsed);
-            let [from, to] = [animation.from_percent, animation.to_percent];
-            Some((target_id, runs.then_some(from + (to - from) * progress)))
+    let updates: Vec<_> = deciding_animations(sim, group, AnimationType::RadialProgress)
+        .into_iter()
+        .map(|(target, sample)| {
+            let percent = sample.filter(|_| runs).map(|sample| {
+                let animation = sample.animation;
+                sample.between(animation.from_percent, animation.to_percent)
+            });
+            (target, percent)
         })
         .collect();
     for (target_id, percent) in updates {

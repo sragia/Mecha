@@ -152,6 +152,7 @@ fn test_patch_12_1_frame_texture_statusbar_method_surface() {
     assert_eq!(masks, ("number".to_string(), "number".to_string(), true));
 }
 
+/// The defaults are those of the 12.2 client (wowless): a whole circle without offsets.
 #[cfg(feature = "retail-12-1-0")]
 #[test]
 fn test_patch_12_1_texture_radial_progress_surface_and_state() {

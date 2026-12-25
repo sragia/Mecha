@@ -1,7 +1,5 @@
 //! A1 supplied transform state and Translation presentation offsets.
 //! Geometry, easing and restoration are simulator policy, not native parity.
-use wow_ui_sim::LayoutRect;
-use wow_ui_sim::layout::compute_frame_rect;
 use wow_ui_sim::loader::load_addon;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
@@ -41,34 +39,26 @@ fn new_env() -> WowLuaEnv {
     env
 }
 
-fn frame_rect(env: &WowLuaEnv, name: &str) -> LayoutRect {
+fn left_and_top(env: &WowLuaEnv, name: &str) -> (f64, f64) {
+    env.eval(&format!("return {name}:GetLeft(), {name}:GetTop()"))
+        .unwrap()
+}
+
+/// How far animations move a region, right and up. They change the picture only: the layout of the
+/// region, and of what is anchored to it, stays.
+fn moved(env: &WowLuaEnv, name: &str) -> [f32; 2] {
     let state = env.state().borrow();
     let id = state.widgets.get_id_by_name(name).unwrap();
-    compute_frame_rect(&state.widgets, id, 1024.0, 768.0)
+    let motions = state.widgets.motions_of(id);
+    motions.fold([0.0; 2], |[x, y], motion| {
+        [x + motion.offset[0], y + motion.offset[1]]
+    })
 }
 
-fn assert_shift(env: &WowLuaEnv, name: &str, baseline: LayoutRect, dx: f32, dy: f32) {
-    let actual = frame_rect(env, name);
-    assert!(
-        (actual.x - baseline.x - dx).abs() < 0.0001,
-        "{name}: x={}",
-        actual.x
-    );
-    assert!(
-        (actual.y - baseline.y - dy).abs() < 0.0001,
-        "{name}: y={}",
-        actual.y
-    );
-    assert_eq!(actual.width, baseline.width, "{name}: width");
-    assert_eq!(actual.height, baseline.height, "{name}: height");
-}
-
-// Fixture injection, as in Path tests: pre-play presentation state, not a new Lua API.
-fn seed_icon_offset(env: &WowLuaEnv, offset: [f32; 2]) {
-    let mut state = env.state().borrow_mut();
-    let id = state.widgets.get_id_by_name("A1Icon").unwrap();
-    let icon = state.widgets.get_mut(id).unwrap();
-    [icon.anim_offset_x, icon.anim_offset_y] = offset;
+fn assert_moved(env: &WowLuaEnv, name: &str, expected: [f32; 2]) {
+    let actual = moved(env, name);
+    let close = |axis: usize| (actual[axis] - expected[axis]).abs() < 0.0001;
+    assert!(close(0) && close(1), "{name}: {actual:?} {expected:?}");
 }
 
 fn load_xml(env: &WowLuaEnv, xml: &str) {
@@ -216,7 +206,6 @@ fn a1_xml_transform_values_reach_queries() {
 #[test]
 fn a1_translation_ticks_restore_and_replay() {
     let env = new_env();
-    seed_icon_offset(&env, [3.0, -7.0]);
     env.exec(
         r#"
         move = group:CreateAnimation('Translation')
@@ -229,31 +218,28 @@ fn a1_translation_ticks_restore_and_replay() {
         "#,
     )
     .unwrap();
-    let icon = frame_rect(&env, "A1Icon");
-    let owner = frame_rect(&env, "A1Owner");
-    let other = frame_rect(&env, "A1Other");
+    let place = left_and_top(&env, "A1Icon");
     env.exec("group:Play()").unwrap();
-    assert_shift(&env, "A1Icon", icon, 0.0, 0.0);
+    assert_moved(&env, "A1Icon", [0.0, 0.0]);
     env.fire_on_update(1.0).unwrap();
-    assert_shift(&env, "A1Icon", icon, -20.0, 10.0);
-    assert_shift(&env, "A1Owner", owner, 0.0, 0.0);
-    assert_shift(&env, "A1Other", other, 0.0, 0.0);
+    assert_moved(&env, "A1Icon", [-20.0, 10.0]);
+    assert_moved(&env, "A1Owner", [0.0, 0.0]);
+    assert_moved(&env, "A1Other", [0.0, 0.0]);
+    assert_eq!(left_and_top(&env, "A1Icon"), place);
     env.exec("group:Pause()").unwrap();
     env.fire_on_update(0.25).unwrap();
-    assert_shift(&env, "A1Icon", icon, -20.0, 10.0);
+    assert_moved(&env, "A1Icon", [-20.0, 10.0]);
     env.exec("group:Play()").unwrap();
     env.fire_on_update(0.5).unwrap();
-    assert_shift(&env, "A1Icon", icon, -30.0, 15.0);
+    assert_moved(&env, "A1Icon", [-30.0, 15.0]);
     env.exec("group:Stop()").unwrap();
-    assert_shift(&env, "A1Icon", icon, 0.0, 0.0);
-    seed_icon_offset(&env, [-9.0, 11.0]);
-    let replay = frame_rect(&env, "A1Icon");
+    assert_moved(&env, "A1Icon", [0.0, 0.0]);
     env.exec("group:Play()").unwrap();
     env.fire_on_update(0.5).unwrap();
-    assert_shift(&env, "A1Icon", replay, -10.0, 5.0);
+    assert_moved(&env, "A1Icon", [-10.0, 5.0]);
     env.fire_on_update(1.5).unwrap();
     env.exec("assert(group:IsDone())").unwrap();
-    assert_shift(&env, "A1Icon", replay, 0.0, 0.0);
+    assert_moved(&env, "A1Icon", [0.0, 0.0]);
 }
 
 #[test]
@@ -274,16 +260,14 @@ fn a1_translation_xml_out_moves_only_declared_child() {
             <Translation childKey="Glow1" duration="0.75" order="1" smoothing="OUT" offsetX="-350" offsetY="0"/>
         </AnimationGroup></Animations></Frame></Ui>"#,
     );
-    let glow = frame_rect(&env, "A1Glow");
-    let owner = frame_rect(&env, "A1GlowOwner");
     env.exec("A1GlowOwner.Motion:Play()").unwrap();
     env.fire_on_update(0.375).unwrap();
     // Existing VertexColor OUT policy gives 0.75 progress at half time.
-    assert_shift(&env, "A1Glow", glow, -262.5, 0.0);
-    assert_shift(&env, "A1GlowOwner", owner, 0.0, 0.0);
+    assert_moved(&env, "A1Glow", [-262.5, 0.0]);
+    assert_moved(&env, "A1GlowOwner", [0.0, 0.0]);
     env.fire_on_update(0.375).unwrap();
     env.exec("assert(A1GlowOwner.Motion:IsDone())").unwrap();
-    assert_shift(&env, "A1Glow", glow, 0.0, 0.0);
+    assert_moved(&env, "A1Glow", [0.0, 0.0]);
 }
 
 #[test]
@@ -299,11 +283,42 @@ fn a1_translation_owner_and_hidden_stop() {
         "#,
     )
     .unwrap();
-    let owner = frame_rect(&env, "A1Owner");
     env.exec("group:Play()").unwrap();
     env.fire_on_update(1.0).unwrap();
-    assert_shift(&env, "A1Owner", owner, 12.0, -8.0);
+    assert_moved(&env, "A1Owner", [12.0, -8.0]);
     env.exec("owner:Hide(); assert(not group:IsPlaying())")
         .unwrap();
-    assert_shift(&env, "A1Owner", owner, 0.0, 0.0);
+    assert_moved(&env, "A1Owner", [0.0, 0.0]);
+}
+
+/// Blizzard's Timer.xml and EncounterJournal.xml name the regions that they animate in this way.
+#[test]
+fn xml_targets_and_the_final_alpha_of_a_template_reach_the_group() {
+    let env = new_env();
+    load_xml(
+        &env,
+        r#"<Ui><AnimationGroup name="A1KeepsAlpha" virtual="true" setToFinalAlpha="true"/>
+        <Frame name="A1Toast" parent="UIParent">
+        <Layers><Layer level="ARTWORK">
+            <Texture name="$parentText"/><Texture name="$parentGlow" parentKey="Glow"/>
+        </Layer></Layers>
+        <Animations>
+            <AnimationGroup parentKey="Keeps" inherits="A1KeepsAlpha">
+                <Alpha target="$parentText" fromAlpha="1" toAlpha="0" duration="1" order="1"/>
+                <Alpha targetKey="$parent.Glow" fromAlpha="1" toAlpha="0" duration="1" order="1"/>
+            </AnimationGroup>
+            <AnimationGroup parentKey="Forgets" inherits="A1KeepsAlpha" setToFinalAlpha="false"/>
+        </Animations></Frame></Ui>"#,
+    );
+    env.exec(
+        "assert(A1Toast.Keeps:IsSetToFinalAlpha() and not A1Toast.Forgets:IsSetToFinalAlpha())
+        A1Toast.Keeps:Play()",
+    )
+    .unwrap();
+    env.fire_on_update(2.0).unwrap();
+    env.exec(
+        "assert(A1Toast:GetAlpha() == 1)
+        assert(A1ToastText:GetAlpha() == 0 and A1ToastGlow:GetAlpha() == 0)",
+    )
+    .unwrap();
 }

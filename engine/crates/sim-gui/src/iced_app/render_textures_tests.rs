@@ -1,5 +1,5 @@
 use super::{
-    TextureLoadBatchTelemetry, append_hover_child_highlight, process_budgeted_texture_request,
+    TextureLoadBatchTelemetry, append_highlight_of_hovered, process_budgeted_texture_request,
     should_pause_texture_loading_state, texture_request_base_path,
     unresolved_texture_request_paths,
 };
@@ -41,7 +41,7 @@ fn hover_gradient_uses_parent_alpha_for_both_endpoints() {
         height: 32.0,
     });
     let mut batch = QuadBatch::new();
-    append_hover_child_highlight(&mut batch, registry, registry.get(button).unwrap(), false);
+    append_highlight_of_hovered(&mut batch, registry, Some(button), None);
     let alphas: Vec<_> = batch.vertices.iter().map(|v| v.color[3]).collect();
     assert_eq!(alphas, [25, 102, 102, 25].map(texture_alpha_from_byte));
 }

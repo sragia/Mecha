@@ -113,6 +113,10 @@ pub struct GlyphAtlas {
     entries: HashMap<(CacheKey, GlyphStyle), GlyphEntry>,
     /// Whether the atlas has new data since the last GPU upload.
     dirty: bool,
+    /// Whether a glyph found no room.
+    full: bool,
+    /// The generation from which on the atlas may start over again.
+    may_start_over_from: u64,
     /// Cache of shaped text layout runs keyed by u64 hash of shaping inputs.
     shape_cache: HashMap<u64, ShapeCacheEntry>,
     /// Generation counter for LRU eviction.
@@ -151,6 +155,8 @@ impl GlyphAtlas {
             row_height: 0,
             entries: HashMap::new(),
             dirty: false,
+            full: false,
+            may_start_over_from: 0,
             shape_cache: HashMap::new(),
             shape_cache_generation: 0,
             atlas_path: "__glyph_atlas__".to_string(),
@@ -187,6 +193,25 @@ impl GlyphAtlas {
             self.shape_cache
                 .retain(|_, entry| generation - entry.last_used < 120);
         }
+    }
+
+    /// Throw all glyphs away when one found no room. Text that grows in an animation needs its
+    /// glyphs in every size and uses the atlas up in time.
+    ///
+    /// Returns whether it did: then everything that shows text has to be drawn again. A picture
+    /// that needs more than one atlas does not get this in every frame.
+    pub fn start_over_if_full(&mut self) -> bool {
+        const GENERATIONS_BETWEEN: u64 = 60;
+        if !self.full || self.shape_cache_generation < self.may_start_over_from {
+            return false;
+        }
+        self.may_start_over_from = self.shape_cache_generation + GENERATIONS_BETWEEN;
+        self.full = false;
+        self.entries.clear();
+        self.pixels.fill(0);
+        (self.cursor_x, self.cursor_y, self.row_height) = (0, 0, 0);
+        self.dirty = true;
+        true
     }
 
     /// Get the atlas pixel data and dimensions for GPU upload.
@@ -256,6 +281,7 @@ impl GlyphAtlas {
 
         if self.cursor_y + height > GLYPH_ATLAS_SIZE {
             tracing::warn!("Glyph atlas full ({} glyphs)", self.entries.len());
+            self.full = true;
             return None;
         }
 

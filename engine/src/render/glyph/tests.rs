@@ -24,6 +24,27 @@ fn glyph_entry_keeps_left_and_top_placement_offsets() {
 }
 
 #[test]
+fn a_full_atlas_starts_over_but_not_again_at_once() {
+    let mut glyphs = GlyphAtlas::new();
+    let fill =
+        |glyphs: &mut GlyphAtlas| glyphs.reserve_glyph_slot(GLYPH_ATLAS_SIZE, GLYPH_ATLAS_SIZE);
+    assert_eq!(fill(&mut glyphs), Some((0, 0)));
+    assert!(!glyphs.start_over_if_full());
+
+    assert_eq!(fill(&mut glyphs), None);
+    assert!(glyphs.start_over_if_full());
+    assert!(glyphs.is_dirty());
+    assert_eq!(fill(&mut glyphs), Some((0, 0)));
+
+    assert_eq!(fill(&mut glyphs), None);
+    assert!(!glyphs.start_over_if_full());
+    for _ in 0..60 {
+        glyphs.advance_generation();
+    }
+    assert!(glyphs.start_over_if_full());
+}
+
+#[test]
 fn write_mask_glyph_pixels_writes_white_with_source_alpha() {
     let mut pixels = blank_atlas_pixels();
     write_glyph_pixels(&mut pixels, 2, 3, 2, 1, &[12, 240], SwashContent::Mask);

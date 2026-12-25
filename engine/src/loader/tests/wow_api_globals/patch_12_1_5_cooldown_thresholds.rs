@@ -1,5 +1,6 @@
 use crate::lua_api::WowLuaEnv;
 
+/// The 12.2 client starts with two minutes (wowless).
 #[test]
 fn cooldown_threshold_abbrev_default_and_round_trip() {
     let env = WowLuaEnv::new().unwrap();

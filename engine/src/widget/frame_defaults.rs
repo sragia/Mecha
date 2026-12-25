@@ -54,8 +54,6 @@ macro_rules! frame_defaults {
             alpha: 1.0,
             ignore_parent_alpha: false,
             effective_alpha: 1.0,
-            anim_offset_x: 0.0,
-            anim_offset_y: 0.0,
             scale: 1.0,
             ignore_parent_scale: false,
             round_layout_to_nearest_pixel: false,
@@ -340,6 +338,8 @@ macro_rules! frame_defaults {
                 vertex_offsets: None,
                 radial_progress: None,
                 anim_radial_percent: None,
+                anim_tex_coord_shift: [0.0; 2],
+                flipbook: None,
             }),
         }
     };

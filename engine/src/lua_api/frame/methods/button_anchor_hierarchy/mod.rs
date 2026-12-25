@@ -614,11 +614,11 @@ const ANIMATION_TARGET_METHODS: &[MethodBinding] = &[
     },
     MethodBinding {
         name: "SetTargetName",
-        func: animations::animation_config_noop,
+        func: animations::set_animation_target_name,
     },
     MethodBinding {
         name: "SetTargetKey",
-        func: animations::animation_config_noop,
+        func: animations::set_animation_target_key,
     },
     MethodBinding {
         name: "SetTargetParent",

@@ -889,7 +889,7 @@ fn anchorless_rect(
 }
 
 fn apply_frame_layout_adjustments(
-    mut rect: LayoutRect,
+    rect: LayoutRect,
     registry: &WidgetRegistry,
     frame: &crate::widget::Frame,
     scale: f32,
@@ -897,8 +897,6 @@ fn apply_frame_layout_adjustments(
     screen_height: f32,
     cache: &mut LayoutCache,
 ) -> LayoutRect {
-    rect.x += frame.anim_offset_x;
-    rect.y += frame.anim_offset_y;
     if let Some(line_rect) =
         resolve_line_frame_rect(frame, registry, scale, screen_width, screen_height, cache)
     {

@@ -1,6 +1,6 @@
 //! Minimal animation state used by the current rilua-side create methods.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnimationType {
@@ -83,7 +83,10 @@ pub struct ControlPointState {
 #[derive(Debug, Clone)]
 pub enum AnimationTarget {
     Owner,
+    /// Keys from the owner on, such as `Toast.Text` or `$parent.Glow`.
     ChildKey(String),
+    /// A global name, which can belong to a region that is created later.
+    Name(String),
     Object(u64),
 }
 
@@ -193,9 +196,6 @@ pub struct AnimGroupState {
     pub set_to_final_alpha: bool,
     pub animations: Vec<AnimState>,
     pub scripts: HashMap<String, ()>,
-    pub saved_alphas: HashMap<u64, f32>,
-    /// Simulator policy: Path/Translation restore pre-play presentation offsets.
-    pub saved_motion_offsets: HashMap<u64, [f32; 2]>,
 }
 
 impl AnimGroupState {
@@ -215,8 +215,6 @@ impl AnimGroupState {
             set_to_final_alpha: false,
             animations: Vec::new(),
             scripts: HashMap::new(),
-            saved_alphas: HashMap::new(),
-            saved_motion_offsets: HashMap::new(),
         }
     }
 
@@ -235,15 +233,28 @@ impl AnimGroupState {
     /// Length of one pass: animations sharing an order run in parallel,
     /// orders run in sequence.
     pub fn total_duration(&self) -> f64 {
-        let mut duration_by_order = std::collections::BTreeMap::<u32, f64>::new();
+        self.duration_by_order().into_values().sum()
+    }
+
+    /// When the animations of each order start.
+    pub fn order_starts(&self) -> BTreeMap<u32, f64> {
+        let mut next = 0.0;
+        let after_earlier_orders = |(order, duration): (u32, f64)| {
+            let start = next;
+            next += duration;
+            (order, start)
+        };
+        let durations = self.duration_by_order();
+        durations.into_iter().map(after_earlier_orders).collect()
+    }
+
+    fn duration_by_order(&self) -> BTreeMap<u32, f64> {
+        let mut durations = BTreeMap::<u32, f64>::new();
         for animation in &self.animations {
-            let total_time = animation.total_time();
-            duration_by_order
-                .entry(animation.order)
-                .and_modify(|current| *current = current.max(total_time))
-                .or_insert(total_time);
+            let duration = durations.entry(animation.order).or_default();
+            *duration = duration.max(animation.total_time());
         }
-        duration_by_order.into_values().sum()
+        durations
     }
 
     /// Real time until playback reaches the next loop or finish boundary,

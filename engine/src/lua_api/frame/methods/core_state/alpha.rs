@@ -29,6 +29,7 @@ pub fn set_alpha(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(crate) fn store_region_alpha(sim: &mut crate::lua_api::state::SimState, id: u64, alpha: f32) {
+    sim.widgets.set_own_alpha(id, alpha);
     if sim.widgets.get(id).is_none_or(|frame| frame.alpha == alpha) {
         return;
     }

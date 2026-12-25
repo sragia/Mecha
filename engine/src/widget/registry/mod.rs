@@ -3,7 +3,9 @@
 mod anchor;
 mod anchor_dependents;
 mod anchor_edits;
+mod animated;
 mod frame_storage;
+mod mask_users;
 mod pixel_scale;
 mod screen_clamp;
 mod size_changes;
@@ -88,6 +90,9 @@ pub struct WidgetRegistry {
     layout_canvas_size: Option<(f32, f32)>,
     /// Script-capable frames whose resolved size changed since the last OnSizeChanged dispatch.
     size_changed_ids: FxHashSet<u64>,
+    animated: animated::Animated,
+    /// The textures that each mask cuts.
+    mask_users: FxHashMap<u64, FxHashSet<u64>>,
 }
 
 impl WidgetRegistry {
@@ -613,6 +618,7 @@ impl WidgetRegistry {
     }
 
     fn build_render_dirty_batch(&self, ids: &mut FxHashSet<u64>) -> RenderDirtyBatch {
+        self.add_textures_of_changed_masks(ids);
         let (strata_mask, has_sentinel) = self.render_dirty_mask(ids);
         let frame_ids = Self::drain_render_dirty_ids(ids, has_sentinel);
 

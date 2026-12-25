@@ -1,4 +1,4 @@
-use super::{animation_group_frame_id, current_group_total_duration, resolve_anim_target_id};
+use super::{animation_group_frame_id, current_group_total_duration};
 use crate::lua_api::animation::LoopType;
 
 fn finish_group_now(
@@ -30,7 +30,9 @@ pub(crate) fn advance_animation_groups_state(
     let mut finished_animation_scripts = Vec::new();
     let mut loop_scripts = Vec::new();
     let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
-    let group_ids: Vec<u64> = sim.active_animation_groups.iter().copied().collect();
+    // In the order of their creation, so that every run gives the same picture and the same calls.
+    let mut group_ids: Vec<u64> = sim.active_animation_groups.iter().copied().collect();
+    group_ids.sort_unstable();
     for group_id in group_ids {
         let Some(result) = advance_animation_group(
             &mut sim,
@@ -57,7 +59,8 @@ fn apply_group_tick_outcome(
     result: &AnimationGroupAdvance,
     loop_scripts: &mut Vec<u64>,
 ) {
-    apply_animation_group_outcome(sim, result);
+    super::alpha::apply_group_alpha(sim, group_id);
+    super::apply_group_flipbook_state(sim, group_id);
     super::vertex_color::write_group_vertex_color_sample(sim, group_id);
     super::apply_group_motion_state(sim, group_id);
     super::apply_group_radial_progress(sim, group_id);
@@ -87,7 +90,8 @@ pub(crate) fn stop_animation_groups_for_hidden_subtree(
         if let Some(group) = sim.animation_groups.get_mut(&group_id) {
             stop_group(group);
         }
-        apply_group_flipbook_state(sim, group_id);
+        super::release_group_alpha(sim, group_id);
+        super::apply_group_flipbook_state(sim, group_id);
         super::apply_group_motion_state(sim, group_id);
         super::apply_group_radial_progress(sim, group_id);
         sync_action_bar_busy_for_group(sim, group_id);
@@ -126,29 +130,8 @@ pub(super) fn stop_group(group: &mut crate::lua_api::animation::AnimGroupState) 
 }
 
 struct AnimationGroupAdvance {
-    owner_id: u64,
-    alpha_updates: Vec<AlphaUpdate>,
-    flipbook_updates: Vec<FlipbookUpdate>,
     loop_count: u32,
     frame_id: u64,
-}
-
-struct AnimationGroupTargets {
-    owner_id: u64,
-    alpha_target_ids_by_animation: Vec<Option<u64>>,
-    unique_alpha_target_ids: Vec<u64>,
-}
-
-struct AlphaUpdate {
-    target_id: u64,
-    pending_alpha: Option<f64>,
-    restore_saved_alpha: Option<f32>,
-}
-
-struct FlipbookUpdate {
-    target: crate::lua_api::animation::AnimationTarget,
-    frame_index: u32,
-    grid: crate::lua_api::animation::FlipbookGrid,
 }
 
 fn advance_animation_group(
@@ -158,140 +141,29 @@ fn advance_animation_group(
     finished_scripts: &mut Vec<u64>,
     finished_animation_scripts: &mut Vec<u64>,
 ) -> Option<AnimationGroupAdvance> {
-    let targets = active_group_targets(sim, group_id)?;
-    let saved_alphas = saved_alphas_for_targets(sim, &targets.unique_alpha_target_ids);
-    let mut loop_count = 0u32;
-    let (group_finished, alpha_updates, flipbook_updates, frame_id) = {
-        let group = sim.animation_groups.get_mut(&group_id)?;
-        advance_group_state(
-            group,
-            elapsed,
-            &mut loop_count,
-            &targets.unique_alpha_target_ids,
-            &targets.alpha_target_ids_by_animation,
-            &saved_alphas,
-            finished_scripts,
-        )
-    };
-
-    if group_finished {
-        finished_animation_scripts.extend(animation_frame_ids_for_group(sim, group_id));
-    }
-
-    Some(AnimationGroupAdvance {
-        owner_id: targets.owner_id,
-        alpha_updates,
-        flipbook_updates,
-        loop_count,
-        frame_id,
-    })
-}
-
-fn active_group_targets(
-    sim: &crate::lua_api::state::SimState,
-    group_id: u64,
-) -> Option<AnimationGroupTargets> {
-    let group = sim.animation_groups.get(&group_id)?;
-    // Most registered animation groups are idle; avoid any expensive
-    // target-resolution work unless the group is actively ticking.
+    let group = sim.animation_groups.get_mut(&group_id)?;
     if !group.playing || group.paused {
         return None;
     }
-
-    let alpha_target_ids_by_animation = resolve_group_alpha_targets(sim, group);
-    let unique_alpha_target_ids = unique_alpha_targets(&alpha_target_ids_by_animation);
-    Some(AnimationGroupTargets {
-        owner_id: group.owner_frame_id,
-        alpha_target_ids_by_animation,
-        unique_alpha_target_ids,
-    })
-}
-
-fn saved_alphas_for_targets(
-    sim: &crate::lua_api::state::SimState,
-    target_ids: &[u64],
-) -> std::collections::HashMap<u64, f32> {
-    target_ids
-        .iter()
-        .copied()
-        .map(|target_id| {
-            let alpha = sim
-                .widgets
-                .get(target_id)
-                .map(|frame| frame.alpha)
-                .unwrap_or(1.0);
-            (target_id, alpha)
-        })
-        .collect()
-}
-
-fn advance_group_state(
-    group: &mut crate::lua_api::animation::AnimGroupState,
-    elapsed: f64,
-    loop_count: &mut u32,
-    unique_alpha_target_ids: &[u64],
-    alpha_target_ids_by_animation: &[Option<u64>],
-    saved_alphas: &std::collections::HashMap<u64, f32>,
-    finished_scripts: &mut Vec<u64>,
-) -> (bool, Vec<AlphaUpdate>, Vec<FlipbookUpdate>, u64) {
-    remember_saved_alphas(group, saved_alphas);
+    let mut loop_count = 0;
     let total_duration = current_group_total_duration(group);
-    advance_group_elapsed(group, elapsed, total_duration, loop_count, finished_scripts);
-    let group_finished = group.done && !group.playing;
-
+    advance_group_elapsed(
+        group,
+        elapsed,
+        total_duration,
+        &mut loop_count,
+        finished_scripts,
+    );
     sync_animation_elapsed(group);
-    let alpha_updates = collect_group_alpha_updates(
-        group,
-        unique_alpha_target_ids,
-        alpha_target_ids_by_animation,
-    );
-    let flipbook_updates = collect_group_flipbook_updates(group);
+    let finished = group.done && !group.playing;
     let frame_id = animation_group_frame_id(group);
-    (group_finished, alpha_updates, flipbook_updates, frame_id)
-}
-
-fn remember_saved_alphas(
-    group: &mut crate::lua_api::animation::AnimGroupState,
-    saved_alphas: &std::collections::HashMap<u64, f32>,
-) {
-    for (&target_id, &saved_alpha) in saved_alphas {
-        group.saved_alphas.entry(target_id).or_insert(saved_alpha);
+    if finished {
+        finished_animation_scripts.extend(animation_frame_ids_for_group(sim, group_id));
     }
-}
-
-fn collect_group_alpha_updates(
-    group: &crate::lua_api::animation::AnimGroupState,
-    unique_alpha_target_ids: &[u64],
-    alpha_target_ids_by_animation: &[Option<u64>],
-) -> Vec<AlphaUpdate> {
-    unique_alpha_target_ids
-        .iter()
-        .copied()
-        .map(|target_id| group_alpha_update(group, target_id, alpha_target_ids_by_animation))
-        .collect()
-}
-
-fn group_alpha_update(
-    group: &crate::lua_api::animation::AnimGroupState,
-    target_id: u64,
-    alpha_target_ids_by_animation: &[Option<u64>],
-) -> AlphaUpdate {
-    let pending_alpha = group_current_alpha_for_target(
-        group,
-        group.elapsed,
-        target_id,
-        alpha_target_ids_by_animation,
-    );
-    let restore_saved_alpha = if !group.playing && group.done && !group.set_to_final_alpha {
-        group.saved_alphas.get(&target_id).copied()
-    } else {
-        None
-    };
-    AlphaUpdate {
-        target_id,
-        pending_alpha,
-        restore_saved_alpha,
-    }
+    Some(AnimationGroupAdvance {
+        loop_count,
+        frame_id,
+    })
 }
 
 fn animation_frame_ids_for_group(sim: &crate::lua_api::state::SimState, group_id: u64) -> Vec<u64> {
@@ -423,52 +295,6 @@ fn reflect_bouncing_group_elapsed(
     };
 }
 
-fn apply_animation_group_outcome(
-    sim: &mut crate::lua_api::state::SimState,
-    result: &AnimationGroupAdvance,
-) {
-    // Alpha writes stay silent: propagate_effective_alpha below marks a frame
-    // dirty only when its effective alpha changes, so a pulse under a
-    // transparent parent does not force a redraw every tick.
-    let mut changed_alpha_targets = Vec::new();
-    for alpha_update in &result.alpha_updates {
-        let mut changed = false;
-        if let Some(alpha) = alpha_update.pending_alpha
-            && let Some(frame) = sim.widgets.get_mut(alpha_update.target_id)
-            && (frame.alpha as f64 - alpha).abs() > f32::EPSILON as f64
-        {
-            frame.alpha = alpha as f32;
-            changed = true;
-        }
-
-        if let Some(saved_alpha) = alpha_update.restore_saved_alpha
-            && let Some(frame) = sim.widgets.get_mut(alpha_update.target_id)
-            && (frame.alpha - saved_alpha).abs() > f32::EPSILON
-        {
-            frame.alpha = saved_alpha;
-            changed = true;
-        }
-
-        if changed {
-            changed_alpha_targets.push(alpha_update.target_id);
-        }
-    }
-
-    apply_group_flipbook_updates(sim, result.owner_id, &result.flipbook_updates);
-
-    for target_id in changed_alpha_targets {
-        let parent_effective_alpha = sim
-            .widgets
-            .get(target_id)
-            .and_then(|frame| frame.parent_id)
-            .and_then(|parent_id| sim.widgets.get(parent_id))
-            .map(|parent| parent.effective_alpha)
-            .unwrap_or(1.0_f32);
-        sim.widgets
-            .propagate_effective_alpha(target_id, parent_effective_alpha);
-    }
-}
-
 fn fire_animation_group_scripts(
     state: &mut rilua::vm::state::LuaState,
     handler_name: &str,
@@ -483,121 +309,6 @@ fn fire_animation_group_scripts(
         )?;
     }
     Ok(())
-}
-
-fn resolve_group_alpha_targets(
-    sim: &crate::lua_api::state::SimState,
-    group: &crate::lua_api::animation::AnimGroupState,
-) -> Vec<Option<u64>> {
-    group
-        .animations
-        .iter()
-        .map(|animation| {
-            if !matches!(
-                animation.anim_type,
-                crate::lua_api::animation::AnimationType::Alpha
-            ) {
-                return None;
-            }
-            resolve_anim_target_id(sim, group.owner_frame_id, &animation.target)
-        })
-        .collect()
-}
-
-fn unique_alpha_targets(alpha_targets_by_animation: &[Option<u64>]) -> Vec<u64> {
-    let mut seen = std::collections::HashSet::new();
-    let mut unique = Vec::new();
-    for target_id in alpha_targets_by_animation.iter().flatten().copied() {
-        if seen.insert(target_id) {
-            unique.push(target_id);
-        }
-    }
-    unique
-}
-
-fn group_current_alpha_for_target(
-    group: &crate::lua_api::animation::AnimGroupState,
-    elapsed: f64,
-    target_id: u64,
-    alpha_targets_by_animation: &[Option<u64>],
-) -> Option<f64> {
-    use std::collections::BTreeMap;
-
-    let mut groups: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
-    for (index, animation) in group.animations.iter().enumerate() {
-        groups.entry(animation.order).or_default().push(index);
-    }
-    let mut remaining = elapsed;
-    for (_order, animation_indices) in groups {
-        let order_duration = animation_indices
-            .iter()
-            .map(|&index| group.animations[index].total_time())
-            .fold(0.0, f64::max);
-        let within_order = remaining.min(order_duration);
-        let mut current = None;
-        for &index in &animation_indices {
-            if alpha_targets_by_animation.get(index).copied().flatten() != Some(target_id) {
-                continue;
-            }
-            if let Some(alpha) = current_animation_alpha(&group.animations[index], within_order) {
-                current = Some(alpha);
-            }
-        }
-        if remaining <= order_duration {
-            return current;
-        }
-        remaining -= order_duration;
-    }
-    None
-}
-
-fn current_animation_alpha(
-    animation: &crate::lua_api::animation::AnimState,
-    within_order: f64,
-) -> Option<f64> {
-    if !matches!(
-        animation.anim_type,
-        crate::lua_api::animation::AnimationType::Alpha
-    ) {
-        return None;
-    }
-
-    let start = animation.start_delay.max(0.0);
-    let end = start + animation.duration.max(0.0);
-    let alpha = if within_order <= start {
-        animation.from_alpha
-    } else if within_order >= end || animation.duration <= 0.0 {
-        animation.to_alpha
-    } else {
-        let progress = ((within_order - start) / animation.duration).clamp(0.0, 1.0);
-        animation.from_alpha + (animation.to_alpha - animation.from_alpha) * progress
-    };
-    Some(alpha)
-}
-
-pub(super) fn apply_group_flipbook_state(sim: &mut crate::lua_api::state::SimState, group_id: u64) {
-    let Some(group) = sim.animation_groups.get(&group_id) else {
-        return;
-    };
-    let owner_id = group.owner_frame_id;
-    let updates = collect_group_flipbook_updates(group);
-    apply_group_flipbook_updates(sim, owner_id, &updates);
-}
-
-fn collect_group_flipbook_updates(
-    group: &crate::lua_api::animation::AnimGroupState,
-) -> Vec<FlipbookUpdate> {
-    group
-        .animations
-        .iter()
-        .filter_map(|animation| {
-            flipbook_frame_index(animation).map(|frame_index| FlipbookUpdate {
-                target: animation.target.clone(),
-                frame_index,
-                grid: animation.flipbook,
-            })
-        })
-        .collect()
 }
 
 pub(super) fn sync_action_bar_busy_for_group(
@@ -642,111 +353,10 @@ fn is_override_action_bar_slideout(
     owner_child_key_matches || group_parent_key_matches
 }
 
-fn apply_group_flipbook_updates(
-    sim: &mut crate::lua_api::state::SimState,
-    owner_id: u64,
-    updates: &[FlipbookUpdate],
-) {
-    for update in updates {
-        let Some(target_id) = resolve_anim_target_id(sim, owner_id, &update.target) else {
-            continue;
-        };
-        let Some(frame) = sim.widgets.get_mut_visual(target_id) else {
-            continue;
-        };
-        if let Some(tex_coords) = flipbook_tex_coords(
-            frame.atlas_tex_coords.or(frame.tex_coords),
-            update.grid.rows,
-            update.grid.columns,
-            update.grid.frames,
-            update.frame_index,
-        ) {
-            frame.tex_coords = Some(tex_coords);
-            frame.tex_coords_quad = None;
-        }
-    }
-}
-
-fn flipbook_frame_index(animation: &crate::lua_api::animation::AnimState) -> Option<u32> {
-    if !matches!(
-        animation.anim_type,
-        crate::lua_api::animation::AnimationType::FlipBook
-    ) {
-        return None;
-    }
-    let frames = animation.flipbook.frames;
-    let columns = animation.flipbook.columns;
-    let rows = animation.flipbook.rows;
-    if frames == 0 || columns == 0 || rows == 0 {
-        return None;
-    }
-    let duration = animation.duration.max(0.0);
-    let frame_index = if duration <= 0.0 {
-        0
-    } else {
-        let progress = (animation.elapsed / duration).clamp(0.0, 1.0);
-        let candidate = (progress * frames as f64).floor() as u32;
-        candidate.min(frames.saturating_sub(1))
-    };
-    Some(frame_index)
-}
-
-fn flipbook_tex_coords(
-    atlas_tex_coords: Option<(f32, f32, f32, f32)>,
-    rows: u32,
-    columns: u32,
-    frames: u32,
-    frame_index: u32,
-) -> Option<(f32, f32, f32, f32)> {
-    let (al, ar, at, ab) = atlas_tex_coords?;
-    if rows == 0 || columns == 0 || frames == 0 {
-        return None;
-    }
-    let frame_index = frame_index.min(frames.saturating_sub(1));
-    let row = frame_index / columns;
-    if row >= rows {
-        return None;
-    }
-    let col = frame_index % columns;
-    let width = (ar - al) / columns as f32;
-    let height = (ab - at) / rows as f32;
-    let left = al + col as f32 * width;
-    let right = left + width;
-    let top = at + row as f32 * height;
-    let bottom = top + height;
-    Some((left, right, top, bottom))
-}
-
 fn sync_animation_elapsed(group: &mut crate::lua_api::animation::AnimGroupState) {
-    use std::collections::BTreeMap;
-
-    let mut groups: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
-    for (index, animation) in group.animations.iter().enumerate() {
-        groups.entry(animation.order).or_default().push(index);
-    }
-
-    let mut remaining = group.elapsed;
-    for (_order, indices) in groups {
-        let order_duration = indices
-            .iter()
-            .map(|&index| group.animations[index].total_time())
-            .fold(0.0, f64::max);
-        let within_order = remaining.min(order_duration);
-        for index in indices {
-            let animation = &mut group.animations[index];
-            let start = animation.start_delay.max(0.0);
-            let end = start + animation.duration.max(0.0);
-            animation.elapsed = if within_order <= start {
-                0.0
-            } else if within_order >= end || animation.duration <= 0.0 {
-                animation.duration.max(0.0)
-            } else {
-                (within_order - start).clamp(0.0, animation.duration.max(0.0))
-            };
-        }
-        if remaining <= order_duration {
-            break;
-        }
-        remaining -= order_duration;
+    let order_starts = group.order_starts();
+    for animation in &mut group.animations {
+        let start = order_starts[&animation.order] + animation.start_delay.max(0.0);
+        animation.elapsed = (group.elapsed - start).clamp(0.0, animation.duration.max(0.0));
     }
 }

@@ -504,10 +504,7 @@ fn apply_mask_wiring_direct(
                 key
             ))
         })?;
-        let Some(frame) = sim.widgets.get_mut_visual(target_id) else {
-            continue;
-        };
-        ensure_mask_texture(frame, mask_id);
+        sim.widgets.add_mask_texture(target_id, mask_id);
     }
     Ok(())
 }
@@ -519,10 +516,4 @@ fn resolve_mask_target_id(state: &SimState, parent_id: u64, key: &str) -> Option
         current_id = *frame.children_keys.get(segment)?;
     }
     Some(current_id)
-}
-
-fn ensure_mask_texture(frame: &mut Frame, mask_id: u64) {
-    frame
-        .mask_textures
-        .extend((!frame.mask_textures.contains(&mask_id)).then_some(mask_id));
 }

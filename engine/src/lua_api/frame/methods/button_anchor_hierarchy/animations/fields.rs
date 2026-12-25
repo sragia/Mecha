@@ -1,4 +1,7 @@
-use super::{animation_group_total_duration, push_group_num};
+use super::{animation_group_total_duration, push_group_num, resolve_anim_target_id};
+use crate::lua_api::SimState;
+use crate::lua_api::animation::AnimationTarget;
+use crate::lua_api::globals::create_frame::apply_parent_sub;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack};
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
@@ -93,17 +96,62 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_set
 pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn set_animation_child_key(
     state: &mut LuaState,
 ) -> LuaResult<u32> {
-    let animation_frame_id = frame_id_from_stack(state, 1)?;
     let child_key = String::from_stack(state, 2)?;
-    let mut sim = borrow_state_mut(state)?;
-    if let Some((group_id, animation_index)) =
-        sim.anim_frame_to_anim.get(&animation_frame_id).copied()
-        && let Some(group) = sim.animation_groups.get_mut(&group_id)
-        && let Some(animation) = group.animations.get_mut(animation_index)
-    {
-        animation.target = crate::lua_api::animation::AnimationTarget::ChildKey(child_key);
-    }
+    set_target(state, |_, _| AnimationTarget::ChildKey(child_key))?;
     Ok(0)
+}
+
+/// SetTargetName(name) -> success. `$parent` is the name of the group's owner.
+pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn set_animation_target_name(
+    state: &mut LuaState,
+) -> LuaResult<u32> {
+    let name = String::from_stack(state, 2)?;
+    let found = set_target(state, |sim, owner| {
+        AnimationTarget::Name(apply_parent_sub(&name, Some(owner), sim))
+    })?;
+    state.push(Val::Bool(found));
+    Ok(1)
+}
+
+/// SetTargetKey(key) -> success.
+///
+/// INFERRED: the path starts at the group, so that `$parent` is the owner.
+pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn set_animation_target_key(
+    state: &mut LuaState,
+) -> LuaResult<u32> {
+    let key = String::from_stack(state, 2)?;
+    let from_owner = match key.strip_prefix("$parent") {
+        Some("") => AnimationTarget::Owner,
+        Some(rest) => AnimationTarget::ChildKey(rest.trim_start_matches('.').to_owned()),
+        None => AnimationTarget::ChildKey(key),
+    };
+    let found = set_target(state, |_, _| from_owner)?;
+    state.push(Val::Bool(found));
+    Ok(1)
+}
+
+/// Point the animation at another region. Returns whether that exists by now.
+fn set_target(
+    state: &LuaState,
+    target: impl FnOnce(&SimState, u64) -> AnimationTarget,
+) -> LuaResult<bool> {
+    let animation_frame_id = frame_id_from_stack(state, 1)?;
+    let mut sim = borrow_state_mut(state)?;
+    let Some((group_id, index)) = sim.anim_frame_to_anim.get(&animation_frame_id).copied() else {
+        return Ok(false);
+    };
+    let Some(group) = sim.animation_groups.get(&group_id) else {
+        return Ok(false);
+    };
+    let owner = group.owner_frame_id;
+    let target = target(&sim, owner);
+    let found = resolve_anim_target_id(&sim, owner, &target).is_some();
+    if let Some(group) = sim.animation_groups.get_mut(&group_id)
+        && let Some(animation) = group.animations.get_mut(index)
+    {
+        animation.target = target;
+    }
+    Ok(found)
 }
 
 // ── Flipbook animation ────────────────────────────────────────────────────────

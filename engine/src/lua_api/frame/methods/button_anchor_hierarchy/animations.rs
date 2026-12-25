@@ -11,15 +11,18 @@ use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
+mod alpha;
 mod creation;
 mod fields;
+mod flipbook;
+mod motion;
 mod ownership;
 mod parent;
 mod path;
-mod path_runtime;
 mod play;
 mod radial_progress;
 mod runtime;
+mod sampling;
 mod templates;
 mod transforms;
 mod vertex_color;
@@ -31,7 +34,7 @@ pub(super) use vertex_color::{
 
 pub(super) use ownership::resolve_animation_group_id;
 pub(super) use parent::reparent_animation;
-pub(super) use play::animation_group_play;
+pub(super) use play::{animation_group_play, animation_group_restart};
 
 pub(crate) use creation::register_type_methods;
 pub(super) use creation::{
@@ -43,17 +46,20 @@ pub(super) use fields::{
     animation_set_duration, animation_set_end_delay, animation_set_flipbook_columns,
     animation_set_flipbook_frame_height, animation_set_flipbook_frame_width,
     animation_set_flipbook_frames, animation_set_flipbook_rows, animation_set_order,
-    animation_set_start_delay, set_animation_child_key,
+    animation_set_start_delay, set_animation_child_key, set_animation_target_key,
+    set_animation_target_name,
 };
 pub(crate) use runtime::{
     advance_animation_groups, advance_animation_groups_state,
     stop_animation_groups_for_hidden_subtree,
 };
 
+use alpha::release_group_alpha;
 use fields::{push_anim_field, with_animation_state_mut};
-use path_runtime::apply_group_motion_state;
+use flipbook::apply_group_flipbook_state;
+use motion::apply_group_motion_state;
 use radial_progress::apply_group_radial_progress;
-use runtime::{apply_group_flipbook_state, sync_action_bar_busy_for_group};
+use runtime::sync_action_bar_busy_for_group;
 use vertex_color::apply_group_vertex_color_state;
 
 // ── Resolve helpers ───────────────────────────────────────────────────────────
@@ -78,14 +84,21 @@ pub(super) fn resolve_anim_target_id(
     match target {
         AnimationTarget::Owner => Some(owner_id),
         AnimationTarget::Object(id) => sim.widgets.get(*id).map(|_| *id),
-        AnimationTarget::ChildKey(key) => sim.widgets.get(owner_id).and_then(|owner| {
-            owner
-                .children_keys
-                .get(key)
-                .copied()
-                .or_else(|| find_child_by_key(sim, owner, key))
-        }),
+        AnimationTarget::ChildKey(keys) => keys
+            .split('.')
+            .try_fold(owner_id, |id, key| region_at_key(sim, id, key)),
+        AnimationTarget::Name(name) => sim.widgets.get_id_by_name(name),
     }
+}
+
+/// One step of a path like `Toast.Text` or `$parent.Glow`.
+fn region_at_key(sim: &crate::lua_api::SimState, id: u64, key: &str) -> Option<u64> {
+    let region = sim.widgets.get(id)?;
+    if key.eq_ignore_ascii_case("$parent") {
+        return region.parent_id;
+    }
+    let child = region.children_keys.get(key).copied();
+    child.or_else(|| find_child_by_key(sim, region, key))
 }
 
 fn find_child_by_key(
@@ -265,6 +278,7 @@ pub(super) fn animation_group_stop(state: &mut LuaState) -> LuaResult<u32> {
             None
         };
         refresh_active_animation_group(&mut sim, group_id);
+        release_group_alpha(&mut sim, group_id);
         apply_group_flipbook_state(&mut sim, group_id);
         apply_group_motion_state(&mut sim, group_id);
         apply_group_radial_progress(&mut sim, group_id);
@@ -334,32 +348,14 @@ pub(super) fn animation_group_set_playing(state: &mut LuaState) -> LuaResult<u32
     }
 }
 
-pub(super) fn animation_group_restart(state: &mut LuaState) -> LuaResult<u32> {
-    let frame_id = frame_id_from_stack(state, 1)?;
-    let mut sim = borrow_state_mut(state)?;
-    if let Some(group_id) = resolve_animation_group_id(&sim, frame_id) {
-        if let Some(group) = sim.animation_groups.get_mut(&group_id) {
-            group.playing = true;
-            group.paused = false;
-            group.done = false;
-            group.pending_finish = false;
-            group.elapsed = 0.0;
-            for animation in &mut group.animations {
-                animation.elapsed = 0.0;
-            }
-        }
-        refresh_active_animation_group(&mut sim, group_id);
-        apply_group_flipbook_state(&mut sim, group_id);
-        apply_group_vertex_color_state(&mut sim, group_id);
-    }
-    Ok(0)
-}
-
+/// Stops "once the current loop cycle is done" (warcraft.wiki.gg), and starts nothing.
 pub(super) fn animation_group_finish(state: &mut LuaState) -> LuaResult<u32> {
     let frame_id = frame_id_from_stack(state, 1)?;
     let mut sim = borrow_state_mut(state)?;
     if let Some(group_id) = resolve_animation_group_id(&sim, frame_id) {
-        if let Some(group) = sim.animation_groups.get_mut(&group_id) {
+        if let Some(group) = sim.animation_groups.get_mut(&group_id)
+            && (group.playing || group.paused)
+        {
             group.playing = true;
             group.paused = false;
             group.pending_finish = true;
