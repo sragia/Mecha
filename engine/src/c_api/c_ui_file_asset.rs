@@ -1,8 +1,7 @@
 //! `C_UIFileAsset` path/fileDataID helpers.
 //!
-//! Under 12.0.7, GetFileID resolves bundled paths while known/loose queries
-//! read explicit host catalogs. Loaded-addon path registration is INFERRED;
-//! complete native catalog acquisition and table identity remain UNKNOWN.
+//! Under 12.0.7, the client's own files are those of the bundled list, and the loose files are
+//! those of the addon folders (INFERRED).
 //! Earlier epochs retain their separate loader-selected filesystem contract.
 
 use crate::c_api::helpers::ensure_namespace;
@@ -157,9 +156,9 @@ fn query_asset(state: &LuaState) -> LuaResult<AssetStatus> {
     // No validation can mask secret denial in any original argument or extra.
     if !matches!(asset, Val::Str(_)) {
         let file_id = resolve_authenticated_asset_id(state, asset)?;
-        let sim = borrow_state(state)?;
-        let is_known =
-            file_id.is_some_and(|id| id > 0 && sim.known_shipped_asset_ids.contains(&id));
+        // INFERRED: the list lacks sounds and models, so every number that the client has
+        // given out by now counts as a file.
+        let is_known = file_id.is_some_and(|id| id <= crate::limited_listfile::newest_file_id());
         return Ok(AssetStatus {
             is_known,
             is_loose: false,
@@ -173,21 +172,10 @@ fn query_asset(state: &LuaState) -> LuaResult<AssetStatus> {
     for candidate in asset_path_candidates(&normalized_path) {
         let normalized_loose_path = normalize_loose_asset_path(&candidate);
         let is_loose = sim.known_loose_asset_paths.contains(&normalized_loose_path);
-        let file_id = crate::limited_listfile::lookup_path(&candidate);
-        if let Some(file_id) = file_id {
-            if file_id == 0 {
-                return Ok(AssetStatus::default());
-            }
-            let is_known_shipped = sim.known_shipped_asset_ids.contains(&file_id);
-            return Ok(AssetStatus {
-                is_known: is_known_shipped || is_loose,
-                is_loose,
-            });
-        }
-        if is_loose {
+        if is_loose || crate::limited_listfile::lookup_path(&candidate).is_some() {
             return Ok(AssetStatus {
                 is_known: true,
-                is_loose: true,
+                is_loose,
             });
         }
     }
@@ -338,11 +326,6 @@ mod tests {
     #[test]
     fn ui_file_asset_uses_limited_listfile_paths() {
         let env = WowLuaEnv::new().expect("env");
-        #[cfg(feature = "retail-12-0-7")]
-        env.state()
-            .borrow_mut()
-            .known_shipped_asset_ids
-            .insert(136243);
         let result: String = env
             .eval(
                 r#"
@@ -372,10 +355,6 @@ mod tests {
         );
 
         let env = WowLuaEnv::new().expect("env");
-        env.state()
-            .borrow_mut()
-            .known_shipped_asset_ids
-            .insert(136243);
         let result: String = env
             .eval(
                 r#"

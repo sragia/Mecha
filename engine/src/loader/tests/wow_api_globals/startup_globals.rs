@@ -200,7 +200,6 @@ fn test_patch_12_0_7_safe_global_bridges() {
 #[cfg(feature = "retail-12-0-7")]
 fn supply_bridge_inputs(env: &WowLuaEnv) {
     let mut state = env.state().borrow_mut();
-    state.known_shipped_asset_ids.insert(136243);
     state.encounter_events.insert(
         1,
         crate::c_api::c_encounter_events::EncounterEvent {

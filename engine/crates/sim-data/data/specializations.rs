@@ -469,6 +469,50 @@ pub const SPECS: &[SpecInfo] = &[
         primary_stat: 2,
         mastery_spell_ids: &[],
     },
+    SpecInfo {
+        id: 1492,
+        class_id: 15,
+        order_index: 4,
+        name: "Traveler",
+        description: "",
+        icon_file_data_id: 1392951,
+        role: "DAMAGER",
+        primary_stat: 2,
+        mastery_spell_ids: &[],
+    },
+    SpecInfo {
+        id: 1496,
+        class_id: 15,
+        order_index: 0,
+        name: "Witch",
+        description: "Wear a crown of moonlight and speak forgotten names. Nature bends to those who dance the crooked path.",
+        icon_file_data_id: 1392951,
+        role: "DAMAGER",
+        primary_stat: 2,
+        mastery_spell_ids: &[],
+    },
+    SpecInfo {
+        id: 1497,
+        class_id: 15,
+        order_index: 1,
+        name: "Slayer",
+        description: "Take up your rifle, your pistol, your blades. As the poets say: a hunter must hunt.",
+        icon_file_data_id: 1392951,
+        role: "DAMAGER",
+        primary_stat: 2,
+        mastery_spell_ids: &[],
+    },
+    SpecInfo {
+        id: 1498,
+        class_id: 15,
+        order_index: 2,
+        name: "Inquisitor",
+        description: "Wield your words like weapons, and keep the cleansing fires tended. They will be needed in the dark.",
+        icon_file_data_id: 1392951,
+        role: "DAMAGER",
+        primary_stat: 2,
+        mastery_spell_ids: &[],
+    },
 ];
 
 /// Look up a spec by its ID.
@@ -476,11 +520,17 @@ pub fn spec_by_id(id: u32) -> Option<&'static SpecInfo> {
     SPECS.iter().find(|s| s.id == id)
 }
 
-/// Get specs for a class, ordered by order_index.
+/// The `order_index` of the specialization a character has before it chooses one.
+const INITIAL_ORDER_INDEX: u32 = 4;
+
+/// The specs a character of a class can choose, ordered by order_index.
 pub fn specs_for_class(class_id: u32) -> impl Iterator<Item = &'static SpecInfo> {
     static SORTED_SPECS: std::sync::OnceLock<Vec<&'static SpecInfo>> = std::sync::OnceLock::new();
     let specs = SORTED_SPECS.get_or_init(|| {
-        let mut specs: Vec<_> = SPECS.iter().collect();
+        let mut specs: Vec<_> = SPECS
+            .iter()
+            .filter(|spec| spec.order_index != INITIAL_ORDER_INDEX)
+            .collect();
         specs.sort_by_key(|spec| (spec.class_id, spec.order_index));
         specs
     });

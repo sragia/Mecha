@@ -7,7 +7,7 @@ B23/B24/B28 bounded host-input slice integrated on `p1207-r6`. The [retained 12.
 | `prose-undated-018` | AuraData `isFromPlayerOrPlayerPet` | existing aura marker and `player_controlled_vehicle_sources` | public boolean field |
 | `prose-undated-019` | `C_UnitAuras.AddPrivateAuraAppliedSound` permission | existing M+, player combat, encounter, PvP and registration state | one public numeric handle, or error without allocation |
 | `prose-undated-011` | namespace addition | existing GetFileID plus predicates below | partial namespace candidate only |
-| `global api-C_UIFileAsset-IsKnownFile-050` | `C_UIFileAsset.IsKnownFile` | `known_shipped_asset_ids`, `known_loose_asset_paths` | one public boolean |
+| `global api-C_UIFileAsset-IsKnownFile-050` | `C_UIFileAsset.IsKnownFile` | the list of files of the client, `known_loose_asset_paths` | one public boolean |
 | `global api-C_UIFileAsset-IsLooseFile-051` | `C_UIFileAsset.IsLooseFile` | same inputs | one public boolean |
 
 Cached `UIFileAssetAPIDocumentation.lua:29,45` declares `AllowedWhenUntainted`; :39 says loose-file existence/openability is not verified. Later `UnitAuraDocumentation.lua:11–14` declares `AddAuraSound` with `HasRestrictions` and `AllowedWhenUntainted`; `Deprecated_12_1_0.lua:22–23` forwards the legacy sound call. No exact generated vehicle-field declaration was located. Source/declaration/provider quotes and exact edits live in the external author handoff, not in claimed execution evidence.
@@ -32,11 +32,11 @@ Cached `UIFileAssetAPIDocumentation.lua:29,45` declares `AllowedWhenUntainted`; 
 
 ### Known-asset host catalog candidate — B28
 
-- [x] Under `retail-12-0-7`, predicates read explicit per-environment catalogs; `GetFileID` results do not fabricate shipped membership. `GetFileID` remains unchanged.
+- [x] Under `retail-12-0-7`, `IsKnownFile` is true for the files in the simulator's list of the client's files (`src/limited_listfile.rs`), by number or by path, with or without its ending. A path that is not in the list is unknown, also when the client has it: the list leaves out some sounds.
 - [x] VERIFIED (Retail 12.1.5.70688): `IsKnownFile` is true when either runtime table contains the resolved file ID. `IsLooseFile` is true when the first table's marker is nonzero, independently of `IsKnownFile`'s second-table lookup.
 - [x] VERIFIED (Retail 12.1.5.70688): string paths are upper-cased and `/` becomes `\\`; an exact lookup miss retries with the final extension replaced by `.BLP`, or `.BLP` appended when no extension exists. A resolved file ID of zero returns false for both predicates.
 - [x] VERIFIED (Retail 12.1.5.70688): these predicates do not check the disk. A known loose-file marker does not prove that the loose file exists or can be opened.
-- [ ] INFERRED simulator representation: `known_shipped_asset_ids` models the second table; the normalized `known_loose_asset_paths` catalog models first-table path entries and markers. Exact native backing structures remain UNKNOWN.
+- [ ] INFERRED simulator representation: the list of the client's files models the second table; the normalized `known_loose_asset_paths` catalog models first-table path entries and markers. Exact native backing structures remain UNKNOWN.
 - [ ] INFERRED: regular files under each loaded addon's root are inserted into the loose-path catalog before its Lua files run. Whether native runtime tables include addon loose files is UNKNOWN.
 - [ ] Host changes and revocations are visible without recreating the environment. Another environment remains empty and unaffected.
 - [ ] Both queries authenticate every original argument and every extra with `rilua::table_security::unwrap_secret` before validating any. Secure authentic secrets work; tainted authentic secrets fail, including extras after a malformed public first argument. Caller taint and input secrecy remain unchanged.

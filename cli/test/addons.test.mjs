@@ -14,6 +14,26 @@ test('finds the addon in a folder, or all addons below it', (t) => {
   assert.throws(() => resolveDependency('Zed', discoverAddons(root)), /neither a folder nor a sibling/);
 });
 
+test('an addon has the name of its folder, also when that ends like a kind of client', (t) => {
+  const root = folder(t, { 'Wigs/Wigs.toc': '', 'Wigs_Classic/Wigs_Classic.toc': '', 'Bars/Bars_Mainline.toc': '', 'Bars/Bars_Standard.toc': '' });
+  assert.deepEqual(discoverAddons(root).map(({ name }) => name), ['Bars', 'Wigs', 'Wigs_Classic']);
+  assert.equal(path.basename(discoverAddons(root)[0].toc), 'Bars_Standard.toc');
+});
+
+test('follows the variables and conditions of a .toc as the client does', (t) => {
+  const root = folder(t, {
+    'A/A.toc': [
+      'Init_[Game].lua', 'bars\\[Family].lua', 'locale\\[TextLocale].lua',
+      'locale\\[TextLocale]_boss.lua [AllowLoadTextLocale deDE, frFR]',
+      'old.lua [ExcludeLoadGameType standard]', 'vanilla.lua [AllowLoadGameType vanilla]',
+      'new.lua [AllowLoadGameType standard, camelot]',
+    ].join('\n'),
+    'A/Init_Standard.lua': '', 'A/bars/Mainline.lua': '', 'A/locale/enUS.lua': '',
+  });
+  const { problems } = inspectAddon(discoverAddons(root)[0]);
+  assert.deepEqual(problems.map(({ message }) => message), ['file not found: new.lua']);
+});
+
 test('reads a .toc with a BOM and CRLF line ends', () => {
   const toc = parseToc('\uFEFF## Interface: 120105, 120200\r\n## Dependencies: A, B\r\n# comment\r\n\r\nSub\\File.lua\r\n');
   assert.deepEqual(toc.interfaces, [120105, 120200]);

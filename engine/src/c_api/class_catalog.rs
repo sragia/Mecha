@@ -12,20 +12,30 @@ pub(crate) fn selected_ids() -> &'static [i32] {
     }
 }
 
+/// Rows of `ChrClasses` (12.2.0.71601) that no player can choose. Their names have no list to
+/// come from, and the file name of the first really has small letters.
+const OTHER_CLASSES: [(&str, &str, i32); 2] = [
+    ("Adventurer", "Adventurer", 14),
+    ("Traveler", "TRAVELER", 15),
+];
+
 pub(crate) fn by_enumeration(index: i32) -> Option<(&'static str, &'static str, i32)> {
-    if !matches!(ACTIVE, ClientProfile::Era | ClientProfile::Anniversary) {
-        return Some(class_info_by_index(index));
+    if matches!(ACTIVE, ClientProfile::Era | ClientProfile::Anniversary) {
+        let offset = usize::try_from(index.checked_sub(1)?).ok()?;
+        let id = *selected_ids().get(offset)?;
+        return Some(class_info_by_index(id));
     }
-    let offset = usize::try_from(index.checked_sub(1)?).ok()?;
-    let id = *selected_ids().get(offset)?;
-    Some(class_info_by_index(id))
+    by_id(index)
 }
 
 pub(crate) fn by_id(id: i32) -> Option<(&'static str, &'static str, i32)> {
-    if !matches!(ACTIVE, ClientProfile::Era | ClientProfile::Anniversary) {
+    if selected_ids().contains(&id) {
         return Some(class_info_by_index(id));
     }
-    selected_ids()
-        .contains(&id)
+    if crate::client_profile::is_active_retail_12_2_0() {
+        return OTHER_CLASSES.into_iter().find(|class| class.2 == id);
+    }
+    // Other profiles keep the "Unknown" class of the engine this is built on.
+    (!matches!(ACTIVE, ClientProfile::Era | ClientProfile::Anniversary))
         .then(|| class_info_by_index(id))
 }

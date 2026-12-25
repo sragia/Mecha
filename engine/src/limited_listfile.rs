@@ -34,6 +34,13 @@ pub fn lookup_filename(fdid: u32) -> Option<&'static str> {
     BY_FDID.get(&fdid).copied()
 }
 
+/// The highest FileDataID of the list. Files get rising numbers, so no older file has a higher one.
+pub fn newest_file_id() -> u32 {
+    static NEWEST: LazyLock<u32> =
+        LazyLock::new(|| entries().map(|entry| entry.fdid).max().unwrap_or(0));
+    *NEWEST
+}
+
 pub fn lookup_texture_path(path: &str) -> Option<u32> {
     let normalized = normalize_path(path);
     let without_extension = normalized

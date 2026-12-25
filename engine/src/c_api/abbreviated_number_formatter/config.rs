@@ -1,4 +1,6 @@
-use super::model::{Breakpoint, sort_breakpoints, validate_number};
+use super::model::{
+    Breakpoint, Precondition, sort_breakpoints, validate_divisor, validate_threshold,
+};
 use crate::lua_api::methods::{
     create_string, create_table, table_get, table_set_num, table_set_static, val_to_string,
 };
@@ -23,13 +25,25 @@ fn read_number(state: &mut LuaState, table: Val, key: &str, secret: &mut bool) -
             "abbreviation {key} must be a number"
         )));
     };
-    validate_number(value)
+    Ok(value)
+}
+
+fn read_divisors(state: &mut LuaState, table: Val, secret: &mut bool) -> LuaResult<[f64; 2]> {
+    let mut divisors = [0.0; 2];
+    for (divisor, key) in divisors
+        .iter_mut()
+        .zip(["significandDivisor", "fractionDivisor"])
+    {
+        *divisor = validate_divisor(read_number(state, table, key, secret)?, key)?;
+    }
+    Ok(divisors)
 }
 
 pub(super) fn read_row(
     state: &mut LuaState,
     value: Val,
     inherited_secret: bool,
+    precondition: Precondition,
 ) -> LuaResult<Breakpoint> {
     let mut secret = inherited_secret;
     let table = read_value(state, value, &mut secret)?;
@@ -43,8 +57,8 @@ pub(super) fn read_row(
         rilua::table_security::TableAccess::Index,
     )?;
     let threshold = read_number(state, table, "breakpoint", &mut secret)?;
-    let significand = read_number(state, table, "significandDivisor", &mut secret)?;
-    let fraction = read_number(state, table, "fractionDivisor", &mut secret)?;
+    let threshold = validate_threshold(threshold, precondition)?;
+    let [significand, fraction] = read_divisors(state, table, &mut secret)?;
     if !(significand * fraction).is_finite() {
         return Err(runtime_error("abbreviation divisor product must be finite"));
     }
@@ -69,7 +83,11 @@ pub(super) fn read_row(
     })
 }
 
-pub(super) fn read_rows(state: &mut LuaState, value: Val) -> LuaResult<Vec<Breakpoint>> {
+pub(super) fn read_rows(
+    state: &mut LuaState,
+    value: Val,
+    precondition: Precondition,
+) -> LuaResult<Vec<Breakpoint>> {
     let mut secret = false;
     let value = read_value(state, value, &mut secret)?;
     let Val::Table(reference) = value else {
@@ -86,9 +104,9 @@ pub(super) fn read_rows(state: &mut LuaState, value: Val) -> LuaResult<Vec<Break
     let values = read_array(state, reference)?;
     let rows = values
         .into_iter()
-        .map(|value| read_row(state, value, secret))
+        .map(|value| read_row(state, value, secret, precondition))
         .collect::<LuaResult<_>>()?;
-    sort_breakpoints(rows)
+    Ok(sort_breakpoints(rows))
 }
 
 fn read_array(

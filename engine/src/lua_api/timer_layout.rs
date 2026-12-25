@@ -53,6 +53,10 @@ const LEGACY_RETAIL_TIMER_FLAGS: u8 = 3;
 const TIMER_CALLBACKS_KEY: &str = "__rilua_timer_callbacks";
 pub(super) const TIMER_CONTAINER_FUNCTION: &str = "__rilua_timer_function";
 pub(super) const TIMER_CONTAINER_OBJECT: &str = "__rilua_timer_container";
+/// The object that the callback gets. Only the record keeps it alive: the queue of pending timers is Rust's, which the
+/// collector does not see, and the map of containers holds its keys weakly.
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+const TIMER_CONTAINER_ARGUMENT: &str = "__rilua_timer_argument";
 
 // ── Timer callback storage ───────────────────────────────────────────────────
 
@@ -340,8 +344,12 @@ fn bind_timer_container_handle(state: &mut LuaState, container: Val, handle: Val
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 fn registration_result(state: &mut LuaState, id: u64, callback: Val) -> LuaResult<(Val, Val)> {
     let handle = create_timer_handle_table(state, id)?;
-    let proxy = create_timer_container_proxy(state, callback)?;
     bind_timer_container_handle(state, callback, handle)?;
+    let proxy = create_timer_container_proxy(state, callback)?;
+    let record = get_timer_callback(state, id);
+    if matches!(record, Val::Table(_)) {
+        table_set(state, record, TIMER_CONTAINER_ARGUMENT, proxy);
+    }
     Ok((callback, proxy))
 }
 

@@ -6,6 +6,11 @@ import { TARGET } from './paths.mjs';
 
 const isDirectory = (dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const TOC_SUFFIX = /[-_](mainline|standard|classic|vanilla|tbc|wrath|cata|mists|bcc|camelot)$/i;
+/** What the client looks for after the addon's name, best first. */
+const CLIENT_SUFFIXES = ['-standard', '_standard', '-mainline', '_mainline', ''];
+/** Names of this client in a .toc: in conditions, and for the variables in a path. */
+const GAME_TYPE = /\b(mainline|standard)\b/i;
+const PATH_VARIABLES = { family: 'Mainline', game: 'Standard', textlocale: 'enUS' };
 
 const tocFiles = (dir) =>
   readdirSync(dir).filter((name) => /\.toc$/i.test(name) && !name.startsWith('.'));
@@ -13,8 +18,10 @@ const tocFiles = (dir) =>
 /** Name the client knows the addon by: the folder name when a .toc matches it, else the .toc's own name. */
 function addonName(dir, tocs) {
   const folder = path.basename(dir);
-  const bases = tocs.map((toc) => toc.replace(/\.toc$/i, '').replace(TOC_SUFFIX, ''));
-  if (bases.some((base) => base.toLowerCase() === folder.toLowerCase())) return folder;
+  const names = tocs.map((toc) => toc.replace(/\.toc$/i, ''));
+  const bases = names.map((name) => name.replace(TOC_SUFFIX, ''));
+  // A folder may itself end like a suffix: LittleWigs_Classic\LittleWigs_Classic.toc.
+  if ([...names, ...bases].some((name) => name.toLowerCase() === folder.toLowerCase())) return folder;
   return bases.sort((a, b) => a.length - b.length)[0];
 }
 
@@ -22,7 +29,7 @@ export function readAddon(dir) {
   const tocs = tocFiles(dir);
   if (!tocs.length) return null;
   const name = addonName(dir, tocs);
-  const preferred = [`${name}_Mainline.toc`, `${name}-Mainline.toc`, `${name}.toc`].map((file) => file.toLowerCase());
+  const preferred = CLIENT_SUFFIXES.map((suffix) => `${name.toLowerCase()}${suffix}.toc`);
   const rank = (toc) => (preferred.indexOf(toc.toLowerCase()) + 1 || 99);
   const toc = tocs.sort((a, b) => rank(a) - rank(b))[0];
   return { name, dir, toc: path.join(dir, toc) };
@@ -112,6 +119,15 @@ export function checkXml(source) {
   return last ? { message: `<${last.tag}> is never closed`, line: lineAt(last.index) } : null;
 }
 
+/** Whether the conditions after a path in a .toc let this client, in English, load the file. */
+function loadsHere(entry) {
+  const condition = (name) => new RegExp(`\\[${name}\\s+([^\\]]+)\\]`, 'i').exec(entry)?.[1];
+  const [allowed, excluded, locales] = ['AllowLoadGameType', 'ExcludeLoadGameType', 'AllowLoadTextLocale'].map(condition);
+  if (allowed && !GAME_TYPE.test(allowed)) return false;
+  if (excluded && GAME_TYPE.test(excluded)) return false;
+  return !locales || /\benUS\b/i.test(locales);
+}
+
 /** Reads every file the .toc loads (following XML includes). */
 export function inspectAddon(addon) {
   const toc = parseToc(readFileSync(addon.toc, 'utf8'));
@@ -141,11 +157,10 @@ export function inspectAddon(addon) {
     }
   };
   for (const entry of toc.files) {
-    const gameTypes = /\[AllowLoadGameType\s+([^\]]+)\]/i.exec(entry.path)?.[1];
-    if (gameTypes && !/\b(mainline|standard)\b/i.test(gameTypes)) continue;
-    // Conditions such as [AllowLoadGameType mainline] follow the path; [Family] and [Game] are part of it.
-    const reference = entry.path.replace(/\s+\[.*$/, '').replace(/\[Family\]/gi, 'Mainline').replace(/\[Game\]/gi, 'Mainline');
-    if (reference.includes('[')) continue; // text-locale variants
+    if (!loadsHere(entry.path)) continue;
+    // Conditions such as [AllowLoadGameType mainline] follow the path; variables such as [Game] are part of it.
+    const reference = entry.path.replace(/\s+\[.*$/, '').replace(/\[(\w+)\]/g, (text, name) => PATH_VARIABLES[name.toLowerCase()] ?? text);
+    if (reference.includes('[')) continue;
     visit(addon.toc, addon.dir, reference, entry.line);
   }
   return { toc, problems, refs, files };

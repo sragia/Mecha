@@ -25,14 +25,13 @@ pub(crate) use formatter::{
 };
 
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
-use model::Breakpoint;
+use model::{Breakpoint, Precondition};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
 /// `AbbreviateConfig` userdata (AbbreviateConfigAPIDocumentation.lua):
 /// owns copied breakpoint rows behind Get/SetAbbreviateNumberData.
-/// INFERRED: rows are copied in and out; validation matches the
-/// formatter breakpoint rules and a failed set keeps previous rows.
+/// INFERRED: rows are copied in and out, and a failed set keeps previous rows.
 /// The decomp answer shows only that the Get/Set names are absent
 /// in the searched trees; it does not establish their absence from
 /// the shipped surface, and the 12.0.5 register requires the setter.
@@ -71,11 +70,11 @@ fn create_config(state: &mut LuaState) -> LuaResult<u32> {
     // the requirement.
     let input = stack_val(state, 1);
     let rows = if crate::client_profile::is_retail_profile() {
-        config::read_rows(state, input)?
+        config::read_rows(state, input, Precondition::Restricted)?
     } else if matches!(input, Val::Nil) {
         Vec::new()
     } else {
-        config::read_rows(state, input)?
+        config::read_rows(state, input, Precondition::Restricted)?
     };
     push_config(state, AbbreviateConfig { rows })
 }
@@ -113,7 +112,7 @@ fn get_abbreviate_data(state: &mut LuaState) -> LuaResult<u32> {
 
 fn set_abbreviate_data(state: &mut LuaState) -> LuaResult<u32> {
     abbreviate_config(state, stack_val(state, 1))?;
-    let rows = config::read_rows(state, stack_val(state, 2))?;
+    let rows = config::read_rows(state, stack_val(state, 2), Precondition::Restricted)?;
     abbreviate_config_mut(state)?.rows = rows;
     Ok(0)
 }

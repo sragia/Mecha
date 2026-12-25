@@ -2,7 +2,7 @@
 //! Compiled only where the formatter registration runs (retail-12-0-5 epoch
 //! and Forever); other profiles keep only the AbbreviateConfig model in
 //! the parent module, whose factory registration is unconditional.
-use super::model::Breakpoint;
+use super::model::{Breakpoint, Precondition};
 #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
 use crate::lua_api::methods::table_get;
 use crate::lua_api::methods::{call_function_state, val_to_string};
@@ -124,15 +124,17 @@ fn formatter_mut(state: &mut LuaState) -> LuaResult<&mut AbbreviatedNumberFormat
 
 fn set_breakpoints(state: &mut LuaState) -> LuaResult<u32> {
     formatter(state, stack_val(state, 1))?;
-    let rows = super::config::read_rows(state, stack_val(state, 2))?;
+    let rows = super::config::read_rows(state, stack_val(state, 2), Precondition::Valid)?;
     formatter_mut(state)?.rows = rows;
     Ok(0)
 }
 
 fn add_breakpoint(state: &mut LuaState) -> LuaResult<u32> {
     let mut rows = formatter(state, stack_val(state, 1))?.rows.clone();
-    rows.push(super::config::read_row(state, stack_val(state, 2), false)?);
-    let rows = super::model::sort_breakpoints(rows)?;
+    let added = stack_val(state, 2);
+    let added = super::config::read_row(state, added, false, Precondition::Valid)?;
+    rows.push(added);
+    let rows = super::model::sort_breakpoints(rows);
     formatter_mut(state)?.rows = rows;
     Ok(0)
 }
@@ -226,7 +228,7 @@ fn option_rows(state: &mut LuaState, options: Val) -> LuaResult<Vec<Breakpoint>>
     }
     let data = table_get(state, options, "breakpointData");
     if !matches!(data, Val::Nil) {
-        return super::config::read_rows(state, data);
+        return super::config::read_rows(state, data, Precondition::Restricted);
     }
     match table_get(state, options, "locale") {
         Val::Nil => default_rows(state),
@@ -306,13 +308,26 @@ fn render_number(number: f64, row: Option<&Breakpoint>) -> LuaResult<String> {
         ));
     }
     let Some(row) = row else {
-        return Ok(number.to_string());
+        return Ok(Val::Num(number).to_string());
     };
     // Structure docs' 1234 -> 1.2k and 12345 -> 12k imply truncation.
-    let units = (number.abs() / row.significand).floor();
-    let rounded = units / row.fraction;
-    let signed = if number < 0.0 { -rounded } else { rounded };
-    Ok(signed.to_string())
+    let rounded = whole_units(number.abs() / row.significand) / row.fraction;
+    let signed = if number < 0.0 && rounded > 0.0 {
+        -rounded
+    } else {
+        rounded
+    };
+    Ok(Val::Num(signed).to_string())
+}
+
+/// INFERRED: a quotient that misses a whole number only by the precision of a float counts as
+/// that number. Else the usual speed of 7 yards with ElvUI's divisor of 0.07 would be 99 %.
+fn whole_units(units: f64) -> f64 {
+    let nearest = units.round();
+    if (units - nearest).abs() <= nearest * f64::from(f32::EPSILON) / 2.0 {
+        return nearest;
+    }
+    units.floor()
 }
 
 fn row_suffix(state: &mut LuaState, row: &Breakpoint) -> LuaResult<(String, bool)> {

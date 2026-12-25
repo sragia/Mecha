@@ -224,7 +224,7 @@ fn abbreviate_configs_are_independent_and_set_is_atomic() {
         assert(AbbreviateNumbers(300, { config = beta }) == "3b")
         assert(not pcall(function()
             alpha:SetAbbreviateNumberData({
-                { breakpoint = 100, abbreviation = "x", significandDivisor = 3,
+                { breakpoint = 100, abbreviation = "x", significandDivisor = 0,
                   fractionDivisor = 1, abbreviationIsGlobal = false },
             })
         end))

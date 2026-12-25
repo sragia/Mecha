@@ -306,35 +306,20 @@ fn b23_vehicle_flag_is_public_to_addons_and_slot_unit_remains_never_secret() {
 
 #[cfg(feature = "retail-12-0-7")]
 #[test]
-fn b28_empty_catalog_defaults_and_live_shipped_id_membership() {
+fn b28_files_of_the_client_are_known_and_not_loose() {
     let env = environment();
-    assert!(env.state().borrow().known_shipped_asset_ids.is_empty());
     assert!(env.state().borrow().known_loose_asset_paths.is_empty());
     env.exec(
         r#"
-        CheckAsset(C_UIFileAsset.IsKnownFile, 136243, false)
-        CheckAsset(C_UIFileAsset.IsLooseFile, 136243, false)
-        CheckAsset(C_UIFileAsset.IsKnownFile, 'Interface/Icons/Trade_Engineering.blp', false)
-        assert(C_UIFileAsset.GetFileID(136243) == 136243)
-    "#,
-    )
-    .unwrap();
-    env.state()
-        .borrow_mut()
-        .known_shipped_asset_ids
-        .insert(136243);
-    env.exec(
-        r#"
         CheckAsset(C_UIFileAsset.IsKnownFile, 136243, true)
-        CheckAsset(C_UIFileAsset.IsKnownFile, 'iNtErFaCe\\Icons\\Trade_Engineering.blp', true)
         CheckAsset(C_UIFileAsset.IsLooseFile, 136243, false)
-        CheckAsset(C_UIFileAsset.IsKnownFile, 98765, false)
+        CheckAsset(C_UIFileAsset.IsKnownFile, 'iNtErFaCe\\Icons\\Trade_Engineering.blp', true)
+        CheckAsset(C_UIFileAsset.IsLooseFile, 'Interface/Icons/Trade_Engineering.blp', false)
+        CheckAsset(C_UIFileAsset.IsKnownFile, 'Interface/Icons/No_Such_Icon.blp', false)
+        CheckAsset(C_UIFileAsset.IsKnownFile, 4000000000, false)
     "#,
     )
     .unwrap();
-    env.state().borrow_mut().known_shipped_asset_ids.clear();
-    env.exec("CheckAsset(C_UIFileAsset.IsKnownFile, 136243, false)")
-        .unwrap();
 }
 
 #[cfg(feature = "retail-12-0-7")]
@@ -402,10 +387,6 @@ fn b28_secure_secrets_preserve_values_arity_and_public_results() {
     install_secrets(&env);
     env.state()
         .borrow_mut()
-        .known_shipped_asset_ids
-        .insert(136243);
-    env.state()
-        .borrow_mut()
         .known_loose_asset_paths
         .insert("interface/addons/slice/missing.ogg".into());
     env.exec(
@@ -434,12 +415,11 @@ fn b28_tainted_secret_extras_authenticate_before_any_public_type_validation() {
             Reject(query, 'only allowed during untainted execution', SecretPath)
             Reject(query, 'only allowed during untainted execution', false, 0, SecretExtra)
             Reject(query, 'only allowed during untainted execution', {}, SecretExtra)
-            CheckAsset(query, 136243, false, false, {})
+            CheckAsset(query, 136243, query == C_UIFileAsset.IsKnownFile, false, {})
         end
         assert(issecretvalue(SecretExtra))
     "#,
     );
-    assert!(env.state().borrow().known_shipped_asset_ids.is_empty());
     assert!(env.state().borrow().known_loose_asset_paths.is_empty());
 }
 

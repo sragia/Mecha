@@ -479,12 +479,18 @@ fn test_c_creature_info_get_class_info_evoker() {
 }
 
 #[test]
-fn test_c_creature_info_get_class_info_unknown() {
+fn test_c_creature_info_get_class_info_follows_the_table_of_the_client() {
     let env = env();
-    let class_name: String = env
-        .eval("return C_CreatureInfo.GetClassInfo(99).className")
-        .unwrap();
-    assert_eq!(class_name, "Unknown");
+    env.exec(
+        r#"
+        assert(C_CreatureInfo.GetClassInfo(14).className == "Adventurer")
+        assert(C_CreatureInfo.GetClassInfo(15).classFile == "TRAVELER")
+        for _, id in ipairs({ -1, 0, 16, 99 }) do
+            assert(C_CreatureInfo.GetClassInfo(id) == nil, id)
+        end
+        "#,
+    )
+    .unwrap();
 }
 
 // ============================================================================

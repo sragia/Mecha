@@ -885,9 +885,6 @@ pub struct SimState {
     /// INFERRED source-token ownership and live aura-query timing; empty by default.
     #[cfg(feature = "retail-12-0-7")]
     pub player_controlled_vehicle_sources: HashSet<String>,
-    /// INFERRED explicit client catalog; GetFileID resolution does not imply membership.
-    #[cfg(feature = "retail-12-0-7")]
-    pub known_shipped_asset_ids: HashSet<u32>,
     /// INFERRED loaded-root file paths, normalized lowercase/slash; native table inclusion UNKNOWN.
     #[cfg(feature = "retail-12-0-7")]
     pub known_loose_asset_paths: HashSet<String>,
