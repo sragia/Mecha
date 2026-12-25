@@ -8,6 +8,21 @@ It simulates the client's API, taint, secret values and protected functions. It 
 anything important in the game too. [docs/FIDELITY.md](docs/FIDELITY.md) says what was compared with the real client and what is
 assumed.
 
+## Built on wow-ui-sim
+
+Mecha would not exist without [wow-ui-sim](https://github.com/Osso/wow-ui-sim) by [Osso](https://github.com/Osso) and
+[its contributors](https://github.com/Osso/wow-ui-sim/graphs/contributors). It is the simulator inside Mecha: it loads Blizzard's
+own interface code, has the client's Lua API with thousands of functions and the game systems behind them, lays out the frames,
+draws them with the game's art and fonts, and handles mouse and keyboard. More than 31,000 commits went into it, and most of the
+code in [engine/](engine) is theirs.
+
+Mecha adds the rules of the 12.2.0 client, checked against the PTR, and what is around the simulator: the `mecha` commands, the
+control window, reloading on save, workspaces and links to addons. What is new in wow-ui-sim is merged here regularly.
+
+Use wow-ui-sim itself for other versions of the game, such as Classic Era, Mists or WoW Forever, or for its ready-made GitHub Action
+and Docker image. Its people are in the `#wow-ui-sim` channel of the [wowless Discord](https://discord.gg/rTwWcfJXuz). If Mecha helps
+you, give [their repository](https://github.com/Osso/wow-ui-sim) a star.
+
 ## Setup
 
 You need [Node.js](https://nodejs.org) 22 or newer, git, and Rust to build the engine.
@@ -116,6 +131,6 @@ Windows yet**. What differs there:
 ## Licence
 
 The engine in `engine/` is a fork of [wow-ui-sim](https://github.com/Osso/wow-ui-sim) merged up to commit 6afb4353 (25 December 2026)
-and is licensed under the GPL-3.0. Its Lua machine in `vendor/rilua/` is a fork of [rilua](https://github.com/wowemulation-dev/rilua)
-0.1.21, licensed under MIT or Apache-2.0. Blizzard's interface code is not part of this repository; `setup` downloads it to your
+and is licensed under the GPL-3.0. Its Lua machine in `vendor/rilua/` comes from [Osso's fork](https://github.com/Osso/rilua) of
+[rilua](https://github.com/wowemulation-dev/rilua) 0.1.21, licensed under MIT or Apache-2.0. Blizzard's interface code is not part of this repository; `setup` downloads it to your
 computer, and it remains Blizzard's.
