@@ -20,7 +20,8 @@ pub struct TransmogSets {
     pub(super) base_filters: BTreeSet<i32>,
     latest_source: Option<i32>,
     new_sources: BTreeSet<i64>,
-    camera_ids: (Option<u32>, Option<u32>),
+    /// Set by the host; otherwise those for the race of the player.
+    camera_ids: Option<(Option<u32>, Option<u32>)>,
     class_filter: Option<i32>,
 }
 
@@ -282,12 +283,18 @@ pub(super) fn register_wardrobe_display_queries(
 fn set_camera_ids(state: &mut LuaState) -> LuaResult<u32> {
     let details = Option::<u32>::from_stack(state, 1)?;
     let transmog = Option::<u32>::from_stack(state, 2)?;
-    borrow_state_mut(state)?.transmog_sets.camera_ids = (details, transmog);
+    borrow_state_mut(state)?.transmog_sets.camera_ids = Some((details, transmog));
     Ok(0)
 }
 
 fn get_camera_ids(state: &mut LuaState) -> LuaResult<u32> {
-    let (details, transmog) = borrow_state(state)?.transmog_sets.camera_ids;
+    let (details, transmog) = {
+        let sim = borrow_state(state)?;
+        sim.transmog_sets.camera_ids.unwrap_or_else(|| {
+            let race = crate::lua_api::game_data::race_id(sim.player.race_index);
+            super::cameras::set_cameras(race, sim.player.sex as i32).unzip()
+        })
+    };
     for id in [details, transmog] {
         state.push(id.map_or(Val::Nil, |id| Val::Num(f64::from(id))));
     }

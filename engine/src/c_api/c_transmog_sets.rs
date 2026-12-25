@@ -4,6 +4,7 @@
 // C_TransmogSets.HasUsableSets: Retail TransmogSetsDocumentation.lua:349; Forever TransmogSetsDocumentation.lua:358.
 
 mod base_filters;
+mod cameras;
 mod catalog;
 pub use catalog::{
     TransmogSetInfo, TransmogSetItemInfo, TransmogSetPrimaryAppearanceInfo, TransmogSets,
