@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { commitTo, describe, mergeSources } from './upstream.mjs';
+import { commitTo, describe, mergeSources, pinnedRevision } from './upstream.mjs';
 
 const LINES = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
@@ -76,4 +76,21 @@ test('the same lines changed on both sides are marked', (t) => {
   commitTo(ours.dir, 'upstream', merges);
   assert.match(ours.git('show', 'upstream:engine/dir/b.txt'), /<<<<<<<[^]*ours[^]*=======[^]*theirs[^]*>>>>>>>/);
   assert.match(describe(merges), /1 files have conflict marks/);
+});
+
+test('the Lua machine is the revision that wow-ui-sim uses, also on another branch', (t) => {
+  const { theirs, ours, source } = setUp(t);
+  const lua = repository(path.dirname(theirs.dir), 'lua');
+  const first = lua.commit({ 'vm.txt': changed() }, 'first');
+  lua.git('switch', '-q', '-c', 'lane');
+  const used = lua.commit({ 'vm.txt': changed('two', 'TWO') }, 'used');
+  lua.git('switch', '-q', 'main');
+  lua.commit({ 'vm.txt': changed('three', 'THREE') }, 'not used');
+  theirs.commit({ 'Cargo.toml': `[dependencies]\nlua = { git = "x", rev = "${used}" }\n` }, 'second');
+  ours.commit({ 'vm/UPSTREAM': `${first}\n`, 'vm/vm.txt': changed('nine', 'ours') }, 'lua');
+  const merges = mergeSources(ours.dir, [source, { name: 'lua', folder: 'vm', url: lua.dir, pinnedBy: 'theirs' }]);
+  assert.deepEqual([merges[1].tip, merges[1].commits.length, merges[1].conflicts], [used, 1, []]);
+  commitTo(ours.dir, 'upstream', merges);
+  assert.equal(ours.git('show', 'upstream:vm/vm.txt'), changed('nine', 'ours').replace('two', 'TWO').trim());
+  assert.throws(() => pinnedRevision('lua = "1.0"\n', 'lua'), /names no revision of lua/);
 });

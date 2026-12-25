@@ -14,17 +14,24 @@ import { fileURLToPath } from 'node:url';
 
 export const SOURCES = [
   { name: 'wow-ui-sim', folder: 'engine', url: 'https://github.com/Osso/wow-ui-sim', branch: 'master' },
-  { name: 'rilua', folder: 'vendor/rilua', url: 'https://github.com/Osso/rilua', branch: 'main' },
+  // wow-ui-sim says in its Cargo.toml which revision it uses. That is often on a branch of its own.
+  { name: 'rilua', folder: 'vendor/rilua', url: 'https://github.com/Osso/rilua', pinnedBy: 'wow-ui-sim' },
 ];
 const MAX_LISTED = 200;
 
 /** Merges each source into its folder of the repository `root`. Returns `[{ name, base, tip, commits, conflicts, tree }]`. */
 export function mergeSources(root, sources) {
   const git = gitIn(root);
+  const tips = {};
+  const fetch = (url, what) => {
+    git('fetch', '--quiet', '--no-tags', url, what);
+    return git('rev-parse', 'FETCH_HEAD').trim();
+  };
   return sources.map((source) => {
     const base = git('show', `HEAD:${source.folder}/UPSTREAM`).trim();
-    git('fetch', '--quiet', '--no-tags', source.url, source.branch);
-    const tip = git('rev-parse', 'FETCH_HEAD').trim();
+    const tip = fetch(source.url, source.pinnedBy ? pinnedRevision(git('show', `${tips[source.pinnedBy]}:Cargo.toml`), source.name) : source.branch);
+    tips[source.name] = tip;
+    if (tip !== base) fetch(source.url, base);
     const commits = git('log', '--no-merges', '--format=%h %s', `${base}..${tip}`).split('\n').filter(Boolean);
     const date = git('show', '--no-patch', '--format=%cs', tip).trim();
     const merged = { ...source, base, tip, date, commits, conflicts: [], tree: null };
@@ -36,6 +43,14 @@ export function mergeSources(root, sources) {
     const [tree, ...conflicts] = run.stdout.split('\n').filter(Boolean);
     return { ...merged, tree, conflicts: conflicts.map((file) => `${source.folder}/${file}`) };
   });
+}
+
+/** The revision of a library that a Cargo.toml asks for. */
+export function pinnedRevision(manifest, name) {
+  const line = manifest.split('\n').find((text) => new RegExp(`^${name}\\s*=`).test(text));
+  const revision = /\brev\s*=\s*"([0-9a-f]{40})"/.exec(line ?? '')?.[1];
+  if (!revision) throw new Error(`Cargo.toml names no revision of ${name}: ${line ?? 'it is not in there'}`);
+  return revision;
 }
 
 /** Commits the merged folders on `branch`, on top of HEAD. */
