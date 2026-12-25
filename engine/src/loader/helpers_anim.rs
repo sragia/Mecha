@@ -189,20 +189,26 @@ fn lua_opt_str(s: Option<&str>) -> String {
     }
 }
 
+/// Append a call of a method. A template may be of another type than the animation that takes it,
+/// which then lacks some methods: the attribute has no effect.
+fn emit_call(code: &mut String, target: &str, method: &str, args: &str) {
+    code.push_str(&format!(
+        "\n        if {target}.{method} then {target}:{method}({args}) end\n        "
+    ));
+}
+
 /// Append a Lua method call with a single numeric argument if the value is Some.
 fn emit_num_call(code: &mut String, target: &str, method: &str, val: Option<f32>) {
     if let Some(v) = val {
-        code.push_str(&format!("\n        {target}:{method}({v})\n        "));
+        emit_call(code, target, method, &v.to_string());
     }
 }
 
 /// Append a Lua method call with a single string argument if the value is Some.
 fn emit_str_call(code: &mut String, target: &str, method: &str, val: Option<&str>) {
     if let Some(v) = val {
-        code.push_str(&format!(
-            "\n        {target}:{method}(\"{}\")\n        ",
-            escape_lua_string(v)
-        ));
+        let text = format!("\"{}\"", escape_lua_string(v));
+        emit_call(code, target, method, &text);
     }
 }
 
@@ -216,11 +222,8 @@ fn emit_pair_call(
     default: f32,
 ) {
     if a.is_some() || b.is_some() {
-        code.push_str(&format!(
-            "\n        {target}:{method}({}, {})\n        ",
-            a.unwrap_or(default),
-            b.unwrap_or(default)
-        ));
+        let pair = format!("{}, {}", a.unwrap_or(default), b.unwrap_or(default));
+        emit_call(code, target, method, &pair);
     }
 }
 
@@ -266,12 +269,13 @@ fn emit_animation_properties(code: &mut String, anim: &crate::xml::AnimationXml)
     emit_animation_flipbook_props(code, anim);
     emit_animation_path_props(code, anim);
     if let Some(origin) = &anim.origin {
-        code.push_str(&format!(
-            "\n__anim:SetOrigin({}, {}, {})\n",
+        let args = format!(
+            "{}, {}, {}",
             lua_opt_str(origin.point.as_deref().or(Some("CENTER"))),
             origin.x.unwrap_or(0.0),
             origin.y.unwrap_or(0.0)
-        ));
+        );
+        emit_call(code, "__anim", "SetOrigin", &args);
     }
     if let Some(values) = &anim.key_values {
         code.push_str(&super::xml_frame_codegen::generate_key_values_code(
@@ -292,7 +296,7 @@ fn emit_animation_path_props(code: &mut String, anim: &crate::xml::AnimationXml)
     for (index, point) in points.points.iter().enumerate() {
         let order = index + 1;
         code.push_str(&format!(
-            "\ndo local __point = __anim:CreateControlPoint({}, nil, {order})\n__point:SetOffset({}, {})\nend\n",
+            "\nif __anim.CreateControlPoint then local __point = __anim:CreateControlPoint({}, nil, {order})\n__point:SetOffset({}, {})\nend\n",
             lua_opt_str(point.name.as_deref()),
             point.offset_x.unwrap_or(0.0),
             point.offset_y.unwrap_or(0.0),
@@ -356,13 +360,14 @@ fn emit_animation_color_props(code: &mut String, anim: &crate::xml::AnimationXml
         ("SetEndColor", &anim.end_color),
     ] {
         if let Some(color) = color {
-            code.push_str(&format!(
-                "\n__anim:{method}(CreateColor({}, {}, {}, {}))\n",
+            let color = format!(
+                "CreateColor({}, {}, {}, {})",
                 color.r.unwrap_or(1.0),
                 color.g.unwrap_or(1.0),
                 color.b.unwrap_or(1.0),
                 color.a.unwrap_or(1.0),
-            ));
+            );
+            emit_call(code, "__anim", method, &color);
         }
     }
 }
@@ -414,21 +419,14 @@ fn emit_animation_target_props(code: &mut String, anim: &crate::xml::AnimationXm
 }
 
 fn emit_animation_flipbook_props(code: &mut String, anim: &crate::xml::AnimationXml) {
-    // FlipBook properties
-    if let Some(rows) = anim.flip_book_rows {
-        code.push_str(&format!(
-            "\n        __anim:SetFlipBookRows({rows})\n        "
-        ));
-    }
-    if let Some(cols) = anim.flip_book_columns {
-        code.push_str(&format!(
-            "\n        __anim:SetFlipBookColumns({cols})\n        "
-        ));
-    }
-    if let Some(frames) = anim.flip_book_frames {
-        code.push_str(&format!(
-            "\n        __anim:SetFlipBookFrames({frames})\n        "
-        ));
+    for (method, count) in [
+        ("SetFlipBookRows", anim.flip_book_rows),
+        ("SetFlipBookColumns", anim.flip_book_columns),
+        ("SetFlipBookFrames", anim.flip_book_frames),
+    ] {
+        if let Some(count) = count {
+            emit_call(code, "__anim", method, &count.to_string());
+        }
     }
     let width = anim.flip_book_frame_width;
     emit_num_call(code, "__anim", "SetFlipBookFrameWidth", width);

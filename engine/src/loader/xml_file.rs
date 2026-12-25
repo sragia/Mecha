@@ -850,7 +850,7 @@ fn process_include(
         return Ok(0);
     };
     let (include_path, virtual_path) = resolve_xml_child(ctx, xml_dir, declared_path, file);
-    if file.ends_with(".lua") {
+    if file.to_ascii_lowercase().ends_with(".lua") {
         // In WoW, Lua errors in <Script file="..."> includes are caught and don't
         // abort XML file processing — same as inline <Script> elements.
         let chunk_name = format!("@{virtual_path}");

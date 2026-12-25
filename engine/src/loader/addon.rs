@@ -1024,7 +1024,7 @@ fn skips_loaded_dependency_xml(
     let loaded_dependency_xml = pass == EnvironmentPass::SecureDependency
         && file_rel
             .extension()
-            .is_some_and(|extension| extension == "xml")
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("xml"))
         && addon_loaded_in_environment(env, ctx.name, false)
         && !is_script_manifest_xml(&ctx.addon_root.join(file_rel));
     retail_raid_warning_xml || loaded_dependency_xml
@@ -1321,7 +1321,8 @@ fn load_addon_file(
         return;
     }
 
-    match file.extension().and_then(|ext| ext.to_str()).unwrap_or("") {
+    let extension = file.extension().unwrap_or_default();
+    match extension.to_ascii_lowercase().to_str().unwrap_or("") {
         "lua" => load_addon_lua_file(env, ctx, result, file, declared_rel, pass),
         "xml" if pass.loads_xml() => load_addon_xml_file(env, ctx, result, file, declared_rel),
         "xml" => {}
