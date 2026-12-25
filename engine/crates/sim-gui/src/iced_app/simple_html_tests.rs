@@ -25,7 +25,7 @@ fn load_consumer(app: &App, retail: bool) {
             {"ItemTextFontNormal", 12}, {"UserScaledFontGlueNormalLarge", 24},
             {"UserScaledFontGlueHighlight", 18}
         }) do
-            local font = CreateFont(entry[1]); font:SetFont("Fonts\\FRIZQT__.TTF", entry[2])
+            local font = CreateFont(entry[1]); font:SetFont("Fonts\\FRIZQT__.TTF", entry[2], "")
         end
         NarrationHTMLMixin = {}
         h1Calls = {}
@@ -156,7 +156,12 @@ fn color_span(batch: &QuadBatch, color: [f32; 4]) -> (f32, f32) {
         })
         .map(|v| v.position[1])
         .collect();
-    assert!(!ys.is_empty(), "missing configured block color {color:?}");
+    let mut colors: Vec<_> = batch.vertices.iter().map(|v| v.color).collect();
+    colors.dedup();
+    assert!(
+        !ys.is_empty(),
+        "missing configured block color {color:?} in {colors:?}"
+    );
     (
         ys.iter().copied().fold(f32::INFINITY, f32::min),
         ys.iter().copied().fold(f32::NEG_INFINITY, f32::max),

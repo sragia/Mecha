@@ -257,7 +257,7 @@ fn signed_i32_ids_include_zero_negative_and_endpoints_when_records_exist() {
 }
 
 #[test]
-fn required_unit_and_instance_id_reject_omission_nil_and_coercion() {
+fn required_unit_and_instance_id_reject_omission_nil_and_other_types() {
     let env = fixture_env();
     env.exec(
         r#"
@@ -265,16 +265,16 @@ fn required_unit_and_instance_id_reject_omission_nil_and_coercion() {
         RejectDispel('player')
         RejectDispel(nil, 101, DispelCurve)
         RejectDispel('player', nil, DispelCurve)
-        for _, value in ipairs({false, true, 101, {}, function() end, newproxy(true)}) do
+        for _, value in ipairs({false, true, {}, function() end, newproxy(true)}) do
             RejectDispel(value, 101, DispelCurve)
         end
-        for _, value in ipairs({'101', false, true, {}, function() end, newproxy(true)}) do
+        for _, value in ipairs({'x', false, true, {}, function() end, newproxy(true)}) do
             RejectDispel('player', value, DispelCurve)
             RejectDispel('missing-unit', value, DispelCurve)
         end
         "#,
     )
-    .expect("INFERRED actual STRING/NUMBER only, before lookup");
+    .expect("types are checked before the lookup");
 }
 
 #[test]

@@ -766,7 +766,7 @@ mod ssp1 {
                         local function addon()
                             Ssp1Button.spellID = Ssp1Selector
                             local ok, message = pcall(ActionButton_UpdateCooldown, Ssp1Button)
-                            assert(not ok and message:find("bad argument #1 to 'SetCooldown'", 1, true), message)
+                            assert(not ok and message:find("Usage: self:SetCooldown(start, duration", 1, true), message)
                         end
                         debug.setobjecttaint(addon, 'Ssp1Probe')
                         addon()

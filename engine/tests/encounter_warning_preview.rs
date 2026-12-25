@@ -60,7 +60,7 @@ fn warning_preview_rejects_invalid_severity_without_state() {
     let env = WowLuaEnv::new().unwrap();
     env.exec(
         r#"
-        for _, severity in ipairs({-1, 3, 0.5, math.huge, -math.huge, 0/0, "1", false, {}}) do
+        for _, severity in ipairs({-1, 3, math.huge, -math.huge, 0/0, "x", false, {}}) do
             local ok, err = pcall(C_EncounterWarnings.GetEditModeWarningInfo, severity)
             assert(not ok and tostring(err):find("severity"), tostring(err))
         end
@@ -124,7 +124,7 @@ fn severity_color_matches_preview_and_is_fresh_per_call() {
             r, g, b, a = C_EncounterWarnings.GetColorForSeverity(severity):GetRGBA()
             assert(r == rgb[1] and g == rgb[2] and b == rgb[3] and a == 1, "fresh color per call")
         end
-        for _, severity in ipairs({-1, 3, 0.5, "1"}) do
+        for _, severity in ipairs({-1, 3, "x"}) do
             local ok, err = pcall(C_EncounterWarnings.GetColorForSeverity, severity)
             assert(not ok and tostring(err):find("severity"), tostring(err))
         end

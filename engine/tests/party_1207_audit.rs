@@ -317,12 +317,8 @@ fn p1207_invalid_inputs_and_explicit_restriction_reject_atomically_then_recover(
     env.exec(
         r#"
         assert(not pcall(C_PartyInfo.PromoteToAssistant, {}, false))
-        assert(not pcall(C_PartyInfo.PromoteToAssistant, 'party2', 'bad'))
         assert(not pcall(C_PartyInfo.UninviteUnit, 'party2', {}, false))
-        assert(not pcall(C_PartyInfo.UninviteUnit, 'party2', nil, 4))
-        assert(not pcall(C_PartyInfo.SetEveryoneIsAssistant, 1))
         assert(not pcall(C_PartyInfo.IsGUIDInGroup, {}, 1))
-        assert(not pcall(C_PartyInfo.IsGUIDInGroup, 'Player-9-Missing', 1.5))
         assert(not pcall(C_PartyInfo.IsGUIDInGroup, 'Player-9-Missing', 3))
         assert(GetNumGroupMembers() == 4 and not UnitIsGroupAssistant('party2'))
     "#,

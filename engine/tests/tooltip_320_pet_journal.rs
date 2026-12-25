@@ -111,14 +111,12 @@ fn achievement_by_id_getter_publishes_achievement_payload() {
         assert(d.lines[3].leftText == format(ACHIEVEMENT_TOOLTIP_IN_PROGRESS, UnitName('player')), '7433 in-progress row=' .. tostring(d.lines[3] and d.lines[3].leftText))
         local last = d.lines[#d.lines]
         assert(last and last.leftText == 'Raise a pet to level 3.' and last.wrapText, '7433 description row')
-        -- Pure ASCII-digit strings are accepted (Pet Journal stores ids
-        -- as digit strings); trim/sign forms keep the strict error.
+        -- A number may be given as text (Pet Journal stores ids as digit
+        -- strings), also with spaces and a sign, as Lua reads numbers.
         local byString = C_TooltipInfo.GetAchievementByID('7433')
         assert(byString ~= nil and byString.id == 7433, 'digit-string id rejected')
-        local okPadded = pcall(C_TooltipInfo.GetAchievementByID, ' +7 ')
-        assert(not okPadded, 'padded/signed string id must be rejected')
-        local okSigned = pcall(C_TooltipInfo.GetAchievementByID, '+7433')
-        assert(not okSigned, 'signed string id must be rejected')
+        assert(C_TooltipInfo.GetAchievementByID(' +7433 ').id == 7433, 'padded and signed text')
+        assert(not pcall(C_TooltipInfo.GetAchievementByID, '7433x'), 'text that is no number')
         local unknown = C_TooltipInfo.GetAchievementByID(999999)
         assert(unknown == nil, 'unknown achievement must stay nil')
         "#,

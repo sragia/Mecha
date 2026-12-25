@@ -2,6 +2,9 @@
 
 use wow_ui_sim::lua_api::WowLuaEnv;
 
+#[path = "tooltip_full_env_helpers.rs"]
+mod tooltip_full_env_helpers;
+
 fn prepare_tooltip_layout(env: &WowLuaEnv) {
     use wow_ui_sim::render::font::WowFontSystem;
 
@@ -186,7 +189,9 @@ fn test_set_unit_aura_populates_lines() {
 
 #[test]
 fn test_set_unit_aura_has_a_gold_name_and_time_and_a_white_description() {
-    let env = WowLuaEnv::new().unwrap();
+    let env = tooltip_full_env_helpers::setup_full_env();
+    env.exec(r#"GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")"#)
+        .unwrap();
     // R81 Q4: remaining-time formula UNKNOWN; final display text is host input.
     let id = env.state().borrow().player.buffs[0].aura_instance_id;
     env.state()

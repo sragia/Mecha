@@ -26,27 +26,31 @@ fn test_set_point_basic() {
     assert_eq!(num, 1);
 }
 
+/// The three texts are in the tests that wowless runs on the real client.
 #[test]
-fn test_set_point_reports_plumber_topelft_typo_compatibility() {
+fn test_set_point_names_a_wrong_point() {
     let env = env();
     env.exec(
         r#"
-        local f = CreateFrame("Frame", "AnchorFrameTypo", UIParent)
-        f:SetPoint("TOPELFT", UIParent, "TOPELFT", 0, 0)
-        local point, _, relativePoint = f:GetPoint(1)
-        assert(point == "TOPLEFT", "point should canonicalize to TOPLEFT")
-        assert(relativePoint == "TOPLEFT", "relativePoint should canonicalize to TOPLEFT")
+        local f = CreateFrame("Frame")
+        local function check(expected, ...)
+            local ok, message = pcall(f.SetPoint, f, ...)
+            assert(not ok and message == expected, tostring(message))
+            assert(f:GetNumPoints() == 0)
+        end
+        check("Frame:SetPoint(): Invalid region point nonsense", "nonsense")
+        check("Frame:SetPoint(): Invalid region point TOPELFT", "TOPELFT")
+        check("Frame:SetPoint(): Unknown region point nonsense", "TOPLEFT", nil, "nonsense")
+        check('Frame:SetPoint(): Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]')
+
+        local named = CreateFrame("Button", "WrongPointFrame")
+        local ok, message = pcall(named.SetPoint, named, "MIDDLE")
+        assert(not ok and message == "WrongPointFrame:SetPoint(): Invalid region point MIDDLE", tostring(message))
+        ok, message = pcall(named.SetPoint, named, "CENTER", named)
+        assert(not ok and message:find("attempted from: WrongPointFrame:SetPoint.", 1, true), tostring(message))
     "#,
     )
     .unwrap();
-
-    let console_output = env.state().borrow().console_output.clone();
-    assert!(
-        console_output
-            .iter()
-            .any(|line| line.contains("Plumber typo compatibility: TOPELFT resolves as TOPLEFT.")),
-        "TOPELFT compatibility should be reported in console output, got {console_output:?}"
-    );
 }
 
 #[test]

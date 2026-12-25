@@ -65,7 +65,7 @@ fn addon_code_may_query_the_capabilities_of_a_secret() {
             assert(not issecretvalue(has) and not issecretvalue(lacks))
             assert(has == true and lacks == false)
         end
-        rejected("bad argument #2 to 'hasallsecretcaps'", function()
+        rejected("Secret values are only allowed during untainted execution for this argument.", function()
             return hasallsecretcaps(value, secretwrap(1))
         end)
     "#);
@@ -93,7 +93,7 @@ fn a_secret_inside_a_structure_or_list_counts_as_a_secret_argument() {
 fn an_undocumented_extra_argument_follows_the_rule_of_the_function() {
     run(r#"
         local frame = CreateFrame("Frame")
-        rejected("bad argument #2 to 'SetScale'", function() frame:SetScale(2, secretwrap(1)) end)
+        rejected("(Usage: self:SetScale(scale). Secret values are only allowed", function() frame:SetScale(2, secretwrap(1)) end)
         assert(frame:GetScale() == 1)
         frame:SetScale(2, secretwrap(1))
         assert(frame:GetScale() == 2)
@@ -106,7 +106,7 @@ fn a_missing_capability_rejects_the_argument_before_the_widget_changes() {
         local bar = CreateFrame("StatusBar")
         bar:SetMinMaxValues(0, 10)
         bar:SetValue(3)
-        rejected("bad argument #1 to 'SetValue' (Usage: self:SetValue(value [, interpolation]). Secret value does not have an allowed capability for tainted execution on this argument.)", function()
+        rejected("(Usage: self:SetValue(value [, interpolation]). Secret value does not have an allowed capability for tainted execution on this argument.)", function()
             bar:SetValue(secretwrapwithcaps(Caps.Color, 7))
         end)
         assert(not bar:HasAnySecretAspect() and bar:GetValue() == 3)
@@ -191,7 +191,7 @@ fn a_secret_spell_does_not_show_in_the_tooltip_data() {
         assert(not issecretvalue(data) and not issecretvalue(data.type))
         assert(issecretvalue(data.id) and issecretvalue(data.lines[1].leftText))
         assert(not issecretvalue(C_TooltipInfo.GetSpellByID(19750).lines[1].leftText))
-        local tooltip = CreateFrame("GameTooltip", "SecretTooltip", nil, "GameTooltipTemplate")
+        local tooltip = CreateFrame("GameTooltip", "SecretTooltip")
         tooltip:SetOwner(UIParent, "ANCHOR_NONE")
         tooltip:AddLine(secretwrap("a"))
         tooltip:AddDoubleLine("b", secretwrap("c"))
@@ -327,7 +327,7 @@ fn set_texture_has_its_own_error_and_secret_tag_does_not_exist() {
         rejected("Texture:SetTexture(): Cannot set texture to a secret value without Asset capability.",
             function() texture:SetTexture(secretwrap(136243)) end)
         assert(texture:GetTexture() == nil)
-        rejected("bad argument #1 to 'SetVertexColor' (Usage: self:SetVertexColor(color [, a]).",
+        rejected("(Usage: self:SetVertexColor(color [, a]).",
             function() texture:SetVertexColor(secretwrap(1), 1, 1) end)
     "#);
 }

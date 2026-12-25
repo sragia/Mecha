@@ -388,7 +388,7 @@ fn get_spell_cooldown_duration_inactive_numeric_and_unresolved_alias() {
             assert(select('#', query('unresolved R17 spell name')) == 0)
             assert(not pcall(query) and not pcall(query, nil))
             assert(not pcall(query, true) and not pcall(query, {{}}))
-            assert(not pcall(query, {spell_id}, {{}}))
+            assert(pcall(query, {spell_id}, {{}}), 'any value counts as true or false')
             local fractional = query({spell_id}.9)
             local numericString = query('{spell_id}')
             local ignoredGCD = query({spell_id}, true)

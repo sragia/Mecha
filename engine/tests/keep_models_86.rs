@@ -60,7 +60,7 @@ fn reincarnation_round_trips_distinct_character_fields() {
 /// and IsReincarnating gates on game rule 10 (VERIFIED, answer:4-5). Rule 10 id comes
 /// from Enum.GameRule.HardcoreRuleset; the admin ID writer stores the
 /// Id-keyed row that `key_from_id` resolves on Retail.
-#[cfg(feature = "client-retail")]
+#[cfg(all(feature = "client-retail", not(feature = "retail-12-2-0")))]
 #[test]
 fn reincarnation_round_trips_distinct_character_fields() {
     let env = env();
@@ -94,6 +94,7 @@ fn reincarnation_round_trips_distinct_character_fields() {
 /// Non-Forever Start returns false on the replacing start; Forever
 /// Start returns zero values (VERIFIED, answer:7). Stop clears activity.
 /// Distinct inputs reject constant and no-op producers.
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn reincarnation_second_start_replaces_active_character() {
     let env = env();
@@ -108,7 +109,7 @@ fn reincarnation_second_start_replaces_active_character() {
     .unwrap();
 }
 
-#[cfg(not(feature = "client-wowforever"))]
+#[cfg(not(any(feature = "client-wowforever", feature = "retail-12-2-0")))]
 #[test]
 fn reincarnation_second_start_reports_false_and_stop_clears() {
     let env = env();

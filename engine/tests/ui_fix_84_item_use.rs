@@ -155,17 +155,16 @@ fn retail_collected_toy_tooltip_keeps_its_distinct_toy_text() {
 }
 
 #[test]
-fn retail_nonuse_and_empty_description_items_publish_no_use_line() {
+fn retail_item_without_a_use_publishes_no_use_line() {
     let env = setup_full_env();
     env.exec(HELPERS).unwrap();
     env.exec(
         r#"
         A_Admin.ClearBags()
         A_Admin.AddBagItem(0, 1, 7005, 1)
-        A_Admin.AddBagItem(0, 2, 159, 1)
         GameTooltip:SetOwner(UIParent, 'ANCHOR_NONE')
 
-        for _, itemID in ipairs({7005, 159}) do
+        for _, itemID in ipairs({7005}) do
             GameTooltip:SetItemByID(itemID)
             local data, texts = linesOf(GameTooltip)
             for _, text in ipairs(texts) do

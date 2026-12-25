@@ -353,7 +353,8 @@ fn issue89_last_glyph_overhang_stays_visible() {
     env.set_screen_size(100.0, 60.0);
     let mut fonts = WowFontSystem::new_without_casc();
     let font = include_bytes!("../../../../tests/fixtures/overhang_font/overhang.ttf");
-    assert!(fonts.register_font("Fonts\\Overhang.ttf", font.to_vec()));
+    // The font file stands in for one that the client has: others are refused.
+    assert!(fonts.register_font("Fonts\\SKURRI.TTF", font.to_vec()));
     let fonts = Rc::new(RefCell::new(fonts));
     env.set_font_system(Rc::clone(&fonts));
     for (index, justify) in ["LEFT", "CENTER", "RIGHT"].iter().enumerate() {
@@ -362,7 +363,7 @@ fn issue89_last_glyph_overhang_stays_visible() {
             local root = CreateFrame("Frame", "Issue89Root{index}", UIParent)
             root:SetAllPoints(UIParent)
             local text = root:CreateFontString()
-            text:SetFont("Fonts\\Overhang.ttf", 20, "")
+            text:SetFont("Fonts\\SKURRI.TTF", 20, "")
             text:SetJustifyH("{justify}")
             text:SetPoint("TOPLEFT", root, "TOPLEFT", 20, -20)
             text:SetText("f")

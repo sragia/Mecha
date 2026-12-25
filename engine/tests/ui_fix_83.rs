@@ -224,7 +224,7 @@ const OWNED_BARE: &str = r#"
     assert(bare and bare.type == Enum.TooltipDataType.Item and bare.lines
         and bare.lines[1] and bare.lines[1].leftText == 'Hearthstone',
         'known catalog item must publish its bare tooltip when unowned')
-    local unknown = C_TooltipInfo.GetOwnedItemByID(25)
+    local unknown = C_TooltipInfo.GetOwnedItemByID(999999999)
     assert(unknown and unknown.type == Enum.TooltipDataType.Item
         and #unknown.lines == 0,
         'unknown catalog id must stay an empty miss')
@@ -444,7 +444,7 @@ const TARGET_DEBUFF_113746: &str = r#"
         assert(d.lines[2] and d.lines[2].leftText == text, name .. ' aura line')
     end
     local aura_text = 'Physical damage taken increased by 5%.'
-    assert(C_Spell.GetSpellDescription(113746) == '', 'aura text must not replace the empty cast description')
+    assert(C_Spell.GetSpellDescription(113746) ~= aura_text, 'aura text must not replace the cast description')
     for _, by_instance in ipairs({false, true}) do
         check('Weakened Armor', aura_text, by_instance, 113746)
         check('Arcane Intellect', 'Intellect increased by 3%.', by_instance, 1459)

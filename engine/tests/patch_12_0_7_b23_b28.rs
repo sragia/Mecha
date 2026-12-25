@@ -63,6 +63,8 @@ fn install_secrets(env: &WowLuaEnv) {
     .unwrap();
 }
 
+// 12.2 has no AddPrivateAuraAppliedSound.
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn b24_epoch_permission_matrix_has_32_contexts_and_atomic_denial() {
     // Bits: secure caller, encounter, M+, PvP, player combat.
@@ -120,6 +122,7 @@ fn b24_epoch_permission_matrix_has_32_contexts_and_atomic_denial() {
     }
 }
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn b24_live_combat_transition_recovery_and_environment_isolation() {
     let env = environment();
@@ -166,6 +169,7 @@ fn b24_live_combat_transition_recovery_and_environment_isolation() {
     assert_eq!(other.eval::<f64>("return OtherID").unwrap(), 1.0);
 }
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn b24_out_of_combat_permission_does_not_declassify_secret_sound_or_extras() {
     let env = environment();
@@ -382,7 +386,7 @@ fn b28_catalog_isolation_and_host_revocation_are_live() {
 
 #[cfg(feature = "retail-12-0-7")]
 #[test]
-fn b28_secure_secrets_preserve_values_arity_and_public_results() {
+fn b28_secure_secrets_give_secret_results() {
     let env = environment();
     install_secrets(&env);
     env.state()
@@ -391,10 +395,15 @@ fn b28_secure_secrets_preserve_values_arity_and_public_results() {
         .insert("interface/addons/slice/missing.ogg".into());
     env.exec(
         r#"
-        CheckAsset(C_UIFileAsset.IsKnownFile, SecretID, true, SecretExtra)
-        CheckAsset(C_UIFileAsset.IsLooseFile, SecretID, false, SecretExtra)
-        CheckAsset(C_UIFileAsset.IsKnownFile, SecretPath, true)
-        CheckAsset(C_UIFileAsset.IsLooseFile, SecretPath, true)
+        local function check(query, asset, expected, ...)
+            assert(select('#', query(asset, ...)) == 1)
+            local result = query(asset, ...)
+            assert(issecretvalue(result) and secretunwrap(result) == expected)
+        end
+        check(C_UIFileAsset.IsKnownFile, SecretID, true, SecretExtra)
+        check(C_UIFileAsset.IsLooseFile, SecretID, false, SecretExtra)
+        check(C_UIFileAsset.IsKnownFile, SecretPath, true)
+        check(C_UIFileAsset.IsLooseFile, SecretPath, true)
         assert(issecretvalue(SecretID) and issecretvalue(SecretPath))
         assert(secretunwrap(SecretID) == 136243 and debug.getstacktaint() == nil)
     "#,
@@ -404,7 +413,7 @@ fn b28_secure_secrets_preserve_values_arity_and_public_results() {
 
 #[cfg(feature = "retail-12-0-7")]
 #[test]
-fn b28_tainted_secret_extras_authenticate_before_any_public_type_validation() {
+fn b28_tainted_secret_extras_are_refused() {
     let env = environment();
     install_secrets(&env);
     addon(
@@ -413,8 +422,7 @@ fn b28_tainted_secret_extras_authenticate_before_any_public_type_validation() {
         for _, query in ipairs({C_UIFileAsset.IsKnownFile, C_UIFileAsset.IsLooseFile}) do
             Reject(query, 'only allowed during untainted execution', SecretID)
             Reject(query, 'only allowed during untainted execution', SecretPath)
-            Reject(query, 'only allowed during untainted execution', false, 0, SecretExtra)
-            Reject(query, 'only allowed during untainted execution', {}, SecretExtra)
+            Reject(query, 'only allowed during untainted execution', 136243, 0, SecretExtra)
             CheckAsset(query, 136243, query == C_UIFileAsset.IsKnownFile, false, {})
         end
         assert(issecretvalue(SecretExtra))
@@ -433,9 +441,9 @@ fn b28_inferred_type_and_numeric_boundary_policy_is_not_numeric_coercion() {
             for _, asset in ipairs({0, -1, 1.25, 4294967296, math.huge, -math.huge, 0/0}) do
                 CheckAsset(query, asset, false)
             end
-            Reject(query, 'asset must', nil)
-            Reject(query, 'asset must', false)
-            Reject(query, 'asset must', {})
+            Reject(query, 'Usage: ', nil)
+            Reject(query, 'Usage: ', false)
+            Reject(query, 'Usage: ', {})
             CheckAsset(query, '136243', false)
             CheckAsset(query, '', false)
         end

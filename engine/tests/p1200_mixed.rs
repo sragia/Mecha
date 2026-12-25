@@ -17,7 +17,8 @@ fn p1200_mixed_string_util_integer_formatting() {
             assert(C_StringUtil.RoundToNearestString(c[1]) == c[3])
         end
         for _, f in ipairs({C_StringUtil.FloorToNearestString, C_StringUtil.RoundToNearestString}) do
-            assert(not pcall(f, '12'))
+            assert(f('12') == '12')
+            assert(not pcall(f, 'x'))
             assert(not pcall(f, math.huge))
             assert(not pcall(f, 0/0))
         end
