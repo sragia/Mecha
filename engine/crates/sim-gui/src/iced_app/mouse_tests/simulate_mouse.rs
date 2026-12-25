@@ -161,7 +161,7 @@ fn simulated_mouse_rejects_invalid_arguments() {
                 end
                 assert(not pcall(_G[name]))
             end
-            for _, value in ipairs({'1', 0/0, math.huge}) do
+            for _, value in ipairs({'x', 0/0, math.huge}) do
                 local ok, err = pcall(SimulateMouseWheel, value)
                 assert(not ok and tostring(err):find('delta'), tostring(err))
             end

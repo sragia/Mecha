@@ -906,11 +906,18 @@ fn spell_stop_targeting(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
+/// `UseAction(slot[, unit[, button[, isKeyPress]]])`. A click puts down what the cursor holds;
+/// a key press does not look at the cursor. INFERRED from `SECURE_ACTIONS.action`, which asks
+/// for the cursor only to leave the flyout closed, and from the old `checkCursor` argument.
 fn use_action(state: &mut LuaState) -> LuaResult<u32> {
     let Some(slot) = stack_u32(state, 1) else {
         crate::logging::eprintln_elapsed("[spellcast] UseAction ignored reason=missing_slot");
         return Ok(0);
     };
+    let by_key = matches!(stack_val(state, 4), Val::Bool(true));
+    if !by_key && borrow_state(state)?.cursor_item.is_some() {
+        return super::inventory_verbs::place_action(state);
+    }
     let unit = super::real::macro_mutations::stack_string(state, 2);
     let mouse_button = super::real::macro_mutations::stack_string(state, 3);
     dispatch_action_slot(state, slot, unit.as_deref(), mouse_button)?;

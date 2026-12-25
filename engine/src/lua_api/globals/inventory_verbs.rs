@@ -743,7 +743,7 @@ fn place_ptr_action(state: &mut LuaState, slot: u32, cursor: CursorInfo) -> LuaR
 
 /// `PlaceAction(slot)` — place a held action on an action-bar slot.
 /// PTR swaps an occupied target onto the cursor (R29).
-fn place_action(state: &mut LuaState) -> LuaResult<u32> {
+pub(super) fn place_action(state: &mut LuaState) -> LuaResult<u32> {
     let Some(slot) = stack_u32(state, 1) else {
         return Ok(0);
     };

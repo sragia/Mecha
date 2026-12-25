@@ -74,6 +74,7 @@ mod mouse_drag;
 mod mouse_links;
 #[cfg(feature = "gui")]
 mod mouse_sequence_probe;
+mod mouse_world;
 #[cfg(feature = "gui")]
 pub use mouse_sequence_probe::{MouseSequenceStep, run_headless_mouse_sequence};
 #[cfg(feature = "gui")]

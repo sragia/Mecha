@@ -472,7 +472,7 @@ impl App {
         0
     }
 
-    fn initialize_missing_hit_grid(&self, size: Size) {
+    pub(super) fn initialize_missing_hit_grid(&self, size: Size) {
         if self.cached_hittable.borrow().is_some() {
             return;
         }

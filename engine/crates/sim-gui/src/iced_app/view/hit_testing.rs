@@ -61,6 +61,25 @@ impl App {
         }
     }
 
+    /// No frame that takes the mouse is here, only the world behind the UI. A frame counts even
+    /// when it has no script for the mouse.
+    pub(crate) fn world_at(&self, pos: iced::Point) -> bool {
+        self.apply_hit_grid_changes();
+        let cache = self.cached_hittable.borrow();
+        let Some(grid) = cache.as_ref() else {
+            return false;
+        };
+        let env = self.env.borrow();
+        let state = env.state().borrow();
+        let mut offsets = ScrollOffsetCache::default();
+        let frame = grid.topmost_matching_at(pos, |id| {
+            state.widgets.get(id).is_some_and(|frame| {
+                frame.accepts_mouse() && passes_line_test(&state.widgets, frame, pos, &mut offsets)
+            })
+        });
+        frame.is_none() && state.nameplate_at(pos.x, pos.y).is_none()
+    }
+
     pub(crate) fn hit_test_mouse_wheel(&self, pos: iced::Point) -> Option<u64> {
         self.apply_hit_grid_changes();
         let cache = self.cached_hittable.borrow();

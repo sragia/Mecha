@@ -137,8 +137,14 @@ fn get_mouse_focus(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// Where no frame takes the mouse, it is on the world frame. Addons compare with `WorldFrame`.
 fn get_mouse_foci(state: &mut LuaState) -> LuaResult<u32> {
-    let hovered_id = { borrow_state(state)?.hovered_frame };
+    let hovered_id = {
+        let sim = borrow_state(state)?;
+        let world = || sim.widgets.get_id_by_name("WorldFrame");
+        sim.hovered_frame
+            .or_else(|| world().filter(|_| sim.cursor_storage.over_world))
+    };
     let table = create_table(state);
     if let (Some(id), Val::Table(table_ref)) = (hovered_id, table) {
         let frame = frame_ref(state, id)?;

@@ -146,7 +146,7 @@ fn mouse_focus_order_tracks_gui_hover_after_raise_and_lower() {
     let focus_cleared: (bool, bool) = app
         .env
         .borrow()
-        .eval("return GetMouseFocus() == nil, GetMouseFoci()[1] == nil")
+        .eval("return GetMouseFocus() == nil, GetMouseFoci()[1] == WorldFrame")
         .expect("cleared mouse focus should be readable");
     assert_eq!(focus_cleared, (true, true));
 }
@@ -208,6 +208,8 @@ fn mouse_wheel_dispatch_requires_frame_mouse_wheel_enabled() {
             MouseWheelDispatchFrame:SetScript("OnMouseWheel", function(_, delta)
                 __wheel_delta = (__wheel_delta or 0) + delta
             end)
+            -- The script had turned it on.
+            MouseWheelDispatchFrame:EnableMouseWheel(false)
             __wheel_delta = 0
             "#,
         )

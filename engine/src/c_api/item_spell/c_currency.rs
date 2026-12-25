@@ -890,7 +890,7 @@ fn c_currency_get_coin_text(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-fn coin_icon_for_amount(amount: i64) -> i32 {
+pub(crate) fn coin_icon_for_amount(amount: i64) -> i32 {
     let abs_amount = amount.unsigned_abs();
     if abs_amount >= 10_000 {
         return GOLD_COIN_ICON_FILE_ID;

@@ -41,3 +41,7 @@ mod link_tests;
 
 #[path = "mouse_line_tests.rs"]
 mod line_tests;
+
+#[cfg(feature = "retail-12-2-0")]
+#[path = "mouse_world_tests.rs"]
+mod world_tests;

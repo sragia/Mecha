@@ -318,8 +318,8 @@ mod tests {
                 2,
                 "talent icon plus pointer"
             );
-            assert_ne!(overlay.texture_requests[0].path, r"Interface\Cursor\Point");
-            assert_eq!(overlay.texture_requests[1].path, r"Interface\Cursor\Point");
+            assert_ne!(overlay.texture_requests[0].path, r"Interface\Cursor\Item");
+            assert_eq!(overlay.texture_requests[1].path, r"Interface\Cursor\Item");
             icons.push(overlay.texture_requests[0].path.clone());
         }
         if cfg!(feature = "client-wowforever") {
@@ -353,7 +353,7 @@ mod tests {
             .texture_requests
             .last()
             .expect("screenshot pointer");
-        assert_eq!(cursor_request.path, r"Interface\Cursor\Point");
+        assert_eq!(cursor_request.path, r"Interface\Cursor\Item");
         let overlay_vertices = overlay.vertices.len();
         let screenshot_positions: Vec<_> = screenshot.vertices
             [screenshot.vertices.len() - overlay_vertices..]

@@ -69,6 +69,10 @@ pub struct CursorStorage {
     pub hovered_item: Option<crate::lua_api::state::ItemLocationData>,
     /// Whether the pointer is over the other participant's trade item.
     pub hovering_trade_item: bool,
+    /// Whether the pointer is where no frame takes the mouse, on the world.
+    pub over_world: bool,
+    /// What `SetCursor` asked for: a cursor name or a texture.
+    pub(crate) pointer_name: Option<String>,
 }
 
 impl Default for CursorStorage {
@@ -85,6 +89,8 @@ impl Default for CursorStorage {
             bag_details: None,
             hovered_item: None,
             hovering_trade_item: false,
+            over_world: false,
+            pointer_name: None,
         }
     }
 }

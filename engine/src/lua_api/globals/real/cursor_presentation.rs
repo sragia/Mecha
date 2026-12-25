@@ -47,6 +47,56 @@ fn register_item_hover(lua: &mut rilua::Lua) -> LuaResult<()> {
     LuaApiMut::register_function(lua, "SetCursorHoveredItemTradeItem", set_trade_hover)
 }
 
+/// The texture of the pointer. With something on the cursor it is only a corner, which leaves the
+/// picture of the held thing visible. `SetCursor` has no effect over the world
+/// (https://warcraft.wiki.gg/wiki/API_SetCursor).
+pub fn pointer_texture(sim: &crate::lua_api::SimState) -> String {
+    let cursor = &sim.cursor_storage;
+    if sim.cursor_item.is_some() {
+        return cursor_file("Item");
+    }
+    if let Some(name) = cursor
+        .pointer_name
+        .as_deref()
+        .filter(|_| !cursor.over_world)
+    {
+        return named_pointer(name);
+    }
+    cursor_file(match cursor.presentation_display {
+        BUY => "Buy",
+        INSPECT => "Inspect",
+        REPAIR => "Repair",
+        UNABLE_BUY => "UnableBuy",
+        _ => "Point",
+    })
+}
+
+fn cursor_file(name: &str) -> String {
+    format!(r"Interface\Cursor\{name}")
+}
+
+/// `BUY_CURSOR` is the file `Buy`, `BUY_ERROR_CURSOR` is `UnableBuy`; anything else is a texture.
+fn named_pointer(name: &str) -> String {
+    let upper = name.to_ascii_uppercase();
+    let Some(name_of_kind) = upper.strip_suffix("_CURSOR") else {
+        return name.replace('/', r"\");
+    };
+    let (kind, prefix) = match name_of_kind.strip_suffix("_ERROR") {
+        Some(kind) => (kind, "Unable"),
+        None => (name_of_kind, ""),
+    };
+    let file = match kind {
+        "UI_MOVE" => "UI-Cursor-Move".to_string(),
+        "UI_RESIZE" => "UI-Cursor-SizeRight".to_string(),
+        "GATHER" => "GatherHerbs".to_string(),
+        "LOCK" => "PickLock".to_string(),
+        _ => kind.replace('_', ""),
+    };
+    let file = cursor_file(&format!("{prefix}{file}"));
+    let known = crate::limited_listfile::lookup_texture_path(&file.replace('\\', "/")).is_some();
+    if known { file } else { cursor_file("Point") }
+}
+
 fn set_hovered_item(state: &mut LuaState) -> LuaResult<u32> {
     let slot = read_numeric_item_slot(state, stack_val(state, 1))
         .ok_or_else(|| rilua::runtime_error("SetCursorHoveredItem: invalid ItemLocation"))?;
@@ -192,7 +242,11 @@ pub(crate) fn in_repair_mode(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(super) fn reset_cursor(state: &mut LuaState) -> LuaResult<u32> {
-    let base = borrow_state(state)?.cursor_storage.presentation_base;
+    let base = {
+        let mut sim = borrow_state_mut(state)?;
+        sim.cursor_storage.pointer_name = None;
+        sim.cursor_storage.presentation_base
+    };
     display(state, base)?;
     Ok(0)
 }
@@ -221,7 +275,34 @@ fn set_cursor(state: &mut LuaState) -> LuaResult<u32> {
     if let Some(selector) = selector {
         display(state, selector)?;
     }
+    borrow_state_mut(state)?.cursor_storage.pointer_name = Some(name);
     // EMULATED: unknown custom-cursor asset behavior retains the existing true result.
     state.push(Val::Bool(true));
     Ok(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pointer_is_what_set_cursor_asked_for() {
+        let mut sim = crate::lua_api::SimState::default();
+        let mut pointer = |name: &str| {
+            sim.cursor_storage.pointer_name = Some(name.to_string());
+            pointer_texture(&sim).to_ascii_lowercase()
+        };
+        assert_eq!(pointer("BUY_CURSOR"), r"interface\cursor\buy");
+        assert_eq!(pointer("BUY_ERROR_CURSOR"), r"interface\cursor\unablebuy");
+        assert_eq!(
+            pointer("UI_MOVE_CURSOR"),
+            r"interface\cursor\ui-cursor-move"
+        );
+        assert_eq!(pointer("NO_SUCH_CURSOR"), r"interface\cursor\point");
+        assert_eq!(pointer("Interface/Addon/Mine"), r"interface\addon\mine");
+        sim.cursor_storage.over_world = true;
+        assert_eq!(pointer_texture(&sim), r"Interface\Cursor\Point");
+        sim.cursor_item = Some(crate::lua_api::state::CursorInfo::Spell { spell_id: 19750 });
+        assert_eq!(pointer_texture(&sim), r"Interface\Cursor\Item");
+    }
 }

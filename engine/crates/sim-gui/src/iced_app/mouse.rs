@@ -87,6 +87,7 @@ impl App {
             let env = self.env.borrow();
             env.state().borrow_mut().set_mouse_position(None);
         }
+        self.set_pointer_over_world(false);
         let cleared_pressed = self.pressed_frame.is_some();
         if cleared_pressed {
             self.clear_pressed_frame();
@@ -179,6 +180,7 @@ impl App {
         self.sync_pointer_focus();
         let hit = self.hit_test(pos);
         let link = self.link_at(pos, hit);
+        self.set_pointer_over_world(hit.is_none() && link.is_none() && self.world_at(pos));
         let new_hovered = hit.filter(|_| link.is_none());
         if new_hovered == self.hovered_frame && self.is_on_same_link(link.as_ref()) {
             self.flush_mouse_move_visual_updates();
@@ -283,6 +285,7 @@ impl App {
         self.update_editbox_focus(hit_frame);
 
         let Some(frame_id) = hit_frame else {
+            self.press_world(pos, "LeftButton");
             return;
         };
 
@@ -347,16 +350,21 @@ impl App {
         }
         let (was_dragging, drag_source) = self.take_left_drag_state();
         let released_on = pos.and_then(|pos| self.hit_test_mouse_button(pos, "LeftButton", false));
-        let had_cursor_item = self.cursor_holds_item();
 
         if was_dragging {
             self.last_button_click = None;
             self.finish_drag(drag_source, released_on);
-        } else if had_cursor_item && let Some(target) = released_on {
-            self.fire_receive_drag(target);
         }
-        // Finish the drop before mouse-up scripts can change the held item.
-        self.dispatch_left_mouse_release(released_on.filter(|_| !was_dragging && !had_cursor_item));
+        // Finish the drop before mouse-up scripts can change the held thing.
+        let over_world = pos.is_some_and(|pos| self.world_at(pos));
+        if over_world && (was_dragging || self.world_press.left()) {
+            self.drop_on_world();
+        }
+        self.release_world(pos, "LeftButton");
+        // A click with something on the cursor is a click like any other: only a drag gives a
+        // frame `OnReceiveDrag`. Blizzard's action buttons, bags and unit frames look at the
+        // cursor in `OnClick`, and AceGUI and LibActionButton handle both for that reason.
+        self.dispatch_left_mouse_release(released_on.filter(|_| !was_dragging));
         self.mouse_down_frame = None;
         self.mouse_down_pos = None;
         self.clear_pressed_frame();
@@ -521,6 +529,7 @@ impl App {
             return;
         }
         let Some(frame_id) = hit_frame else {
+            self.press_world(pos, "RightButton");
             return;
         };
         if !self.is_frame_enabled(frame_id) {
@@ -563,6 +572,7 @@ impl App {
             self.flush_post_script_updates();
             return;
         }
+        self.release_world(pos, "RightButton");
         let pressed = self.right_mouse_down_frame.take();
         // Right-click clears the cursor (drops held spell/action) in WoW.
         // Use the Lua ClearCursor() function so events fire properly.
@@ -766,7 +776,6 @@ impl App {
     }
 
     /// Fire OnReceiveDrag on a frame (walks up parent chain).
-    /// Used both at end of drag and on click when cursor holds an item.
     fn fire_receive_drag(&mut self, frame_id: u64) {
         let env = self.env.borrow();
         let button_val = env.lua_string("LeftButton");

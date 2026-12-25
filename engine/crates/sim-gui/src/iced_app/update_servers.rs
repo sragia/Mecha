@@ -124,6 +124,16 @@ impl App {
             } => self.handle_lua_screenshot(output, width, height, filter, crop, png, respond),
             LuaCommand::MouseMove { x, y, respond } => self.handle_lua_mouse_move(x, y, respond),
             LuaCommand::MouseClick { x, y, respond } => self.handle_lua_mouse_click(x, y, respond),
+            LuaCommand::MouseButton {
+                x,
+                y,
+                button,
+                down,
+                respond,
+            } => {
+                let answer = self.handle_lua_mouse_button(iced::Point::new(x, y), &button, down);
+                let _ = respond.send(answer.map_or_else(LuaResponse::Error, LuaResponse::Output));
+            }
             LuaCommand::SetSound {
                 muted,
                 volume,
@@ -155,14 +165,14 @@ impl App {
     }
 
     fn handle_lua_mouse_move(&mut self, x: f32, y: f32, respond: mpsc::Sender<LuaResponse>) {
-        self.handle_mouse_move(iced::Point::new(x, y));
+        self.move_mouse_by_request(iced::Point::new(x, y));
         let target = self.hovered_frame_name();
         let _ = respond.send(LuaResponse::Output(target));
     }
 
     fn handle_lua_mouse_click(&mut self, x: f32, y: f32, respond: mpsc::Sender<LuaResponse>) {
         let point = iced::Point::new(x, y);
-        self.handle_mouse_move(point);
+        self.move_mouse_by_request(point);
         if !self.exit_requested() {
             self.handle_mouse_down(point);
         }
@@ -171,6 +181,33 @@ impl App {
         }
         let target = self.hovered_frame_name();
         let _ = respond.send(LuaResponse::Output(target));
+    }
+
+    /// A window that was never drawn, such as a hidden one, does not know its frames yet.
+    fn move_mouse_by_request(&mut self, point: iced::Point) {
+        self.initialize_missing_hit_grid(self.screen_size.get());
+        self.handle_mouse_move(point);
+    }
+
+    /// One edge of a button, after a move to its position as with a real mouse.
+    fn handle_lua_mouse_button(
+        &mut self,
+        point: iced::Point,
+        button: &str,
+        down: bool,
+    ) -> Result<String, String> {
+        let edge = match (button, down) {
+            ("LeftButton", true) => Self::handle_mouse_down,
+            ("LeftButton", false) => Self::handle_mouse_up,
+            ("RightButton", true) => Self::handle_right_mouse_down,
+            ("RightButton", false) => Self::handle_right_mouse_up,
+            _ => return Err(format!("no mouse button '{button}'")),
+        };
+        self.move_mouse_by_request(point);
+        if !self.exit_requested() {
+            edge(self, point);
+        }
+        Ok(self.hovered_frame_name())
     }
 
     fn hovered_frame_name(&self) -> String {

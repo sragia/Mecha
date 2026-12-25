@@ -107,12 +107,15 @@ impl App {
         if let Some(pos) = self.cursor_overlay_position() {
             self.append_cursor_item_icon(&mut overlay, pos);
             const CURSOR_SIZE: f32 = 32.0;
+            let pointer = wow_ui_sim::c_api::cursor_world::pointer_texture(
+                &self.env.borrow().state().borrow(),
+            );
             overlay.push_textured_path(
                 Rectangle::new(
                     Point::new(pos.x, pos.y),
                     Size::new(CURSOR_SIZE, CURSOR_SIZE),
                 ),
-                r"Interface\Cursor\Point",
+                &pointer,
                 [1.0, 1.0, 1.0, 1.0],
                 wow_ui_sim::render::BlendMode::Alpha,
             );
@@ -373,64 +376,27 @@ impl App {
         );
     }
 
-    /// Render the spell icon attached to the cursor when dragging.
+    /// The picture of what the cursor holds, with its corner at the tip of the pointer.
     fn append_cursor_item_icon(&self, overlay: &mut QuadBatch, pos: Point) {
         let env = self.env.borrow();
         let state = env.state().borrow();
-        let Some(spell_id) = state
-            .cursor_item
-            .as_ref()
-            .and_then(|cursor| cursor_spell_icon_id(cursor, &state.talents.node_selections))
-        else {
+        let Some(path) = wow_ui_sim::c_api::cursor_world::held_icon(&state) else {
             return;
         };
-        let Some(spell) = wow_ui_sim::spells::get_spell(spell_id) else {
-            return;
+        let path = path.replace('/', "\\");
+        let tex_path = match path.get(..10) {
+            Some(root) if root.eq_ignore_ascii_case("Interface\\") => path,
+            _ => format!("Interface\\{path}"),
         };
-        let Some(path) =
-            wow_ui_sim::manifest_interface_data::get_texture_path(spell.icon_file_data_id)
-        else {
-            return;
-        };
-        let tex_path = format!("Interface\\{}", path.replace('/', "\\"));
 
         const ICON_SIZE: f32 = 32.0;
-        let icon_bounds = Rectangle::new(
-            Point::new(pos.x - ICON_SIZE * 0.5, pos.y - ICON_SIZE * 0.5),
-            Size::new(ICON_SIZE, ICON_SIZE),
-        );
+        let icon_bounds = Rectangle::new(Point::new(pos.x, pos.y), Size::new(ICON_SIZE, ICON_SIZE));
         overlay.push_textured_path(
             icon_bounds,
             &tex_path,
             [1.0, 1.0, 1.0, 1.0],
             wow_ui_sim::render::BlendMode::Alpha,
         );
-    }
-}
-
-fn cursor_spell_icon_id(
-    cursor: &wow_ui_sim::lua_api::state::CursorInfo,
-    node_selections: &std::collections::HashMap<u32, u32>,
-) -> Option<u32> {
-    use wow_ui_sim::lua_api::state::CursorInfo;
-    match cursor {
-        CursorInfo::Action { spell_id, .. }
-        | CursorInfo::Spell { spell_id }
-        | CursorInfo::PetAction { spell_id, .. }
-        | CursorInfo::Mount { spell_id, .. } => Some(*spell_id),
-        CursorInfo::Talent { talent_id, .. } => {
-            let selected_entry_id = node_selections.get(talent_id).copied();
-            wow_ui_sim::c_api::spell_id_for_talent(*talent_id, selected_entry_id)
-        }
-        CursorInfo::Item { .. }
-        | CursorInfo::ActionBar { .. }
-        | CursorInfo::Macro { .. }
-        | CursorInfo::Money { .. }
-        | CursorInfo::EquipmentSet { .. }
-        | CursorInfo::Currency { .. }
-        | CursorInfo::BattlePet { .. }
-        | CursorInfo::StablePet { .. }
-        | CursorInfo::TransmogOutfit { .. } => None,
     }
 }
 

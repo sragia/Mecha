@@ -71,6 +71,16 @@ pub enum Request {
         /// Canvas-space y coordinate
         y: f32,
     },
+    /// Press or release one button of the in-app mouse, for a drag: press, move, release.
+    MouseButton {
+        /// Canvas-space x coordinate
+        x: f32,
+        /// Canvas-space y coordinate
+        y: f32,
+        /// "LeftButton" or "RightButton"
+        button: String,
+        down: bool,
+    },
     /// Change Mecha's own mute and volume (0 to 1), and answer the result as JSON.
     /// Absent fields stay as they are.
     SetSound {
@@ -138,6 +148,13 @@ pub enum LuaCommand {
     MouseClick {
         x: f32,
         y: f32,
+        respond: mpsc::Sender<Response>,
+    },
+    MouseButton {
+        x: f32,
+        y: f32,
+        button: String,
+        down: bool,
         respond: mpsc::Sender<Response>,
     },
     SetSound {
@@ -291,6 +308,15 @@ fn send_app_command_request(request: Request, cmd_tx: &mpsc::Sender<LuaCommand>)
         } => send_screenshot_command(cmd_tx, output, width, height, filter, crop, png),
         Request::MouseMove { x, y } => send_mouse_move_command(cmd_tx, x, y),
         Request::MouseClick { x, y } => send_mouse_click_command(cmd_tx, x, y),
+        Request::MouseButton { x, y, button, down } => {
+            send_command(cmd_tx, |respond| LuaCommand::MouseButton {
+                x,
+                y,
+                button,
+                down,
+                respond,
+            })
+        }
         Request::SetSound { muted, volume } => {
             send_command(cmd_tx, |respond| LuaCommand::SetSound {
                 muted,

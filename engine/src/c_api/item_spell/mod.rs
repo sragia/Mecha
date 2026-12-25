@@ -1,11 +1,11 @@
 mod c_container;
 mod c_currency;
 pub(crate) mod classic_item_catalog;
-pub(crate) use c_currency::build_currency_link;
 #[cfg(feature = "client-wrath")]
 pub(crate) use c_currency::coin_text;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) use c_currency::set_history;
+pub(crate) use c_currency::{build_currency_link, coin_icon_for_amount};
 pub(crate) use c_currency::{read_backpack_currency_entry, read_currency_list_entry};
 mod c_equipment_set;
 pub(crate) use c_equipment_set::{
