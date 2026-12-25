@@ -21,7 +21,6 @@ use rilua::vm::state::LuaState;
 use rilua::vm::table::Table as RiluaTable;
 use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
 
-use super::set_global_val;
 use super::standard_fonts::STANDARD_FONTS;
 
 type FontTableRef = GcRef<RiluaTable>;
@@ -538,7 +537,8 @@ fn find_or_create_named_font(state: &mut LuaState, name: &str) -> Val {
     }
     let font = create_font_object(state, Some(name));
     table_set(state, registry, name, font);
-    set_global_val(state, name, font);
+    let globals = Val::Table(state.global);
+    crate::lua_api::methods::table_set_for_caller(state, globals, name, font);
     font
 }
 

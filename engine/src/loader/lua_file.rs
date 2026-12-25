@@ -247,8 +247,21 @@ pub(super) fn run_addon_chunk(
     use_replay_environment: bool,
 ) -> Result<rilua::Val, LoadError> {
     prepare_addon_function_with_environment(state, &func, ctx, use_replay_environment)?;
+    execute_as_addon(state, func, ctx, chunk_name)
+}
+
+/// Run code from a file of an addon: tainted by it and with a limit on its time, or secure when
+/// it is Blizzard's, whoever asked for the load. An error goes to the error handler.
+pub(super) fn execute_as_addon(
+    state: &mut LuaState,
+    func: rilua::Function,
+    ctx: &AddonContext,
+    chunk_name: &str,
+) -> Result<rilua::Val, LoadError> {
     let result = if ctx.taint {
-        execute_watchdog_addon_file(state, func, ctx, chunk_name)
+        stamp_addon_taint_state(state, &func, ctx.name)
+            .map_err(|error| LoadError::Lua(error.to_string()))
+            .and_then(|()| execute_watchdog_addon_file(state, func, ctx, chunk_name))
     } else {
         crate::loader::stack_taint::with_secure_stack(state, |state| {
             exec_addon_func(state, func, ctx)
@@ -263,10 +276,6 @@ fn prepare_addon_function_with_environment(
     ctx: &AddonContext,
     use_replay_environment: bool,
 ) -> Result<(), LoadError> {
-    if ctx.taint {
-        stamp_addon_taint_state(state, func, ctx.name)
-            .map_err(|e| report_lua_load_error(state, e))?;
-    }
     if use_replay_environment {
         mark_secure_replay_state(state, func).map_err(|e| report_lua_load_error(state, e))?;
     } else if ctx.use_secure_env {

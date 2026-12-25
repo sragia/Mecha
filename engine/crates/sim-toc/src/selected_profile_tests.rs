@@ -805,8 +805,11 @@ Core.lua
     let toc = TocFile::parse(Path::new("/addons/BlizzMove"), contents);
     // Template-only Interface line is skipped; debug block provides version
     assert_eq!(toc.interface_versions(), vec![120000]);
-    // @project-version@ replaced with "dev"
-    assert_eq!(toc.metadata.get("Version").map(|s| s.as_str()), Some("dev"));
+    // The client does not know the token, so an addon reads it as it is.
+    assert_eq!(
+        toc.metadata.get("Version").map(|s| s.as_str()),
+        Some("@project-version@")
+    );
     assert_eq!(toc.files.len(), 1);
 }
 

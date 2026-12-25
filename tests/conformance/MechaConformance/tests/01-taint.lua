@@ -92,6 +92,24 @@ C.inferred("taint.table-insert", WIKI .. "#What can be tainted", function()
 	C.eq(C.secure("local t = ...; local _ = t[1]; return issecure()", t), false, "after reading the inserted value")
 end)
 
+C.documented("taint.script-in-xml", "github:Townlong-Yak TaintLess.xml, which finds its addon with issecurevariable", function()
+	C.eq(C.xml.secure, false, "code in a Script element of an addon")
+	C.eq(C.xml.name, "MechaConformance", "its first argument")
+	C.eq(type(C.xml.ns), "table", "its second argument")
+end)
+
+C.inferred("taint.names-and-lists-of-frames", WIKI .. "#What can be tainted", function()
+	for _, name in ipairs({ "MechaConfXmlFrame", "MechaConfXmlFrameChild" }) do
+		C.eq(select(2, issecurevariable(name)), "MechaConformance", name .. " from XML")
+	end
+	C.eq(select(2, issecurevariable(MechaConfXmlFrame, "Children")), "MechaConformance", "the list that parentArray makes")
+	C.eq(select(2, issecurevariable(MechaConfXmlFrame.Children, 1)), "MechaConformance", "an entry in it")
+	CreateFrame("Frame", "MechaConfNamed")
+	C.eq(select(2, issecurevariable("MechaConfNamed")), "MechaConformance", "a name given to CreateFrame")
+	C.secure("CreateFrame('Frame', 'MechaConfSecurelyNamed')")
+	C.eq(issecurevariable("MechaConfSecurelyNamed"), true, "a name that secure code gave")
+end)
+
 C.documented("taint.field-of-a-frame", WIKI .. "#What can be tainted", function()
 	local frame = C.secure("local f = CreateFrame('Frame'); f.theirs = 1; return f")
 	frame.mine = 1

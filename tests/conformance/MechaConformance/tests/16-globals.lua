@@ -59,4 +59,12 @@ C.documented("globals.an-addon-may-use-the-names", DUMP .. "GlobalAPI.lua", func
 	GetMouseFocus, debug = before, nil
 end)
 
+C.documented("globals.addon-metadata", "ui:Blizzard_AddOnList/AddonList.lua AddonList_Update; wiki:API C_AddOns.GetAddOnMetadata", function()
+	local get = C_AddOns.GetAddOnMetadata
+	C.eq(get("MechaConformance", "Title"), "Mecha Conformance", "title")
+	C.eq(get("MechaConformance", "X-Token"), "@project-version@", "a token that only a packager knows")
+	C.eq(get("MechaConformance", "Version"), nil, "a field that is not there")
+	C.eq(get("MechaConformance", "Group"), "MechaConformance", "an addon without others like it")
+end)
+
 C.done()

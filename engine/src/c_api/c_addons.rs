@@ -155,19 +155,51 @@ fn with_addon<R>(
     sim.addons.get(index).map(f)
 }
 
-fn addon_metadata(addon: &crate::lua_api::AddonInfo, field: &str) -> Option<String> {
+/// The value of a field. `Group` has one for every addon, see [`addon_group`].
+fn addon_metadata(state: &LuaState, addon: Val, field: &str) -> Option<String> {
     if field.eq_ignore_ascii_case("Group") {
-        return Some(addon.folder_name.clone());
+        let index = addon_index_from_value(state, addon)?;
+        return addon_group(&borrow_state(state).ok()?.addons, index);
     }
+    with_addon(state, addon, |addon| own_addon_metadata(addon, field)).flatten()
+}
+
+/// The addon under which the addon list shows this one. The comment in Blizzard's
+/// `AddonList_Update` has the rule: the client groups addons with similar names and
+/// dependencies, a `## Group` in the TOC overrides that, and an addon without others like it
+/// is its own group. INFERRED: names are similar when they are the same up to the first
+/// `_`, `-` or space.
+fn addon_group(addons: &[crate::lua_api::AddonInfo], index: usize) -> Option<String> {
+    let mut current = addons.get(index)?;
+    // Each step goes to another addon, so there are never more than there are addons.
+    for _ in addons {
+        if let Some(group) = find_addon_metadata(current, "Group").filter(|name| !name.is_empty()) {
+            return Some(group);
+        }
+        let parent = current.dependencies.iter().find_map(|name| {
+            addons.iter().find(|other| {
+                other.folder_name.eq_ignore_ascii_case(name)
+                    && !other.folder_name.eq_ignore_ascii_case(&current.folder_name)
+                    && first_word(&other.folder_name) == first_word(&current.folder_name)
+            })
+        });
+        let Some(parent) = parent else { break };
+        current = parent;
+    }
+    Some(current.folder_name.clone())
+}
+
+fn first_word(name: &str) -> String {
+    let word = name.split(['_', '-', ' ']).next().unwrap_or(name);
+    word.to_ascii_lowercase()
+}
+
+fn own_addon_metadata(addon: &crate::lua_api::AddonInfo, field: &str) -> Option<String> {
     if field.eq_ignore_ascii_case("Title") {
         return Some(addon.title.clone());
     }
     if field.eq_ignore_ascii_case("Notes") {
         return (!addon.notes.is_empty()).then(|| addon.notes.clone());
-    }
-    if field.eq_ignore_ascii_case("Version") {
-        let version = find_addon_metadata(addon, field);
-        return version.or_else(|| Some("@project-version@".to_string()));
     }
     find_addon_metadata(addon, field)
 }
@@ -504,8 +536,7 @@ fn select_interface_version(value: &str) -> u32 {
 fn c_addons_get_addon_metadata(state: &mut LuaState) -> LuaResult<u32> {
     let addon_name = addon_name_from_value(state, stack_val(state, 1)).unwrap_or_default();
     let field = val_to_string(state, stack_val(state, 2)).unwrap_or_default();
-    let value = with_addon(state, stack_val(state, 1), |a| addon_metadata(a, &field))
-        .flatten()
+    let value = addon_metadata(state, stack_val(state, 1), &field)
         .or_else(|| (field == "Title").then_some(addon_name));
     match value {
         Some(v) => {

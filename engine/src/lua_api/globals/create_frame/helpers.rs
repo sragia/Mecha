@@ -629,7 +629,7 @@ pub(crate) fn append_parent_array_entry(
         Val::Table(existing) => Val::Table(existing),
         _ => {
             let created = create_table(state);
-            table_set(state, parent, key, created);
+            crate::lua_api::methods::table_set_for_caller(state, parent, key, created);
             created
         }
     };
@@ -794,11 +794,12 @@ fn append_parent_array_value(
     table_ref: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
     child: Val,
 ) {
-    let next_index = next_table_array_index(state, table_ref);
+    let next_index = Val::Num(next_table_array_index(state, table_ref) as f64);
     if let Some(table) = state.gc.tables.get_mut(table_ref) {
-        let _ = table.raw_set(Val::Num(next_index as f64), child, &state.gc.string_arena);
+        let _ = table.raw_set(next_index, child, &state.gc.string_arena);
     }
     state.gc.barrier_back(table_ref);
+    rilua::stdlib::taint::record_slot_write(state, table_ref, next_index);
 }
 
 fn next_table_array_index(

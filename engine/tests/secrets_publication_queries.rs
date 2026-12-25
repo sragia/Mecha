@@ -255,18 +255,21 @@ fn secrets_publication_selector_authentication_preserves_caller_taint() {
         lua.set_global_val("SecretUnit", unit).unwrap();
         let number = rilua::table_security::wrap_host_secret_number(lua.state_mut(), 19750.0);
         lua.set_global_val("SecretNumber", number).unwrap();
+        let zero = rilua::table_security::wrap_host_secret_number(lua.state_mut(), 0.0);
+        lua.set_global_val("SecretZero", zero).unwrap();
     }
     env.exec(
         r#"
         local secretUnit = SecretUnit
         local secretNumber = SecretNumber
+        local secretZero = SecretZero
         local calls = {
-            function() return C_Secrets.GetPowerTypeSecrecy(secretNumber) end,
+            function() return C_Secrets.GetPowerTypeSecrecy(secretZero) end,
             function() return C_Secrets.GetSpellCastSecrecy(secretNumber) end,
             function() return C_Secrets.GetSpellCooldownSecrecy(secretNumber) end,
             function() return C_Secrets.ShouldActionCooldownBeSecret(secretNumber) end,
             function() return C_Secrets.ShouldSpellAuraBeSecret(secretNumber) end,
-            function() return C_Secrets.ShouldSpellBookItemCooldownBeSecret(BookSlot, secretNumber) end,
+            function() return C_Secrets.ShouldSpellBookItemCooldownBeSecret(BookSlot, secretZero) end,
             function() return C_Secrets.ShouldSpellCooldownBeSecret(secretNumber) end,
             function() return C_Secrets.ShouldTotemSlotBeSecret(secretNumber) end,
             function() return C_Secrets.ShouldTotemSpellBeSecret(secretNumber) end,
@@ -276,8 +279,8 @@ fn secrets_publication_selector_authentication_preserves_caller_taint() {
             function() return C_Secrets.ShouldUnitComparisonBeSecret('player', secretUnit) end,
             function() return C_Secrets.ShouldUnitHealthMaxBeSecret(secretUnit) end,
             function() return C_Secrets.ShouldUnitIdentityBeSecret(secretUnit) end,
-            function() return C_Secrets.ShouldUnitPowerBeSecret('player', secretNumber) end,
-            function() return C_Secrets.ShouldUnitPowerMaxBeSecret('player', secretNumber) end,
+            function() return C_Secrets.ShouldUnitPowerBeSecret('player', secretZero) end,
+            function() return C_Secrets.ShouldUnitPowerMaxBeSecret('player', secretZero) end,
             function() return C_Secrets.ShouldUnitSpellCastBeSecret('player', secretNumber) end,
         }
         for index, call in ipairs(calls) do

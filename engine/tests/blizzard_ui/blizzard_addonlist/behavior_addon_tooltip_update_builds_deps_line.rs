@@ -17,7 +17,7 @@ fn addon_tooltip_update_builds_dependency_line() {
         let (line_count, title_text, version_text, notes_text, deps_matches_prefix, deps_text): (
             i64,
             String,
-            String,
+            Option<String>,
             String,
             bool,
             String,
@@ -59,7 +59,7 @@ fn addon_tooltip_update_builds_dependency_line() {
             "`AddonTooltip_Update` must populate title, version, notes, and dependency lines; got {line_count}"
         );
         assert_eq!(title_text, "Addon Tooltip Dependency Probe");
-        assert_eq!(version_text, "@project-version@");
+        assert_eq!(version_text, None, "its .toc has no version");
         assert_eq!(notes_text, "Probe addon notes");
         assert!(
             deps_matches_prefix,

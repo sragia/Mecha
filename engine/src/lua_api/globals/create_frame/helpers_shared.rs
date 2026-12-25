@@ -432,13 +432,16 @@ pub(crate) fn publish_global_name_if_vacant(state: &mut LuaState, name: &str, va
     true
 }
 
+/// INFERRED: the name has the taint of the code that creates the object, like the fields that
+/// `parentKey` writes.
 fn set_global_value(state: &mut LuaState, name: &str, value: Val) {
-    let key = state.gc.intern_string(name.as_bytes());
+    let key = Val::Str(state.gc.intern_string(name.as_bytes()));
     let global = state.global;
     if let Some(globals) = state.gc.tables.get_mut(global) {
-        let _ = globals.raw_set(Val::Str(key), value, &state.gc.string_arena);
+        let _ = globals.raw_set(key, value, &state.gc.string_arena);
     }
     state.gc.barrier_back(global);
+    rilua::stdlib::taint::record_slot_write(state, global, key);
 }
 
 pub(crate) fn publish_named_object_to_global_env(

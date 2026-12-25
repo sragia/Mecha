@@ -240,12 +240,6 @@ pub fn is_all_template_versions(value: &str) -> bool {
         .all(|v| v.starts_with('@') && v.ends_with('@'))
 }
 
-/// Replace packager template variables in a metadata value.
-/// - `@project-version@` → `dev`
-fn replace_template_vars(value: &str) -> String {
-    value.replace("@project-version@", "dev")
-}
-
 fn is_dependency_metadata_key(key: &str) -> bool {
     matches!(
         key,
@@ -300,7 +294,7 @@ fn insert_metadata_value(
         }
     }
 
-    let value = replace_template_vars(strip_annotations(value));
+    let value = strip_annotations(value).to_string();
     if is_dependency_header {
         metadata.append_list_value(key, value);
     } else {
@@ -520,7 +514,8 @@ impl<P: Selection> TocFile<P> {
     ///   inner lines like `## Interface: 120000` are active.
     /// - `## Interface: @toc-version-*@, ...` with only template tokens: skipped
     ///   so the `#@debug@` block entry takes precedence.
-    /// - `@project-version@` in any value: replaced with `dev`.
+    /// - Other template tokens, such as `@project-version@`: kept, because the client does not
+    ///   know them. Addons look for them to tell a source from a release.
     pub fn parse(addon_dir: &Path, contents: &str) -> Self {
         Self::parse_with_locale(addon_dir, contents, &TocLocale::default())
     }

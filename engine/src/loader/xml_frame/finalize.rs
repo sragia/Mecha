@@ -236,7 +236,7 @@ fn seed_child_parent_arrays(
     }
 
     env.with_state(|state| {
-        use crate::lua_api::methods::{create_table, frame_ref, table_get, table_set};
+        use crate::lua_api::methods::{create_table, frame_ref, table_get, table_set_for_caller};
         use rilua::Val;
 
         let parent =
@@ -246,7 +246,7 @@ fn seed_child_parent_arrays(
                 continue;
             }
             let created = create_table(state);
-            table_set(state, parent, &key, created);
+            table_set_for_caller(state, parent, &key, created);
         }
         Ok::<(), crate::Error>(())
     })

@@ -663,6 +663,16 @@ pub fn table_set(state: &mut LuaState, table: Val, key: &str, value: Val) {
     });
 }
 
+/// Like [`table_set`] for a field that the client writes for the running code, such as the
+/// lists that `parentArray` makes: it gets the taint that an assignment by that code would give.
+pub(crate) fn table_set_for_caller(state: &mut LuaState, table: Val, key: &str, value: Val) {
+    table_set(state, table, key, value);
+    if let Val::Table(table) = table {
+        let key = Val::Str(state.gc.intern_string(key.as_bytes()));
+        rilua::stdlib::taint::record_slot_write(state, table, key);
+    }
+}
+
 /// Like [`table_set`] but interns `key` through the pointer-keyed static
 /// cache. Callers must pass the same `&'static str` pointer that the
 /// matching `table_get_static` uses for lookup — content-dedupe works

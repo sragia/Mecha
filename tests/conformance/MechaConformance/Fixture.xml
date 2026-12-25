@@ -1,0 +1,11 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<Script>
+		local name, ns = ...
+		MechaConformance.xml = { secure = issecure(), name = name, ns = ns }
+	</Script>
+	<Frame name="MechaConfXmlFrame" parent="UIParent">
+		<Frames>
+			<Frame name="$parentChild" parentKey="Child" parentArray="Children"/>
+		</Frames>
+	</Frame>
+</Ui>

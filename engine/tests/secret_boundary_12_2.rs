@@ -333,22 +333,22 @@ fn set_texture_has_its_own_error_and_secret_tag_does_not_exist() {
 }
 
 /// Measured in 12.2.0.71601 with `CallbackRegistryMixin`: what Blizzard's code writes for an
-/// addon is tainted. The simulator's own Lua is not Blizzard's code: a hook of an addon does
-/// not taint the hooked function.
+/// addon is tainted, unless it is a constant in its own code. The simulator's own Lua is not
+/// Blizzard's code: a hook of an addon does not taint the hooked function.
 #[test]
 fn blizzard_code_writes_tainted_slots_for_an_addon() {
     let env = WowLuaEnv::new().unwrap();
     env.exec_named(
-        "Registry = { list = {} }; function Registry:Add(key) self.list[key] = true end
+        "Registry = { list = {} }; function Registry:Add(key, value) self.list[key] = value end
          function Hooked() HookedIsSecure = issecure() end",
         "@Interface/AddOns/Blizzard_Test/Test.lua",
     )
     .unwrap();
     env.exec(
         r#"
-        Registry:Add("secure")
+        Registry:Add("secure", {})
         local function addon()
-            Registry:Add("addon")
+            Registry:Add("addon", {})
             hooksecurefunc("Hooked", function() end)
         end
         debug.setobjecttaint(addon, "Addon")

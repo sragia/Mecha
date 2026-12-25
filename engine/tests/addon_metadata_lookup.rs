@@ -71,20 +71,14 @@ const FIXTURE_EXPECTED: &[&str] = &[
     "OptA,OptB",
     "",
     "spaced value",
-    "dev",
+    "@project-version@",
     "<nil>",
     "<nil>",
     "<nil>",
 ];
 
 const BARE_FIELDS: &[&str] = &["Title", "Notes", "Version", "version", "X-Website"];
-const BARE_EXPECTED: &[&str] = &[
-    "Bare Fixture",
-    "<nil>",
-    "@project-version@",
-    "@project-version@",
-    "<nil>",
-];
+const BARE_EXPECTED: &[&str] = &["Bare Fixture", "<nil>", "<nil>", "<nil>", "<nil>"];
 
 const QUERY_LUA: &str = r#"
 local function render(value)

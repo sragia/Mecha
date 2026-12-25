@@ -3,7 +3,7 @@
 use crate::lua_api::LoaderEnv;
 use crate::lua_api::globals::font_strings_collection::fonts::set_xml_font_source;
 use crate::lua_api::globals::security::{mark_secure_state, secure_replay_env_table};
-use crate::lua_api::methods::{create_string, table_get, table_get_static, table_set_static};
+use crate::lua_api::methods::{table_get, table_get_static, table_set_static};
 use crate::lua_api::script_helpers::{call_error_handler_raw_state, call_error_handler_state};
 use crate::widget::FontProperties;
 use crate::xml::{
@@ -22,7 +22,7 @@ use super::file_diagnostics::{
     is_recorded_xml_failure, record_file_diagnostic, uses_wrath_file_diagnostics,
 };
 use super::helpers::resolve_xml_path_with_virtual;
-use super::lua_file::load_lua_file_named;
+use super::lua_file::{execute_as_addon, load_lua_file_named};
 use super::xml_frame::create_frame_from_xml;
 
 /// Load an XML file, processing its elements.
@@ -284,11 +284,11 @@ fn apply_xml_declaration(
     }
     match element {
         XmlElement::Font(font) => {
-            create_font_object(env, font)?;
+            under_name_of_addon(env, || create_font_object(env, font))?;
             register_virtual_font(font);
         }
         XmlElement::FontFamily(family) => {
-            create_font_family_object(env, family)?;
+            under_name_of_addon(env, || create_font_family_object(env, family))?;
         }
         XmlElement::Actor(actor) => register_virtual_actor(env, actor),
         XmlElement::Texture(texture) => register_virtual_texture(texture),
@@ -708,7 +708,7 @@ fn run_inline_script(
     let call_start = Instant::now();
     mark_inline_script_secure(env, ctx, &func)?;
     apply_inline_script_scope(env, ctx, &func)?;
-    call_inline_script(env, ctx, &func)?;
+    call_inline_script(env, ctx, func, chunk_name)?;
     record_inline_script_call_timing(timing, call_start);
     Ok(())
 }
@@ -805,19 +805,14 @@ fn mark_inline_script_secure(
 fn call_inline_script(
     env: &LoaderEnv<'_>,
     ctx: &AddonContext,
-    func: &Function,
+    func: Function,
+    chunk_name: &str,
 ) -> Result<(), LoadError> {
     // In WoW, runtime errors in inline <Script> elements are caught by the
     // error handler and don't abort XML file processing.
     env.with_state(|state| {
-        let addon_name = create_string(state, ctx.name);
-        if let Err(e) = crate::lua_api::methods::call_function_state(
-            state,
-            rilua::Val::Function(func.gc_ref()),
-            &[addon_name, ctx.table],
-        ) {
-            call_error_handler_raw_state(state, &e.to_string());
-            tracing::warn!("Inline script error: {}", e);
+        if let Err(error) = execute_as_addon(state, func, ctx, chunk_name) {
+            tracing::warn!("Inline script error: {error}");
         }
         Ok::<(), LoadError>(())
     })
@@ -988,14 +983,19 @@ fn process_frame_element(
     };
 
     let _addon_table_guard = LoadingAddonContextGuard::install(env, ctx.table);
-    let mut create =
-        || create_frame_from_xml(env, frame_xml, widget_type, None, None, intrinsic, timing);
-    // INFERRED (request 80, Q6b): the client loads an addon's files under its name.
-    let created = match super::xml_frame::current_loading_template_taint(env) {
+    let created = under_name_of_addon(env, || {
+        create_frame_from_xml(env, frame_xml, widget_type, None, None, intrinsic, timing)
+    })?;
+    Ok(created.is_some())
+}
+
+/// INFERRED (request 80, Q6b): the client loads an addon's files under its name, so that is the
+/// taint of what they create.
+fn under_name_of_addon<T>(env: &LoaderEnv<'_>, create: impl FnOnce() -> T) -> T {
+    match super::xml_frame::current_loading_template_taint(env) {
         Some(addon) => super::stack_taint::with_loader_source(env, Some(&addon), create),
         None => create(),
-    }?;
-    Ok(created.is_some())
+    }
 }
 
 struct LoadingAddonContextGuard<'env, 'lua> {

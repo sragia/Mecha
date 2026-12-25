@@ -338,7 +338,7 @@ fn append_parent_array_entry(
     key: &str,
     child_id: u64,
 ) -> Result<(), LoadError> {
-    use crate::lua_api::methods::{create_table, frame_ref, table_get, table_set};
+    use crate::lua_api::methods::{create_table, frame_ref, table_get, table_set_for_caller};
     use rilua::Val;
 
     let parent = frame_ref(state, parent_id).map_err(|error| LoadError::Lua(error.to_string()))?;
@@ -347,7 +347,7 @@ fn append_parent_array_entry(
         Val::Table(existing) => Val::Table(existing),
         _ => {
             let created = create_table(state);
-            table_set(state, parent, key, created);
+            table_set_for_caller(state, parent, key, created);
             created
         }
     };
@@ -357,11 +357,12 @@ fn append_parent_array_entry(
     if table_array_contains_value(state, array_ref, child) {
         return Ok(());
     }
-    let next_index = next_table_array_index(state, array_ref);
+    let next_index = Val::Num(next_table_array_index(state, array_ref) as f64);
     if let Some(table) = state.gc.tables.get_mut(array_ref) {
-        let _ = table.raw_set(Val::Num(next_index as f64), child, &state.gc.string_arena);
+        let _ = table.raw_set(next_index, child, &state.gc.string_arena);
     }
     state.gc.barrier_back(array_ref);
+    rilua::stdlib::taint::record_slot_write(state, array_ref, next_index);
     Ok(())
 }
 

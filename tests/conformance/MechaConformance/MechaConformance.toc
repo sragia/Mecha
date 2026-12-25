@@ -1,5 +1,7 @@
 ## Interface: 120200
 ## Title: Mecha Conformance
 ## Notes: Checks the simulated client against documented 12.2 security behaviour.
+## X-Token: @project-version@
 
 Fixture.lua
+Fixture.xml
