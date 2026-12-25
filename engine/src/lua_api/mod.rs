@@ -12,6 +12,7 @@ mod cast_success;
 pub(crate) mod channeling;
 pub mod chat_init;
 pub(crate) mod client_events;
+pub mod client_globals;
 mod diagnostics;
 pub(crate) mod editbox_update;
 mod env;

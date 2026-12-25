@@ -52,12 +52,17 @@ export function execSource({ library = true, scenario, code, taintAs, probe, rep
       local missing, defaults = {}, {}
       local unmodelled = A_Admin and A_Admin.GetUnmodelledFunctions and A_Admin.GetUnmodelledFunctions() or {}
       for name in ([==[${probe.join(' ')}]==]):gmatch("%S+") do
-        local value = _G
-        for part in name:gmatch("[^.]+") do
-          value = type(value) == "table" and value[part] or nil
+        local other = name:match("^%?(.+)")
+        if other then
+          if A_Admin and A_Admin.IsHostGlobal and A_Admin.IsHostGlobal(other) then missing[#missing + 1] = other end
+        else
+          local value = _G
+          for part in name:gmatch("[^.]+") do
+            value = type(value) == "table" and value[part] or nil
+          end
+          if value == nil then missing[#missing + 1] = name
+          elseif unmodelled[name] then defaults[#defaults + 1] = name end
         end
-        if value == nil then missing[#missing + 1] = name
-        elseif unmodelled[name] then defaults[#defaults + 1] = name end
       end
       emit({ t = "probe", missing = missing, defaults = defaults })`]);
   }

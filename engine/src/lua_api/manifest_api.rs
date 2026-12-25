@@ -472,7 +472,7 @@ fn function_names(state: &mut LuaState, table: Val) -> Vec<String> {
         .collect()
 }
 
-fn string_entries(state: &LuaState, table: Val) -> Vec<(String, Val)> {
+pub(super) fn string_entries(state: &LuaState, table: Val) -> Vec<(String, Val)> {
     let Val::Table(reference) = table else {
         return Vec::new();
     };

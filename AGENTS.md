@@ -22,6 +22,8 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
 - `errors` / `luaErrors` belong to the addon. `noise` is Blizzard's code or the simulator; do not fix the addon for it.
 - `unmodelledCalls` are calls of your code to functions that Mecha does not simulate: they give a default answer, such as 0 or false.
   `unmodelledApi` are such functions that your code mentions. Neither is an addon bug, but a test that depends on one proves nothing: say so.
+- `unknownApi` lists what your code mentions and 12.2 does not have, such as `UnitBuff`, `GetMouseFocus` or `os`. It is nil, as in the
+  game. That is fine behind a check like `if GetMouseFocus then`, and an error elsewhere.
 - "script ran too long" means one call ran too many Lua instructions. It does not depend on how busy the computer is, so running it
   again will not help: look for an endless or very long loop. The game limits time instead, and the simulator's number is an estimate.
 - `blocked` and `forbidden` are real taint problems most of the time. The file and line are the addon's call.

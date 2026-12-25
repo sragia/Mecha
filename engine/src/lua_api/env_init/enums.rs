@@ -423,6 +423,10 @@ fn register_base_constants(lua: &mut rilua::Lua) -> crate::Result<()> {
     lua.exec(MISSING_CONSTANTS_LUA)?;
     #[cfg(feature = "client-wowforever")]
     lua.exec(include_str!("../globals/enum_data/forever_constants.lua"))?;
+    if crate::client_profile::is_active_retail_12_2_0() {
+        let constants = include_str!("../globals/enum_data/retail_12_2_constants.lua");
+        lua.exec(constants)?;
+    }
     lua.exec(CONSTANTS_VALUES_LUA)?;
     if publish_generated_constants {
         exec_source_in_secure_environment(lua, CONSTANTS_VALUES_LUA)?;

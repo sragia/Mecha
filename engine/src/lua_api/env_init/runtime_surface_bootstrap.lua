@@ -4,7 +4,7 @@
 local classicCombat, forever, vanilla, modeledStoreGlue, modeledStoreCatalog,
   modeledStoreVas, retirePveFrameBridge, retireGlueOwnerDefaults,
   retireMapCanvasScrollContainer, retireFogOfWarPinRepair, plainNamespaces,
-  callWithoutTaint = ...
+  callWithoutTaint, clientHasAllValues = ...
 local strictNamespaces = {}
 if classicCombat then
   strictNamespaces.C_CombatText = true
@@ -1512,6 +1512,10 @@ local function __wow_publish_default_global(t, key)
   end
   return value
 end
+-- Addons do not have this library, so it leaves _G. The handlers must not look for it there.
+local debug = debug
+local __wow_host_global = rawget(_G, "__wow_host_global")
+rawset(_G, "__wow_host_global", nil)
 __global_mt.__index = function(t, key)
   local value = nil
   if __prev_index ~= nil then
@@ -1520,6 +1524,9 @@ __global_mt.__index = function(t, key)
     else
       value = __prev_index[key]
     end
+  end
+  if value == nil and __wow_host_global ~= nil then
+    value = __wow_host_global(key)
   end
   if value ~= nil then
     return value
@@ -1532,9 +1539,11 @@ __global_mt.__index = function(t, key)
     return nil
   end
 
-  value = __wow_publish_default_global(t, key)
-  if value ~= nil then
-    return value
+  if not clientHasAllValues then
+    value = __wow_publish_default_global(t, key)
+    if value ~= nil then
+      return value
+    end
   end
   local isNamespace = type(key) == "string" and key:sub(1, 2) == "C_"
   if isNamespace or debug.isglobalindex() then

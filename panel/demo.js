@@ -13,7 +13,7 @@ export function demo(receive, useDemo, setTab) {
   const list = [
     problem({ kind: 'luaError', path: 'ExalityUI/Modules/UnitFrames/Health.lua', line: 232, message: "attempt to compare local 'text' (a secret string value, while execution tainted by 'ExalityUI')", detail: 'OnEvent of ElvUF_Target, UNIT_HEALTH', count: 14, stack: ["Interface/AddOns/ExalityUI/Modules/UnitFrames/Health.lua:233: in function 'UpdateText'", 'Interface/AddOns/ExalityUI/Core.lua:71: in function <...>'] }),
     problem({ kind: 'blocked', path: 'ExalityUI/Modules/ActionBars.lua', line: 90, message: 'ExalityUIBar1:SetPoint()', count: 2, stack: ["Interface/AddOns/ExalityUI/Modules/ActionBars.lua:90: in function 'Reposition'"] }),
-    problem({ kind: 'unknownApi', severity: 'note', path: 'ExalityUI/Core.lua', line: 12, message: 'GetSpellInfo is not in the 12.2 documentation and nil here' }),
+    problem({ kind: 'unknownApi', severity: 'note', path: 'ExalityUI/Core.lua', line: 12, message: 'GetSpellInfo is not in 12.2, so it is nil' }),
     problem({ kind: 'unmodelledApi', severity: 'note', side: 'simulator', path: 'ExalityUI/Core.lua', line: 30, message: 'C_Housing.GetCurrentHouseInfo is missing in the simulator' }),
   ];
   const broken = problem({ id: 'held:1', kind: 'syntax', path: 'ExalityUI/Locales/enUS.lua', line: 42, message: "')' expected near 'then'" });

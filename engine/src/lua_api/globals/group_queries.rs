@@ -139,7 +139,7 @@ fn register_unit_relationships(state: &mut LuaState) {
         state,
         Val::Table(state.global),
         "LE_REALM_RELATION_SAME",
-        Val::Num(0.0),
+        Val::Num(relationships::SAME_REALM),
     );
     state.gc.barrier_back(state.global);
     register_unit_reaction_relationships(state);
@@ -935,12 +935,14 @@ pub(crate) fn unit_pair(state: &LuaState) -> LuaResult<Pair> {
         return Ok(Pair::Nobody);
     }
     let [first, second] = units;
-    Ok(match (is_own_side(&st, &first), is_own_side(&st, &second)) {
-        (true, true) => Pair::Group,
-        (true, false) => Pair::Other(second),
-        (false, true) => Pair::Other(first),
-        (false, false) => Pair::Others(first, second),
-    })
+    Ok(
+        match (is_own_side(&st, &first), is_own_side(&st, &second)) {
+            (true, true) => Pair::Group,
+            (true, false) => Pair::Other(second),
+            (false, true) => Pair::Other(first),
+            (false, false) => Pair::Others(first, second),
+        },
+    )
 }
 
 fn is_own_side(st: &crate::lua_api::state::SimState, unit: &str) -> bool {

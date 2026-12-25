@@ -12,6 +12,7 @@ The conformance tests compare Mecha with them.
 | What | How it was checked |
 | --- | --- |
 | Which functions, widget methods, events, frames, enums and constants exist | list of the client |
+| That nothing else exists: functions of older clients and libraries such as `io` are nil | list of the client |
 | What an addon learns about units, auras, powers, casts and cooldowns, and which of it is secret | client answers in each situation |
 | Secret values in Lua: operators, string and table functions, widgets that take them | client answers |
 | Taint of an addon's code, its callbacks and coroutines | client answers |

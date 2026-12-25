@@ -156,8 +156,7 @@ pub(super) fn unit_is_pvp(state: &mut LuaState) -> LuaResult<u32> {
 
 pub(in crate::lua_api::globals) fn is_flagged_for_pvp(sim: &SimState, unit: &str) -> bool {
     #[cfg(feature = "client-retail")]
-    let is_pvp =
-        visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
+    let is_pvp = visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
     #[cfg(feature = "client-wowforever")]
     let is_pvp = unit == "player" && sim.player.pvp_actual;
     // The Wrath player frame shows the flag that `SetPVP` controls.
@@ -175,10 +174,19 @@ pub(in crate::lua_api::globals) fn is_flagged_for_pvp(sim: &SimState, unit: &str
     is_pvp
 }
 
-/// `UnitRealmRelationship(unit)` — all simulated unit tokens are same-realm.
+/// The value of `LE_REALM_RELATION_SAME`.
+pub(super) const SAME_REALM: f64 = 1.0;
+
+/// `UnitRealmRelationship(unit)` — every simulated unit is of the player's realm. The answer may
+/// be nil, INFERRED: for a unit that does not exist.
 pub(super) fn unit_realm_relationship(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = Option::<String>::from_stack(state, 1)?;
-    state.push(Val::Num(0.0));
+    let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
+    let exists = unit_exists_in_state(&*borrow_state(state)?, &unit);
+    state.push(if exists {
+        Val::Num(SAME_REALM)
+    } else {
+        Val::Nil
+    });
     Ok(1)
 }
 
@@ -435,8 +443,7 @@ pub(super) fn unit_can_cooperate(state: &mut LuaState) -> LuaResult<u32> {
         let st = borrow_state(state)?;
         unit_exists_in_state(&st, &unit1) && unit_exists_in_state(&st, &unit2)
     };
-    let cooperate =
-        present && is_friendly_unit(state, &unit1)? && is_friendly_unit(state, &unit2)?;
+    let cooperate = present && is_friendly_unit(state, &unit1)? && is_friendly_unit(state, &unit2)?;
     state.push(Val::Bool(cooperate));
     Ok(1)
 }
@@ -455,10 +462,7 @@ pub(crate) fn is_group_leader(st: &crate::lua_api::state::SimState, unit: &str) 
     let active = st.party_group_active && !st.party_members.is_empty();
     if !active {
         false
-    } else if matches!(
-        canonical_unit(st, unit),
-        "player" | "pet" | "vehicle"
-    ) {
+    } else if matches!(canonical_unit(st, unit), "player" | "pet" | "vehicle") {
         st.party_leader_index.is_none()
     } else if let Some(idx) = active_group_member_index(st, unit) {
         st.party_leader_index == Some(idx)

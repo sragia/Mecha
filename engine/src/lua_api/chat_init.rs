@@ -27,7 +27,11 @@ fn activate_chat_frame(env: &WowLuaEnv) {
     if PRESERVE_NATIVE_CHAT_LAYOUT {
         return;
     }
-    let _ = env.exec(SHOW_CHAT_FRAME_LUA);
+    // Blizzard_DeprecatedChatInfo of 12.2 has the global function, if it is there at all.
+    let replaces_global = !crate::client_profile::is_active_retail_12_2_0();
+    let _ = env.exec(&format!(
+        "local replacesGlobal = {replaces_global}\n{SHOW_CHAT_FRAME_LUA}"
+    ));
 }
 
 fn start_fake_chat(env: &WowLuaEnv) {
@@ -86,7 +90,9 @@ const SHOW_CHAT_FRAME_LUA: &str = r#"
             ChatFrame1.editBox = ChatFrame1EditBox
         end
         if type(__wow_send_chat_message) == "function" then
-            SendChatMessage = __wow_send_chat_message
+            if replacesGlobal then
+                SendChatMessage = __wow_send_chat_message
+            end
             if type(C_ChatInfo) == "table" then
                 C_ChatInfo.SendChatMessage = __wow_send_chat_message
             end

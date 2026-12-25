@@ -662,6 +662,12 @@ fn load_startup_third_party_addons(
             apply_post_load_workarounds(env)
         });
     }
+    let hide_host_globals = || {
+        if screen == ScreenKind::Game {
+            wow_ui_sim::lua_api::client_globals::hide_host_globals(env);
+        }
+    };
+    hide_host_globals();
     startup_trace::time_load_step("load third-party addons", || {
         addon_loading::load_third_party_addons(
             &args.read_addon_paths(),
@@ -675,6 +681,7 @@ fn load_startup_third_party_addons(
     });
     startup_trace::time_load_step("sync addon names to Lua", || env.sync_addon_names_to_lua());
     apply_post_load_workarounds(env);
+    hide_host_globals();
 }
 
 fn load_edit_mode_cache_and_initial_snapshot(

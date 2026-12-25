@@ -384,7 +384,7 @@ export class DevSession {
     const add = (kind, side, text) => ({ name, addon, file, line }) =>
       this.problems.add({ kind, side, owner: addon, message: `${name} ${text}`, file, path: `${addon}/${path.basename(file)}`, line });
     unmodelled.filter(({ name }) => !called.has(name)).forEach(add('unmodelledApi', 'simulator', 'gives a default answer'));
-    unknown.forEach(add('unknownApi', 'addon', 'is not in the 12.2 documentation and nil here'));
+    unknown.forEach(add('unknownApi', 'addon', 'is not in 12.2, so it is nil'));
     if (Object.keys(this.world).length) {
       const { failedStep } = await this.exec({ code: liveCode(this.world), library: false });
       if (failedStep) this.stepFailed(failedStep);

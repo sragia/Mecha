@@ -1389,6 +1389,10 @@ fn register_inventory_misc(b: TableBuilder) -> LuaResult<TableBuilder> {
             crate::lua_api::manifest_api::get_unmodelled_functions,
         )?
         .set_function(
+            "IsHostGlobal",
+            crate::lua_api::client_globals::is_host_global,
+        )?
+        .set_function(
             "ReportUnmodelledCallsAgain",
             crate::lua_api::manifest_api::report_unmodelled_calls_again,
         )?

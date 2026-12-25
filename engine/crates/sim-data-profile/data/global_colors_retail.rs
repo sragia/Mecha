@@ -1,5 +1,5 @@
 //! Auto-generated Retail GlobalColor DB2 rows.
-//! Source build: Retail 12.1.5.70783, FileDataID 4328468.
+//! Source build: Retail 12.2.0.71601, https://wago.tools/db2/GlobalColor (FileDataID 4328468).
 //! Native rules are VERIFIED for 12.1.5.70688 and INFERRED for this data build.
 //! Feed order: main rows by ID, then auxiliary copies by ID.
 //! First case-sensitive tag wins; rows are sorted by unsigned tag bytes.
@@ -102,6 +102,7 @@ pub static RETAIL_GLOBAL_COLORS: &[GlobalColorRow] = &[
     GlobalColorRow { id: 185, base_tag: "EDIT_MODE_GRID_LINE_COLOR", packed_color: 0x3fffffff },
     GlobalColorRow { id: 183, base_tag: "EDIT_MODE_LAYOUT_LINK_COLOR", packed_color: 0xff66bbff },
     GlobalColorRow { id: 136, base_tag: "EJ_SPELL_COLOR", packed_color: 0xff2959d3 },
+    GlobalColorRow { id: 423, base_tag: "EMPTY_BAG_SLOT_EFFECT_COLOR", packed_color: 0x7fa5947f },
     GlobalColorRow { id: 137, base_tag: "ENCHANT_COLOR", packed_color: 0xffffd000 },
     GlobalColorRow { id: 91, base_tag: "ENCOUNTER_JOURNAL_SCROLL_BAR_BACKGROUND_COLOR", packed_color: 0x3fff2114 },
     GlobalColorRow { id: 361, base_tag: "ENCOUNTER_TIMELINE_BLOCKED_TEXT_COLOR", packed_color: 0xffff6600 },
@@ -152,6 +153,9 @@ pub static RETAIL_GLOBAL_COLORS: &[GlobalColorRow] = &[
     GlobalColorRow { id: 66, base_tag: "FRIENDS_WOW_BACKGROUND_COLOR", packed_color: 0x0cffd200 },
     GlobalColorRow { id: 65, base_tag: "FRIENDS_WOW_NAME_COLOR", packed_color: 0xfffee15c },
     GlobalColorRow { id: 393, base_tag: "GAINING_THREAT_COLOR", packed_color: 0xfff8b500 },
+    GlobalColorRow { id: 415, base_tag: "GAMEPAD_SMARTNAV_CURSOR_COLOR", packed_color: 0xffffe600 },
+    GlobalColorRow { id: 416, base_tag: "GAMEPAD_SMARTNAV_TARGETING_CURSOR_COLOR", packed_color: 0xff00e6ff },
+    GlobalColorRow { id: 341, base_tag: "GAMEPAD_TAB_INDICATOR_BUTTON_INPUT_ICON_DISABLED_COLOR", packed_color: 0x99999999 },
     GlobalColorRow { id: 49, base_tag: "GLUE_DIALOG_FONT_COLOR", packed_color: 0xff350000 },
     GlobalColorRow { id: 132, base_tag: "GLYPH_LINK_COLOR", packed_color: 0xff66bbff },
     GlobalColorRow { id: 22, base_tag: "GOLD_FONT_COLOR", packed_color: 0xfff2e699 },
@@ -170,6 +174,7 @@ pub static RETAIL_GLOBAL_COLORS: &[GlobalColorRow] = &[
     GlobalColorRow { id: 359, base_tag: "HOUSING_CONTROL_PANEL_TITLE", packed_color: 0xfffff8d1 },
     GlobalColorRow { id: 357, base_tag: "HOUSING_EXPERT_CONTROL_TEXT_COLOR", packed_color: 0xfff3e19c },
     GlobalColorRow { id: 356, base_tag: "HOUSING_EXTERIOR_COMPONENT_HOVER", packed_color: 0x11fff8d1 },
+    GlobalColorRow { id: 424, base_tag: "HOUSING_GROUPED_TEXT_COLOR", packed_color: 0xff7483ff },
     GlobalColorRow { id: 354, base_tag: "HOUSING_HEADER_COLOR", packed_color: 0x00d9b56f },
     GlobalColorRow { id: 335, base_tag: "HOUSING_LAYOUT_BLUEPRINT_EDGE_COLOR", packed_color: 0xffccccff },
     GlobalColorRow { id: 336, base_tag: "HOUSING_LAYOUT_BLUEPRINT_TINT_COLOR", packed_color: 0x4cccccff },
@@ -312,6 +317,7 @@ pub static RETAIL_GLOBAL_COLORS: &[GlobalColorRow] = &[
     GlobalColorRow { id: 51, base_tag: "QUEST_OBJECTIVE_FONT_COLOR", packed_color: 0xffcccccc },
     GlobalColorRow { id: 52, base_tag: "QUEST_OBJECTIVE_HIGHLIGHT_FONT_COLOR", packed_color: 0xffffffff },
     GlobalColorRow { id: 274, base_tag: "QUEST_REWARD_CONTEXT_FONT_COLOR", packed_color: 0xff88aaff },
+    GlobalColorRow { id: 422, base_tag: "RADIANTCORE_MAJOR_FACTION_COLOR", packed_color: 0x0025cff0 },
     GlobalColorRow { id: 225, base_tag: "RAF_VERSION_THREE_COLOR", packed_color: 0x1969b14d },
     GlobalColorRow { id: 224, base_tag: "RAF_VERSION_TWO_COLOR", packed_color: 0x0b00c5f0 },
     GlobalColorRow { id: 71, base_tag: "RARE_BLUE_COLOR", packed_color: 0xff0091f2 },
@@ -327,6 +333,7 @@ pub static RETAIL_GLOBAL_COLORS: &[GlobalColorRow] = &[
     GlobalColorRow { id: 386, base_tag: "RitualSites_MAJOR_FACTION_COLOR", packed_color: 0xffbe4eff },
     GlobalColorRow { id: 44, base_tag: "SCENARIO_STAGE_COLOR", packed_color: 0xffffe9ae },
     GlobalColorRow { id: 45, base_tag: "SCENARIO_SUBTITLE_COLOR", packed_color: 0xffffd461 },
+    GlobalColorRow { id: 407, base_tag: "SCRIBE_POINTS_COLOR", packed_color: 0xff69ebdd },
     GlobalColorRow { id: 37, base_tag: "SEPIA_COLOR", packed_color: 0xff906028 },
     GlobalColorRow { id: 129, base_tag: "SET_ITEM_COLOR", packed_color: 0xffffff97 },
     GlobalColorRow { id: 166, base_tag: "SILVER_MATERIAL_TEXT_COLOR", packed_color: 0xffffffff },
@@ -349,6 +356,7 @@ pub static RETAIL_GLOBAL_COLORS: &[GlobalColorRow] = &[
     GlobalColorRow { id: 47, base_tag: "TRADESKILL_EXPERIENCE_COLOR", packed_color: 0xff5aff21 },
     GlobalColorRow { id: 144, base_tag: "TRANSMOGRIFY_COLOR", packed_color: 0xffff80ff },
     GlobalColorRow { id: 16, base_tag: "TRANSMOGRIFY_FONT_COLOR", packed_color: 0xffff80ff },
+    GlobalColorRow { id: 414, base_tag: "TRANSMOG_TOOLTIP_NOTICE_FONT_COLOR", packed_color: 0xff82c5ff },
     GlobalColorRow { id: 100, base_tag: "TRIVIAL_DIFFICULTY_COLOR", packed_color: 0xff808080 },
     GlobalColorRow { id: 213, base_tag: "TUSKARR_MAJOR_FACTION_COLOR", packed_color: 0xff0d81f3 },
     GlobalColorRow { id: 237, base_tag: "TUTORIAL_BLUE_FONT_COLOR", packed_color: 0xff00ccff },

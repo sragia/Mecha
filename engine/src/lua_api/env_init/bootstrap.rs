@@ -120,7 +120,7 @@ pub(crate) fn init_runtime_surface_bootstrap(lua: &mut rilua::Lua) -> crate::Res
     })
 }
 
-fn runtime_surface_arguments(secure_call: Val) -> [Val; 12] {
+fn runtime_surface_arguments(secure_call: Val) -> [Val; 13] {
     use crate::client_profile::{ACTIVE, ClientProfile};
     let (retire_pve_frame_bridge, retire_glue_owner_defaults) = glue_bootstrap_retirements();
     let classic_combat = matches!(
@@ -146,6 +146,8 @@ fn runtime_surface_arguments(secure_call: Val) -> [Val; 12] {
         Val::Bool(retire_map_canvas_repairs),
         Val::Bool(ACTIVE.uses_wowless_pass_geometry()),
         secure_call,
+        // The colours and texts of this client come from its own tables.
+        Val::Bool(crate::client_profile::is_active_retail_12_2_0()),
     ]
 }
 

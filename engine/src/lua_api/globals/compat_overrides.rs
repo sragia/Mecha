@@ -196,6 +196,11 @@ fn install_nil_symbol_logger(lua: &mut rilua::Lua) -> LuaResult<()> {
         "__wow_record_secure_global_publication",
         record_secure_global_publication_callback,
     )?;
+    LuaApiMut::register_function(
+        lua,
+        "__wow_host_global",
+        crate::lua_api::client_globals::host_global,
+    )?;
     Ok(())
 }
 

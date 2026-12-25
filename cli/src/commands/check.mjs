@@ -63,7 +63,7 @@ function render(report) {
     ...report.toc.filter(({ outdated }) => outdated).map(({ addon, outdated }) => `${yellow('toc')} ${addon}: ${outdated}`),
     ...unmodelledLines(report.unmodelledCalls),
     ...listed('In 12.2, but not simulated. They give default answers, so results that depend on them prove nothing:', report.unmodelledApi, 10),
-    ...listed('Not in the 12.2 API documentation and nil here:', report.unknownApi, 10),
+    ...listed('Not in 12.2, so nil here and in the game:', report.unknownApi, 10),
   ];
   if (report.failedStep) lines.push(`${red('error')} ${report.failedStep.name}: ${report.failedStep.message}`);
   const noise = report.noise.errors.length + report.noise.blocked.length;

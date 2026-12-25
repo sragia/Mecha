@@ -9,7 +9,7 @@
   },
   "carried_over": {
     "UiTextureAtlasElementSliceData.csv": "Copy of retail-12.1.5.70448; its FileDataID in this build is not known",
-    "GlobalStrings-encrypted-carried.csv": "INFERRED: strings that the 12.2 interface code names but that are missing from GlobalStrings.csv. All belong to the Discord feature, whose section is probably encrypted. Text from ptr-12.1.7.70493, else retail-12.1.5"
+    "GlobalStrings-encrypted-carried.csv": "The rows of 12.2.0.71601 that are missing from GlobalStrings.csv, from https://wago.tools/db2/GlobalStrings/csv?build=12.2.0.71601. All belong to the Discord feature, whose section is encrypted in the client's files."
   },
   "skipped": "Encrypted sections without a public key",
   "unnamed_fdids": [
