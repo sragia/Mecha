@@ -158,18 +158,27 @@ if type(AdventureMapFrame) == "table" then
 end
 "#;
 
+/// Not on 12.2: Blizzard_AdventureMap brings the frame when it is loaded, and until then the
+/// name is nil as in the game.
+const BLIZZARD_OWNS_THE_FRAME: bool = cfg!(feature = "retail-12-2-0");
+
 pub(crate) fn patch(env: &WowLuaEnv) {
-    let _ = env.exec(ADVENTURE_MAP_FRAME_SURFACE_LUA);
+    if !BLIZZARD_OWNS_THE_FRAME {
+        let _ = env.exec(ADVENTURE_MAP_FRAME_SURFACE_LUA);
+    }
 }
 
 pub(crate) fn patch_loader(env: &LoaderEnv<'_>) {
-    let _ = env.exec(ADVENTURE_MAP_FRAME_SURFACE_LUA);
+    if !BLIZZARD_OWNS_THE_FRAME {
+        let _ = env.exec(ADVENTURE_MAP_FRAME_SURFACE_LUA);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "retail-12-2-0"))]
     #[test]
     fn creates_missing_adventure_map_frame_surface() {
         let env = WowLuaEnv::new().expect("lua env should initialize");
