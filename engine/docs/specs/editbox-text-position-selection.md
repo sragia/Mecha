@@ -2,6 +2,8 @@
 
 Shared EditBox cursor and highlighted-range methods expose bounded text-position behavior. This spec covers valid UTF-8 byte boundaries, selected-range `Insert`, and changed programmatic text replacement, not the entire input system.
 
+Superseded by [editbox-editing.md](editbox-editing.md), which follows the client's own code: the cursor after `SetText`, what the limits and a numeric box do with typed text, and `OnChar` for letters beyond a limit.
+
 ## What it must do
 
 - [x] `SetCursorPosition` accepts valid UTF-8 byte offsets; `GetCursorPosition` returns the byte offset and `GetUTF8CursorPosition` returns the Unicode scalar count before the cursor.

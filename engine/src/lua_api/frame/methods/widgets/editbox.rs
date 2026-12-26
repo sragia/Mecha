@@ -20,7 +20,7 @@ use crate::lua_api::script_helpers::{
     get_scripts_for_dispatch, run_script_entry, run_script_state,
 };
 use crate::lua_bridge::{IntoStack, stack_val};
-use crate::widget::WidgetType;
+use crate::widget::{TextJustify, WidgetType};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
@@ -260,17 +260,23 @@ fn byte_offset(text: &str, char_pos: usize) -> usize {
         .unwrap_or(text.len())
 }
 
+/// INFERRED: counts like the limit of `SetMaxLetters`, because Blizzard's scrolling edit box
+/// shows the difference of the two as what is left.
 pub(super) fn get_num_letters(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let sim = borrow_state(state)?;
-    let v = sim
-        .widgets
-        .get(id)
-        .and_then(|f| f.text.as_ref())
-        .map(|t| t.chars().count())
-        .unwrap_or(0);
-    drop(sim);
-    (v as f64).into_stack(state)
+    let count = {
+        let sim = borrow_state(state)?;
+        let frame = sim.widgets.get(id);
+        frame.map_or(0, |frame| {
+            let text = frame.editbox_text();
+            if frame.editbox_count_invisible_letters {
+                text.chars().count()
+            } else {
+                crate::render::strip_wow_markup(text).chars().count()
+            }
+        })
+    };
+    (count as f64).into_stack(state)
 }
 
 pub(super) fn set_max_letters(state: &mut LuaState) -> LuaResult<u32> {
@@ -322,6 +328,13 @@ pub(super) fn set_multi_line(state: &mut LuaState) -> LuaResult<u32> {
     let mut sim = borrow_state_mut(state)?;
     if let Some(f) = sim.widgets.get_mut_visual(id) {
         f.editbox_multi_line = value;
+        // As in the client (whoa, `CSimpleEditBox::SetMultiLine`).
+        f.own_font_property(crate::widget::FontProperties::JUSTIFY_V);
+        f.justify_v = if value {
+            TextJustify::Left
+        } else {
+            TextJustify::Center
+        };
     }
     Ok(0)
 }
@@ -530,6 +543,25 @@ pub(super) fn set_security_disable_paste(state: &mut LuaState) -> LuaResult<u32>
         f.editbox_security_disable_paste = true;
     }
     Ok(0)
+}
+
+pub(super) fn set_read_only(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    let value = val_to_bool(stack_val(state, 2));
+    if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut_visual(id) {
+        frame.editbox_read_only = value;
+    }
+    Ok(0)
+}
+
+pub(super) fn is_read_only(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    let read_only = {
+        let sim = borrow_state(state)?;
+        let frame = sim.widgets.get(id);
+        frame.is_some_and(|frame| frame.editbox_read_only)
+    };
+    read_only.into_stack(state)
 }
 
 pub(super) fn is_in_ime_composition_mode(state: &mut LuaState) -> LuaResult<u32> {
@@ -806,11 +838,11 @@ pub(super) fn get_display_text(state: &mut LuaState) -> LuaResult<u32> {
 pub(super) fn insert(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let text = opt_string(state, 2).unwrap_or_default();
+    let by_user = (!text.is_empty()).then_some(true);
     let inserted = {
         let mut sim = borrow_state_mut(state)?;
-        sim.widgets
-            .get_mut_visual(id)
-            .is_some_and(|frame| insert_editbox_text(frame, &text))
+        let frame = sim.widgets.get_mut_visual(id);
+        frame.is_some_and(|frame| frame.insert_into_editbox(&text, by_user))
     };
     if inserted {
         for character in text.chars() {
@@ -825,26 +857,6 @@ pub(super) fn insert(state: &mut LuaState) -> LuaResult<u32> {
         }
     }
     Ok(0)
-}
-
-fn insert_editbox_text(frame: &mut crate::widget::Frame, text: &str) -> bool {
-    let range = frame.take_editbox_selection().unwrap_or_else(|| {
-        let pos = frame.editbox_cursor_pos.max(0) as usize;
-        pos..pos
-    });
-    let current = frame.text.get_or_insert_with(String::new);
-    let start = byte_offset(current, range.start);
-    let end = byte_offset(current, range.end);
-    let cursor = current[..start].chars().count() + text.chars().count();
-    current.replace_range(start..end, text);
-    frame.text_stripped = Some(crate::render::strip_wow_markup(current));
-    frame.text_segments.clear();
-    frame.editbox_cursor_pos = cursor as i32;
-    let inserted = !text.is_empty();
-    if inserted || start != end {
-        frame.mark_editbox_text_changed(inserted.then_some(true));
-    }
-    inserted
 }
 
 pub(super) fn set_blink_speed(state: &mut LuaState) -> LuaResult<u32> {

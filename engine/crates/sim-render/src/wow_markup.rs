@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::iter::Peekable;
 use std::str::Chars;
 
-use crate::{consume_escape, consume_plural_escape};
+use crate::escapes::{Piece, read_escape};
 
 /// What `|KB<COMMAND>|k` shows: the key of a command, or that it has none.
 struct KeyNames {
@@ -61,48 +61,42 @@ pub fn strip_markup_with_colors(text: &str) -> (String, Vec<InlineColorChange>) 
 }
 
 pub(crate) fn strip_markup(text: &str, mut paint: Option<&mut InlinePaint>) -> String {
-    let mut result = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        let start = result.len();
-        if ch == '|' {
-            if let Some(paint) = paint.as_deref_mut() {
-                paint.read_color_change(&chars);
-            }
-            if !consume_plural_escape(&mut chars, &mut result)
-                && !consume_escape(&mut chars, &mut result)
-            {
-                result.push(ch);
-            }
-        } else {
-            result.push(ch);
-        }
+    let mut shown = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(bar) = rest.find('|') {
+        shown.push_str(&rest[..bar]);
+        rest = &rest[bar..];
+        let (piece, bytes) = read_escape(rest, &mut shown);
         if let Some(paint) = paint.as_deref_mut() {
-            paint.position += result[start..].chars().count();
+            paint.read_color_change(piece, rest, &shown);
         }
+        rest = &rest[bytes..];
     }
-    result
+    shown.push_str(rest);
+    shown
 }
 
 #[derive(Default)]
 pub(crate) struct InlinePaint {
-    position: usize,
+    /// How much of the shown text is counted, in bytes and in letters.
+    counted: (usize, usize),
     colors: Vec<Option<[u8; 3]>>,
     changes: Vec<InlineColorChange>,
 }
 
 impl InlinePaint {
-    fn read_color_change(&mut self, chars: &Peekable<Chars<'_>>) {
-        let mut code = chars.clone();
-        match code.next() {
-            Some('c' | 'C') => self.colors.push(read_color(code)),
-            Some('r' | 'R') => {
+    fn read_color_change(&mut self, piece: Piece, code: &str, shown: &str) {
+        match piece {
+            Piece::Color => self.colors.push(read_color(code[2..].chars())),
+            Piece::ColorEnd => {
                 self.colors.pop();
             }
             _ => return,
         }
+        let (bytes, letters) = self.counted;
+        self.counted = (shown.len(), letters + shown[bytes..].chars().count());
         self.changes.push(InlineColorChange {
-            scalar_position: self.position,
+            scalar_position: self.counted.1,
             rgb: self.colors.last().copied().flatten(),
         });
     }

@@ -3,10 +3,12 @@
 use super::routing::{press_key, release_key, set_modifier};
 use crate::key_names::Modifier;
 use crate::lua_api::editbox_update::flush_scripted_input;
+use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
+use crate::lua_api::state::ClipboardState;
 use crate::lua_api::taint::{clear_active_stack_taint, restore_active_stack_taint};
 use crate::lua_bridge::FromStack;
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, runtime_error};
+use rilua::{LuaResult, Val, runtime_error};
 
 /// `PressKey(key[, text])` presses a key like the window does. `SHIFT-1` holds the modifier
 /// as well. The key stays down until `ReleaseKey(key)`. `text` is what it types, by default
@@ -21,6 +23,24 @@ pub(crate) fn admin_press_key(state: &mut LuaState) -> LuaResult<u32> {
 pub(crate) fn admin_release_key(state: &mut LuaState) -> LuaResult<u32> {
     let key = String::from_stack(state, 1)?;
     as_the_client(state, |state| release_key(state, &key))
+}
+
+/// `SetClipboard([text])`: what `CTRL-V` pastes into an edit box.
+pub(crate) fn admin_set_clipboard(state: &mut LuaState) -> LuaResult<u32> {
+    let text = Option::<String>::from_stack(state, 1)?;
+    borrow_state_mut(state)?.clipboard = ClipboardState {
+        last_text: text,
+        ..ClipboardState::default()
+    };
+    Ok(0)
+}
+
+/// `GetClipboard()`: what an edit box or `CopyToClipboard` copied last, or nil.
+pub(crate) fn admin_get_clipboard(state: &mut LuaState) -> LuaResult<u32> {
+    let text = borrow_state(state)?.clipboard.last_text.clone();
+    let text = text.map_or(Val::Nil, |text| create_string(state, &text));
+    state.push(text);
+    Ok(1)
 }
 
 /// `SetShiftKeyDown([down])`: without an argument the key goes down.

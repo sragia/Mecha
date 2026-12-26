@@ -460,11 +460,13 @@ fn copy_to_clipboard(state: &mut LuaState) -> LuaResult<u32> {
     } else {
         raw
     };
+    // INFERRED: the documented length counts bytes, as `strlen` does.
+    let length = stored.len();
     let mut sim = borrow_state_mut(state)?;
-    sim.clipboard.last_text = Some(stored);
+    sim.clipboard.copy(stored);
     sim.clipboard.last_remove_markup = remove_markup;
     drop(sim);
-    state.push(Val::Bool(true));
+    state.push(Val::Num(length as f64));
     Ok(1)
 }
 

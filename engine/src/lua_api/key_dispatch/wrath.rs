@@ -1,10 +1,9 @@
-//! Wrath engine-side arrows: history and ordinary newline cursor motion.
-//! Wrapped visual-line/sticky-x behavior is not established by this slice.
+//! The arrows up and down: the history of a line, and the lines of a longer text.
 
-use super::edit_box::byte_range;
 use crate::Result;
 use crate::lua_api::frame::methods::text_attribute_event::set_frame_text_value;
 use crate::lua_api::methods::borrow_state_mut;
+use crate::widget::editbox_editing::byte_range;
 use rilua::vm::state::LuaState;
 use std::ops::Range;
 
@@ -24,7 +23,7 @@ pub(super) fn press_vertical_arrow(
             frame.editbox_cursor_pos = line_cursor_target(text, cursor, backward) as i32;
             None
         } else {
-            frame.recall_wrath_history(backward)
+            frame.recall_editbox_history(backward)
         }
     };
     if let Some(text) = recalled {

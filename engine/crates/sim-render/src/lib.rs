@@ -1,5 +1,7 @@
 //! Reusable markup and GPU/canvas primitives, below runtime composition.
 pub use sim_texture::{self as texture_data, logging};
+pub mod cursor_stops;
+mod escapes;
 pub mod font;
 pub mod inline_markup;
 pub mod links;
@@ -70,72 +72,4 @@ fn read_plural_forms<'a>(
         }
     }
     Some((forms, remaining))
-}
-
-/// Try to consume a WoW escape sequence after `|`. Returns true if consumed.
-fn consume_escape(chars: &mut std::iter::Peekable<std::str::Chars>, result: &mut String) -> bool {
-    let Some(&next) = chars.peek() else {
-        return false;
-    };
-    match next {
-        'K' => wow_markup::consume_key_name(chars, result),
-        'T' | 'A' => skip_delimited_span(chars, if next == 'T' { 't' } else { 'a' }),
-        'H' => skip_delimited_span(chars, 'h'),
-        'h' | 'r' | 'R' => {
-            chars.next();
-            true
-        }
-        'n' => {
-            chars.next();
-            result.push('\n');
-            true
-        }
-        // Two bars show one, and the second one starts no escape.
-        '|' => {
-            chars.next();
-            result.push('|');
-            true
-        }
-        // The client's own texts have the color codes also in capitals.
-        'c' | 'C' => {
-            chars.next();
-            // Two color forms: the classic `|cAARRGGBB` and the named
-            // `|cn<colorName>:` the client uses for item quality. Consuming a
-            // fixed eight characters from a named code eats past its colon and
-            // into whatever escape follows it.
-            if chars.peek() == Some(&'n') {
-                chars.next();
-                // A named code ends at its colon. Stop at a `|` too: a color
-                // name cannot contain one, so a code missing its colon costs
-                // the code rather than the rest of the string.
-                while let Some(&ch) = chars.peek() {
-                    if ch == '|' {
-                        break;
-                    }
-                    chars.next();
-                    if ch == ':' {
-                        break;
-                    }
-                }
-            } else {
-                for _ in 0..8 {
-                    chars.next();
-                }
-            }
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Skip from current position to `|{end_marker}` (e.g. `|T...|t`).
-fn skip_delimited_span(chars: &mut std::iter::Peekable<std::str::Chars>, end_marker: char) -> bool {
-    chars.next(); // consume the opening letter
-    while let Some(ch) = chars.next() {
-        if ch == '|' && chars.peek() == Some(&end_marker) {
-            chars.next();
-            return true;
-        }
-    }
-    true
 }

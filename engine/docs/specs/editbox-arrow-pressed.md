@@ -45,4 +45,4 @@ Four regressions passed at `8943614e0`, linked against the unchanged default-fea
 
 ## Out of scope
 
-IME composition handlers, non-Wrath XML `ignoreArrows` attribute modeling, Ctrl word navigation, Shift selection and wrapped visual-line/preferred-column cursor layout are separate compatibility work. Wrath physical history and bounded newline motion are covered by the linked widget contract; other-profile history navigation is unchanged. No Blizzard or third-party addon behavior is modified.
+IME composition handlers, non-Wrath XML `ignoreArrows` attribute modeling, Word navigation, selecting with Shift and the history are in [editbox-editing.md](editbox-editing.md). Wrath physical history and bounded newline motion are covered by the linked widget contract. No Blizzard or third-party addon behavior is modified.

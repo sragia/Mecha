@@ -1,5 +1,7 @@
 //! Keys in the focused edit box: its scripts, its text and its cursor.
 
+mod clipboard;
+
 use super::wrath;
 use crate::Result;
 use crate::client_profile::{ACTIVE, ClientProfile};
@@ -10,7 +12,7 @@ use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
 use crate::lua_api::script_helpers::get_scripts_for_dispatch;
 use crate::widget::Frame;
 use rilua::vm::state::LuaState;
-use std::ops::Range;
+use sim_render::cursor_stops::{cursor_stops, neighbor, neighbor_word};
 
 /// What a key types: the text of the window or, without it, the name of the key, unless the
 /// key is a shortcut.
@@ -59,7 +61,6 @@ pub(super) fn type_key(
     let script = match chord.key.as_str() {
         "ENTER" => Some("OnEnterPressed"),
         "ESCAPE" => Some("OnEscapePressed"),
-        "SPACE" => Some("OnSpacePressed"),
         "TAB" => Some("OnTabPressed"),
         _ => None,
     };
@@ -93,21 +94,45 @@ pub(super) fn edit(
 ) -> Result<()> {
     let key = chord.key.as_str();
     if is_arrow(key) {
-        return press_arrow(state, edit_box, key);
+        return press_arrow(state, edit_box, chord);
     }
     if let Some(text) = text {
-        return type_text(state, edit_box, text);
+        let mut letters = text.chars();
+        return letters.try_for_each(|letter| type_letter(state, edit_box, letter));
     }
+    let (shift, command) = (chord.modifiers.shift, is_command(chord));
     match key {
         // Modifiers change nothing for this key (docs/specs/editbox-keys.md).
-        "ENTER" if breaks_lines(state, edit_box)? => insert(state, edit_box, "\n").map(|_| ()),
-        _ if is_shortcut(chord) => Ok(()),
-        "BACKSPACE" => delete(state, edit_box, true),
-        "DELETE" => delete(state, edit_box, false),
-        "HOME" => move_cursor(state, edit_box, |_, _| 0),
-        "END" => move_cursor(state, edit_box, |_, end| end),
+        "ENTER" if breaks_lines(state, edit_box)? => type_letter(state, edit_box, '\n'),
+        "A" if command => change(state, edit_box, |frame| {
+            frame.move_editbox_cursor(0, false);
+            frame.move_editbox_cursor(frame.editbox_text().chars().count(), true);
+        }),
+        "C" | "INSERT" if command => copy(state, edit_box),
+        _ if pastes(chord) => clipboard::paste(state, edit_box),
+        "X" if command => cut(state, edit_box, chord),
+        "DELETE" if shift => cut(state, edit_box, chord),
+        "BACKSPACE" => delete(state, edit_box, chord, true),
+        "DELETE" => delete(state, edit_box, chord, false),
+        "HOME" => move_cursor(state, edit_box, chord, |_| 0),
+        "END" => move_cursor(state, edit_box, chord, |frame| {
+            frame.editbox_text().chars().count()
+        }),
         _ => Ok(()),
     }
+}
+
+pub(super) fn pastes(chord: &KeyChord) -> bool {
+    match chord.key.as_str() {
+        "V" => is_command(chord),
+        "INSERT" => chord.modifiers.shift,
+        _ => false,
+    }
+}
+
+/// INFERRED: the client on a Mac takes Cmd for these keys as well, as other programs do.
+fn is_command(chord: &KeyChord) -> bool {
+    chord.modifiers.control || chord.modifiers.meta
 }
 
 /// The new line of `ENTER` is the default of a multi line edit box. `ScrollingEditBoxMixin`
@@ -119,134 +144,122 @@ fn breaks_lines(state: &mut LuaState, edit_box: u64) -> Result<bool> {
 }
 
 /// The script gets the direction, not the modifiers.
-fn press_arrow(state: &mut LuaState, edit_box: u64, arrow: &str) -> Result<()> {
-    let is_wrath = ACTIVE == ClientProfile::Wrath;
-    if !is_wrath {
+fn press_arrow(state: &mut LuaState, edit_box: u64, chord: &KeyChord) -> Result<()> {
+    let arrow = chord.key.as_str();
+    if ACTIVE != ClientProfile::Wrath {
         run_script(state, edit_box, "OnArrowPressed", Some(arrow))?;
     }
-    match arrow {
-        "LEFT" => move_cursor(state, edit_box, |cursor, _| cursor - 1),
-        "RIGHT" => move_cursor(state, edit_box, |cursor, _| cursor + 1),
-        _ if is_wrath => wrath::press_vertical_arrow(state, edit_box, arrow == "UP"),
-        _ => Ok(()),
+    if matches!(arrow, "UP" | "DOWN") {
+        return wrath::press_vertical_arrow(state, edit_box, arrow == "UP");
     }
+    move_cursor(state, edit_box, chord, |frame| {
+        next_place(frame, chord, arrow == "LEFT")
+    })
 }
 
-/// Insert typed text and run `OnChar`. `OnTextChanged` follows at the end of the key.
-///
-/// A typed bar becomes two, which show one: players can't write color codes and links.
-/// INFERRED: the login screen turns them back (`AccountLogin.lua`).
-fn type_text(state: &mut LuaState, edit_box: u64, text: &str) -> Result<()> {
-    if insert(state, edit_box, &text.replace('|', "||"))? {
-        for letter in text.chars() {
-            run_script(state, edit_box, "OnChar", Some(&letter.to_string()))?;
-        }
+/// Type a letter, as the client 3.3.5 does (whoa, `CSimpleEditBox::Insert`). `OnTextChanged`
+/// follows at the end of the key.
+fn type_letter(state: &mut LuaState, edit_box: u64, letter: char) -> Result<()> {
+    let typed = {
+        let mut sim = borrow_state_mut(state)?;
+        let frame = sim.widgets.get_mut_visual(edit_box);
+        frame.and_then(|frame| {
+            let typed = typed_by(frame, letter)?;
+            let is_typed = frame.insert_into_editbox(&typed, Some(true));
+            is_typed.then_some(typed)
+        })
+    };
+    let Some(typed) = typed else {
+        return Ok(());
+    };
+    // The script gets every letter, also one that a limit has cut off again.
+    run_script(state, edit_box, "OnChar", Some(&typed))?;
+    if letter == ' ' {
+        run_script(state, edit_box, "OnSpacePressed", None)?;
     }
     Ok(())
 }
 
-/// Insert text at the cursor or in place of the selection. False: the edit box refuses it.
-fn insert(state: &mut LuaState, edit_box: u64, text: &str) -> Result<bool> {
+/// What a letter becomes in an edit box. A typed bar becomes two, which show one: players
+/// can't write color codes and links. INFERRED: the login screen turns them back
+/// (`AccountLogin.lua`).
+fn typed_by(frame: &Frame, letter: char) -> Option<String> {
+    if frame.editbox_read_only {
+        return None;
+    }
+    match letter {
+        '|' => Some("||".to_string()),
+        '\t' => Some("    ".to_string()),
+        '\n' if frame.editbox_multi_line => Some(letter.to_string()),
+        _ => (!letter.is_control()).then(|| letter.to_string()),
+    }
+}
+
+fn copy(state: &mut LuaState, edit_box: u64) -> Result<()> {
     let mut sim = borrow_state_mut(state)?;
     let frame = sim.widgets.get(edit_box);
-    let Some(range) = frame.and_then(|frame| insertion_range(frame, text)) else {
-        return Ok(false);
-    };
-    if let Some(frame) = sim.widgets.get_mut_visual(edit_box) {
-        let _ = frame.take_editbox_selection();
-        replace_bytes(frame, range, text);
-    }
-    Ok(true)
-}
-
-/// Delete the selection, or one character on the requested side of the cursor.
-fn delete(state: &mut LuaState, edit_box: u64, before_cursor: bool) -> Result<()> {
-    let mut sim = borrow_state_mut(state)?;
-    if let Some(frame) = sim.widgets.get_mut_visual(edit_box)
-        && let Some(range) = deletion_range(frame, before_cursor)
-    {
-        let range = byte_range(frame.text.as_deref().unwrap_or(""), range);
-        replace_bytes(frame, range, "");
+    if let Some(text) = frame.and_then(Frame::selected_editbox_text) {
+        sim.clipboard.copy(text);
     }
     Ok(())
 }
 
-/// Move the cursor to where `target` says, given the cursor and the length of the text.
+fn cut(state: &mut LuaState, edit_box: u64, chord: &KeyChord) -> Result<()> {
+    copy(state, edit_box)?;
+    let selects = {
+        let sim = borrow_state(state)?;
+        let frame = sim.widgets.get(edit_box);
+        frame.is_some_and(|frame| frame.editbox_selection().is_some())
+    };
+    if selects {
+        delete(state, edit_box, chord, true)?;
+    }
+    Ok(())
+}
+
+/// Delete the selection, or the letter or word on one side of the cursor.
+fn delete(state: &mut LuaState, edit_box: u64, chord: &KeyChord, before: bool) -> Result<()> {
+    change(state, edit_box, |frame| {
+        if frame.editbox_read_only {
+            return;
+        }
+        let letters = frame.take_editbox_selection().unwrap_or_else(|| {
+            let (cursor, end) = (frame.editbox_cursor(), next_place(frame, chord, before));
+            cursor.min(end)..cursor.max(end)
+        });
+        frame.delete_from_editbox(letters, Some(true));
+    })
+}
+
+/// Move the cursor to a place. `SHIFT` selects what it passes.
 fn move_cursor(
     state: &mut LuaState,
     edit_box: u64,
-    target: impl FnOnce(i32, i32) -> i32,
+    chord: &KeyChord,
+    place: impl FnOnce(&Frame) -> usize,
 ) -> Result<()> {
-    if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut(edit_box) {
-        let end = letter_count(frame);
-        frame.editbox_cursor_pos = target(frame.editbox_cursor_pos, end).clamp(0, end);
+    change(state, edit_box, |frame| {
+        let place = place(frame);
+        frame.move_editbox_cursor(place, chord.modifiers.shift);
+    })
+}
+
+fn change(state: &mut LuaState, edit_box: u64, change: impl FnOnce(&mut Frame)) -> Result<()> {
+    if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut_visual(edit_box) {
+        change(frame);
     }
     Ok(())
 }
 
-/// The part of the text that typed text replaces, unless the edit box refuses the text.
-fn insertion_range(frame: &Frame, text: &str) -> Option<Range<usize>> {
-    let is_number = |c: char| c.is_ascii_digit() || c == '.' || c == '-';
-    if frame.editbox_numeric && !text.chars().all(is_number) {
-        return None;
-    }
-    let selection = frame.editbox_selection().unwrap_or_else(|| {
-        let cursor = frame.editbox_cursor_pos.max(0) as usize;
-        cursor..cursor
-    });
-    let current = frame.text.as_deref().unwrap_or("");
-    let range = byte_range(current, selection);
-    let letters = current[..range.start].chars().count()
-        + text.chars().count()
-        + current[range.end..].chars().count();
-    let bytes = current.len() - range.len() + text.len();
-    let within_letters =
-        frame.editbox_max_letters <= 0 || letters <= frame.editbox_max_letters as usize;
-    let within_bytes = frame.editbox_max_bytes <= 0 || bytes <= frame.editbox_max_bytes as usize;
-    (within_letters && within_bytes).then_some(range)
-}
-
-fn deletion_range(frame: &mut Frame, before_cursor: bool) -> Option<Range<usize>> {
-    if let Some(range) = frame.take_editbox_selection() {
-        return Some(range);
-    }
-    let cursor = frame.editbox_cursor_pos.max(0) as usize;
-    let text = frame.text.as_deref().unwrap_or("");
-    let is_two_bars = |start: usize| text.chars().skip(start).take(2).eq(['|', '|']);
-    if before_cursor {
-        let size = if cursor >= 2 && is_two_bars(cursor - 2) {
-            2
-        } else {
-            1
-        };
-        return cursor.checked_sub(size).map(|start| start..cursor);
-    }
-    let size = if is_two_bars(cursor) { 2 } else { 1 };
-    (cursor < text.chars().count()).then_some(cursor..cursor + size)
-}
-
-fn replace_bytes(frame: &mut Frame, range: Range<usize>, text: &str) {
-    let current = frame.text.get_or_insert_with(String::new);
-    let cursor = current[..range.start].chars().count() + text.chars().count();
-    current.replace_range(range, text);
-    frame.editbox_cursor_pos = cursor as i32;
-    frame.text_stripped = frame.text.as_deref().map(crate::render::strip_wow_markup);
-    frame.text_segments.clear();
-    frame.mark_editbox_text_changed(Some(true));
-}
-
-/// The bytes of a range of letters.
-pub(super) fn byte_range(text: &str, letters: Range<usize>) -> Range<usize> {
-    let byte = |letter| {
-        let mut letters = text.char_indices();
-        letters.nth(letter).map_or(text.len(), |(byte, _)| byte)
+/// The next place for the cursor on one side of it, with `CTRL` a word away.
+fn next_place(frame: &Frame, chord: &KeyChord, before: bool) -> usize {
+    let stops = cursor_stops(frame.editbox_text());
+    let next = if chord.modifiers.control {
+        neighbor_word
+    } else {
+        neighbor
     };
-    byte(letters.start)..byte(letters.end)
-}
-
-fn letter_count(frame: &Frame) -> i32 {
-    let text = frame.text.as_deref();
-    text.map_or(0, |text| text.chars().count() as i32)
+    next(&stops, frame.editbox_cursor(), before)
 }
 
 #[cfg(test)]

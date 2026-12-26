@@ -188,20 +188,16 @@ fn truncate_editbox_text(
     id: u64,
     text: Option<String>,
 ) -> LuaResult<Option<String>> {
-    let Some(mut text) = text else {
-        return Ok(None);
-    };
-    let limit = borrow_state(state)?
-        .widgets
-        .get(id)
-        .filter(|frame| frame.widget_type == WidgetType::EditBox && frame.editbox_max_letters > 0)
-        .map(|frame| frame.editbox_max_letters as usize);
-    if let Some(limit) = limit
-        && let Some((boundary, _)) = text.char_indices().nth(limit)
-    {
-        text.truncate(boundary);
-    }
-    Ok(Some(text))
+    let sim = borrow_state(state)?;
+    let frame = sim.widgets.get(id);
+    let edit_box = frame.filter(|frame| frame.widget_type == WidgetType::EditBox);
+    Ok(match (edit_box, text) {
+        (Some(edit_box), Some(mut text)) => {
+            text.truncate(edit_box.allowed_editbox_text(&text).len());
+            Some(text)
+        }
+        (_, text) => text,
+    })
 }
 
 pub(crate) fn fire_editbox_text_script(

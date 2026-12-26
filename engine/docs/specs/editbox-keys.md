@@ -15,7 +15,7 @@ VERIFIED on Retail 70688 and Mists 70631 (clean-room answers 125, 131 and 133) u
 ## How it works
 
 - `src/lua_api/key_dispatch/routing.rs`: `offer` gives a key to the focused EditBox first, `hold` and `release` remember who took it. A modifier in the name of a key is pressed and released with it.
-- `src/lua_api/key_dispatch/edit_box.rs`: `keeps` names the three keys, `type_key` runs their scripts, `breaks_lines` decides about the newline, for which no `OnChar` runs (UNKNOWN natively).
+- `src/lua_api/key_dispatch/edit_box.rs`: `keeps` names the three keys, `type_key` runs their scripts, `breaks_lines` decides about the newline, and `OnChar` gets it as well ([editbox-editing.md](editbox-editing.md)).
 
 ## Tests asserting this spec
 

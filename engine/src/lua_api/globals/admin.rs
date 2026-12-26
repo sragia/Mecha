@@ -958,6 +958,8 @@ fn register_modifier_keys(b: TableBuilder) -> LuaResult<TableBuilder> {
     let b = b.set_function("SpendRune", super::real::runes::spend_rune)?;
     b.set_function("PressKey", keys::admin_press_key)?
         .set_function("ReleaseKey", keys::admin_release_key)?
+        .set_function("SetClipboard", keys::admin_set_clipboard)?
+        .set_function("GetClipboard", keys::admin_get_clipboard)?
         .set_function("SetShiftKeyDown", keys::admin_set_shift_key_down)?
         .set_function("SetControlKeyDown", keys::admin_set_control_key_down)?
         .set_function("SetAltKeyDown", keys::admin_set_alt_key_down)?

@@ -53,7 +53,7 @@ fn apply_wrath_editbox_attributes(widget: &mut Frame, frame: &FrameXml) {
         return;
     }
     if let Some(value) = frame.history_lines {
-        widget.resize_wrath_history(value.max(0) as usize);
+        widget.resize_editbox_history(value.max(0) as usize);
     }
     if let Some(value) = frame.ignore_arrows {
         widget.editbox_alt_arrow_key_mode = value;

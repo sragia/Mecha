@@ -51,7 +51,8 @@ impl App {
         self.service_pending_reload();
         let exit_task = self.take_simulator_exit_task();
         let window = self.apply_pending_window_mode();
-        Task::batch([exit_task, task, ipc_task, window])
+        let copied = self.share_copied_text();
+        Task::batch([exit_task, task, ipc_task, window, copied])
     }
 
     fn dispatch_ui_message(&mut self, message: Message) -> Task<Message> {
@@ -124,6 +125,7 @@ impl App {
             Message::KeyPress(key, text, captured_at) => {
                 self.handle_simple_key_press(&key, text.as_deref(), captured_at)
             }
+            Message::Paste(key, text) => self.paste(&key, text),
             Message::KeyRepeat(key, text) => {
                 self.send_keys(|env| env.send_key_repeat(&key, text.as_deref()))
             }
@@ -188,6 +190,7 @@ impl App {
             | Message::WindowScaleChanged(_)
             | Message::WindowFocusChanged(_)
             | Message::KeyPress(_, _, _)
+            | Message::Paste(_, _)
             | Message::KeyRepeat(_, _)
             | Message::KeyRelease(_)
             | Message::ModifiersChanged(_)
@@ -261,6 +264,9 @@ impl App {
             return Task::none();
         }
 
+        if let Some(read) = self.read_clipboard_for(key) {
+            return read;
+        }
         self.handle_key_press(key, text, captured_at)
     }
 
@@ -285,7 +291,7 @@ impl App {
     }
 
     /// Send keys to the client and draw what they changed.
-    fn send_keys(
+    pub(super) fn send_keys(
         &mut self,
         send: impl FnOnce(&WowLuaEnv) -> wow_ui_sim::Result<()>,
     ) -> Task<Message> {

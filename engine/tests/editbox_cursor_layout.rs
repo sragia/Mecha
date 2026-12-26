@@ -57,7 +57,7 @@ const CREATE_FIXTURE: &str = r#"
     CursorBox:SetMultiLine(true)
     CursorBox:SetSize(400, 120)
     CursorBox:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', 113, -79)
-    assert(CursorBox:SetFont('Fonts\\FRIZQT__.TTF', 20))
+    assert(CursorBox:SetFont('Fonts\\FRIZQT__.TTF', 20, ''))
     CursorBox:SetJustifyH('LEFT')
     CursorBox:SetJustifyV('TOP')
     CursorBox:SetTextInsets(5, 7, 3, 4)
@@ -68,8 +68,8 @@ const CREATE_FIXTURE: &str = r#"
     local parent = CreateFrame('Frame', nil, UIParent)
     CursorEWidth = parent:CreateFontString(nil, 'ARTWORK')
     CursorCatWidth = parent:CreateFontString(nil, 'ARTWORK')
-    assert(CursorEWidth:SetFont('Fonts\\FRIZQT__.TTF', 20))
-    assert(CursorCatWidth:SetFont('Fonts\\FRIZQT__.TTF', 20))
+    assert(CursorEWidth:SetFont('Fonts\\FRIZQT__.TTF', 20, ''))
+    assert(CursorCatWidth:SetFont('Fonts\\FRIZQT__.TTF', 20, ''))
     CursorEWidth:SetText('é')
     CursorCatWidth:SetText('猫')
 
@@ -183,10 +183,17 @@ const EXPECTED_TRACE: &str = if cfg!(feature = "client-wrath") {
 
 #[test]
 fn programmatic_text_lifecycle_dispatches_changed_in_profile_order() {
-    for assignment in [
-        "CursorBox:SetText('x\\né猫')",
-        "CursorBox:SetFormattedText('%s\\n%s', 'x', 'é猫')",
-    ] {
+    let assignments = [
+        "CursorBox:SetText('x\\né猫') CursorBox:SetCursorPosition(2)",
+        "CursorBox:SetFormattedText('%s\\n%s', 'x', 'é猫') CursorBox:SetCursorPosition(2)",
+    ];
+    // An edit box of 12.2 has no SetFormattedText.
+    let count = if cfg!(feature = "retail-12-2-0") {
+        1
+    } else {
+        2
+    };
+    for assignment in &assignments[..count] {
         let env = create_env_with_installed_fonts();
         env.exec(EXPECTED_TRACE).unwrap();
         env.exec("CursorBox:SetCursorPosition(3)").unwrap();
@@ -739,7 +746,7 @@ mod visible_text_publication {
             local reference = CursorGlyphReferenceParent:CreateFontString(nil, 'ARTWORK')
             reference:SetPoint('TOPLEFT', CursorGlyphReferenceParent, 'TOPLEFT', 5, -3)
             reference:SetSize(388, 113)
-            assert(reference:SetFont('Fonts\\FRIZQT__.TTF', 20))
+            assert(reference:SetFont('Fonts\\FRIZQT__.TTF', 20, ''))
             reference:SetJustifyH('LEFT')
             reference:SetJustifyV('TOP')
             reference:SetText('WWWWWW')
@@ -879,7 +886,7 @@ mod overflow_vertical_alignment {
                 OverflowContent:Show()
                 local reference = OverflowContent:CreateFontString(nil, 'ARTWORK')
                 reference:SetAllPoints(OverflowContent)
-                assert(reference:SetFont('Fonts\\FRIZQT__.TTF', 20))
+                assert(reference:SetFont('Fonts\\FRIZQT__.TTF', 20, ''))
                 reference:SetJustifyH('LEFT')
                 reference:SetJustifyV('TOP')
                 reference:SetText(text)

@@ -77,6 +77,7 @@ mod mouse_links;
 #[cfg(feature = "gui")]
 mod mouse_sequence_probe;
 mod mouse_world;
+mod system_clipboard;
 #[cfg(feature = "gui")]
 pub use mouse_sequence_probe::{MouseSequenceStep, run_headless_mouse_sequence};
 #[cfg(feature = "gui")]
@@ -229,6 +230,8 @@ pub enum Message {
     /// plus optional raw text for character input into focused EditBox and
     /// the event capture timestamp.
     KeyPress(String, Option<String>, Instant),
+    /// A key that pastes into an edit box, and the text in the clipboard of the system.
+    Paste(String, Option<String>),
     /// A held key repeats: its name and text, as in `KeyPress`.
     KeyRepeat(String, Option<String>),
     /// Physical key released (unmodified WoW key name).

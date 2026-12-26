@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::strip_wow_markup;
+use crate::escapes::shown_letters_before;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
@@ -72,8 +72,7 @@ pub fn split<'a>(text: &'a str, links: &[Link]) -> Vec<Part<'a>> {
 
 /// Where the label of a link stands in the visible text, in letters.
 pub fn visible_label(text: &str, link: &Link) -> Range<usize> {
-    let letters_before = |end: usize| strip_wow_markup(&text[..end]).chars().count();
-    letters_before(link.label.start)..letters_before(link.label.end)
+    shown_letters_before(text, link.label.start)..shown_letters_before(text, link.label.end)
 }
 
 /// The next `|<letter>` from a position on. Two bars are a visible bar.

@@ -12,12 +12,15 @@ fn env() -> WowLuaEnv {
 }
 
 #[test]
-fn copy_to_clipboard_records_plain_text_and_returns_true() {
+fn copy_to_clipboard_records_plain_text_and_returns_its_length() {
     let env = env();
-    let returned: bool = env
+    let returned: i64 = env
         .eval(r#"return CopyToClipboard("GetTime() — returns elapsedSeconds: number")"#)
         .unwrap();
-    assert!(returned, "CopyToClipboard must return true on success");
+    assert_eq!(
+        returned, 44,
+        "the documented return value is a length, in bytes"
+    );
     let sim = env.state().borrow();
     assert_eq!(
         sim.clipboard.last_text.as_deref(),
@@ -86,13 +89,8 @@ fn copy_to_clipboard_keeps_markup_when_flag_false() {
 }
 
 #[test]
-fn copy_to_clipboard_records_empty_string_for_nil_arg() {
+fn copy_to_clipboard_needs_a_text() {
     let env = env();
-    let returned: bool = env.eval("return CopyToClipboard()").unwrap();
-    assert!(returned, "nil-arg call still returns true");
-    assert_eq!(
-        env.state().borrow().clipboard.last_text.as_deref(),
-        Some(""),
-        "missing first arg coerces to an empty string capture, matching val_to_string",
-    );
+    assert!(env.eval::<i64>("return CopyToClipboard()").is_err());
+    assert_eq!(env.state().borrow().clipboard.last_text, None);
 }

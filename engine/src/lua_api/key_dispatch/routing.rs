@@ -145,6 +145,7 @@ fn offer(state: &mut LuaState, chord: &KeyChord, text: Option<&str>) -> Result<O
         && edit_box::wants(state, edit_box, chord)?
     {
         let goes_on = key_down(state, edit_box, &chord.key)?;
+        editbox_update::flush_during_input(state)?;
         edit_box::type_key(state, edit_box, chord, text.as_deref())?;
         if !goes_on || edit_box::keeps(chord) {
             return Ok(Some(edit_box));
@@ -186,7 +187,7 @@ fn release(state: &mut LuaState, key: &str) -> Result<()> {
     Ok(())
 }
 
-fn focused_edit_box(sim: &SimState) -> Option<u64> {
+pub(super) fn focused_edit_box(sim: &SimState) -> Option<u64> {
     let id = sim.focused_frame_id?;
     let is_edit_box = sim.widgets.get(id)?.widget_type == WidgetType::EditBox;
     (is_edit_box && sim.widgets.is_ancestor_visible(id)).then_some(id)

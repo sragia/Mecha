@@ -100,7 +100,7 @@ fn assert_named_cursor_layout(env: &WowLuaEnv, frame: &str) {
         box:SetMultiLine(true)
         box:SetSize(320, 240)
         box:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', 31, -47)
-        assert(box:SetFont('Fonts\\FRIZQT__.TTF', 20))
+        assert(box:SetFont('Fonts\\FRIZQT__.TTF', 20, ''))
         box:SetJustifyH('LEFT'); box:SetJustifyV('TOP')
         box:SetTextInsets(5, 7, 3, 4)
         box:SetText('é\n猫z'); box:SetCursorPosition(0)

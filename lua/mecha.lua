@@ -723,6 +723,31 @@ Mecha.PressKey = I.entry(function(key)
 	I.need("ReleaseKey")(key)
 end)
 
+-- Mecha.Type(text): types a text into the edit box that has the focus, letter by letter, such as
+-- Mecha.Type("/reload\n"), where the last letter is ENTER.
+Mecha.Type = I.entry(function(text)
+	if type(text) ~= "string" then
+		error("Mecha.Type(text): expected a text", 0)
+	end
+	for letter in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+		if not GetCurrentKeyBoardFocus() then
+			error("Mecha.Type: no edit box has the focus for " .. ("%q"):format(letter), 0)
+		end
+		local key = letter == "\n" and "ENTER" or letter == " " and "SPACE" or letter:upper()
+		I.need("PressKey")(key, letter)
+		I.need("ReleaseKey")(key)
+	end
+end)
+
+-- Mecha.SetClipboard(text): what Mecha.PressKey("CTRL-V") pastes. The clipboard of the computer stays
+-- as it is, and Mecha.GetClipboard() gives what "CTRL-C" in an edit box or CopyToClipboard copied.
+Mecha.SetClipboard = I.entry(function(text)
+	I.need("SetClipboard")(text)
+end)
+Mecha.GetClipboard = I.entry(function()
+	return I.need("GetClipboard")()
+end)
+
 local function takesWheel(frame)
 	return frame:IsMouseWheelEnabled() and hasHandler(frame, "OnMouseWheel")
 end

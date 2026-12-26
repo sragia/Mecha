@@ -14,12 +14,7 @@ fn update_editbox(frame: &mut Frame, visible_change: bool) {
         // INFERRED (R88et-b): defer OnTextChanged so MoneyInputFrame reads its updated counter.
         frame.mark_editbox_text_changed(Some(false));
     }
-    let len = drawn_text(&frame.text).chars().count() as i32;
-    frame.editbox_cursor_pos = frame.editbox_cursor_pos.clamp(0, len);
-    if let Some((start, end)) = &mut frame.editbox_highlight_range {
-        *start = (*start).clamp(0, len);
-        *end = (*end).clamp(0, len);
-    }
+    frame.put_editbox_cursor_at_end();
 }
 
 fn should_sync_button(frame: Option<&Frame>, changed: bool, has_text: bool) -> bool {
@@ -96,6 +91,13 @@ pub(super) fn update_text_frame(
         if editbox && current != *text {
             update_editbox(frame, visible_change);
         }
+    }
+    let selected = sim
+        .widgets
+        .get(id)
+        .is_some_and(|frame| editbox && frame.editbox_highlight_range.is_some());
+    if selected && let Some(frame) = sim.widgets.get_mut_visual(id) {
+        frame.editbox_highlight_range = None;
     }
     Ok((tooltip, button, editbox && visible_change))
 }

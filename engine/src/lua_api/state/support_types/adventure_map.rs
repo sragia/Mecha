@@ -370,15 +370,28 @@ pub struct GarrisonTalentState {
     pub(crate) catalog: crate::c_api::c_garrison_talents::Catalog,
 }
 
-/// OS clipboard state backing the `CopyToClipboard(text, removeMarkup?)`
-/// global. The simulator never touches the real OS clipboard — tests
-/// inspect `last_text` to assert what the addon would have copied. The
-/// `removeMarkup` flag mirrors the second arg so callers can verify the
-/// requested mode without re-running the strip helper.
+/// The clipboard of the client, for `CopyToClipboard(text, removeMarkup?)` and for the keys of
+/// an edit box. A window that somebody sees keeps it in step with the clipboard of the system;
+/// everywhere else the system's stays untouched. `last_remove_markup` is the second argument
+/// of the last call.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClipboardState {
     pub last_text: Option<String>,
     pub last_remove_markup: bool,
+    /// Copied, and not yet given to the system.
+    pub is_new: bool,
+}
+
+impl ClipboardState {
+    pub(crate) fn copy(&mut self, text: String) {
+        self.last_text = Some(text);
+        self.is_new = true;
+    }
+
+    pub(crate) fn take_new(&mut self) -> Option<String> {
+        let is_new = std::mem::take(&mut self.is_new);
+        self.last_text.clone().filter(|_| is_new)
+    }
 }
 
 /// Args captured by the `ChatFrameUtil.OpenChat(text, chatType?,

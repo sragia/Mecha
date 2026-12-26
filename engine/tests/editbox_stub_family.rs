@@ -42,7 +42,7 @@ fn editbox_set_text_clamps_internal_positions_before_callbacks_and_keyboard_edit
 }
 
 #[test]
-fn editbox_set_text_preserves_in_bounds_caret_and_clips_selection() {
+fn editbox_set_text_moves_the_cursor_to_the_end_and_selects_nothing() {
     let env = env();
     env.exec(
         r#"
@@ -51,7 +51,7 @@ fn editbox_set_text_preserves_in_bounds_caret_and_clips_selection() {
         eb:SetCursorPosition(2)
         eb:HighlightText(2, 8)
         eb:SetText("éZ")
-        assert(eb:GetCursorPosition() == 2 and eb:GetUTF8CursorPosition() == 1)
+        assert(eb:GetCursorPosition() == 3 and eb:GetUTF8CursorPosition() == 2)
     "#,
     )
     .unwrap();
@@ -59,12 +59,12 @@ fn editbox_set_text_preserves_in_bounds_caret_and_clips_selection() {
     let state = state.borrow();
     let id = state.widgets.get_id_by_name("SetTextClippedEB").unwrap();
     let frame = state.widgets.get(id).unwrap();
-    assert_eq!(frame.editbox_cursor_pos, 1);
-    assert_eq!(frame.editbox_highlight_range, Some((1, 2)));
+    assert_eq!(frame.editbox_cursor_pos, 2);
+    assert_eq!(frame.editbox_highlight_range, None);
 }
 
 #[test]
-fn editbox_set_text_clips_partial_highlight_and_cursor_to_new_utf8_text_for_insert() {
+fn editbox_insert_after_set_text_goes_to_its_end() {
     env()
         .exec(
             r#"
@@ -75,8 +75,8 @@ fn editbox_set_text_clips_partial_highlight_and_cursor_to_new_utf8_text_for_inse
             eb:SetText("éZ")
             assert(eb:GetCursorPosition() == 3 and eb:GetUTF8CursorPosition() == 2)
             eb:Insert("X")
-            assert(eb:GetText() == "éX")
-            assert(eb:GetCursorPosition() == 3 and eb:GetUTF8CursorPosition() == 2)
+            assert(eb:GetText() == "éZX")
+            assert(eb:GetCursorPosition() == 4 and eb:GetUTF8CursorPosition() == 3)
             "#,
         )
         .unwrap();
@@ -208,10 +208,6 @@ fn editbox_insert_clamps_cursor_after_text_shortens() {
 #[test]
 fn editbox_stub_family_methods_persist_runtime_state() {
     let env = env();
-    let wrath =
-        wow_ui_sim::client_profile::ACTIVE == wow_ui_sim::client_profile::ClientProfile::Wrath;
-    env.exec(&format!("__wrathHistoryContract = {wrath}"))
-        .unwrap();
     let result: String = env
         .eval(
             r#"
@@ -256,27 +252,17 @@ fn editbox_stub_family_methods_persist_runtime_state() {
             eb:SetCountInvisibleLetters(true)
             eb:SetHighlightColor(0.25, 0.5, 0.75, 0.9)
 
-            if __wrathHistoryContract then
-                if eb:GetHistoryLines() ~= 0 then
-                    return "wrath_history_should_start_disabled"
-                end
-                eb:SetHistoryLines(2)
-                if eb:GetHistoryLines() ~= 2 then
-                    return "wrath_history_should_report_capacity"
-                end
+            if eb:GetHistoryLines() ~= 0 then
+                return "history_should_start_disabled"
             end
+            eb:SetHistoryLines(2)
             eb:AddHistoryLine("one")
-            eb:AddHistoryLine("two")
             if eb:GetHistoryLines() ~= 2 then
-                return "history_should_have_two_lines"
+                return "history_should_report_capacity"
             end
             eb:ClearHistory()
-            if __wrathHistoryContract then
-                if eb:GetHistoryLines() ~= 2 then
-                    return "wrath_clear_history_should_keep_capacity"
-                end
-            elseif eb:GetHistoryLines() ~= 0 then
-                return "clear_history_should_empty_history"
+            if eb:GetHistoryLines() ~= 2 then
+                return "clear_history_should_keep_capacity"
             end
 
             eb:ToggleInputLanguage()
@@ -296,13 +282,6 @@ fn editbox_stub_family_methods_persist_runtime_state() {
             end
             if eb:IsSecureText() ~= true then
                 return "secure_text_state_not_persisted"
-            end
-            eb:SetDesiredWidth(222)
-            if eb:GetDesiredWidth() ~= 222 then
-                return "desired_width_should_round_trip"
-            end
-            if eb:GetWidth() ~= 222 then
-                return "desired_width_should_update_width"
             end
             if eb:GetVisibleTextByteLimit() ~= 32 then
                 return "visible_text_byte_limit_not_persisted"

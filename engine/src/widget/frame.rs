@@ -534,6 +534,8 @@ pub struct FrameCold {
     pub editbox_secure_reference_key: Option<String>,
     /// Whether SetText should be disabled for the editbox.
     pub editbox_security_disable_set_text: bool,
+    /// Whether the player can't change the text.
+    pub editbox_read_only: bool,
     /// Whether paste is disabled for the editbox.
     pub editbox_security_disable_paste: bool,
     /// Maximum number of visible text bytes (0 = unlimited).

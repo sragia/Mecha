@@ -528,7 +528,7 @@ fn selected_keyboard_edits_dispatch_callbacks_after_committing_text_and_caret() 
 }
 
 #[test]
-fn rejected_numeric_key_preserves_selection_for_next_valid_key() {
+fn a_letter_in_a_numeric_edit_box_only_deletes_the_selection() {
     let env = env();
     env.exec(
         r#"
@@ -546,7 +546,7 @@ fn rejected_numeric_key_preserves_selection_for_next_valid_key() {
     let rejected: (String, i64) = env
         .eval("return SelectedNumericEB:GetText(), SelectedNumericEB:GetCursorPosition()")
         .unwrap();
-    assert_eq!(rejected, ("12".into(), 1));
+    assert_eq!(rejected, ("2".into(), 0));
 
     env.send_key_press("9", Some("9")).unwrap();
     let accepted: (String, i64) = env
@@ -562,7 +562,7 @@ fn rejected_numeric_key_preserves_selection_for_next_valid_key() {
 }
 
 #[test]
-fn editbox_limit_rejects_overflow_at_end_and_middle_without_moving_caret() {
+fn an_editbox_limit_cuts_off_the_end_of_the_text() {
     let env = env();
     env.exec(
         r#"
@@ -579,18 +579,18 @@ fn editbox_limit_rejects_overflow_at_end_and_middle_without_moving_caret() {
     let after_append: (String, i64, i64) = env
         .eval("return LimitedPositionEB:GetText(), LimitedPositionEB:GetCursorPosition(), LimitedPositionEB:GetUTF8CursorPosition()")
         .unwrap();
-    assert_eq!(after_append, ("abc".into(), 3, 3));
+    assert_eq!(after_append, ("abcd".into(), 4, 4));
 
     env.exec("LimitedPositionEB:SetCursorPosition(1)").unwrap();
     env.send_key_press("X", Some("XY")).unwrap();
     let after_middle: (String, i64, i64) = env
         .eval("return LimitedPositionEB:GetText(), LimitedPositionEB:GetCursorPosition(), LimitedPositionEB:GetUTF8CursorPosition()")
         .unwrap();
-    assert_eq!(after_middle, ("abc".into(), 1, 1));
+    assert_eq!(after_middle, ("aXYb".into(), 3, 3));
 }
 
 #[test]
-fn editbox_limit_rejection_preserves_selection_and_emits_no_edit_callbacks() {
+fn onchar_gets_the_letters_that_a_limit_cuts_off() {
     let env = env();
     env.exec(
         r#"
@@ -619,36 +619,26 @@ fn editbox_limit_rejection_preserves_selection_and_emits_no_edit_callbacks() {
     .unwrap();
 
     env.send_key_press("X", Some("XYZ")).unwrap();
-    let rejected: (String, i64, String) = env
+    let typed: (String, i64, String) = env
         .eval("return LimitedSelectionEB:GetText(), LimitedSelectionEB:GetCursorPosition(), table.concat(_G.limit_events, ';')")
         .unwrap();
-    assert_eq!(rejected, ("abcde".into(), 4, "".into()));
+    let chars = "char:X:aXe;char:Y:aXYe;char:Z:aXYZ";
+    let changed = ";changed:true:aXYZ";
+    let at_once = if cfg!(feature = "client-wrath") {
+        chars.to_string()
+    } else {
+        format!("{chars}{changed}")
+    };
+    assert_eq!(typed, ("aXYZ".into(), 4, at_once));
     env.fire_on_update(0.016).unwrap();
-    assert_eq!(env.eval::<i64>("return #_G.limit_events").unwrap(), 0);
-
+    env.exec("_G.limit_events = {}").unwrap();
     env.send_key_press("B", Some("BC")).unwrap();
-    assert_eq!(
-        env.eval::<String>("return table.concat(_G.limit_events, ';')")
-            .unwrap(),
-        if cfg!(feature = "client-wrath") {
-            "char:B:aBCe;char:C:aBCe"
-        } else {
-            "char:B:aBCe;char:C:aBCe;changed:true:aBCe"
-        }
-    );
     env.fire_on_update(0.016).unwrap();
     let accepted: (String, i64, i64, String) = env
         .eval("return LimitedSelectionEB:GetText(), LimitedSelectionEB:GetCursorPosition(), LimitedSelectionEB:GetUTF8CursorPosition(), table.concat(_G.limit_events, ';')")
         .unwrap();
-    assert_eq!(
-        accepted,
-        (
-            "aBCe".into(),
-            3,
-            3,
-            "char:B:aBCe;char:C:aBCe;changed:true:aBCe".into()
-        )
-    );
+    let events = "char:B:aXYZ;char:C:aXYZ;changed:true:aXYZ";
+    assert_eq!(accepted, ("aXYZ".into(), 4, 4, events.into()));
 }
 
 #[test]

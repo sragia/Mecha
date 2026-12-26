@@ -1,4 +1,4 @@
-use super::{Frame, FrameStrata, WidgetType};
+use super::{FontProperties, Frame, FrameStrata, WidgetType};
 use crate::api_manifest::{ClientWidget, widget};
 
 /// Seconds below which the client counts a cooldown in seconds instead of minutes.
@@ -34,6 +34,9 @@ impl Frame {
             WidgetType::EditBox => {
                 self.editbox_auto_focus = true;
                 self.editbox_auto_focus_pending = true;
+                // The client sets both in the constructor (whoa), so a font does not change them.
+                self.own_font_property(FontProperties::JUSTIFY_H);
+                self.own_font_property(FontProperties::JUSTIFY_V);
             }
             WidgetType::Cooldown => {
                 self.cooldown_draw_edge = true;

@@ -9,6 +9,7 @@ mod wrath;
 use super::env::WowLuaEnv;
 use super::script_helpers::call_error_handler_state;
 use crate::Result;
+use crate::key_names::KeyChord;
 use rilua::LuaApiMut;
 use routing::{press_key, release_key, release_keys, repeat_key};
 
@@ -40,6 +41,24 @@ impl WowLuaEnv {
     /// key and does nothing else.
     pub fn send_key_repeat(&self, key: &str, text: Option<&str>) -> Result<()> {
         self.with_host_input_operation(|| repeat_key(self.lua.borrow_mut().state_mut(), key, text))
+    }
+
+    /// Whether a key pastes into the edit box that has the focus.
+    pub fn key_pastes(&self, key: &str) -> bool {
+        let chord = KeyChord::parse(&normalized_key_name(key));
+        let sim = self.state().borrow();
+        edit_box::pastes(&chord) && routing::focused_edit_box(&sim).is_some()
+    }
+
+    /// What `key_pastes` keys paste from now on.
+    pub fn set_clipboard(&self, text: Option<String>) {
+        self.state().borrow_mut().clipboard.last_text = text;
+    }
+
+    /// What the client copied since the last call.
+    pub fn take_copied_text(&self) -> Option<String> {
+        let is_new = self.state().borrow().clipboard.is_new;
+        is_new.then(|| self.state().borrow_mut().clipboard.take_new())?
     }
 
     /// Let go of all keys that are down.

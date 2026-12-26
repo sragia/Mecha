@@ -6,6 +6,7 @@ pub mod clamp_geometry;
 mod click_registration;
 mod client_type;
 pub(crate) mod editbox;
+pub(crate) mod editbox_editing;
 mod editbox_history;
 mod filter_mode;
 mod font_properties;

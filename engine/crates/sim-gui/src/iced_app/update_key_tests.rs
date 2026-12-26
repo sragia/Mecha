@@ -224,3 +224,48 @@ fn ctrl_q_key_press_exits_even_when_wow_editbox_is_focused() {
         "CTRL-Q should request runtime exit before Lua editbox focus can consume it; got {close_action:?}"
     );
 }
+
+/// The system's clipboard itself stays untouched: nothing runs these actions here.
+fn clipboard_actions(task: Task<Message>) -> Vec<iced_runtime::clipboard::Action> {
+    use iced_runtime::futures::futures::FutureExt;
+    let mut found = Vec::new();
+    let mut actions = iced_runtime::task::into_stream(task);
+    // A read waits for its answer, which nobody gives.
+    while let Some(Some(Some(action))) = actions.as_mut().map(|all| all.next().now_or_never()) {
+        if let Action::Clipboard(action) = action {
+            found.push(action);
+        }
+    }
+    found
+}
+
+#[test]
+fn an_edit_box_copies_to_the_system_and_pastes_from_it() {
+    use iced_runtime::clipboard::Action::{Read, Write};
+    let press = |key: &str| Message::KeyPress(key.to_string(), None, Instant::now());
+    let mut app = build_test_app(ScreenKind::Game);
+    let run = |app: &App, code: &str| app.env.borrow().exec(code).expect(code);
+    run(
+        &app,
+        r#"
+        PasteBox = CreateFrame("EditBox", nil, UIParent)
+        PasteBox:SetSize(120, 20)
+        PasteBox:SetPoint("CENTER")
+        PasteBox:SetText("abc")
+        "#,
+    );
+    assert!(clipboard_actions(app.update(press("CTRL-V"))).is_empty());
+    run(&app, "PasteBox:SetFocus()");
+    let _ = app.update(press("CTRL-A"));
+    let copied = clipboard_actions(app.update(press("CTRL-C")));
+    assert!(matches!(&copied[..], [Write { contents, .. }] if contents == "abc"));
+    let read = clipboard_actions(app.update(press("CTRL-V")));
+    assert!(matches!(&read[..], [Read { .. }]));
+    let pasted = app.update(Message::Paste(
+        "CTRL-V".to_string(),
+        Some("x|y".to_string()),
+    ));
+    assert!(clipboard_actions(pasted).is_empty());
+    let text: String = app.env.borrow().eval("return PasteBox:GetText()").unwrap();
+    assert_eq!(text, "x||y");
+}

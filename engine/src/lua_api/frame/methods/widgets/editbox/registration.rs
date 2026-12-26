@@ -51,6 +51,8 @@ const EDITBOX_METHODS: &[(&str, rilua::vm::closure::RustFn)] = &[
     ("SetVisibleTextByteLimit", set_visible_text_byte_limit),
     ("GetVisibleTextByteLimit", get_visible_text_byte_limit),
     ("SetSecurityDisablePaste", set_security_disable_paste),
+    ("SetReadOnly", set_read_only),
+    ("IsReadOnly", is_read_only),
     ("SetHighlightColor", set_highlight_color),
     ("GetHighlightColor", get_highlight_color),
     ("IsInIMECompositionMode", is_in_ime_composition_mode),

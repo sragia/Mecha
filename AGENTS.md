@@ -73,6 +73,8 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
   `Mecha.ChooseFromMenu("Sort by", "Name")` goes through a submenu. It works for menus of `MenuUtil.CreateContextMenu` as well.
 - `Mecha.PressKey("SHIFT-T")` presses a key like a player: the binding of your addon runs, or an action button casts its spell.
   `"BUTTON4"` and `"MOUSEWHEELUP"` run the binding of a mouse button and of the wheel.
+  `Mecha.Type("/reload\n")` types into the edit box that has the focus. `Mecha.SetClipboard(text)` and `Mecha.PressKey("CTRL-V")` paste,
+  `Mecha.GetClipboard()` gives what `"CTRL-C"` copied; the clipboard of the computer stays as it is.
   `Mecha.Cast(spell)` casts a spell of the player by ID or name, with the events, cast bar, cooldown, charges and cost of the game (it
   gives the player the power for it first, a key press does not), and
   `Mecha.SetCooldown(spellID, seconds)` starts a cooldown without a cast; 0 ends it.
