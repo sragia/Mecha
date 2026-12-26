@@ -93,7 +93,7 @@ impl App {
                 return None;
             }
             deepest_target_through_visible_children(&state.widgets, id, pos, |frame, id| {
-                accepts_hover(frame)
+                frame.mouse_motion_enabled
                     || frame.mouse_wheel_enabled
                     || (frame.mouse_enabled
                         && mouse_wheel_handler(&state.widgets, &env, id).is_some())
@@ -139,12 +139,9 @@ fn deepest_hover_target_through_visible_children(
     frame_id: u64,
     pos: iced::Point,
 ) -> Option<u64> {
-    deepest_target_through_visible_children(widgets, frame_id, pos, |frame, _| accepts_hover(frame))
-}
-
-fn accepts_hover(frame: &wow_ui_sim::widget::Frame) -> bool {
-    frame.mouse_motion_enabled
-        || matches!(frame.widget_type, wow_ui_sim::widget::WidgetType::EditBox)
+    deepest_target_through_visible_children(widgets, frame_id, pos, |frame, _| {
+        frame.mouse_motion_enabled
+    })
 }
 
 fn deepest_click_target_through_visible_children(

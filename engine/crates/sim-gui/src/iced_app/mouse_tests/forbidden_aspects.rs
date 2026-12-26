@@ -5,6 +5,9 @@ fn forbidden_aspect_mouse_editbox_focus_and_typing_survive_scripted_rejections()
     let mut app = build_test_app(ScreenKind::Game);
     app.env
         .borrow()
+        .set_font_system(std::rc::Rc::clone(&app.font_system));
+    app.env
+        .borrow()
         .exec(
             r#"
         AspectClickedBox = CreateFrame('EditBox', nil, UIParent)
@@ -15,8 +18,9 @@ fn forbidden_aspect_mouse_editbox_focus_and_typing_survive_scripted_rejections()
         AspectClickedBox:EnableMouse(true)
         AspectClickedBox:SetAutoFocus(false)
         AspectOtherBox:SetAutoFocus(false)
+        AspectClickedBox:SetFont('Fonts\\FRIZQT__.TTF', 12, '')
         AspectClickedBox:SetText('ab')
-        AspectClickedBox:SetCursorPosition(2)
+        AspectClickedBox:SetCursorPosition(0)
         AspectClickedBox:ClearFocus()
         AspectOtherBox:ClearFocus()
         AspectFocusGained, AspectFocusLost = 0, 0

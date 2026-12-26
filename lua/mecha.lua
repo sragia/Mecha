@@ -539,9 +539,44 @@ local function push(frame, pushed)
 	end
 end
 
+-- The mouse goes to the middle of a frame, which only hears of it if the mouse was elsewhere.
+local function pointAt(frame)
+	if frame == I.hovered then
+		I.need("SetMouseOverFrame")(frame)
+	else
+		Mecha.Hover(frame)
+	end
+end
+
+-- A press in an edit box puts the cursor there and gives the box the focus; until the release the
+-- mouse selects text. False for other frames.
+local function pressText(frame)
+	return A_Admin.PressEditBox ~= nil and frame:IsVisible() and A_Admin.PressEditBox(frame)
+end
+
+local function releaseText()
+	if A_Admin.ReleaseEditBox then
+		A_Admin.ReleaseEditBox()
+	end
+end
+
+local MODIFIER_KEYS = { SHIFT = "SetShiftKeyDown", CTRL = "SetControlKeyDown", ALT = "SetAltKeyDown" }
+
+-- Mecha.Click(frame, button): the left button without one; "SHIFT-LeftButton" holds Shift meanwhile.
 -- The mouse goes to the frame first. A click on a nameplate targets its unit.
 Mecha.Click = I.entry(function(frame, button)
 	button = button or "LeftButton"
+	local modifier, plainButton = button:match("^(%u+)%-(.+)$")
+	local setKeyDown = A_Admin[MODIFIER_KEYS[modifier]]
+	if setKeyDown then
+		setKeyDown(true)
+		local ok, result = pcall(Mecha.Click, frame, plainButton)
+		setKeyDown(false)
+		if not ok then
+			error(result, 0)
+		end
+		return result
+	end
 	interactive(frame, "click")
 	local nameplate = A_Admin.ClickNamePlate(frame)
 	if nameplate then
@@ -551,20 +586,20 @@ Mecha.Click = I.entry(function(frame, button)
 		error("cannot click " .. nameOf(frame) .. ": it ignores the mouse", 0)
 	end
 	takesMouse(frame, "click")
-	if frame ~= I.hovered then
-		Mecha.Hover(frame)
-	end
+	pointAt(frame)
 	local enabled = isEnabled(frame)
 	local onDown, onUp
 	if enabled then
 		onDown, onUp = clickEdges(frame, button)
 		runScript(frame, "OnMouseDown", button)
+		pressText(frame)
 		if onDown then
 			mouseClick(frame, button, true)
 		end
 		push(frame, frame:IsVisible())
 	end
 	pressed(button)
+	releaseText()
 	-- A frame that was hidden meanwhile hears nothing of the release.
 	if enabled and frame:IsVisible() then
 		runScript(frame, "OnMouseUp", button, true)
@@ -661,7 +696,7 @@ end)
 -- Mecha.Drag(frame, target): drags a frame with the left mouse button and lets go over another
 -- frame, or over WorldFrame for the world, where no frame is.
 -- Mecha.Drag(frame, x, y): the mouse moves by that much instead, to the right and up, as when a
--- window is taken to another place.
+-- window is taken to another place. In an edit box this selects text.
 -- A tenth of a second passes on the way, so scripts that follow the mouse run.
 Mecha.Drag = I.entry(function(frame, target, y)
 	local startDrag, movePointer = I.need("StartDrag"), I.need("MovePointer")
@@ -679,15 +714,14 @@ Mecha.Drag = I.entry(function(frame, target, y)
 	end
 
 	local button = "LeftButton"
-	if frame ~= I.hovered then
-		Mecha.Hover(frame)
-	end
+	pointAt(frame)
 	runScript(frame, "OnMouseDown", button)
+	local selects = pressText(frame)
 	push(frame, frame:IsVisible())
 	pressed(button)
 	local dragged = startDrag(frame, button)
 	-- A window can also follow the mouse from its OnMouseDown on.
-	local moved = byDistance and movePointer(target, y)
+	local moved = byDistance and movePointer(target, y) or selects
 	if dragged or moved then
 		if byDistance then
 			Mecha.AdvanceTime(0.1)
@@ -699,13 +733,14 @@ Mecha.Drag = I.entry(function(frame, target, y)
 			Mecha.AdvanceTime(0.1)
 		end
 	end
+	releaseText()
 	if dragged then
 		A_Admin.FinishDrag(not byDistance and target ~= WorldFrame and target or nil)
 		if target == WorldFrame then
 			A_Admin.DropOnWorld()
 		end
 	elseif frame:IsVisible() then
-		runScript(frame, "OnMouseUp", button, moved == true)
+		runScript(frame, "OnMouseUp", button, frame:IsMouseOver())
 	end
 	push(frame, false)
 	released(button)

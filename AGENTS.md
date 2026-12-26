@@ -66,6 +66,9 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
   `SetCVar("nameplateShowAll", 1)`. A click or hover on a nameplate works with `Mecha.Click` and `Mecha.Hover`.
 - `Mecha.Drag(frame, target)` drags with the left button and lets go over another frame, or over `WorldFrame` for the world;
   `Mecha.Drag(frame, 100, -50)` moves the mouse by that much instead, to the right and up, for a window that is moved or resized.
+  Over an edit box, the drag selects text.
+- `Mecha.Click(frame, "RightButton")` clicks with another button, `"SHIFT-LeftButton"` with keys held down (`CTRL-` and `ALT-` as well).
+  A click on an edit box gives it the focus, for `Mecha.Type`.
 - `Mecha.ClickLink(frame, "item:6948", "LeftButton")` clicks a link in a text of the frame or its children, given by its data, the start
   of it or the text it shows; without it, the first link. `Mecha.HoverLink(frame, link)` puts the mouse on it, `Mecha.Unhover()` takes it away.
 - `Mecha.Scroll(frame, -2)` turns the mouse wheel over a frame two steps down; without a number, one step up.

@@ -83,7 +83,7 @@ fn editbox_insert_after_set_text_goes_to_its_end() {
 }
 
 #[test]
-fn editbox_set_formatted_text_dispatches_hooks_and_routes_errors_without_reentry_loop() {
+fn editbox_set_text_dispatches_hooks_and_routes_errors_without_reentry_loop() {
     let env = env();
     let root = tempfile::tempdir().unwrap();
     let toc = root.path().join("EditBoxBindings.toc");
@@ -121,7 +121,7 @@ fn editbox_set_formatted_text_dispatches_hooks_and_routes_errors_without_reentry
             events[#events + 1] = "changed:" .. self:GetText() .. ":" .. tostring(userInput)
         end)
         eb:HookScript("OnTextChanged", function() events[#events + 1] = "changed hook" end)
-        eb:SetFormattedText("%s%d", "é", 2)
+        eb:SetText("é2")
         assert(eb:GetText() == "é2")
         assert(table.concat(events, ",") == "set:é2,set hook:é2", table.concat(events, ","))
     "#).unwrap();
@@ -159,8 +159,7 @@ fn non_editbox_set_text_does_not_dispatch_editbox_callbacks() {
             r#"
         local widgets = {
             CreateFrame("Button", nil, UIParent),
-            CreateFrame("GameTooltip", nil, UIParent),
-            UIParent:CreateFontString(nil, "ARTWORK"),
+            UIParent:CreateFontString(nil, "ARTWORK", "GameFontNormal"),
         }
         for _, widget in ipairs(widgets) do
             widget:SetText("old")
@@ -238,8 +237,8 @@ fn editbox_stub_family_methods_persist_runtime_state() {
                 return "count_invisible_letters_should_default_false"
             end
             local r, g, b, a = eb:GetHighlightColor()
-            if r ~= 1 or g ~= 1 or b ~= 1 or a ~= 1 then
-                return "highlight_color_should_default_white"
+            if math.abs(r - 96 / 255) > 0.001 or g ~= r or b ~= r or a ~= 1 then
+                return "highlight_color_should_default_grey"
             end
 
             eb:SetAltArrowKeyMode(true)

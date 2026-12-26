@@ -24,6 +24,14 @@
 			</Layer>
 		</Layers>
 	</Frame>
+	<EditBox name="MechaConfBoxOfFont" parent="UIParent" font="GameFontNormal" autoFocus="false" hidden="true"/>
+	<EditBox name="MechaConfBoxOfFile" parent="UIParent" autoFocus="false" hidden="true">
+		<FontString font="Fonts\ARIALN.TTF" outline="NORMAL" bytes="5" justifyH="RIGHT">
+			<FontHeight><AbsValue val="20"/></FontHeight>
+			<Color g="1"/>
+			<Shadow><Offset x="1" y="-2"/><Color b="1"/></Shadow>
+		</FontString>
+	</EditBox>
 	<Frame name="MechaConfXmlFrame" parent="UIParent">
 		<Frames>
 			<Frame name="$parentChild" parentKey="Child" parentArray="Children"/>

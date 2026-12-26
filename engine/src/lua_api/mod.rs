@@ -13,6 +13,7 @@ pub mod chat_init;
 pub(crate) mod client_events;
 pub mod client_globals;
 mod diagnostics;
+pub mod edit_box_mouse;
 pub(crate) mod editbox_update;
 mod env;
 mod env_convert;

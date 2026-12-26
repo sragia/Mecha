@@ -108,10 +108,8 @@ mod tests {
     /// An edit box with this text in lines as wide as `width` letters, all of the same width.
     fn edit_box(text: &str, cursor: usize) -> Frame {
         let mut fonts = WowFontSystem::new_without_casc();
-        let mut frame = Frame {
-            editbox_multi_line: true,
-            ..Default::default()
-        };
+        let mut frame = Frame::default();
+        frame.editbox_multi_line = true;
         frame.text = Some(text.to_string());
         frame.move_editbox_cursor(cursor, false);
         let shown = frame.shown_editbox_text();

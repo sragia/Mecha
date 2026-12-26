@@ -141,8 +141,8 @@ pub struct EditBoxPresentation {
     pub(crate) visible: Range<usize>,
     /// Without them the regions of the cursor and the selection are out of date.
     pub(crate) marks: Option<EditBoxMarks>,
-    /// Size and insets of the edit box when its text got its place.
-    pub(crate) place: Option<((f32, f32), (f32, f32, f32, f32))>,
+    /// Size and insets of the edit box when its text got its place, and whether it had a point.
+    pub(crate) place: Option<((f32, f32), (f32, f32, f32, f32), bool)>,
     /// Seconds since the cursor appeared or disappeared.
     pub(crate) blink_time: f64,
 }
@@ -306,6 +306,14 @@ impl Frame {
         Some(shown)
     }
 
+    /// The next update runs `OnCursorChanged` even if the cursor has not moved, which scrolls
+    /// to it.
+    pub(crate) fn report_editbox_cursor(&mut self) {
+        if let Some(presentation) = &mut self.editbox_presentation {
+            presentation.marks = None;
+        }
+    }
+
     pub(crate) fn editbox_presentation_mut(&mut self) -> &mut EditBoxPresentation {
         self.editbox_presentation
             .get_or_insert_with(Default::default)
@@ -381,9 +389,14 @@ impl WidgetRegistry {
         }
     }
 
-    /// Give a region that the client moves itself a place: one anchor, and a size. The text
-    /// decides about a height of `None`.
-    pub(crate) fn place_region(&mut self, id: u64, anchor: Anchor, size: (f32, Option<f32>)) {
+    /// Give a region that the client moves itself a place: one anchor or none, and a size. The
+    /// text decides about a height of `None`.
+    pub(crate) fn place_region(
+        &mut self,
+        id: u64,
+        anchor: Option<Anchor>,
+        size: (f32, Option<f32>),
+    ) {
         let Some(region) = self.get(id) else {
             return;
         };
@@ -391,14 +404,14 @@ impl WidgetRegistry {
             && !region.width_is_text_auto
             && region.height_is_text_auto == size.1.is_none()
             && size.1.is_none_or(|height| region.height == height);
-        if has_size && region.anchors.as_slice() == std::slice::from_ref(&anchor) {
+        if has_size && region.anchors.as_slice() == anchor.as_slice() {
             return;
         }
-        let target = anchor.relative_to_id;
+        let target = anchor.as_ref().and_then(|anchor| anchor.relative_to_id);
         self.remove_all_anchor_dependents_for(id);
         if let Some(region) = self.get_mut_visual(id) {
             region.clear_all_points();
-            region.anchors.push(anchor);
+            region.anchors.extend(anchor);
             region.width = size.0;
             region.width_is_text_auto = false;
             region.height = size.1.unwrap_or(region.height);

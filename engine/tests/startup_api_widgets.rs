@@ -224,18 +224,18 @@ fn named_fontstring_is_globally_reachable() {
 #[test]
 fn editbox_exposes_backing_fontstring_region() {
     let env = env();
-    let (region_type, same_as_text_key): (String, bool) = env
+    let (region_type, has_key): (String, bool) = env
         .eval(
             r#"
             local editbox = CreateFrame("EditBox", "EditBoxRegionProbe", UIParent)
             local region = editbox:GetRegions()
-            return region and region:GetObjectType() or "nil", region == editbox.Text
+            return region and region:GetObjectType() or "nil", editbox.Text ~= nil
             "#,
         )
         .expect("EditBox GetRegions probe should run");
 
     assert_eq!(region_type, "FontString");
-    assert!(same_as_text_key);
+    assert!(!has_key, "the FontString of an EditBox has no key");
 }
 
 // Only Mainline and Camelot ReputationFrame.xml create `filterDropdown`; no Classic cache does.

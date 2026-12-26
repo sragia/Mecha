@@ -252,16 +252,6 @@ impl App {
             .unwrap_or(true)
     }
 
-    pub(super) fn update_editbox_focus(&self, clicked_frame: Option<u64>) {
-        let env = self.env.borrow();
-        let Some((old_focus, new_focus)) = resolve_editbox_focus_change(&env, clicked_frame) else {
-            return;
-        };
-
-        apply_editbox_focus_state(&env, old_focus, new_focus);
-        fire_editbox_focus_scripts(&env, old_focus, new_focus);
-    }
-
     pub(super) fn toggle_checkbutton_if_needed(&self, frame_id: u64, env: &WowLuaEnv) {
         let mut state = env.state().borrow_mut();
         if !is_toggleable_checkbutton(&state, frame_id) {
@@ -558,46 +548,6 @@ impl App {
         } else {
             Task::none()
         }
-    }
-}
-
-fn resolve_editbox_focus_change(
-    env: &WowLuaEnv,
-    clicked_frame: Option<u64>,
-) -> Option<(Option<u64>, Option<u64>)> {
-    let new_focus = env.resolve_editbox_focus_target(clicked_frame);
-    let old_focus = env.state().borrow().focused_frame_id;
-
-    (new_focus != old_focus).then_some((old_focus, new_focus))
-}
-
-fn apply_editbox_focus_state(env: &WowLuaEnv, old_focus: Option<u64>, new_focus: Option<u64>) {
-    let mut state = env.state().borrow_mut();
-    state.focused_frame_id = new_focus;
-    set_editbox_visual_focus(&mut state, old_focus, false);
-    set_editbox_visual_focus(&mut state, new_focus, true);
-}
-
-fn set_editbox_visual_focus(
-    state: &mut wow_ui_sim::lua_api::state::SimState,
-    frame_id: Option<u64>,
-    focused: bool,
-) {
-    let Some(frame_id) = frame_id else {
-        return;
-    };
-    if let Some(frame) = state.widgets.get_mut_visual(frame_id) {
-        frame.editbox_focused = focused;
-    }
-    state.widgets.mark_visual_dirty(frame_id);
-}
-
-fn fire_editbox_focus_scripts(env: &WowLuaEnv, old_focus: Option<u64>, new_focus: Option<u64>) {
-    if let Some(old_id) = old_focus {
-        let _ = env.fire_script_handler(old_id, "OnEditFocusLost", vec![]);
-    }
-    if let Some(new_id) = new_focus {
-        let _ = env.fire_script_handler(new_id, "OnEditFocusGained", vec![]);
     }
 }
 

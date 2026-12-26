@@ -97,7 +97,7 @@ fn has_secret_shown_in_chain(widgets: &crate::widget::WidgetRegistry, id: u64) -
     false
 }
 
-fn acquire_editbox_focus(state: &mut LuaState, id: u64) -> LuaResult<()> {
+pub(crate) fn acquire_editbox_focus(state: &mut LuaState, id: u64) -> LuaResult<()> {
     // A focus request for an invisible box does nothing: no focus, no event, no later
     // focus on Show (VERIFIED on Retail and Mists, INFERRED on the other clients).
     if !borrow_state(state)?.widgets.is_ancestor_visible(id) {
@@ -173,7 +173,7 @@ pub(crate) fn release_invisible_focus(state: &mut LuaState) -> LuaResult<()> {
 }
 
 /// Drop the focus if `id` still has it, then fire OnEditFocusLost.
-fn release_focus(state: &mut LuaState, id: u64) -> LuaResult<()> {
+pub(crate) fn release_focus(state: &mut LuaState, id: u64) -> LuaResult<()> {
     if drop_editbox_focus(state, id)? {
         fire_focus_script(state, id, "OnEditFocusLost")?;
     }
@@ -222,10 +222,7 @@ pub(super) fn set_cursor_position(state: &mut LuaState) -> LuaResult<u32> {
     if let Some(f) = sim.widgets.get_mut_visual(id) {
         let text = f.text.as_deref().unwrap_or("");
         f.editbox_cursor_pos = char_offset(text, pos) as i32;
-        // The client reports the cursor even where it has not moved, which scrolls to it.
-        if let Some(presentation) = &mut f.editbox_presentation {
-            presentation.marks = None;
-        }
+        f.report_editbox_cursor();
     }
     Ok(0)
 }

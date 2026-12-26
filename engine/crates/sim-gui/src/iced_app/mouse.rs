@@ -32,6 +32,21 @@ pub(super) fn click_nameplate(env: &wow_ui_sim::lua_api::WowLuaEnv, frame_id: u6
     }
 }
 
+/// Does nothing for frames that are no edit boxes.
+pub(super) fn press_edit_box(env: &wow_ui_sim::lua_api::WowLuaEnv, frame_id: u64) {
+    report(env.press_edit_box(frame_id));
+}
+
+pub(super) fn release_edit_box(env: &wow_ui_sim::lua_api::WowLuaEnv) {
+    report(env.release_edit_box());
+}
+
+fn report(result: wow_ui_sim::Result<()>) {
+    if let Err(error) = result {
+        eprintln!("mouse in an edit box failed: {error}");
+    }
+}
+
 /// Whether the pointer is far enough from the press for a drag.
 pub(super) fn is_drag_distance(pressed: Point, pos: Point) -> bool {
     pressed.distance(pos) >= DRAG_THRESHOLD
@@ -289,8 +304,7 @@ impl App {
             return;
         }
 
-        // Focus/unfocus EditBox on click
-        self.update_editbox_focus(hit_frame);
+        report(self.env.borrow().leave_edit_box(hit_frame));
 
         let Some(frame_id) = hit_frame else {
             self.press_world(pos, "LeftButton");
@@ -327,6 +341,7 @@ impl App {
             if self.frame_mouse_on_edge(frame_id, "LeftButton", true) {
                 let _ = env.fire_script_handler(frame_id, "OnMouseDown", vec![button_val.clone()]);
             }
+            press_edit_box(&env, frame_id);
             if clicks_on_down {
                 self.fire_click_sequence(frame_id, &env, &env.lua_string("LeftButton"), true);
             }
@@ -354,6 +369,7 @@ impl App {
 
     fn release_left_button(&mut self, pos: Option<Point>) {
         self.set_mouse_button_state("LeftButton", false);
+        release_edit_box(&self.env.borrow());
         self.release_mouse_key("BUTTON1");
         if self.release_link(pos, "LeftButton") {
             self.flush_post_script_updates();
@@ -597,6 +613,7 @@ impl App {
         for parent_id in self.propagated_mouse_targets(frame_id, button_name, down) {
             if down {
                 let _ = env.fire_script_handler(parent_id, "OnMouseDown", vec![button_val.clone()]);
+                press_edit_box(env, parent_id);
             } else {
                 self.fire_mouse_up(parent_id, env, button_val);
             }

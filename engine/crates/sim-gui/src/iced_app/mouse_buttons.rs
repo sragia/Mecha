@@ -6,7 +6,7 @@ use iced::{Point, mouse};
 use rilua::Val;
 
 use super::app::App;
-use super::mouse::{click_nameplate, dispatch_double_click};
+use super::mouse::{click_nameplate, dispatch_double_click, press_edit_box, release_edit_box};
 
 /// A trackpad scrolls by window points; so many are one step of a wheel.
 const POINTS_PER_STEP: f32 = 40.0;
@@ -152,6 +152,7 @@ impl App {
             if self.frame_mouse_on_edge(frame, name, true) {
                 let _ = env.fire_script_handler(frame, "OnMouseDown", vec![argument]);
             }
+            press_edit_box(&env, frame);
             if clicks_on_down {
                 self.fire_click_sequence(frame, &env, &argument, true);
             }
@@ -209,6 +210,7 @@ impl App {
 
     fn release_other_button(&mut self, pos: Option<Point>, button: OtherButton) {
         let name = button.name();
+        release_edit_box(&self.env.borrow());
         self.release_mouse_key(button.key());
         if self.release_link(pos, name) {
             self.flush_post_script_updates();

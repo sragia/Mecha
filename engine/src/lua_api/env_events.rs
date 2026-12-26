@@ -563,47 +563,14 @@ impl WowLuaEnv {
         get_script(lua.state_mut(), widget_id, handler_name).is_some()
     }
 
-    /// Resolve a clicked frame to the nearest EditBox in its parent chain.
-    pub fn resolve_editbox_focus_target(&self, clicked_frame: Option<u64>) -> Option<u64> {
-        use crate::widget::WidgetType;
-
-        let state = self.state.borrow();
-        let mut current = clicked_frame;
-
-        while let Some(frame_id) = current {
-            let Some(frame) = state.widgets.get(frame_id) else {
-                break;
-            };
-            if frame.widget_type == WidgetType::EditBox {
-                return Some(frame_id);
-            }
-            current = frame.parent_id;
-        }
-
-        None
-    }
-
     /// Simulate a left-click on a frame by ID.
     pub fn send_click(&self, frame_id: u64) -> Result<()> {
-        let editbox_target = self.resolve_editbox_focus_target(Some(frame_id));
-        let old_focus = self.state.borrow().focused_frame_id;
-
-        if let Some(editbox_id) = editbox_target {
-            if old_focus != Some(editbox_id) {
-                self.state.borrow_mut().focused_frame_id = Some(editbox_id);
-                if let Some(old_id) = old_focus {
-                    self.fire_script_handler(old_id, "OnEditFocusLost", vec![])?;
-                }
-                self.fire_script_handler(editbox_id, "OnEditFocusGained", vec![])?;
-            }
-        } else if let Some(old_id) = old_focus {
-            self.state.borrow_mut().focused_frame_id = None;
-            self.fire_script_handler(old_id, "OnEditFocusLost", vec![])?;
-        }
-
+        self.leave_edit_box(Some(frame_id))?;
         let button_val = self.lua_string("LeftButton");
         self.fire_script_handler(frame_id, "OnMouseDown", vec![button_val])?;
+        self.press_edit_box(frame_id)?;
         self.fire_click(frame_id, button_val, false)?;
+        self.release_edit_box()?;
         self.fire_script_handler(frame_id, "OnMouseUp", vec![button_val, Val::Bool(true)])?;
         Ok(())
     }

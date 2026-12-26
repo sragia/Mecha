@@ -792,6 +792,7 @@ macro_rules! build_empty_sim_state {
             mouseover: Default::default(),
             pointer_focus_stale: false,
             active_drag_frame: $runtime.active_drag_frame,
+            text_drag: None,
             moving_frame: None,
             pushed_buttons: Vec::new(),
             active_slider_thumb_drag_frame: $runtime.active_slider_thumb_drag_frame,

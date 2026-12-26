@@ -28,6 +28,9 @@ Update
 Keys and mouse
 - INFERRED: Home and End go to the ends of the line, with Ctrl to those of the text; Up and Down go to the nearest letter of the next line.
 - An EditBox takes the mouse unless `EnableMouse(false)` switches it off.
+- A press of any button, after `OnMouseDown`, puts the cursor to the letter under the pointer, ends the selection and gives the box the focus. `OnEditFocusLost` of the old box comes first. A disabled box does not take the focus.
+- Until the button goes up, the text between the pressed letter and the one under the pointer is selected. INFERRED: only another letter changes the selection, so that what `OnEditFocusGained` selects stays when the mouse keeps still.
+- A press elsewhere does nothing by itself. Blizzard's own Lua takes the focus away on Retail (`ClearCurrentKeyboardFocus` in Blizzard_Game): with the left button, without Shift, Ctrl or Alt, and unless the box has the sticky focus. INFERRED: older clients do it without Lua.
 
 XML
 - Every `<FontString>` of the templates and of the box itself sets the font of the box: a Font object, or file, height, outline, color, shadow, spacing and justification. Its `bytes` is the limit of `SetMaxBytes`.
@@ -39,9 +42,10 @@ XML
 - `src/render/editbox_layout.rs` breaks a text into lines and finds the letters in them, with the same shaping that draws it.
 - `src/lua_api/editbox_update.rs` is the update.
 - `src/widget/editbox_places.rs` finds the place for the cursor, for keys and for the mouse.
+- `src/lua_api/edit_box_mouse.rs` is a press, the pointer while the button is down, and the release. The window and `A_Admin.PressEditBox` both use it.
 - `src/loader/editbox_font.rs` applies the `<FontString>` elements.
 
 ## Tests asserting this spec
 
-- `tests/conformance/MechaConformance/tests/25-edit-boxes.lua` in the Mecha folder
+- `25-edit-boxes.lua` and `26-edit-box-regions-and-mouse.lua` in `tests/conformance/MechaConformance/tests` of the Mecha folder
 - [editbox_cursor_layout.rs](../../tests/editbox_cursor_layout.rs), [mail_multiline_scroll_range.rs](../../tests/mail_multiline_scroll_range.rs)

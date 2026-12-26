@@ -40,6 +40,7 @@ struct EditBoxSpace {
     /// Left, right, top, bottom.
     insets: (f32, f32, f32, f32),
     multi_line: bool,
+    has_point: bool,
 }
 
 pub(crate) fn flush(env: &WowLuaEnv) -> crate::Result<()> {
@@ -192,17 +193,20 @@ fn read_space(sim: &SimState, id: u64) -> Option<EditBoxSpace> {
         size: (rect.width / scale, rect.height / scale),
         insets: frame.editbox_text_insets,
         multi_line: frame.editbox_multi_line,
+        has_point: !frame.anchors.is_empty(),
     })
 }
 
 /// The client moves the text only when the size or the insets change (whoa,
-/// `CSimpleEditBox::UpdateSizes`), so that an addon can move it as well.
+/// `CSimpleEditBox::UpdateSizes`), so that an addon can move it as well. MEASURED on Retail
+/// (docs/wiki/investigations/fontstring-default-anchors.md): without a point of the box, the text
+/// has none either.
 fn place_text(state: &LuaState, id: u64, space: &EditBoxSpace) -> LuaResult<()> {
     let mut sim = borrow_state_mut(state)?;
     let Some(frame) = sim.widgets.get_mut(id) else {
         return Ok(());
     };
-    let place = Some((space.size, space.insets));
+    let place = Some((space.size, space.insets, space.has_point));
     let presentation = frame.editbox_presentation_mut();
     if presentation.place == place {
         return Ok(());
@@ -211,9 +215,10 @@ fn place_text(state: &LuaState, id: u64, space: &EditBoxSpace) -> LuaResult<()> 
     let (left, right, top, bottom) = space.insets;
     let width = (space.size.0 - left - right).max(0.0);
     let height = (space.size.1 - top - bottom).max(0.0);
+    let anchor = anchor_at(AnchorPoint::TopLeft, id, (left, -top));
     sim.widgets.place_region(
         space.regions.text,
-        anchor_at(AnchorPoint::TopLeft, id, (left, -top)),
+        space.has_point.then_some(anchor),
         (width, (!space.multi_line).then_some(height)),
     );
     Ok(())
@@ -347,7 +352,7 @@ fn place_area(
     };
     let anchor = anchor_at(point, text, (area.x, y));
     let size = (area.width, Some(area.height));
-    sim.widgets.place_region(region, anchor, size);
+    sim.widgets.place_region(region, Some(anchor), size);
 }
 
 fn show_region(sim: &mut SimState, id: u64, shown: bool) {

@@ -137,6 +137,7 @@ fn begin_tick(state: &mut LuaState, elapsed: f64) -> crate::Result<()> {
         super::message_frame::update_wrath_message_frames(&mut sim, elapsed);
     }
     super::frame::methods::widgets::auto_focus_new_editboxes(state)?;
+    super::edit_box_mouse::follow_pointer(state)?;
     super::editbox_update::flush_state(state)?;
     super::editbox_update::blink(state, elapsed)?;
     super::mouseover::tick(state)?;

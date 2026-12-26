@@ -137,7 +137,7 @@ pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
     #[cfg(feature = "retail-12-2-0")]
     let builder = {
         use crate::lua_api::frame::methods::button_anchor_hierarchy as buttons;
-        use crate::lua_api::mouse_drag;
+        use crate::lua_api::{edit_box_mouse, mouse_drag};
         builder
             .set_function("GetClickEdges", buttons::click_edges_from_lua)?
             .set_function("PushButton", buttons::push_from_lua)?
@@ -145,6 +145,8 @@ pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
             .set_function("StartDrag", mouse_drag::start_from_lua)?
             .set_function("FinishDrag", mouse_drag::finish_from_lua)?
             .set_function("MovePointer", mouse_drag::move_pointer_from_lua)?
+            .set_function("PressEditBox", edit_box_mouse::press_from_lua)?
+            .set_function("ReleaseEditBox", edit_box_mouse::release_from_lua)?
             .set_function("DropOnWorld", crate::c_api::cursor_world::drop_from_lua)?
     };
     #[cfg(feature = "retail-12-1-5")]

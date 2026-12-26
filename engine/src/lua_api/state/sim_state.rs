@@ -969,6 +969,8 @@ pub struct SimState {
     pub(crate) mouseover: crate::lua_api::mouseover::MouseoverState,
     /// The frame that gets `OnDragStop`.
     pub active_drag_frame: Option<u64>,
+    /// What a mouse button that is down selects in an edit box.
+    pub text_drag: Option<crate::lua_api::edit_box_mouse::TextDrag>,
     /// The frame that follows the pointer after `StartMoving` or `StartSizing`.
     pub moving_frame: Option<u64>,
     /// The buttons that are pushed in and not locked.
