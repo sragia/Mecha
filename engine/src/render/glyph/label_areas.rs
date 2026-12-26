@@ -54,7 +54,7 @@ fn pieces_between_icons(
         text: &text.text,
         color: [1.0; 4],
     }];
-    drawn_items(fonts, &text.inline(frame, &runs, None), true)
+    drawn_items(fonts, &text.inline(frame, &runs, None))
         .into_iter()
         .filter_map(|item| {
             let link = item.link?;
@@ -78,20 +78,15 @@ fn pieces_of_plain_text(
         text: &visible,
         ..text.shape(frame)
     };
-    let (buffer, total_height) = shape_as_drawn(fonts, &shape);
+    let drawn = shape_as_drawn(fonts, &shape);
     let bounds = text.bounds;
     let pixels = fonts.raster_scale();
     let outline = frame.font_outline;
-    let top = bounds.y + vertical_text_offset(text.justify_v, bounds.height, total_height);
+    let top = bounds.y + vertical_text_offset(text.justify_v, bounds.height, drawn.height);
     let top = next_pixel(top * pixels);
-    let positions = scalar_positions_by_line(&buffer);
-    let lines = if text.max_lines > 0 {
-        text.max_lines as usize
-    } else {
-        usize::MAX
-    };
+    let positions = scalar_positions_by_line(&drawn.buffer);
     let mut pieces = Vec::new();
-    for (line, run) in buffer.layout_runs().take(lines).enumerate() {
+    for (line, run) in drawn.buffer.layout_runs().take(drawn.lines).enumerate() {
         let height = (run.line_height * pixels).round();
         let pitch = height + (shape.spacing * pixels).round();
         let width = (fonts.aligned_line_width(&run), run.glyphs.len());

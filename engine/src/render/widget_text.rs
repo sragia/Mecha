@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use iced::Rectangle;
+use iced::{Point, Rectangle, Size};
 
 use super::font::WowFontSystem;
 use super::glyph::{GlyphStyle, InlineTextRequest, InlineTextRun, TextLayoutCacheRequest};
@@ -16,9 +16,19 @@ pub struct WidgetTextLayout<'a> {
     pub justify_v: TextJustify,
     pub word_wrap: bool,
     pub max_lines: u32,
+    /// Whether the text ends with "..." where it does not fit the bounds.
+    pub truncate: bool,
     /// Size of the letters, relative to the font of the widget.
     pub scale: f32,
     pub alpha: f32,
+}
+
+/// What limits a text, in the units of its FontString. By default nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TextRoom {
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    pub max_lines: u32,
 }
 
 impl<'a> WidgetTextLayout<'a> {
@@ -37,9 +47,39 @@ impl<'a> WidgetTextLayout<'a> {
             justify_v: frame.justify_v,
             word_wrap: frame.word_wrap,
             max_lines: frame.max_lines,
+            truncate: Self::is_limited(frame),
             scale,
             alpha: 1.0,
         })
+    }
+
+    /// The text of a FontString for measuring it.
+    pub fn in_room(frame: &'a Frame, text: Cow<'a, str>, room: TextRoom) -> Self {
+        let scale = frame.text_layout_scale();
+        let size = Size::new(
+            room.width.unwrap_or_default() * scale,
+            room.height.map_or(f32::INFINITY, |height| height * scale),
+        );
+        Self {
+            text,
+            bounds: Rectangle::new(Point::ORIGIN, size),
+            justify_h: frame.justify_h,
+            justify_v: frame.justify_v,
+            word_wrap: frame.word_wrap && room.width.is_some(),
+            max_lines: room.max_lines,
+            truncate: room.max_lines > 0 || room.height.is_some(),
+            scale: scale * frame.text_scale as f32,
+            alpha: 1.0,
+        }
+    }
+
+    /// Whether the text can lack room. A FontString as large as its text always has it.
+    pub fn is_limited(frame: &Frame) -> bool {
+        frame.widget_type == WidgetType::FontString
+            && !frame.is_editbox_text
+            && (frame.text_width_is_constrained()
+                || !frame.height_is_text_auto
+                || frame.max_lines > 0)
     }
 
     /// With all colors as `|cAARRGGBB`, and wrapped only where the widget limits the width.
@@ -63,10 +103,7 @@ impl<'a> WidgetTextLayout<'a> {
             max_lines: self.max_lines,
             spacing: frame.text_line_spacing * self.scale,
             smooth_scaling: frame.font_string_smooth_scaling,
-            truncate: (frame.widget_type == WidgetType::FontString
-                && !frame.is_editbox_text
-                && (frame.text_width_is_constrained() || !frame.height_is_text_auto))
-                .then_some(frame.font_outline),
+            truncate: self.truncate.then_some(frame.font_outline),
         }
     }
 
@@ -87,6 +124,8 @@ impl<'a> WidgetTextLayout<'a> {
             justify_v: self.justify_v,
             word_wrap: self.word_wrap,
             max_lines: self.max_lines,
+            truncate: self.truncate,
+            snap_icon_edge: true,
             spacing: frame.text_line_spacing * self.scale,
             smooth_scaling: frame.font_string_smooth_scaling,
             glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,

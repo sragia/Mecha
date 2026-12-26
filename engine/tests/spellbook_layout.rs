@@ -999,9 +999,10 @@ fn spellbook_wraps_long_original_names_with_whole_line_height() {
             for _, item in paged:EnumerateFrames() do
                 local label = item.Name
                 if label and label:IsVisible() and label:GetStringWidth() > label:GetWidth() then
-                    local text = label:GetText()
-                    assert(label:GetNumLines() == 2, text .. " needs two lines")
-                    assert(math.abs(label:GetStringHeight() - 2 * label:GetLineHeight()) < 0.5,
+                    local text, lines = label:GetText(), label:GetNumLines()
+                    -- Up to `maxLines` of the label, depending on the font.
+                    assert(lines == 2 or lines == 3, text .. " has lines: " .. lines)
+                    assert(math.abs(label:GetStringHeight() - lines * label:GetLineHeight()) < 0.5,
                         text .. " line-height budget must match measurement")
                     assert(label:GetHeight() >= label:GetStringHeight() - 0.5, text .. " clips a line")
                     found[text] = true

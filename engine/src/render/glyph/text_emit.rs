@@ -8,7 +8,7 @@ use super::{
     TextShapeRequest, emit_glyphs_from_cache, extract_layout_runs, shape_cache_hash,
     shape_text_to_runs, shape_width,
 };
-use crate::render::font::WowFontSystem;
+use crate::render::font::{WowFontSystem, spaced_text_height};
 use crate::render::shader::QuadBatch;
 use crate::widget::TextJustify;
 
@@ -242,31 +242,84 @@ fn populate_text_layout_cache(
         return;
     };
     font_system.set_raster_scale(glyph_atlas.raster_scale);
-    let (buffer, total_height) = shape_as_drawn(font_system, &request);
+    let drawn = shape_as_drawn(font_system, &request);
     entry.insert(ShapeCacheEntry {
         runs: extract_layout_runs(
             font_system,
-            &buffer,
-            request.max_lines,
+            &drawn.buffer,
+            drawn.lines,
             request.spacing,
             glyph_atlas.raster_scale,
         ),
-        total_height,
+        total_height: drawn.height,
         last_used: glyph_atlas.shape_cache_generation,
     });
 }
 
-/// Shape a visible text, shortened with "..." where the request asks for it, and tell its
-/// height.
-pub(super) fn shape_as_drawn(
+/// A visible text as it is drawn.
+pub(super) struct DrawnText<'a> {
+    /// Another text than the one asked for if it had to be shortened with "...".
+    pub(super) text: Cow<'a, str>,
+    pub(super) buffer: cosmic_text::Buffer,
+    /// How many lines of the buffer are drawn.
+    pub(super) lines: usize,
+    /// Of these lines.
+    pub(super) height: f32,
+}
+
+impl DrawnText<'_> {
+    pub(super) fn is_truncated(&self) -> bool {
+        matches!(self.text, Cow::Owned(_))
+    }
+}
+
+/// Lay a visible text out, shortened with "..." where the request asks for it.
+pub(super) fn shape_as_drawn<'a>(
+    font_system: &mut WowFontSystem,
+    request: &TextLayoutCacheRequest<'a>,
+) -> DrawnText<'a> {
+    // Text may end up to a pixel outside after rounding to pixels.
+    let tolerance = 1.0 / font_system.raster_scale();
+    let width = request.bounds.width
+        - request
+            .truncate
+            .map_or(0.0, |outline| outline.width_in_pixels())
+            * tolerance;
+    let mut text = Cow::Borrowed(request.text);
+    let mut buffer = shape_text(font_system, request, &text);
+    if request.truncate.is_some()
+        && let Some(end) = first_text_that_does_not_fit(&buffer, request, width, tolerance)
+    {
+        // The client drops letters from the end until the rest and the three dots have room
+        // (3.3.5: whoa, `CSimpleFontString::GetDisplayText`).
+        let shorter = request.text[..end].char_indices().rev();
+        for end in std::iter::once(end).chain(shorter.map(|(start, _)| start)) {
+            text = Cow::Owned(format!("{}...", &request.text[..end]));
+            buffer = shape_text(font_system, request, &text);
+            if first_text_that_does_not_fit(&buffer, request, width, tolerance).is_none() {
+                break;
+            }
+        }
+    }
+    let line_height = font_system
+        .line_height(request.font_size, request.smooth_scaling)
+        .unwrap_or_default();
+    let lines = drawn_lines(&buffer, request, line_height);
+    DrawnText {
+        text,
+        buffer,
+        lines,
+        height: spaced_text_height(lines.max(1) as f32 * line_height, lines, request.spacing),
+    }
+}
+
+fn shape_text(
     font_system: &mut WowFontSystem,
     request: &TextLayoutCacheRequest<'_>,
-) -> (cosmic_text::Buffer, f32) {
-    fn with_text<'a>(shape: &TextShapeRequest<'a>, text: &'a str) -> TextShapeRequest<'a> {
-        TextShapeRequest { text, ..*shape }
-    }
+    text: &str,
+) -> cosmic_text::Buffer {
     let shape = TextShapeRequest {
-        text: request.text,
+        text,
         font_path: request.font_path,
         font_size: request.font_size,
         bounds_width: request.bounds.width,
@@ -280,30 +333,44 @@ pub(super) fn shape_as_drawn(
         spacing: request.spacing,
         smooth_scaling: request.smooth_scaling,
     };
-    // Text may end up to a pixel outside after rounding to pixels.
-    let tolerance = 1.0 / font_system.raster_scale();
-    let width = request.bounds.width
-        - request
-            .truncate
-            .map_or(0.0, |outline| outline.width_in_pixels())
-            * tolerance;
-    let (mut buffer, mut total_height) =
-        shape_text_to_runs(font_system, with_text(&shape, request.text));
-    if request.truncate.is_some()
-        && let Some(end) = first_text_that_does_not_fit(&buffer, request, width, tolerance)
-    {
-        // INFERRED from the client's screenshots, where long key names end in
-        // "...": as much text as fits together with the three dots.
-        let mut ends = request.text[..end].char_indices().rev();
-        while let Some((end, _)) = ends.next() {
-            let shortened = format!("{}...", request.text[..end].trim_end());
-            (buffer, total_height) = shape_text_to_runs(font_system, with_text(&shape, &shortened));
-            if first_text_that_does_not_fit(&buffer, request, width, tolerance).is_none() {
-                break;
-            }
-        }
+    shape_text_to_runs(font_system, shape).0
+}
+
+/// A line limit counts even if the region has no room for so many lines. Those that start
+/// outside are not drawn then (3.3.5: whoa, `CGxString::CreateGeometry`).
+fn drawn_lines(
+    buffer: &cosmic_text::Buffer,
+    request: &TextLayoutCacheRequest<'_>,
+    line_height: f32,
+) -> usize {
+    let lines = buffer.layout_runs().count();
+    if request.max_lines == 0 {
+        return lines;
     }
-    (buffer, total_height)
+    let lines = lines.min(request.max_lines as usize);
+    if request.truncate.is_none() {
+        return lines;
+    }
+    let heights = std::iter::repeat_n(line_height, lines);
+    lines_that_start_inside(heights, request.spacing, request.bounds.height)
+}
+
+/// Lines from the first on that start inside a region of a height, at least one.
+pub(super) fn lines_that_start_inside(
+    heights: impl IntoIterator<Item = f32>,
+    spacing: f32,
+    height: f32,
+) -> usize {
+    const ROUNDING_ERROR: f32 = 0.01;
+    let mut start = 0.0;
+    heights
+        .into_iter()
+        .take_while(|line| {
+            let is_inside = start == 0.0 || start < height - ROUNDING_ERROR;
+            start += line + spacing;
+            is_inside
+        })
+        .count()
 }
 
 /// Where the text leaves the bounds or the line limit, as a byte offset.
@@ -324,8 +391,11 @@ fn first_text_that_does_not_fit(
         // A region lower than one line still shows one.
         let lines = (row + 1) as f32;
         let needed = lines * run.line_height + row as f32 * request.spacing;
-        let too_many = request.max_lines > 0 && row >= request.max_lines as usize
-            || row > 0 && needed > request.bounds.height + lines * tolerance;
+        let too_many = if request.max_lines > 0 {
+            row >= request.max_lines as usize
+        } else {
+            row > 0 && needed > request.bounds.height + lines * tolerance
+        };
         if too_many {
             let start = run.glyphs.iter().map(|glyph| glyph.start).min();
             return Some(line_start + start.unwrap_or(0));

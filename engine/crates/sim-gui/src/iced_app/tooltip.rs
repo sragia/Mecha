@@ -509,6 +509,8 @@ fn emit_inline_tooltip_text(
             justify_v: TextJustify::Left,
             word_wrap: segment_run.wrap,
             max_lines: 0,
+            truncate: false,
+            snap_icon_edge: false,
             spacing: 0.0,
             smooth_scaling: false,
             glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
@@ -517,7 +519,6 @@ fn emit_inline_tooltip_text(
             glyph_style: TextOutline::None.into(),
             alpha: segment_run.color[3],
         },
-        false,
     );
 }
 

@@ -1,6 +1,6 @@
 use super::{
-    MeasurementInputChange, ensure_font, frame_text_value, get_string_width, measure_text_height,
-    measure_text_width, refresh_after_measurement_input_change, set_text,
+    MeasurementInputChange, ensure_font, frame_text_value, measure_text_width,
+    refresh_after_measurement_input_change, set_text,
 };
 use crate::lua_api::frame::methods::button_anchor_hierarchy::{
     apply_font_source_to_frame, is_font_string, store_font_object_for_frame,
@@ -20,15 +20,6 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
 #[derive(Copy, Clone)]
-struct TruncationProps {
-    width: f64,
-    height: f64,
-    word_wrap: bool,
-    max_lines: u32,
-    line_height: f64,
-}
-
-#[derive(Copy, Clone)]
 struct FormattedTextUpdateState {
     text_matches: bool,
     width_is_text_auto: bool,
@@ -40,62 +31,8 @@ struct CachedFormattedText {
     width_hint: Option<f32>,
 }
 
-pub(crate) fn is_truncated(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    let props = read_truncation_props(state, id);
-    let truncated = check_truncated(state, id, props);
-    state.push(Val::Bool(truncated));
-    Ok(1)
-}
-
-fn read_truncation_props(state: &LuaState, id: u64) -> TruncationProps {
-    let sim = borrow_state(state).expect("sim state should exist");
-    let frame = sim.widgets.get(id);
-    TruncationProps {
-        width: frame.map(|f| f.width as f64).unwrap_or(0.0),
-        height: frame
-            .map(|frame| truncation_height(state, frame))
-            .unwrap_or(0.0),
-        word_wrap: frame.map(|f| f.word_wrap).unwrap_or(false),
-        max_lines: frame.map(|f| f.max_lines).unwrap_or(0),
-        line_height: frame
-            .map(|f| f.font_size as f64 * f.text_scale.max(0.0))
-            .unwrap_or(0.0),
-    }
-}
-
 // INFERRED from LFGFrame's height-4 money name: a nonzero FontString
 // viewport shorter than one line still displays one line.
-fn truncation_height(state: &LuaState, frame: &crate::widget::Frame) -> f64 {
-    let height = frame.height;
-    if frame.widget_type != crate::widget::WidgetType::FontString || height <= 0.0 {
-        return f64::from(height);
-    }
-    let line_height = super::frame_line_height(state, frame, frame.font_size);
-    f64::from(height.max(line_height * frame.text_scale as f32))
-}
-
-fn check_truncated(state: &LuaState, id: u64, p: TruncationProps) -> bool {
-    let width_overflow = p.width > 0.0 && measure_text_width(state, id) > p.width + 0.5;
-    let vertical_overflow = check_vertical_overflow(state, id, &p);
-    width_overflow || vertical_overflow
-}
-
-fn check_vertical_overflow(state: &LuaState, id: u64, p: &TruncationProps) -> bool {
-    if !p.word_wrap || p.width <= 0.0 {
-        return false;
-    }
-    let wrapped_height = measure_text_height(state, id, Some(p.width as f32));
-    let max_lines_height = (p.max_lines > 0).then_some(p.line_height * p.max_lines as f64);
-    let available_height = match (p.height > 0.0, max_lines_height) {
-        (true, Some(lh)) => p.height.min(lh),
-        (true, None) => p.height,
-        (false, Some(lh)) => lh,
-        (false, None) => 0.0,
-    };
-    available_height > 0.0 && wrapped_height > available_height + 0.5
-}
-
 pub(crate) fn set_formatted_text(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     ensure_font(state, id, "SetFormattedText")?;
@@ -606,25 +543,6 @@ pub(crate) fn set_font_objects_to_try(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-pub(crate) fn get_unbounded_string_width(state: &mut LuaState) -> LuaResult<u32> {
-    get_string_width(state)
-}
-
-pub(crate) fn get_wrapped_width(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    let string_width = measure_text_width(state, id);
-    let wrap_width = read_active_wrap_width(state, id);
-    let wrapped_width = wrap_width.map_or(string_width, |width| string_width.min(width));
-    state.push(Val::Num(wrapped_width));
-    Ok(1)
-}
-
-fn read_active_wrap_width(state: &LuaState, id: u64) -> Option<f64> {
-    let sim = borrow_state(state).ok()?;
-    let frame = sim.widgets.get(id)?;
-    (frame.word_wrap && frame.width > 0.0).then_some(f64::from(frame.width))
-}
-
 pub(crate) fn set_text_to_fit(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     ensure_font(state, id, "SetTextToFit")?;
@@ -645,9 +563,9 @@ fn apply_text_to_fit_size(state: &mut LuaState, id: u64, measured_width: f32) ->
         let Ok(sim) = borrow_state(state) else {
             return false;
         };
-        sim.widgets.get(id).map_or(0.0, |frame| {
-            super::frame_line_height(state, frame, frame.font_size)
-        })
+        sim.widgets
+            .get(id)
+            .map_or(0.0, |frame| super::measure::line_height(state, frame))
     };
     let Ok(mut sim) = borrow_state_mut(state) else {
         return false;

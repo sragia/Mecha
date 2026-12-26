@@ -25,7 +25,7 @@ See [rendering pipeline](../rendering-pipeline.md) and [Lua API](../lua-api.md).
 - `src/widget/frame.rs` — per-frame spacing state.
 - `src/lua_api/frame/methods/button_anchor_hierarchy/font_strings.rs` — reads explicit FontObject spacing into the construction/assignment snapshot and detects changes.
 - `src/lua_api/frame/methods/widgets/editbox.rs` — setter, getter, auto-height refresh.
-- `src/lua_api/frame/methods/text_attribute_event/text.rs` — FontString height and line-count queries.
+- `src/lua_api/frame/methods/text_attribute_event/text/measure.rs` — FontString height and line-count queries, see [text size](fontstring-text-size.md).
 - `src/render/font.rs` — shaped height and line-count metrics.
 - `src/render/glyph.rs`, `src/render/glyph/text_emit.rs` — cached glyph layout, line coordinates and rendered height.
 - `src/iced_app/quad_builders.rs` — regular text passes `text_line_spacing * effective_scale` to glyph emission; segmented colored placement adds that same scaled spacing on a new layout line.

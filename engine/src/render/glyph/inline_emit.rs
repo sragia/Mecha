@@ -11,8 +11,8 @@ use crate::render::inline_markup::{
 use iced::{Point, Rectangle, Size};
 use sim_render::links;
 
-use super::GlyphAtlas;
-use super::text_emit::emit_text_quads;
+use super::text_emit::{emit_text_quads, lines_that_start_inside};
+use super::{GlyphAtlas, next_pixel};
 use crate::render::font::WowFontSystem;
 use crate::render::shader::{BlendMode, FLAG_SNAP_X, FLAG_SNAP_Y, QuadBatch};
 use crate::widget::TextJustify;
@@ -37,6 +37,10 @@ pub struct InlineTextRequest<'a> {
     pub justify_v: TextJustify,
     pub word_wrap: bool,
     pub max_lines: u32,
+    /// End text that does not fit the bounds with "..." instead of letting it overflow.
+    pub truncate: bool,
+    /// Whether text goes on at a whole pixel after an icon.
+    pub snap_icon_edge: bool,
     pub spacing: f32,
     pub smooth_scaling: bool,
     pub glyph_tex_index: i32,
@@ -68,7 +72,30 @@ pub(crate) struct PlacedItem {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct InlineLine {
     pub(crate) items: Vec<PlacedItem>,
+    /// Without the space at which the line was wrapped.
     pub(crate) width: f32,
+    /// The width of the space at the end of the items.
+    pub(crate) space: f32,
+    /// Whether the next line goes on with the same line of the text.
+    pub(crate) is_wrapped: bool,
+}
+
+/// Text and icons in lines, as far as they are drawn.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct InlineText {
+    pub(crate) lines: Vec<InlineLine>,
+    /// Whether it ends with "..." because it has no room.
+    pub(crate) truncated: bool,
+}
+
+impl InlineText {
+    pub(crate) fn height(&self, line_height: f32, spacing: f32) -> f32 {
+        let gaps = self.lines.len().saturating_sub(1) as f32;
+        line_box_heights(&self.lines, line_height)
+            .iter()
+            .sum::<f32>()
+            + gaps * spacing
+    }
 }
 
 /// An item and where it is drawn.
@@ -89,10 +116,9 @@ pub fn emit_inline_markup_quads(
     font_system: &mut WowFontSystem,
     glyph_atlas: &mut GlyphAtlas,
     request: &InlineTextRequest<'_>,
-    snap_icon_edge: bool,
 ) {
     font_system.set_raster_scale(glyph_atlas.raster_scale);
-    for drawn in drawn_items(font_system, request, snap_icon_edge) {
+    for drawn in drawn_items(font_system, request) {
         match &drawn.item {
             InlineItem::Text { text, color } => emit_text_piece(
                 batch,
@@ -116,25 +142,35 @@ pub fn emit_inline_markup_quads(
     }
 }
 
+/// Lay the runs out in the font of the request.
+pub(super) fn inline_text(
+    font_system: &mut WowFontSystem,
+    request: &InlineTextRequest<'_>,
+) -> InlineText {
+    let Some(line_height) = font_system.line_height(request.font_size, request.smooth_scaling)
+    else {
+        return InlineText::default();
+    };
+    let pixel = 1.0 / font_system.raster_scale();
+    let letter = request.glyph_style.outline.advance_in_pixels() * pixel;
+    layout_inline_runs(request, line_height, pixel, |text| {
+        font_system.measure_text_advance(text, request.font_path, request.font_size)
+            + text.chars().count() as f32 * letter
+    })
+}
+
 /// Lay the runs out and place their items on the screen.
 pub(super) fn drawn_items(
     font_system: &mut WowFontSystem,
     request: &InlineTextRequest<'_>,
-    snap_icon_edge: bool,
 ) -> Vec<DrawnItem> {
     let Some(line_height) = font_system.line_height(request.font_size, request.smooth_scaling)
     else {
         return Vec::new();
     };
-    let mut lines = layout_inline_runs(request, line_height, |text| {
-        font_system.measure_text_advance(text, request.font_path, request.font_size)
-    });
-    if request.max_lines > 0 {
-        lines.truncate(request.max_lines as usize);
-    }
-    let heights = line_box_heights(&lines, line_height);
-    let total_height =
-        heights.iter().sum::<f32>() + lines.len().saturating_sub(1) as f32 * request.spacing;
+    let text = inline_text(font_system, request);
+    let total_height = text.height(line_height, request.spacing);
+    let heights = line_box_heights(&text.lines, line_height);
     let mut y = request.bounds.y
         + match request.justify_v {
             TextJustify::Left => 0.0,
@@ -142,32 +178,23 @@ pub(super) fn drawn_items(
             TextJustify::Right => request.bounds.height - total_height,
         };
     let mut drawn = Vec::new();
-    for (index, (line, &height)) in lines.into_iter().zip(&heights).enumerate() {
-        let x = line_start_x(request.bounds, request.justify_h, line.width);
-        let mut cursor = x;
+    for (index, (line, &height)) in text.lines.into_iter().zip(&heights).enumerate() {
+        let x = line_start_x(request, line.width, font_system.raster_scale());
         for placed in line.items {
-            let item_x = if snap_icon_edge { cursor } else { x + placed.x };
             let bounds = match &placed.item {
-                InlineItem::Text { .. } => {
-                    cursor += placed.width;
-                    Rectangle::new(
-                        Point::new(item_x, y + (height - line_height) / 2.0),
-                        Size::new(placed.width.max(1.0), line_height),
-                    )
-                }
-                InlineItem::Icon(icon) => {
-                    cursor =
-                        crate::render::inline_markup::snap_icon_right_edge(item_x, placed.width);
-                    // INFERRED simulator placement: mode 1 centers on the caller metric,
-                    // but the native default mode and the 0/1/2 mapping are UNKNOWN.
-                    Rectangle::new(
-                        Point::new(
-                            item_x + icon.offset_x * request.icon_scale,
-                            y + (height - placed.height) / 2.0 - icon.offset_y * request.icon_scale,
-                        ),
-                        Size::new(placed.width, placed.height),
-                    )
-                }
+                InlineItem::Text { .. } => Rectangle::new(
+                    Point::new(x + placed.x, y + (height - line_height) / 2.0),
+                    Size::new(placed.width.max(1.0), line_height),
+                ),
+                // INFERRED simulator placement: mode 1 centers on the caller metric,
+                // but the native default mode and the 0/1/2 mapping are UNKNOWN.
+                InlineItem::Icon(icon) => Rectangle::new(
+                    Point::new(
+                        x + placed.x + icon.offset_x * request.icon_scale,
+                        y + (height - placed.height) / 2.0 - icon.offset_y * request.icon_scale,
+                    ),
+                    Size::new(placed.width, placed.height),
+                ),
             };
             drawn.push(DrawnItem {
                 item: placed.item,
@@ -196,16 +223,36 @@ pub(crate) fn line_box_heights(lines: &[InlineLine], line_height: f32) -> Vec<f3
         .collect()
 }
 
-/// Break the runs into lines. A line ends at a line break and, with word
-/// wrap, before a word or icon that would cross the right edge of the
+/// Break the runs into lines and shorten them where the request asks for it. A line ends at a
+/// line break and, with word wrap, before a word or icon that would cross the right edge of the
 /// bounds. R88e.6 verifies that accepted icon width enters the wrap check.
-/// `measure` gives the pixel width of escape-free text.
+/// `measure` gives the width of escape-free text, `pixel` is that of a physical pixel.
 pub(crate) fn layout_inline_runs(
     request: &InlineTextRequest<'_>,
     line_height: f32,
+    pixel: f32,
     mut measure: impl FnMut(&str) -> f32,
+) -> InlineText {
+    let mut lines = break_runs(request, line_height, pixel, &mut measure);
+    let mut truncated = false;
+    if request.truncate {
+        truncated = shorten(&mut lines, request, line_height, pixel, measure);
+        let heights = line_box_heights(&lines, line_height);
+        let inside = lines_that_start_inside(heights, request.spacing, request.bounds.height);
+        lines.truncate(inside);
+    } else if request.max_lines > 0 {
+        lines.truncate(request.max_lines as usize);
+    }
+    InlineText { lines, truncated }
+}
+
+fn break_runs(
+    request: &InlineTextRequest<'_>,
+    line_height: f32,
+    pixel: f32,
+    measure: &mut impl FnMut(&str) -> f32,
 ) -> Vec<InlineLine> {
-    let line_height = line_height / request.icon_scale;
+    let icon_line_height = line_height / request.icon_scale;
     let mut lines = vec![InlineLine::default()];
     for run in request.runs {
         let (_, changes) = sim_render::wow_markup::strip_markup_with_colors(run.text);
@@ -224,7 +271,7 @@ pub(crate) fn layout_inline_runs(
                                 if index > 0 {
                                     lines.push(InlineLine::default());
                                 }
-                                for chunk in text_chunks(paragraph, request.word_wrap) {
+                                for chunk in text_chunks(paragraph, request, measure) {
                                     let item = PlacedItem {
                                         item: InlineItem::Text {
                                             text: chunk.to_string(),
@@ -235,14 +282,18 @@ pub(crate) fn layout_inline_runs(
                                         width: measure(chunk),
                                         height: 0.0,
                                     };
-                                    let breakable = !chunk.trim().is_empty();
-                                    place(&mut lines, request, breakable, item);
+                                    let word = chunk.trim_end();
+                                    let space = match chunk.len() - word.len() {
+                                        0 => 0.0,
+                                        _ => item.width - measure(word),
+                                    };
+                                    place(&mut lines, request, item, space);
                                 }
                             }
                         }
                     }
                     InlinePiece::Icon(icon) => {
-                        let (width, height) = icon.size(line_height);
+                        let (width, height) = icon.size(icon_line_height);
                         let item = PlacedItem {
                             item: InlineItem::Icon(icon),
                             link: part.link,
@@ -250,13 +301,22 @@ pub(crate) fn layout_inline_runs(
                             width: width * request.icon_scale,
                             height: height * request.icon_scale,
                         };
-                        place(&mut lines, request, true, item);
+                        place(&mut lines, request, item, 0.0);
+                        if request.snap_icon_edge {
+                            let line = lines.last_mut().expect("layout keeps one line");
+                            line.width = snapped(line.width, pixel);
+                        }
                     }
                 }
             }
         }
     }
     lines
+}
+
+/// The nearest whole pixel, with halves up.
+fn snapped(x: f32, pixel: f32) -> f32 {
+    (x / pixel + 0.5).floor() * pixel
 }
 
 /// The `|c` colors of a run, by position in its visible text.
@@ -298,38 +358,172 @@ impl RunColors<'_> {
     }
 }
 
-fn text_chunks(text: &str, word_wrap: bool) -> Vec<&str> {
+/// The parts of a line that stay together: words, or letters where a word is too wide for a line
+/// of its own.
+fn text_chunks<'t>(
+    text: &'t str,
+    request: &InlineTextRequest<'_>,
+    measure: &mut impl FnMut(&str) -> f32,
+) -> Vec<&'t str> {
     if text.is_empty() {
-        Vec::new()
-    } else if word_wrap {
-        text.split_inclusive(char::is_whitespace).collect()
-    } else {
-        vec![text]
+        return Vec::new();
     }
+    if !request.word_wrap || request.bounds.width <= 0.0 {
+        return vec![text];
+    }
+    let mut chunks = Vec::new();
+    for mut word in text.split_inclusive(char::is_whitespace) {
+        while measure(word.trim_end()) > request.bounds.width + WRAP_TOLERANCE {
+            let fits = |&(start, letter): &(usize, char)| {
+                let end = start + letter.len_utf8();
+                start == 0 || measure(&word[..end]) <= request.bounds.width
+            };
+            let end = word
+                .char_indices()
+                .take_while(fits)
+                .last()
+                .map_or(word.len(), |(start, letter)| start + letter.len_utf8());
+            let (start, rest) = word.split_at(end);
+            chunks.push(start);
+            word = rest;
+        }
+        if !word.is_empty() {
+            chunks.push(word);
+        }
+    }
+    chunks
 }
 
+/// A region as wide as its text must not wrap it over a rounding error.
+const WRAP_TOLERANCE: f32 = 0.01;
+
+/// Put an item, which ends with a space of the given width, at the end of the text.
 fn place(
     lines: &mut Vec<InlineLine>,
     request: &InlineTextRequest<'_>,
-    breakable: bool,
     mut item: PlacedItem,
+    space: f32,
 ) {
     let line = lines.last_mut().expect("layout keeps one line");
-    let too_wide = line.width + item.width > request.bounds.width;
-    if request.word_wrap && breakable && line.width > 0.0 && too_wide {
+    let is_space = space >= item.width;
+    let right = line.width + item.width - space;
+    let too_wide = right > request.bounds.width + WRAP_TOLERANCE;
+    if request.word_wrap && !is_space && line.width > 0.0 && too_wide {
+        line.is_wrapped = true;
+        line.width -= line.space;
         lines.push(InlineLine::default());
     }
     let line = lines.last_mut().expect("layout keeps one line");
+    line.space = if is_space { line.space + space } else { space };
     item.x = line.width;
     line.width += item.width;
     line.items.push(item);
 }
 
-fn line_start_x(bounds: Rectangle, justify_h: TextJustify, line_width: f32) -> f32 {
-    match justify_h {
-        TextJustify::Left => bounds.x,
-        TextJustify::Center => bounds.x + ((bounds.width - line_width) / 2.0).max(0.0),
-        TextJustify::Right => bounds.x + (bounds.width - line_width).max(0.0),
+/// End the text with "..." where it leaves the bounds or the line limit, and tell whether it does.
+fn shorten(
+    lines: &mut Vec<InlineLine>,
+    request: &InlineTextRequest<'_>,
+    line_height: f32,
+    pixel: f32,
+    mut measure: impl FnMut(&str) -> f32,
+) -> bool {
+    // As in a text without icons: up to a pixel outside after rounding to pixels.
+    let outline = request.glyph_style.outline.width_in_pixels() * pixel;
+    let room = match request.bounds.width {
+        width if width <= 0.0 => f32::INFINITY,
+        width if request.word_wrap => width + WRAP_TOLERANCE,
+        width => width - outline + pixel,
+    };
+    let mut needed = -request.spacing;
+    let mut last = None;
+    let heights = line_box_heights(lines, line_height);
+    for (index, (line, height)) in lines.iter().zip(heights).enumerate() {
+        needed += height + request.spacing;
+        let too_many = if request.max_lines > 0 {
+            index >= request.max_lines as usize
+        } else {
+            index > 0 && needed > request.bounds.height + (index + 1) as f32 * pixel
+        };
+        if too_many {
+            last = Some(index - 1);
+            break;
+        }
+        if !request.word_wrap && line.width > room {
+            last = Some(index);
+            break;
+        }
+    }
+    let Some(last) = last else {
+        return false;
+    };
+    lines.truncate(last + 1);
+    end_with_dots(&mut lines[last], room, &mut measure);
+    true
+}
+
+/// Drop letters and icons from the end of a line until the rest and three dots have room.
+fn end_with_dots(line: &mut InlineLine, room: f32, measure: &mut impl FnMut(&str) -> f32) {
+    const DOTS: &str = "...";
+    line.is_wrapped = false;
+    line.space = 0.0;
+    let mut color = [1.0; 4];
+    let mut dots = None;
+    while let Some(last) = line.items.last_mut() {
+        let end = last.x + last.width;
+        match &mut last.item {
+            InlineItem::Text { text, color: own } => {
+                color = *own;
+                let shortened = format!("{text}{DOTS}");
+                let width = measure(&shortened);
+                if last.x + width <= room {
+                    *text = shortened;
+                    last.width = width;
+                    line.width = last.x + width;
+                    return;
+                }
+                if text.pop().is_none() {
+                    line.items.pop();
+                }
+            }
+            InlineItem::Icon(_) => {
+                let width = measure(DOTS);
+                if end + width <= room {
+                    dots = Some((end, width, last.link));
+                    break;
+                }
+                line.items.pop();
+            }
+        }
+    }
+    let (x, width, link) = dots.unwrap_or_else(|| (0.0, measure(DOTS), None));
+    line.items.push(PlacedItem {
+        item: InlineItem::Text {
+            text: DOTS.to_string(),
+            color,
+        },
+        link,
+        x,
+        width,
+        height: 0.0,
+    });
+    line.width = x + width;
+}
+
+/// Where a line starts, on a whole pixel in a FontString.
+fn line_start_x(request: &InlineTextRequest<'_>, line_width: f32, pixels: f32) -> f32 {
+    let outline = request.glyph_style.outline.width_in_pixels() / pixels;
+    let room = (request.bounds.width - line_width - outline).max(0.0);
+    let x = request.bounds.x
+        + match request.justify_h {
+            TextJustify::Left => 0.0,
+            TextJustify::Center => room / 2.0,
+            TextJustify::Right => room,
+        };
+    if request.snap_icon_edge {
+        next_pixel(x * pixels) / pixels
+    } else {
+        x
     }
 }
 
@@ -447,6 +641,8 @@ mod tests {
             justify_v: TextJustify::Left,
             word_wrap,
             max_lines: 0,
+            truncate: false,
+            snap_icon_edge: false,
             spacing: 0.0,
             smooth_scaling: false,
             glyph_tex_index: 0,
@@ -460,6 +656,23 @@ mod tests {
     /// Five pixels per character.
     fn measure(text: &str) -> f32 {
         text.chars().count() as f32 * 5.0
+    }
+
+    /// With lines of 29 and pixels of one unit.
+    fn lines(request: &InlineTextRequest<'_>) -> Vec<InlineLine> {
+        layout_inline_runs(request, 29.0, 1.0, measure).lines
+    }
+
+    /// Each line as text, with `*` for an icon.
+    fn shown(request: &InlineTextRequest<'_>) -> Vec<String> {
+        let text = |placed: &PlacedItem| match &placed.item {
+            InlineItem::Text { text, .. } => text.clone(),
+            InlineItem::Icon(_) => "*".to_string(),
+        };
+        lines(request)
+            .iter()
+            .map(|line| line.items.iter().map(text).collect())
+            .collect()
     }
 
     fn summary(lines: &[InlineLine]) -> Vec<Vec<(String, f32, f32)>> {
@@ -487,7 +700,7 @@ mod tests {
             text: "|A:hud-backpack:14:14|a 3 |A:banker:0:0|a 2",
             color: [1.0; 4],
         }];
-        let lines = layout_inline_runs(&request(&runs, 500.0, false), 29.0, measure);
+        let lines = lines(&request(&runs, 500.0, false));
         // 14 UI units at two pixels per unit; size 0 is the 29 px line of
         // the 24 px font.
         assert_eq!(
@@ -513,7 +726,7 @@ mod tests {
             text: "a|T133784:32|t|nb",
             color: [1.0; 4],
         }];
-        let lines = layout_inline_runs(&request(&runs, 500.0, false), 29.0, measure);
+        let lines = lines(&request(&runs, 500.0, false));
         assert_eq!(line_box_heights(&lines, 29.0), vec![64.0, 29.0]);
     }
 
@@ -524,7 +737,7 @@ mod tests {
             text: "abcd |T133784:10|t",
             color: [1.0; 4],
         }];
-        let lines = layout_inline_runs(&request(&runs, 30.0, true), 29.0, measure);
+        let lines = lines(&request(&runs, 30.0, true));
         assert_eq!(
             summary(&lines),
             vec![
@@ -532,6 +745,67 @@ mod tests {
                 vec![("<icon>".into(), 0.0, 20.0)]
             ]
         );
+    }
+
+    // An icon of this text is 10 wide, as two letters.
+    const ICON: &str = "|T133784:5|t";
+
+    fn shown_in(text: &str, size: (f32, f32), change: fn(&mut InlineTextRequest<'_>)) -> String {
+        let text = text.replace('*', ICON);
+        let runs = [InlineTextRun {
+            text: &text,
+            color: [1.0; 4],
+        }];
+        let mut request = request(&runs, size.0, true);
+        request.bounds.height = size.1;
+        request.truncate = true;
+        change(&mut request);
+        shown(&request).join("/")
+    }
+
+    #[test]
+    fn a_text_with_icons_ends_with_dots_where_it_has_no_room() {
+        let in_one_line =
+            |text, width| shown_in(text, (width, 29.0), |request| request.word_wrap = false);
+        assert_eq!(in_one_line("*abcdefgh", 50.0), "*abcdefgh");
+        assert_eq!(in_one_line("*abcdefgh", 45.0), "*abcd...");
+        assert_eq!(in_one_line("abcdefgh*", 45.0), "abcdef...");
+        assert_eq!(in_one_line("abc**ef", 40.0), "abc*...");
+        assert_eq!(in_one_line("*abc", 12.0), "...");
+    }
+
+    #[test]
+    fn a_wrapped_text_with_icons_ends_with_dots_in_the_last_line_that_has_room() {
+        let wrapped = |text, height| shown_in(text, (40.0, height), |_| ());
+        let text = "* one two three four";
+        assert_eq!(wrapped(text, 116.0), "* one /two /three /four");
+        assert_eq!(wrapped(text, 87.0), "* one /two /three...");
+        assert_eq!(wrapped(text, 58.0), "* one /two ...");
+        assert_eq!(wrapped(text, 5.0), "* on...");
+        let limited = |text, max_lines: fn(&mut InlineTextRequest<'_>)| {
+            shown_in(text, (40.0, 58.0), max_lines)
+        };
+        assert_eq!(limited(text, |request| request.max_lines = 1), "* on...");
+        // The third line starts outside.
+        let three = limited(text, |request| request.max_lines = 3);
+        assert_eq!(three, "* one /two ");
+    }
+
+    #[test]
+    fn a_word_too_long_for_a_line_breaks_between_its_letters() {
+        let shown = shown_in("ab* cdefghijklmnop q", (30.0, 200.0), |_| ());
+        assert_eq!(shown, "ab* /cdefgh/ijklmn/op q");
+    }
+
+    #[test]
+    fn the_space_at_a_wrap_takes_no_room() {
+        let runs = [InlineTextRun {
+            text: "abcd efg",
+            color: [1.0; 4],
+        }];
+        let lines = lines(&request(&runs, 20.0, true));
+        let widths: Vec<_> = lines.iter().map(|line| line.width).collect();
+        assert_eq!(widths, [20.0, 15.0]);
     }
 
     #[test]
@@ -546,7 +820,7 @@ mod tests {
                 color: [0.0, 1.0, 0.0, 1.0],
             },
         ];
-        let lines = layout_inline_runs(&request(&runs, 500.0, false), 29.0, measure);
+        let lines = lines(&request(&runs, 500.0, false));
         assert_eq!(
             summary(&lines),
             vec![

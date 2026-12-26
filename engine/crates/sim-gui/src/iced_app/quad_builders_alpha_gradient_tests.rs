@@ -20,6 +20,7 @@ fn render_gradient_frame(frame: &wow_ui_sim::widget::Frame) -> QuadBatch {
             justify_v: wow_ui_sim::widget::TextJustify::Left,
             word_wrap: true,
             max_lines: 0,
+            truncate: false,
             scale: letter_scale(frame),
             alpha: 0.5,
         },

@@ -1,7 +1,5 @@
 use super::super::helpers::{store_simple_attribute, val_to_f32};
-use super::{
-    MeasurementInputChange, frame_text_scale_value, refresh_after_measurement_input_change,
-};
+use super::{MeasurementInputChange, refresh_after_measurement_input_change};
 use crate::lua_api::frame::methods::methods_helpers::{
     can_change_protected_state_for, emit_addon_action_blocked,
 };
@@ -357,8 +355,24 @@ pub(crate) fn set_word_wrap(state: &mut LuaState) -> LuaResult<u32> {
     {
         frame.word_wrap = word_wrap;
         sim.widgets.mark_visual_dirty(id);
+        drop(sim);
+        apply_limit_before_first_use(state, id);
     }
     Ok(0)
+}
+
+/// The client measures a text when something asks for its size. A new limit changes the height
+/// of a FontString until then, and later only together with another text or width
+/// (docs/specs/rectangle-geometry-queries.md). Blizzard_ObjectiveTrackerBlock.lua calls
+/// `SetHeight(0)` for this reason.
+fn apply_limit_before_first_use(state: &mut LuaState, id: u64) {
+    let is_unused = borrow_state(state).is_ok_and(|sim| {
+        let frame = sim.widgets.get(id);
+        frame.is_some_and(|frame| frame.rect_needs_resolution)
+    });
+    if is_unused {
+        refresh_after_measurement_input_change(state, id, MeasurementInputChange::WrapWidth);
+    }
 }
 
 pub(crate) fn get_max_lines(state: &mut LuaState) -> LuaResult<u32> {
@@ -381,6 +395,8 @@ pub(crate) fn set_max_lines(state: &mut LuaState) -> LuaResult<u32> {
     let mut sim = borrow_state_mut(state)?;
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.max_lines = max_lines;
+        drop(sim);
+        apply_limit_before_first_use(state, id);
     }
     Ok(0)
 }
@@ -502,7 +518,11 @@ pub(crate) fn get_smooth_scaling(state: &mut LuaState) -> LuaResult<u32> {
 
 pub(crate) fn get_text_scale(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    state.push(Val::Num(frame_text_scale_value(state, id)));
+    let scale = borrow_state(state)?
+        .widgets
+        .get(id)
+        .map_or(1.0, |frame| frame.text_scale.max(0.0));
+    state.push(Val::Num(scale));
     Ok(1)
 }
 

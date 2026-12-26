@@ -339,6 +339,8 @@ fn text_region_reports_truncation_when_text_exceeds_width() {
             local fs = frame:CreateFontString("FontTruncationProbe", "ARTWORK", "GameFontNormal")
             fs:SetWidth(20)
             fs:SetText("This is wider than twenty pixels")
+            assert(not fs:IsTruncated(), "all wrapped lines have room")
+            fs:SetWordWrap(false)
             return fs:IsTruncated()
             "#,
         )
@@ -347,7 +349,7 @@ fn text_region_reports_truncation_when_text_exceeds_width() {
 }
 
 #[test]
-fn font_string_get_wrapped_width_uses_active_wrap_width() {
+fn font_string_get_wrapped_width_is_that_of_the_widest_line() {
     let env = env();
     let (string_width, wrapped_width): (f64, f64) = env
         .eval(
@@ -365,7 +367,10 @@ fn font_string_get_wrapped_width_uses_active_wrap_width() {
         string_width > 60.0,
         "test text should be wider than the wrap width"
     );
-    assert_eq!(wrapped_width, 60.0);
+    assert!(
+        wrapped_width > 30.0 && wrapped_width <= 60.0,
+        "the lines are {wrapped_width} wide"
+    );
 }
 
 #[cfg(feature = "retail-12-0-5")]

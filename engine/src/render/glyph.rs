@@ -18,10 +18,12 @@ use crate::widget::TextJustify;
 mod inline_emit;
 mod label_areas;
 mod raster;
+mod shown;
 mod text_emit;
 pub use inline_emit::{InlineTextRequest, InlineTextRun, emit_inline_markup_quads};
 pub use label_areas::{LabelArea, label_areas};
 pub use raster::GlyphStyle;
+pub use shown::{Letters, ShownText};
 pub use text_emit::{
     StyledTextRequest, TextLayoutCacheRequest, TextStyle, emit_styled_text_quads, emit_text_quads,
 };
@@ -523,19 +525,14 @@ fn scalar_positions_by_line(buffer: &Buffer) -> Vec<Vec<usize>> {
 fn extract_layout_runs(
     font_system: &mut WowFontSystem,
     buffer: &Buffer,
-    max_lines: u32,
+    lines: usize,
     spacing: f32,
     raster_scale: f32,
 ) -> Vec<CachedLayoutRun> {
     let scalar_positions = scalar_positions_by_line(buffer);
-    let runs: Vec<_> = buffer.layout_runs().collect();
-    let runs_slice = if max_lines > 0 {
-        &runs[..runs.len().min(max_lines as usize)]
-    } else {
-        &runs
-    };
-    runs_slice
-        .iter()
+    buffer
+        .layout_runs()
+        .take(lines)
         .enumerate()
         .map(|(line_index, run)| {
             let glyphs = run
@@ -557,8 +554,8 @@ fn extract_layout_runs(
             let pitch = height.round() + (spacing * raster_scale).round();
             CachedLayoutRun {
                 baseline: line_index as f32 * pitch
-                    + (font_system.ascent_share(run) * height).round(),
-                aligned_width: font_system.aligned_line_width(run),
+                    + (font_system.ascent_share(&run) * height).round(),
+                aligned_width: font_system.aligned_line_width(&run),
                 glyphs,
             }
         })
@@ -772,7 +769,14 @@ pub fn measure_text_height(
     }
     font_system.set_raster_scale(glyph_atlas.raster_scale);
     let (buffer, total_height) = shape_text_to_runs(font_system, shape);
-    let runs = extract_layout_runs(font_system, &buffer, 0, spacing, glyph_atlas.raster_scale);
+    let lines = buffer.layout_runs().count();
+    let runs = extract_layout_runs(
+        font_system,
+        &buffer,
+        lines,
+        spacing,
+        glyph_atlas.raster_scale,
+    );
     glyph_atlas.insert_shape_cache_entry(key, runs, total_height);
     total_height
 }

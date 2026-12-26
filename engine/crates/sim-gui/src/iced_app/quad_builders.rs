@@ -178,13 +178,8 @@ pub(super) fn emit_widget_text_quads(
     let layout = layout.as_drawn(f);
     let color = color_with_alpha(&f.text_color, layout.alpha);
     let shadow = (f.shadow_color.a > 0.0).then(|| color_with_alpha(&f.shadow_color, layout.alpha));
-    let clip_bounds = layout.bounds;
-    let vert_before = text_renderer.batch.vertices.len();
     if wow_ui_sim::render::inline_markup::has_inline_icons(&layout.text) {
         emit_widget_inline_text_quads(text_renderer, f, &layout, color, shadow);
-        // Text that fits stays whole: its outline and the rounding to pixels
-        // reach past the bounds. Pieces with icons are not shortened to fit.
-        clip_recent_quads(text_renderer.batch, vert_before, clip_bounds);
     } else {
         emit_plain_widget_text(text_renderer, f, &layout, color, shadow);
     }
@@ -239,7 +234,6 @@ fn emit_widget_inline_text_quads(
         text_renderer.font_sys,
         text_renderer.glyph_atlas,
         &layout.inline(f, &runs, shadow),
-        true,
     );
 }
 
