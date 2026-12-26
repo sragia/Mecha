@@ -6,16 +6,8 @@ use rustc_hash::FxHashSet;
 
 use wow_ui_sim::widget::WidgetType;
 
-/// Frame names excluded from hit testing (full-screen or non-interactive overlays).
-pub const HIT_TEST_EXCLUDED: &[&str] = &[
-    "UIParent",
-    "Minimap",
-    "WorldFrame",
-    "DEFAULT_CHAT_FRAME",
-    "ChatFrame1",
-    "EventToastManagerFrame",
-    "EditModeManagerFrame",
-];
+/// The two frames behind everything else. `mouse_world` has the mouse where no other frame is.
+pub const HIT_TEST_EXCLUDED: &[&str] = &["UIParent", "WorldFrame"];
 
 static HIT_TEST_EXCLUDED_NAMES: LazyLock<FxHashSet<&'static str>> =
     LazyLock::new(|| HIT_TEST_EXCLUDED.iter().copied().collect());

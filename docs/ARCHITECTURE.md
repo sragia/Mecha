@@ -54,8 +54,9 @@ answers `{"muted", "volume"}`; `"GetFrameStats"` answers the measured `fps`, `fr
 `drawMs` and `prepareMs`), `ticksPerSecond` and `mainThreadBusyPercent`, sampled each second. The window only redraws on change,
 so a low `fps` alone does not mean that it is slow. Lua's `GetFramerate` stays 60, so runs are repeatable. Answers are JSON
 text inside `{"Output": "..."}`. Mouse coordinates are canvas units: 768 from top to bottom. `{"MouseMove": {"x", "y"}}`,
-`{"MouseClick": {"x", "y"}}` and `{"MouseButton": {"x", "y", "button": "LeftButton" or "RightButton", "down": bool}}` go through
-the window's own mouse code, so a drag is a press, moves and a release. They work in a window that is not on the screen.
+`{"MouseClick": {"x", "y"}}`, `{"MouseButton": {"x", "y", "button": "LeftButton" or "RightButton", "down": bool}}` and
+`{"MouseWheel": {"x", "y", "delta"}}` (notches, positive away from the user) go through the window's own mouse code, so a drag is
+a press, moves and a release. They work in a window that is not on the screen.
 
 `A_Admin.SetPlayerXP(current, max)` sets the player's experience and fires `PLAYER_XP_UPDATE`.
 `A_Admin.PressKey(key[, text])` and `A_Admin.ReleaseKey(key)` press keys like the window does: the focused edit box, then the

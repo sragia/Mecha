@@ -124,6 +124,16 @@ impl App {
             } => self.handle_lua_screenshot(output, width, height, filter, crop, png, respond),
             LuaCommand::MouseMove { x, y, respond } => self.handle_lua_mouse_move(x, y, respond),
             LuaCommand::MouseClick { x, y, respond } => self.handle_lua_mouse_click(x, y, respond),
+            LuaCommand::MouseWheel {
+                x,
+                y,
+                delta,
+                respond,
+            } => {
+                self.move_mouse_by_request(iced::Point::new(x, y));
+                self.handle_scroll(0.0, delta);
+                let _ = respond.send(LuaResponse::Output(self.hovered_frame_name()));
+            }
             LuaCommand::MouseButton {
                 x,
                 y,

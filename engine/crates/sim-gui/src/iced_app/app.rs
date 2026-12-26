@@ -136,7 +136,6 @@ pub struct App {
     pub(super) slider_thumb_grab_offset: Option<f32>,
     /// True once drag threshold is exceeded for the current press.
     pub(crate) dragging: bool,
-    pub(crate) scroll_offset: f32,
     /// Canvas size in game layout coordinates.
     pub(crate) screen_size: std::cell::Cell<Size>,
     /// Bounds of the canvas in window points, as last drawn.
@@ -330,7 +329,6 @@ macro_rules! app_from_initial_state {
             mouse_down_pos: None,
             slider_thumb_grab_offset: None,
             dragging: false,
-            scroll_offset: 0.0,
             screen_size: std::cell::Cell::new($initial_screen_size),
             canvas_bounds: std::cell::Cell::new(None),
             window_scale: std::cell::Cell::new(1.0),

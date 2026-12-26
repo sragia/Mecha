@@ -71,6 +71,15 @@ pub enum Request {
         /// Canvas-space y coordinate
         y: f32,
     },
+    /// Turn the wheel of the in-app mouse at a canvas-space coordinate.
+    MouseWheel {
+        /// Canvas-space x coordinate
+        x: f32,
+        /// Canvas-space y coordinate
+        y: f32,
+        /// Notches, positive away from the user
+        delta: f32,
+    },
     /// Press or release one button of the in-app mouse, for a drag: press, move, release.
     MouseButton {
         /// Canvas-space x coordinate
@@ -148,6 +157,12 @@ pub enum LuaCommand {
     MouseClick {
         x: f32,
         y: f32,
+        respond: mpsc::Sender<Response>,
+    },
+    MouseWheel {
+        x: f32,
+        y: f32,
+        delta: f32,
         respond: mpsc::Sender<Response>,
     },
     MouseButton {
@@ -308,6 +323,14 @@ fn send_app_command_request(request: Request, cmd_tx: &mpsc::Sender<LuaCommand>)
         } => send_screenshot_command(cmd_tx, output, width, height, filter, crop, png),
         Request::MouseMove { x, y } => send_mouse_move_command(cmd_tx, x, y),
         Request::MouseClick { x, y } => send_mouse_click_command(cmd_tx, x, y),
+        Request::MouseWheel { x, y, delta } => {
+            send_command(cmd_tx, |respond| LuaCommand::MouseWheel {
+                x,
+                y,
+                delta,
+                respond,
+            })
+        }
         Request::MouseButton { x, y, button, down } => {
             send_command(cmd_tx, |respond| LuaCommand::MouseButton {
                 x,

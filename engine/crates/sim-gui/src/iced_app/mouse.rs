@@ -712,12 +712,6 @@ impl App {
     pub(super) fn handle_scroll(&mut self, _dx: f32, dy: f32) {
         if self.fire_mouse_wheel(dy) {
             self.invalidate_after_lua_mutation();
-        } else {
-            let scroll_speed = 30.0;
-            self.scroll_offset -= dy * scroll_speed;
-            let max_scroll = 2600.0;
-            self.scroll_offset = self.scroll_offset.clamp(0.0, max_scroll);
-            self.mark_all_strata_dirty();
         }
     }
 
