@@ -7,21 +7,21 @@ fn query_populated_poi_env() -> WowLuaEnv {
     env.exec(
         r#"
         local api = C_AreaPoiInfo
-        local mapped = api.GetAreaPOIInfo(84, 7000)
-        local unbound = api.GetAreaPOIInfo(nil, 7000)
+        local mapped = api.GetAreaPOIInfo(84, 6014)
+        local unbound = api.GetAreaPOIInfo(nil, 6014)
         assert(type(mapped) == "table", "matching map must return a populated POI")
         assert(type(unbound) == "table", "nil map must return a populated POI")
         for _, poi in ipairs({mapped, unbound}) do
-            assert(poi.areaPoiID == 7000)
+            assert(poi.areaPoiID == 6014)
             assert(poi.uiMapID == 84)
             assert(poi.name == "Stormwind Portal Room")
-            assert(poi.description == "Portals to every capital city.")
-            assert(poi.atlasName == "Mage-Portal")
+            assert(poi.description == nil)
+            assert(poi.atlasName == "MagePortalAlliance")
             local x, y = poi.position:GetXY()
-            assert(x == 0.52 and y == 0.38)
+            assert(x == 0.49 and y == 0.87)
             assert(poi.isCurrentEvent == false and poi.shouldGlow == false)
         end
-        assert(select('#', api.GetAreaPOIInfo(13, 7000)) == 0)
+        assert(select('#', api.GetAreaPOIInfo(13, 6014)) == 0)
         assert(select('#', api.GetAreaPOIInfo(84, 91237)) == 0)
         "#,
     )
@@ -32,7 +32,7 @@ fn query_populated_poi_env() -> WowLuaEnv {
             (91237, "Suppressible test POI", (0.17, 0.29), true, false),
             (91409, "Locked test POI", (0.63, 0.81), false, true),
         ] {
-            let mut poi = state.area_pois.get(&7000).unwrap().clone();
+            let mut poi = state.area_pois.get(&6014).unwrap().clone();
             poi.area_poi_id = id;
             poi.name = name.into();
             poi.ui_map_id = Some(88007);
@@ -81,7 +81,7 @@ mod patch_publication {
         let env = query_populated_poi_env();
         env.exec(
             r#"
-            local poi = C_AreaPoiInfo.GetAreaPOIInfo(84, 7000)
+            local poi = C_AreaPoiInfo.GetAreaPOIInfo(84, 6014)
             assert(type(poi.isSuppressible) == "boolean", "isSuppressible must be a boolean")
             assert(poi.isSuppressible == false, "existing POI uses inferred false suppression default")
             for _, id in ipairs({91237, 91409}) do
@@ -102,7 +102,7 @@ mod patch_publication {
         let env = query_populated_poi_env();
         env.exec(
             r#"
-            local poi = C_AreaPoiInfo.GetAreaPOIInfo(84, 7000)
+            local poi = C_AreaPoiInfo.GetAreaPOIInfo(84, 6014)
             assert(type(poi.isLocked) == "boolean", "isLocked must be a boolean")
             assert(poi.isLocked == false, "existing POI uses documented false locking default")
             for _, id in ipairs({91237, 91409}) do
@@ -128,7 +128,7 @@ fn legacy_populated_poi_does_not_publish_patch_fields() {
     let env = query_populated_poi_env();
     env.exec(
         r#"
-        local poi = C_AreaPoiInfo.GetAreaPOIInfo(84, 7000)
+        local poi = C_AreaPoiInfo.GetAreaPOIInfo(84, 6014)
         assert(poi.isSuppressible == nil, "preserve legacy suppression field absence")
         assert(poi.isLocked == nil, "preserve legacy locking field absence")
         for _, id in ipairs({91237, 91409}) do

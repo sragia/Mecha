@@ -608,6 +608,8 @@ fn global_value(state: &mut LuaState, name: &str) -> Val {
         })
 }
 
+/// `$parent` at the start of a name is the nearest ancestor that has one, or "Top". MEASURED on
+/// Retail (wowless, `addon/Wowless/uiobjects.lua`). INFERRED: UIParent is one like the others.
 pub(crate) fn apply_parent_sub(name: &str, parent_id: Option<u64>, state: &SimState) -> String {
     if name.len() < 7 || !name[..7].eq_ignore_ascii_case("$parent") {
         return name.to_string();
@@ -620,7 +622,6 @@ pub(crate) fn apply_parent_sub(name: &str, parent_id: Option<u64>, state: &SimSt
         };
         if let Some(frame_name) = &frame.name
             && !frame_name.is_empty()
-            && frame_name != "UIParent"
         {
             return format!("{frame_name}{}", &name[7..]);
         }

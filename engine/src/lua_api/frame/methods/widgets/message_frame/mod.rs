@@ -133,6 +133,10 @@ pub(crate) fn retain_plain_message_frame_methods(state: &mut LuaState, index: Gc
 }
 
 pub(crate) fn install_message_frame_fields(state: &mut LuaState, frame_id: u64) -> LuaResult<()> {
+    // 12.2 documents no such method; that of a ScrollingMessageFrame is Blizzard's Lua.
+    if cfg!(feature = "retail-12-2-0") {
+        return Ok(());
+    }
     let plain_wrath = borrow_state(state)?
         .widgets
         .get(frame_id)

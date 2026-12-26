@@ -104,4 +104,24 @@ C.documented("speech.a-number-is-spoken-as-text", DOC .. "VoiceChatDocumentation
 	C.eq(speech(function() C_VoiceChat.SpeakText(0, 321, 0, 100) end), "+0 -0", "the events")
 end)
 
+C.documented("names.parent", "client:wowless, Wowless/uiobjects.lua", function()
+	local parent = CreateFrame("Frame", "MechaConfNameParent")
+	local function name(given, of)
+		return CreateFrame("Frame", given, of):GetName()
+	end
+	C.eq(name("$pArEnTOne", parent), "MechaConfNameParentOne", "upper and lower case")
+	C.eq(name("$parentTwo", CreateFrame("Frame", nil, parent)), "MechaConfNameParentTwo", "a nameless parent")
+	C.eq(name("$parentMechaConf$parentCow"), "TopMechaConf$parentCow", "no parent, and only at the start")
+end)
+
+C.inferred("names.uiparent", "client:wowless, Wowless/uiobjects.lua", function()
+	local nameless = CreateFrame("Frame", nil, UIParent)
+	C.eq(nameless:CreateTexture("$parentMechaConf"):GetName(), "UIParentMechaConf", "a region")
+end)
+
+C.documented("messageframe.no-SetMaxLines", DOC .. "SimpleMessageFrameAPIDocumentation.lua", function()
+	C.eq(CreateFrame("MessageFrame").SetMaxLines, nil, "MessageFrame")
+	C.eq(type(CreateFrame("ScrollingMessageFrame").SetMaxLines), "function", "ScrollingMessageFrame")
+end)
+
 C.done()

@@ -113,7 +113,7 @@ fn test_parent_sub_skip_anon_find_named() {
 /// Anonymous chain rooted at UIParent: all intermediate frames are anon, but UIParent
 /// is named, so it is found and used (not "Top").
 #[test]
-fn test_parent_sub_anon_chain_fallback_top() {
+fn test_parent_sub_anon_chain_under_uiparent() {
     let env = WowLuaEnv::new().unwrap();
     let name: String = env
         .eval(
@@ -125,7 +125,20 @@ fn test_parent_sub_anon_chain_fallback_top() {
             "#,
         )
         .unwrap();
-    // anon2 and anon1 have no name; UIParent is skipped in $parent walk → falls back to "Top"
+    assert_eq!(name, "UIParentIgnoreAnonTop");
+}
+
+#[test]
+fn test_parent_sub_anon_chain_fallback_top() {
+    let env = WowLuaEnv::new().unwrap();
+    let name: String = env
+        .eval(
+            r#"
+            local nameless = CreateFrame("Frame", nil, CreateFrame("Frame"))
+            return CreateFrame("Frame", "$parentIgnoreAnonTop", nameless):GetName()
+            "#,
+        )
+        .unwrap();
     assert_eq!(name, "TopIgnoreAnonTop");
 }
 

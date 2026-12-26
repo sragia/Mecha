@@ -34,14 +34,14 @@ fn get_area_poi_info_returns_seeded_optional_fields() {
         .eval(
             r#"
             local legion = C_AreaPoiInfo.GetAreaPOIInfo(nil, 7001)
-            local sw = C_AreaPoiInfo.GetAreaPOIInfo(nil, 7000)
+            local sw = C_AreaPoiInfo.GetAreaPOIInfo(nil, 6014)
             return legion.atlasName, legion.description, sw.atlasName
             "#,
         )
         .unwrap();
     assert_eq!(atlas, "DemonInvasion3");
     assert_eq!(description, "A demonic incursion.");
-    assert_eq!(stormwind_atlas, "Mage-Portal");
+    assert_eq!(stormwind_atlas, "MagePortalAlliance");
 }
 
 #[test]
@@ -53,8 +53,8 @@ fn get_area_poi_info_ui_map_id_filters_when_non_nil() {
     let (match_name, mismatch_count): (String, i32) = env
         .eval(
             r#"
-            local ok = C_AreaPoiInfo.GetAreaPOIInfo(84, 7000)
-            local mismatch_n = select('#', C_AreaPoiInfo.GetAreaPOIInfo(13, 7000))
+            local ok = C_AreaPoiInfo.GetAreaPOIInfo(84, 6014)
+            local mismatch_n = select('#', C_AreaPoiInfo.GetAreaPOIInfo(13, 6014))
             return ok.name, mismatch_n
             "#,
         )
@@ -88,7 +88,7 @@ fn get_area_poi_seconds_left_returns_number_for_time_limited_poi() {
 fn get_area_poi_seconds_left_returns_nothing_for_permanent_poi() {
     let env = env();
     let nret: i32 = env
-        .eval("return select('#', C_AreaPoiInfo.GetAreaPOISecondsLeft(7000))")
+        .eval("return select('#', C_AreaPoiInfo.GetAreaPOISecondsLeft(6014))")
         .unwrap();
     assert_eq!(
         nret, 0,

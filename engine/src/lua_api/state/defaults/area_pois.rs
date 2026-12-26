@@ -15,12 +15,12 @@ pub(in crate::lua_api::state) fn default_area_pois() -> HashMap<i32, AreaPoiInfo
 
 fn stormwind_portal_room_poi() -> AreaPoiInfo {
     AreaPoiInfo {
-        area_poi_id: 7000,
+        area_poi_id: 6014,
         name: "Stormwind Portal Room".into(),
         ui_map_id: Some(84),
-        position: (0.52, 0.38),
-        atlas_name: Some("Mage-Portal".into()),
-        description: Some("Portals to every capital city.".into()),
+        position: (0.49, 0.87),
+        atlas_name: Some("MagePortalAlliance".into()),
+        description: None,
         faction_id: None,
         icon_widget_set: None,
         linked_ui_map_id: None,
