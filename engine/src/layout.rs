@@ -1,6 +1,5 @@
 //! Layout computation helpers for WoW frame positioning.
 
-use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 
 #[path = "layout_cache.rs"]
@@ -29,88 +28,6 @@ pub(crate) use layout_slider_thumb::has_sized_slider_thumb_binding;
 pub use layout_slider_thumb::resolved_slider_thumb_rect;
 pub(crate) use layout_status_bar_fill::filled_bar;
 pub use layout_status_bar_fill::{status_bar_fill_fraction, status_bar_value_fraction};
-
-/// Offset contributed by the designated scroll-child edge, in screen pixels.
-fn scroll_edge_offset(child: &crate::widget::Frame, parent: &crate::widget::Frame) -> (f32, f32) {
-    if parent.widget_type == WidgetType::ScrollFrame && parent.scroll_child_id == Some(child.id) {
-        (
-            parent.scroll_horizontal as f32 * child.effective_scale,
-            parent.scroll_vertical as f32 * child.effective_scale,
-        )
-    } else {
-        (0.0, 0.0)
-    }
-}
-
-/// Translate presentation geometry without changing logical anchors or layout.
-/// Each designated scroll-child edge contributes once, including nested views.
-pub fn apply_scroll_offsets(
-    registry: &WidgetRegistry,
-    id: u64,
-    mut rect: LayoutRect,
-) -> LayoutRect {
-    let mut current_id = id;
-    while let Some(child) = registry.get(current_id) {
-        let Some(parent) = child.parent_id.and_then(|id| registry.get(id)) else {
-            break;
-        };
-        let (x, y) = scroll_edge_offset(child, parent);
-        rect.x -= x;
-        rect.y -= y;
-        current_id = parent.id;
-    }
-    rect
-}
-
-/// Cumulative presentation offsets for one traversal of an unchanged registry.
-/// Descendants reuse their ancestors' offsets rather than walking to the root.
-#[derive(Default)]
-pub struct ScrollOffsetCache {
-    offsets: FxHashMap<u64, (f32, f32)>,
-    missing: Vec<u64>,
-}
-
-impl ScrollOffsetCache {
-    pub fn apply(
-        &mut self,
-        registry: &WidgetRegistry,
-        id: u64,
-        mut rect: LayoutRect,
-    ) -> LayoutRect {
-        let mut total = self.collect_uncached_ancestors(registry, id);
-        for frame_id in self.missing.drain(..).rev() {
-            let frame = registry
-                .get(frame_id)
-                .expect("frame collected from registry");
-            if let Some(parent) = frame.parent_id.and_then(|id| registry.get(id)) {
-                let (x, y) = scroll_edge_offset(frame, parent);
-                total.0 += x;
-                total.1 += y;
-            }
-            self.offsets.insert(frame_id, total);
-        }
-        rect.x -= total.0;
-        rect.y -= total.1;
-        rect
-    }
-
-    fn collect_uncached_ancestors(&mut self, registry: &WidgetRegistry, id: u64) -> (f32, f32) {
-        let mut current_id = id;
-        loop {
-            if let Some(&offset) = self.offsets.get(&current_id) {
-                return offset;
-            }
-            let Some(frame) = registry.get(current_id) else {
-                return (0.0, 0.0);
-            };
-            self.missing.push(current_id);
-            let Some(parent_id) = frame.parent_id else {
-                return (0.0, 0.0);
-            };
-            current_id = parent_id;
-        }
-    }
-}
 
 /// Resolved edge constraints from multiple anchors.
 struct AnchorEdges {

@@ -172,7 +172,6 @@ pub(super) fn build_render_list(
     f32,
 )> {
     let mut list = Vec::new();
-    let mut offsets = wow_ui_sim::layout::ScrollOffsetCache::default();
     let mut layouts = wow_ui_sim::layout::RenderLayouts::default();
     let own_content: FxHashSet<u64> = bucket
         .iter()
@@ -188,8 +187,8 @@ pub(super) fn build_render_list(
         if !layouts.contains(registry, id) {
             continue;
         }
-        let rect = render_rect_for_frame(f, registry, id, screen_size, &mut offsets);
-        let clip_rect = resolve_clip_rect(id, registry, &mut offsets);
+        let rect = render_rect_for_frame(f, registry, id, screen_size);
+        let clip_rect = resolve_clip_rect(id, registry);
         let eff_alpha = resolve_eff_alpha(f, registry);
         if eff_alpha <= 0.0 {
             continue;
@@ -225,9 +224,8 @@ fn render_rect_for_frame(
     registry: &wow_ui_sim::widget::WidgetRegistry,
     id: u64,
     screen_size: (f32, f32),
-    offsets: &mut wow_ui_sim::layout::ScrollOffsetCache,
 ) -> wow_ui_sim::LayoutRect {
-    let rect = if matches!(frame.widget_type, WidgetType::Line) {
+    if matches!(frame.widget_type, WidgetType::Line) {
         // A level line has no height, and still meets the clip rectangle.
         line_endpoint_bounds(frame, registry).map(|bounds| wow_ui_sim::LayoutRect {
             width: bounds.width.max(1.0),
@@ -241,8 +239,7 @@ fn render_rect_for_frame(
         frame.layout_rect.unwrap_or_else(|| {
             wow_ui_sim::layout::compute_frame_rect(registry, id, screen_size.0, screen_size.1)
         })
-    });
-    offsets.apply(registry, id, rect)
+    })
 }
 
 pub(super) fn line_endpoint_bounds(
@@ -279,7 +276,6 @@ pub(super) fn resolve_eff_alpha(
 fn resolve_clip_rect(
     id: u64,
     registry: &wow_ui_sim::widget::WidgetRegistry,
-    offsets: &mut wow_ui_sim::layout::ScrollOffsetCache,
 ) -> Option<wow_ui_sim::LayoutRect> {
     let mut current_id = id;
     let mut clip_rect: Option<wow_ui_sim::LayoutRect> = None;
@@ -294,11 +290,7 @@ fn resolve_clip_rect(
         if (parent.clips_children || clips_scroll_child)
             && let Some(parent_rect) = parent.layout_rect
         {
-            let parent_rect = drawn_clip_rect(
-                registry,
-                parent_id,
-                offsets.apply(registry, parent_id, parent_rect),
-            );
+            let parent_rect = drawn_clip_rect(registry, parent_id, parent_rect);
             clip_rect = Some(match clip_rect {
                 // An empty intersection is an empty clip, not absence of clipping.
                 Some(existing) => intersect_rects(existing, parent_rect).unwrap_or_default(),
@@ -465,12 +457,11 @@ pub fn build_hittable_rects(
     collected: &CollectedFrames,
     registry: &wow_ui_sim::widget::WidgetRegistry,
 ) -> Vec<(u64, Rectangle, super::frame_collect::HitOrderKey)> {
-    let mut offsets = wow_ui_sim::layout::ScrollOffsetCache::default();
     collected
         .hittable
         .iter()
         .filter_map(|&(id, key, rect)| {
-            hit_grid_rect(registry, id, rect, &mut offsets).map(|rect| (id, rect, key))
+            hit_grid_rect(registry, id, rect).map(|rect| (id, rect, key))
         })
         .collect()
 }
@@ -561,7 +552,6 @@ fn append_hover_highlight_from_frame(
 ) {
     if !frame.children_keys.contains_key("HighlightTexture") {
         if let Some(rect) = frame.layout_rect {
-            let rect = wow_ui_sim::layout::apply_scroll_offsets(registry, frame.id, rect);
             let before = batch.vertices.len();
             emit_button_highlight(batch, layout_rect_to_screen_rect(rect), frame, frame.alpha);
             let bounds = layout_rect_to_screen_rect(rect);
@@ -587,7 +577,6 @@ fn append_texture_hover_highlight(
 ) {
     let highlight_id = highlight.id;
     if let Some(rect) = highlight.layout_rect {
-        let rect = wow_ui_sim::layout::apply_scroll_offsets(registry, highlight_id, rect);
         let before = batch.vertices.len();
         build_texture_quads(
             batch,
@@ -610,7 +599,7 @@ fn clip_hover_highlight(
     bounds: iced::Rectangle,
     registry: &WidgetRegistry,
 ) {
-    if let Some(clip) = resolve_clip_rect(id, registry, &mut Default::default()) {
+    if let Some(clip) = resolve_clip_rect(id, registry) {
         let clip = layout_rect_to_screen_rect(clip);
         let map = region_transform(registry, id, bounds);
         if registry

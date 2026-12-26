@@ -46,6 +46,7 @@ fn assert_inline_arguments(env: &WowLuaEnv, frame: &str) {
         ArgScrollFrame = {frame}
         local sf = ArgScrollFrame
         sf:SetSize(100, 100)
+        sf:SetPoint('CENTER')
         local child = CreateFrame('Frame', nil, sf)
         child:SetSize(100, 100)
         child:SetPoint('TOPLEFT', sf, 'TOPLEFT')

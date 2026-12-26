@@ -1,5 +1,6 @@
 //! Resolved frame sizes and the OnSizeChanged change set fed by layout resolution.
 
+use super::scroll_content::content_changed_by;
 use super::{WidgetRegistry, pixel_scale::LayoutPixelScale};
 use crate::layout::CachedFrameLayout;
 use crate::widget::{Frame, WidgetType};
@@ -347,6 +348,8 @@ impl WidgetRegistry {
             self.pending_layout_ids.remove(&id);
         }
         let frame = self.widgets.get_mut(&id)?;
+        self.changed_contents
+            .extend(content_changed_by(frame, &layout));
         frame.layout_rect = Some(layout.rect);
         frame.rect_valid = layout.rect_valid;
         frame.rect_needs_resolution = false;
@@ -406,7 +409,7 @@ fn update_reported_size(frame: &mut Frame, scale: &LayoutPixelScale) -> bool {
 }
 
 /// Regions (textures, font strings, lines) carry no script handlers.
-fn supports_scripts(widget_type: WidgetType) -> bool {
+pub(super) fn supports_scripts(widget_type: WidgetType) -> bool {
     !matches!(
         widget_type,
         WidgetType::FontString | WidgetType::Texture | WidgetType::Line

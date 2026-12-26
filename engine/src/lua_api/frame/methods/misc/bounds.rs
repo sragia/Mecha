@@ -30,28 +30,38 @@ pub fn get_bounds_rect(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     // INFERRED from GetRect.
     super::super::secret_origin::require_measurable(state, id, "GetBoundsRect")?;
-    let ids = with_shown_descendants(&borrow_state(state)?.widgets, id);
-    let rects = valid_rects(state, &ids)?;
-    let (left, bottom, width, height) = bounds_of(state, id, rects)?;
+    let bounds = content_bounds(state, id)?;
+    let (left, bottom, width, height) = in_units_of(state, id, bounds)?;
     (left, bottom, width, height).into_stack(state)
 }
 
-/// The union of `rects` as left, bottom, width and height in the effective scale
-/// of `id`; zeros without a positive width and height.
+/// What encloses the frame, its shown regions and its shown frames, on the screen.
 ///
 /// Known gap (clean-room 164): the client starts the right and top edges at the
 /// smallest positive float, so it differs for rects left of or below the screen.
-fn bounds_of(
+pub(crate) fn content_bounds(
+    state: &mut LuaState,
+    id: u64,
+) -> LuaResult<Option<crate::LayoutRect>> {
+    let ids = with_shown_descendants(&borrow_state(state)?.widgets, id);
+    let mut bounds = None;
+    for id in ids {
+        let rect = valid_rect(state, id)?;
+        bounds = bounds.into_iter().chain(rect).reduce(enclosing);
+    }
+    Ok(bounds)
+}
+
+/// The bounds as left, bottom, width and height in the effective scale of `id`; zeros without a
+/// positive width and height.
+fn in_units_of(
     state: &LuaState,
     id: u64,
-    rects: Vec<crate::LayoutRect>,
+    bounds: Option<crate::LayoutRect>,
 ) -> LuaResult<(f64, f64, f64, f64)> {
     let sim = borrow_state(state)?;
-    let union = rects
-        .into_iter()
-        .reduce(enclosing)
-        .filter(|rect| rect.width > 0.0 && rect.height > 0.0);
-    let (Some(frame), Some(rect)) = (sim.widgets.get(id), union) else {
+    let bounds = bounds.filter(|rect| rect.width > 0.0 && rect.height > 0.0);
+    let (Some(frame), Some(rect)) = (sim.widgets.get(id), bounds) else {
         return Ok((0.0, 0.0, 0.0, 0.0));
     };
     let eff_scale = frame.effective_scale.max(1e-6);
@@ -63,21 +73,16 @@ fn bounds_of(
     ))
 }
 
-/// The valid layout rects of `ids`.
+/// The layout rect of a frame or region, if it is valid.
 ///
 /// VERIFIED (clean-room 164, Retail): a Line adds no thickness, and a zero width
 /// or height does not reject a rect.
-fn valid_rects(state: &mut LuaState, ids: &[u64]) -> LuaResult<Vec<crate::LayoutRect>> {
-    let mut rects = Vec::with_capacity(ids.len());
-    for &id in ids {
-        // `fresh` is set when the state is shared and the rect cannot be stored.
-        let fresh = crate::lua_api::rect_geometry::refresh_cached_rect(state, id)?;
-        let sim = borrow_state(state)?;
-        if let Some(frame) = sim.widgets.get(id) {
-            rects.extend(fresh.or(frame.layout_rect.filter(|_| frame.rect_valid)));
-        }
-    }
-    Ok(rects)
+pub(crate) fn valid_rect(state: &mut LuaState, id: u64) -> LuaResult<Option<crate::LayoutRect>> {
+    // `fresh` is set when the state is shared and the rect cannot be stored.
+    let fresh = crate::lua_api::rect_geometry::refresh_cached_rect(state, id)?;
+    let sim = borrow_state(state)?;
+    let frame = sim.widgets.get(id);
+    Ok(frame.and_then(|frame| fresh.or(frame.layout_rect.filter(|_| frame.rect_valid))))
 }
 
 /// `id` and its shown regions and frames, recursively. A hidden frame leaves out

@@ -190,25 +190,12 @@ fn line_positions(
     registry: &wow_ui_sim::widget::WidgetRegistry,
 ) -> Option<[[f32; 2]; 4]> {
     let (sp, ep, thickness) = drawn_line_ends(f, registry)?;
-    // Endpoints anchor to logical geometry, but the line moves with its own subtree.
-    let offset = wow_ui_sim::layout::apply_scroll_offsets(
-        registry,
-        f.id,
-        wow_ui_sim::LayoutRect {
-            x: 0.0,
-            y: 0.0,
-            width: 0.0,
-            height: 0.0,
-        },
-    );
-    let scale = wow_ui_sim::render::texture::UI_SCALE;
     let (sp, ep) = adjust_talent_arrow_line_caps(f, sp, ep, thickness);
-    let positions = line_quad_positions(sp, ep, thickness)?;
-    Some(positions.map(|[x, y]| [x + offset.x * scale, y + offset.y * scale]))
+    line_quad_positions(sp, ep, thickness)
 }
 
-/// The layout-space bounds of everything the line draws: its thickness, arrow
-/// caps and scroll offsets included, without region animations.
+/// The layout-space bounds of everything the line draws: its thickness and arrow
+/// caps included, without region animations.
 pub(super) fn drawn_line_bounds(
     f: &wow_ui_sim::widget::Frame,
     registry: &wow_ui_sim::widget::WidgetRegistry,

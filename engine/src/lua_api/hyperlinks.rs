@@ -141,7 +141,6 @@ fn listeners(widgets: &WidgetRegistry, region: u64) -> Vec<u64> {
 
 fn bounds_on_screen(widgets: &WidgetRegistry, id: u64) -> Option<Rectangle> {
     let rect = widgets.get(id)?.layout_rect?;
-    let rect = crate::layout::apply_scroll_offsets(widgets, id, rect);
     let size = Size::new(rect.width, rect.height);
     Some(Rectangle::new(Point::new(rect.x, rect.y), size))
 }

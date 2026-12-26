@@ -57,8 +57,9 @@ fn test_scrollframe_scroll_scripts_fire_from_native_methods() {
     let env = WowLuaEnv::new().unwrap();
     env.exec(
         r#"
-            local scrollFrame = CreateFrame("ScrollFrame")
+            local scrollFrame = CreateFrame("ScrollFrame", nil, UIParent)
             scrollFrame:SetSize(100, 100)
+            scrollFrame:SetPoint("CENTER")
 
             local scrollChild = CreateFrame("Frame")
             scrollChild:SetSize(100, 250)
@@ -116,8 +117,9 @@ fn test_scroll_child_resize_refreshes_parent_scroll_range() {
     let (range_count, v_range, current_range): (i32, f64, f64) = env
         .eval(
             r#"
-            local scrollFrame = CreateFrame("ScrollFrame")
+            local scrollFrame = CreateFrame("ScrollFrame", nil, UIParent)
             scrollFrame:SetSize(100, 100)
+            scrollFrame:SetPoint("CENTER")
 
             local scrollChild = CreateFrame("Frame")
             scrollChild:SetSize(100, 80)
@@ -130,7 +132,9 @@ fn test_scroll_child_resize_refreshes_parent_scroll_range() {
                 vRange = v
             end)
 
+            A_Admin.SetManualClock(100)
             scrollChild:SetHeight(250)
+            A_Admin.AdvanceTime(0.1)
 
             return rangeCount, vRange, scrollFrame:GetVerticalScrollRange()
             "#,

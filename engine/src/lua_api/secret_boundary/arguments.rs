@@ -107,7 +107,8 @@ enum Accepts {
     Table,
     /// An object with the methods of this script object, or the global name of one.
     Object(&'static str),
-    /// As `Object`, but the client takes no name (since 10.0.0 for `SetParent`).
+    /// As `Object`, but the client takes no name: since 10.0.0 for `SetParent`, MEASURED on Retail
+    /// for `SetScrollChild` (wowless, `addon/Wowless/uiobjects.lua`).
     OnlyObject(&'static str),
     /// A font object or its global name.
     Font,
@@ -322,7 +323,9 @@ pub(super) fn type_rules(
             Accepts::Number(Reader::Signed) if widget && !is_whole(&value.name) => {
                 Accepts::Number(Reader::Float)
             }
-            Accepts::Object(object) if full_name == "SetParent" => Accepts::OnlyObject(object),
+            Accepts::Object(object) if matches!(full_name, "SetParent" | "SetScrollChild") => {
+                Accepts::OnlyObject(object)
+            }
             accepts => accepts,
         };
         rule

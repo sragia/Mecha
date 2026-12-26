@@ -283,7 +283,7 @@ macro_rules! frame_defaults {
 
                 // ScrollFrame
                 scroll_child_id: None,
-                scroll_child_rect_size: None,
+                scroll_range: (0.0, 0.0),
                 scroll_horizontal: 0.0,
                 scroll_vertical: 0.0,
 

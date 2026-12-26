@@ -11,6 +11,7 @@ mod mask_users;
 mod pixel_scale;
 mod region_animation;
 mod screen_clamp;
+mod scroll_content;
 mod size_changes;
 
 #[cfg(feature = "client-wrath")]
@@ -19,6 +20,7 @@ mod storage;
 
 use super::Frame;
 pub use anchor::AnchorCyclePath;
+pub(crate) use anchor::anchor_at;
 pub use region_animation::{PivotChange, PivotTransform, RegionTransform};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
@@ -94,6 +96,8 @@ pub struct WidgetRegistry {
     layout_canvas_size: Option<(f32, f32)>,
     /// Script-capable frames whose resolved size changed since the last OnSizeChanged dispatch.
     size_changed_ids: FxHashSet<u64>,
+    /// Frames whose content has changed since scroll frames last measured theirs.
+    changed_contents: FxHashSet<u64>,
     animated_alphas: animated_alpha::AnimatedAlphas,
     region_animations: region_animation::RegionAnimations,
     /// Frames that enable links or hand them on to their parent.

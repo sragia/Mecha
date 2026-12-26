@@ -15,7 +15,7 @@ pub(super) fn find_clicked_link(
     if frame.widget_type != WidgetType::SimpleHTML || !frame.hyperlinks_enabled {
         return None;
     }
-    let rect = wow_ui_sim::layout::apply_scroll_offsets(&state.widgets, id, frame.layout_rect?);
+    let rect = frame.layout_rect?;
     let scale = frame.effective_scale.max(f32::EPSILON);
     let down = local_point(gesture.0, rect, scale);
     let up = local_point(gesture.1, rect, scale);

@@ -1,7 +1,7 @@
 //! Slider, CheckButton, shared value (Slider+StatusBar), and ScrollFrame methods.
 
 use super::shared::{opt_string, val_to_bool, val_to_f64};
-use super::statusbar;
+use super::{scroll_range, statusbar};
 use crate::lua_api::frame::methods::methods_helpers::{
     can_change_protected_state_for, emit_addon_action_blocked,
 };
@@ -412,63 +412,7 @@ pub(super) fn shared_get_min_max_values(state: &mut LuaState) -> LuaResult<u32> 
 // ScrollFrame
 // ---------------------------------------------------------------------------
 
-fn scroll_viewport_size(sim: &crate::lua_api::SimState, id: u64) -> (f32, f32) {
-    let rect =
-        crate::layout::compute_frame_rect(&sim.widgets, id, sim.screen_width, sim.screen_height);
-    (rect.width, rect.height)
-}
-
-fn scroll_ranges(sim: &crate::lua_api::SimState, id: u64) -> (f64, f64) {
-    let size = sim
-        .widgets
-        .get(id)
-        .and_then(|frame| frame.scroll_child_rect_size);
-    let (width, height) = scroll_viewport_size(sim, id);
-    scroll_ranges_from_size(size, width, height)
-}
-
-fn scroll_ranges_from_size(
-    scroll_child_rect_size: Option<(f32, f32)>,
-    own_width: f32,
-    own_height: f32,
-) -> (f64, f64) {
-    let Some((child_width, child_height)) = scroll_child_rect_size else {
-        return (0.0, 0.0);
-    };
-    (
-        (child_width as f64 - own_width as f64).max(0.0),
-        (child_height as f64 - own_height as f64).max(0.0),
-    )
-}
-
-fn scroll_frames_affected_by_resize(state: &mut LuaState, resized_id: u64) -> LuaResult<Vec<u64>> {
-    let sim = borrow_state(state)?;
-    let mut affected = Vec::new();
-    if sim
-        .widgets
-        .get(resized_id)
-        .is_some_and(|frame| frame.scroll_child_id.is_some())
-    {
-        affected.push(resized_id);
-    }
-
-    let mut current_id = sim
-        .widgets
-        .get(resized_id)
-        .and_then(|frame| frame.parent_id);
-    while let Some(id) = current_id {
-        let Some(frame) = sim.widgets.get(id) else {
-            break;
-        };
-        if frame.scroll_child_id == Some(resized_id) {
-            affected.push(id);
-        }
-        current_id = frame.parent_id;
-    }
-    Ok(affected)
-}
-
-fn fire_scroll_frame_event(
+pub(super) fn fire_scroll_frame_event(
     state: &mut LuaState,
     frame_id: u64,
     handler_name: &str,
@@ -494,52 +438,6 @@ fn call_scroll_frame_function(
     call_args.extend_from_slice(args);
     run_script_state(state, function, &call_args);
     Ok(())
-}
-
-pub(super) fn refresh_scroll_frames_for_resized_frame(
-    state: &mut LuaState,
-    resized_id: u64,
-) -> LuaResult<()> {
-    for scroll_frame_id in scroll_frames_affected_by_resize(state, resized_id)? {
-        refresh_scroll_child_rect(state, scroll_frame_id)?;
-    }
-    Ok(())
-}
-
-fn scroll_child_subtree_bounds(
-    registry: &crate::widget::WidgetRegistry,
-    root_id: u64,
-    screen_width: f32,
-    screen_height: f32,
-) -> Option<(f32, f32)> {
-    let mut cache = crate::layout::LayoutCache::default();
-    let mut stack = vec![root_id];
-    let mut bounds: Option<(f32, f32, f32, f32)> = None;
-
-    while let Some(id) = stack.pop() {
-        let rect = crate::layout::compute_frame_rect_cached(
-            registry,
-            id,
-            screen_width,
-            screen_height,
-            &mut cache,
-        )
-        .rect;
-        bounds = Some(match bounds {
-            Some((min_x, min_y, max_x, max_y)) => (
-                min_x.min(rect.x),
-                min_y.min(rect.y),
-                max_x.max(rect.x + rect.width),
-                max_y.max(rect.y + rect.height),
-            ),
-            None => (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height),
-        });
-        if let Some(frame) = registry.get(id) {
-            stack.extend(frame.children.iter().copied());
-        }
-    }
-
-    bounds.map(|(min_x, min_y, max_x, max_y)| (max_x - min_x, max_y - min_y))
 }
 
 pub(super) fn get_horizontal_scroll(state: &mut LuaState) -> LuaResult<u32> {
@@ -589,17 +487,10 @@ pub(super) fn set_horizontal_scroll(state: &mut LuaState) -> LuaResult<u32> {
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.scroll_horizontal = offset;
     }
-    crate::lua_api::frame::methods::widget_scroll::invalidate_scroll_presentation(&mut sim, id);
+    crate::lua_api::frame::methods::widget_scroll::place_scroll_child(&mut sim, id);
     drop(sim);
     fire_scroll_frame_event(state, id, "OnHorizontalScroll", &[Val::Num(offset)])?;
     Ok(0)
-}
-
-pub(super) fn get_horizontal_scroll_range(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    let range = scroll_ranges(&*borrow_state(state)?, id).0;
-    state.push(Val::Num(range));
-    Ok(1)
 }
 
 pub(super) fn get_vertical_scroll(state: &mut LuaState) -> LuaResult<u32> {
@@ -649,17 +540,10 @@ pub(super) fn set_vertical_scroll(state: &mut LuaState) -> LuaResult<u32> {
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.scroll_vertical = offset;
     }
-    crate::lua_api::frame::methods::widget_scroll::invalidate_scroll_presentation(&mut sim, id);
+    crate::lua_api::frame::methods::widget_scroll::place_scroll_child(&mut sim, id);
     drop(sim);
     fire_scroll_frame_event(state, id, "OnVerticalScroll", &[Val::Num(offset)])?;
     Ok(0)
-}
-
-pub(super) fn get_vertical_scroll_range(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    let range = scroll_ranges(&*borrow_state(state)?, id).1;
-    state.push(Val::Num(range));
-    Ok(1)
 }
 
 pub(super) fn get_scroll_child(state: &mut LuaState) -> LuaResult<u32> {
@@ -698,66 +582,6 @@ pub(super) fn set_scroll_child(state: &mut LuaState) -> LuaResult<u32> {
     }
     let _ = sync_child_to_rilua(state, id, "ScrollChild", child_id);
     Ok(0)
-}
-
-pub(super) fn update_scroll_child_rect(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    borrow_state_mut(state)?
-        .pending_scroll_range_updates
-        .insert(id);
-    Ok(0)
-}
-
-pub(crate) fn tick_scroll_range_updates(state: &mut LuaState) -> LuaResult<()> {
-    let mut pending = {
-        let mut sim = borrow_state_mut(state)?;
-        sim.pending_scroll_range_updates.drain().collect::<Vec<_>>()
-    };
-    pending.sort_unstable();
-    for id in pending {
-        refresh_scroll_child_rect(state, id)?;
-    }
-    Ok(())
-}
-
-pub(crate) fn tick_editor_scroll_range(state: &mut LuaState, scroll: u64) -> LuaResult<()> {
-    let pending = borrow_state_mut(state)?
-        .pending_scroll_range_updates
-        .remove(&scroll);
-    if pending {
-        refresh_scroll_child_rect(state, scroll)?;
-    }
-    Ok(())
-}
-
-fn refresh_scroll_child_rect(state: &mut LuaState, id: u64) -> LuaResult<()> {
-    let (old_ranges, new_size, own_width, own_height) = {
-        let sim = borrow_state(state)?;
-        let Some(frame) = sim.widgets.get(id) else {
-            return Ok(());
-        };
-        let new_size = frame.scroll_child_id.and_then(|child_id| {
-            scroll_child_subtree_bounds(&sim.widgets, child_id, sim.screen_width, sim.screen_height)
-        });
-        let (width, height) = scroll_viewport_size(&sim, id);
-        let old_ranges = scroll_ranges_from_size(frame.scroll_child_rect_size, width, height);
-        (old_ranges, new_size, width, height)
-    };
-    let new_ranges = scroll_ranges_from_size(new_size, own_width, own_height);
-    let mut sim = borrow_state_mut(state)?;
-    if let Some(frame) = sim.widgets.get_mut_visual(id) {
-        frame.scroll_child_rect_size = new_size;
-    }
-    drop(sim);
-    if old_ranges != new_ranges {
-        fire_scroll_frame_event(
-            state,
-            id,
-            "OnScrollRangeChanged",
-            &[Val::Num(new_ranges.0), Val::Num(new_ranges.1)],
-        )?;
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -846,13 +670,22 @@ pub(super) fn register_shared_value(
 const SCROLLFRAME_METHODS: &[(&str, rilua::vm::closure::RustFn)] = &[
     ("GetHorizontalScroll", get_horizontal_scroll),
     ("SetHorizontalScroll", set_horizontal_scroll),
-    ("GetHorizontalScrollRange", get_horizontal_scroll_range),
+    (
+        "GetHorizontalScrollRange",
+        scroll_range::get_horizontal_scroll_range,
+    ),
     ("GetVerticalScroll", get_vertical_scroll),
     ("SetVerticalScroll", set_vertical_scroll),
-    ("GetVerticalScrollRange", get_vertical_scroll_range),
+    (
+        "GetVerticalScrollRange",
+        scroll_range::get_vertical_scroll_range,
+    ),
     ("GetScrollChild", get_scroll_child),
     ("SetScrollChild", set_scroll_child),
-    ("UpdateScrollChildRect", update_scroll_child_rect),
+    (
+        "UpdateScrollChildRect",
+        scroll_range::update_scroll_child_rect,
+    ),
 ];
 
 pub(super) fn register_scrollframe(state: &mut LuaState, metatable: GcRef<Table>) -> LuaResult<()> {

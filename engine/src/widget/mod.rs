@@ -39,6 +39,7 @@ pub use frame::{
 };
 pub use frame_enums::{DrawLayer, FrameStrata};
 pub use frame_types::{RadialProgress, TextSegment, texture_alpha_byte, texture_alpha_from_byte};
+pub(crate) use registry::anchor_at;
 #[cfg(feature = "client-wrath")]
 pub(crate) use registry::has_queryable_rect;
 pub use registry::{

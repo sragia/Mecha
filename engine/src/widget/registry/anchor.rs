@@ -5,10 +5,10 @@ use std::collections::{HashMap, VecDeque};
 use rustc_hash::FxHashSet;
 
 use super::WidgetRegistry;
-use crate::widget::AnchorPoint;
 use crate::widget::clamp_geometry::{
     COORDINATE_ROOT, COORDINATE_ROOT_PROPAGATION, uses_retail_clamp_producers,
 };
+use crate::widget::{Anchor, AnchorPoint};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnchorCyclePath {
@@ -371,6 +371,20 @@ impl WidgetRegistry {
         }
     }
 
+    /// Give a frame or region that the client moves itself one anchor or none.
+    pub(crate) fn replace_anchors(&mut self, id: u64, anchor: Option<Anchor>) {
+        let target = anchor.as_ref().and_then(|anchor| anchor.relative_to_id);
+        self.remove_all_anchor_dependents_for(id);
+        if let Some(frame) = self.get_mut_visual(id) {
+            frame.clear_all_points();
+            frame.anchors.extend(anchor);
+        }
+        if let Some(target) = target {
+            self.add_anchor_dependent(target as u64, id);
+        }
+        self.queue_geometry_change(id);
+    }
+
     /// Get frame IDs anchored to `target_id`.
     pub fn get_anchor_dependents(&self, target_id: u64) -> Option<&FxHashSet<u64>> {
         self.anchor_dependents.get(&target_id)
@@ -529,4 +543,16 @@ fn rebuild_anchor_cycle_path(
 
     path.reverse();
     path
+}
+
+/// The same point of a region and of another one, with a distance.
+pub(crate) fn anchor_at(point: AnchorPoint, target: u64, (x, y): (f32, f32)) -> Anchor {
+    Anchor {
+        point,
+        relative_to: None,
+        relative_to_id: Some(target as usize),
+        relative_point: point,
+        x_offset: x,
+        y_offset: y,
+    }
 }

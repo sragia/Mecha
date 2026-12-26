@@ -32,6 +32,16 @@
 			<Shadow><Offset x="1" y="-2"/><Color b="1"/></Shadow>
 		</FontString>
 	</EditBox>
+	<ScrollFrame name="MechaConfScroll" parent="UIParent" hidden="true">
+		<Size x="100" y="100"/>
+		<Anchors><Anchor point="CENTER"/></Anchors>
+		<ScrollChild>
+			<Frame parentKey="Content">
+				<Size x="100" y="300"/>
+				<Anchors><Anchor point="TOP" y="-20"/><Anchor point="LEFT" relativeTo="UIParent"/></Anchors>
+			</Frame>
+		</ScrollChild>
+	</ScrollFrame>
 	<Frame name="MechaConfXmlFrame" parent="UIParent">
 		<Frames>
 			<Frame name="$parentChild" parentKey="Child" parentArray="Children"/>

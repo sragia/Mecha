@@ -105,17 +105,13 @@ fn mask_transform(registry: &WidgetRegistry, mask: u64) -> Option<Affine2> {
     if !registry.has_region_animations() {
         return None;
     }
-    let bounds = layout_mask_bounds(registry, registry.get(mask)?)?;
+    let bounds = layout_mask_bounds(registry.get(mask)?)?;
     region_transform(registry, mask, bounds)
 }
 
 /// Screen rect of a mask as laid out.
-fn layout_mask_bounds(
-    registry: &WidgetRegistry,
-    mask: &wow_ui_sim::widget::Frame,
-) -> Option<Rectangle> {
-    let rect = wow_ui_sim::layout::apply_scroll_offsets(registry, mask.id, mask.layout_rect?);
-    Some(mask_to_screen_rect(rect))
+fn layout_mask_bounds(mask: &wow_ui_sim::widget::Frame) -> Option<Rectangle> {
+    Some(mask_to_screen_rect(mask.layout_rect?))
 }
 
 /// Ask for the mask's file, and say what lies beyond its edges.
@@ -258,7 +254,7 @@ fn resolve_mask_info(
     let bounded = mask_frame
         .wrap_modes
         .map(|mode| in_atlas || mode != WrapMode::Clamp && !black(mode));
-    let mask_screen = layout_mask_bounds(registry, mask_frame)?;
+    let mask_screen = layout_mask_bounds(mask_frame)?;
     let empty = mask_screen.width <= 0.0 || mask_screen.height <= 0.0;
     if empty
         || !rects_overlap(

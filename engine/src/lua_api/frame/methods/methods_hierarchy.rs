@@ -25,6 +25,9 @@ pub fn reparent_widget(widgets: &mut WidgetRegistry, child_id: u64, new_parent_i
 
     if !same_parent {
         detach_from_old_parent(widgets, child_id, old_parent_id);
+        for changed in old_parent_id.into_iter().chain([child_id]) {
+            widgets.note_content_change(changed);
+        }
     }
 
     let parent_props = read_parent_props(widgets, new_parent_id);

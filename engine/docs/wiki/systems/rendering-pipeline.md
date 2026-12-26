@@ -114,15 +114,9 @@ available. Bucket tests remain independent of GPU availability.
 
 `collect_ancestor_visible_ids()` BFS from roots: `eff_alpha = parent_alpha * frame.alpha`. Frames with `eff_alpha <= 0` are skipped entirely.
 
-## ScrollFrame presentation geometry
+## ScrollFrame content
 
-`08c43a536` and `4c39f4a5a` apply the shared layout presentation transform before quad emission and hit geometry, without changing stored layout rectangles, anchors, or logical geometry queries. Follow-up `ec6b39047` reuses existing quad clipping for hover geometry rather than keeping a duplicate clip helper. Each crossed ScrollFrame contributes its requested offset only when the ancestor's designated `scroll_child_id` is the current edge; this covers nested viewports and descendants whose anchors point outside the subtree. Render clips intersect presented ancestor viewport rectangles. A disjoint nested intersection becomes an explicit empty clip, so it suppresses content instead of removing the clip constraint. Lines, masks, and hover quads use the same presentation/clip path.
-
-Follow-ups `4e344ab4f` and `1ecc0c98c` cache cumulative offsets only for one render-list build, hit-grid batch, or hit-test descent. Descendants reuse already-computed ancestor totals; nonclipping parent edges return before resolving presented parent geometry. The cache does not mutate logical geometry or introduce persistent invalidation state.
-
-`ed69bd136` supplies RED coverage for quad movement, hit movement, and disjoint nested clipping. Initial proof passed 27 scroll-widget, eight cache-backed hit, six strata, three mask, three line, and one hover cases, but existing 20,000-frame deep click/hover chains timed out at 90 seconds from repeated ancestry traversal. Final independent verification passes all 52 scoped cases, including the four-case direct hit-testing module in 0.477 seconds and the scaled-child quad fixture. Format/check pass; changed functions have no readability findings, while `strata_emit.rs` retains its pre-existing length-cap violation. `/tmp/cross-version-scroll-presentation-final-verification-ledger.md` records exact proof. Scroll-specific line/mask/highlight behavior, all UI paths, live GPU pixels, and native-client behavior remain unclaimed. [ScrollFrame presentation offsets](../../specs/scrollframe-presentation.md) defines the bounded contract. Solarity corroborates separation of logical geometry from presentation transforms only; no Solarity code was copied and it is not native proof.
-
-`b6bb2f710` extends the shared translation to the public `Region:IsMouseOver` bounds query after its logical-rect, visibility, and mouse-enabled guards and before bounds/margin comparison. It leaves `GetRect` logical, preserves optional margins, and does not import this pipeline's viewport clipping/intersection semantics into the query. Independent verification passes the bounded query scope; [ScrollFrame presentation offsets](../../specs/scrollframe-presentation.md) records its 35-case and format/check evidence separately from the 52-case render/hit proof.
+A ScrollFrame moves its scroll child in the layout ([ScrollFrame](../../specs/scroll-frames.md)), so quads, lines, masks and hit rectangles use the laid-out rectangles. The renderer and the hit grid only cut off content at the edges of the ScrollFrame. Nested ones intersect; a disjoint intersection is an explicit empty clip, so it suppresses the content instead of removing the constraint.
 
 ## Hit Testing (`src/iced_app/frame_collect.rs`, `src/iced_app/hit_grid.rs`, `src/iced_app/view.rs`)
 
@@ -197,13 +191,12 @@ The headless path is implemented in `src/render/headless.rs` and uses the same W
 - [state_render_tests.rs](../../../src/lua_api/state_render_tests.rs) — cross-strata top-level grouping, repeated show ordering, and same-level Raise/Lower boundaries
 - [world_map_voice_button_order.rs](../../../tests/world_map_voice_button_order.rs) — live-like top-level overlap regression
 - [top-level render groups](../../specs/toplevel-render-groups.md) — native controlled matrix and pending integration status
-- [ScrollFrame presentation offsets](../../specs/scrollframe-presentation.md) — bounded presentation transform, clipping, and proof status
+- [ScrollFrame](../../specs/scroll-frames.md) — the place of scrolled content
 - [[betterblizzframes-no-portrait-overlay]] — root cause and private native evidence
 
 ## See Also
 
 - [[layout-system]] — produces LayoutRect consumed by quad building
 - [[widget-system]] — WidgetType dispatch per frame type and ScrollFrame state
-- [ScrollFrame presentation offsets](../../specs/scrollframe-presentation.md) — immutable logical geometry with shared render/hit presentation transforms
 - [[texture-atlas]] — TextureManager and atlas resolution feeding the GPU atlas
 - [[addon-compatibility]] — Docker headless release build contract

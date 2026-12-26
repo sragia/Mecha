@@ -458,7 +458,7 @@ pub struct SimState {
     pub afk_report_requests: Vec<String>,
     pub message_frames: HashMap<u64, MessageFrameData>,
     pub on_update_frames: HashSet<u64>,
-    /// Explicit ScrollFrame range requests, drained after OnUpdate and animations.
+    /// Scroll frames that must measure their content, once per frame and only while visible.
     pub(crate) pending_scroll_range_updates: HashSet<u64>,
     pub visible_on_update_cache: Option<Vec<u64>>,
     pub strata_buckets: Option<Vec<Vec<u64>>>,

@@ -132,10 +132,10 @@ fn scroll_offsets_translate_emitted_content_quads_on_both_axes_without_drift() {
         child:SetSize(200, 200)
         child:SetPoint("TOPLEFT", ScrollQuadViewport, "TOPLEFT")
         ScrollQuadViewport:SetScrollChild(child)
-        local external = CreateFrame("Frame", nil, child)
-        external:SetSize(20, 20)
-        external:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 70, -70)
-        local texture = external:CreateTexture(nil, "ARTWORK")
+        local content = CreateFrame("Frame", nil, child)
+        content:SetSize(20, 20)
+        content:SetPoint("TOPLEFT", child, "TOPLEFT", 50, -50)
+        local texture = content:CreateTexture(nil, "ARTWORK")
         texture:SetAllPoints()
         texture:SetColorTexture(1, 0, 0, 1)
     "#,
@@ -204,7 +204,7 @@ fn region_is_mouse_over_tracks_scrolled_descendants_not_viewport_chrome() {
         MouseQueryViewport:SetScrollChild(canvas)
         MouseQueryContent = CreateFrame("Frame", nil, canvas)
         MouseQueryContent:SetSize(20, 20)
-        MouseQueryContent:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 70, -70)
+        MouseQueryContent:SetPoint("TOPLEFT", canvas, "TOPLEFT", 50, -50)
         MouseQueryContent:EnableMouse(true)
         MouseQueryDescendant = CreateFrame("Frame", nil, MouseQueryContent)
         MouseQueryDescendant:SetSize(10, 10)
@@ -218,7 +218,9 @@ fn region_is_mouse_over_tracks_scrolled_descendants_not_viewport_chrome() {
     )
     .unwrap();
 
-    let rect: (f64, f64, f64, f64) = env.eval("return MouseQueryContent:GetRect()").unwrap();
+    let place =
+        || env.eval::<(f64, f64)>("return MouseQueryContent:GetLeft(), MouseQueryContent:GetTop()");
+    let (left, top) = place().unwrap();
     let over = |x, y| {
         env.state().borrow_mut().set_mouse_position(Some((x, y)));
         env.eval::<(bool, bool, bool, bool)>(
@@ -242,11 +244,7 @@ fn region_is_mouse_over_tracks_scrolled_descendants_not_viewport_chrome() {
         .eval("return MouseQueryContent:IsMouseOver(), MouseQueryContent:IsMouseOver(0, 0, 0, 3)")
         .unwrap();
     assert_eq!((outside, inside_margin), (false, true));
-    assert_eq!(
-        env.eval::<(f64, f64, f64, f64)>("return MouseQueryContent:GetRect()")
-            .unwrap(),
-        rect
-    );
+    assert_eq!(place().unwrap(), (left - 40.0, top + 40.0));
 
     env.exec(
         "MouseQueryViewport:SetHorizontalScroll(40); MouseQueryViewport:SetVerticalScroll(40)",
@@ -257,11 +255,7 @@ fn region_is_mouse_over_tracks_scrolled_descendants_not_viewport_chrome() {
         .unwrap();
     assert_eq!(over(75.0, 75.0), (true, true, true, true));
     assert_eq!(over(35.0, 35.0), (false, false, false, true));
-    assert_eq!(
-        env.eval::<(f64, f64, f64, f64)>("return MouseQueryContent:GetRect()")
-            .unwrap(),
-        rect
-    );
+    assert_eq!(place().unwrap(), (left, top));
 }
 
 #[test]
@@ -350,31 +344,19 @@ fn scroll_child_replacement_detaches_old_child_without_disturbing_siblings() {
     .unwrap();
 }
 
+/// MEASURED on Retail (wowless, `addon/Wowless/uiobjects.lua`).
 #[test]
-fn scroll_child_nil_clears_designation_and_detaches_old_subtree() {
+fn scroll_child_must_be_a_frame() {
     let env = WowLuaEnv::new().unwrap();
     env.exec(
         r#"
         local sf = CreateFrame("ScrollFrame", nil, UIParent)
-        sf:SetScale(2)
-        sf:SetAlpha(0.5)
-        local sibling = CreateFrame("Frame", nil, sf)
-        local old = CreateFrame("Frame", nil, sf)
-        old:SetScale(0.5)
-        old:SetAlpha(0.8)
-        local descendant = CreateFrame("Frame", nil, old)
-        sf:SetScrollChild(old)
-        assert(old:GetEffectiveScale() == sf:GetEffectiveScale() * old:GetScale())
-        assert(math.abs(old:GetEffectiveAlpha() - 0.4) < 0.0001)
-
-        sf:SetScrollChild(nil)
-        assert(sf:GetScrollChild() == nil, "nil must clear the designation")
-        assert(old:GetParent() == nil, "cleared child must be detached")
-        assert(descendant:GetParent() == old, "old subtree must remain intact")
-        assert(sibling:GetParent() == sf and sf:GetNumChildren() == 1)
-        assert(sf:GetChildren() == sibling, "cleared child must leave child enumeration")
-        assert(old:GetEffectiveScale() == old:GetScale())
-        assert(math.abs(old:GetEffectiveAlpha() - 0.8) < 0.0001)
+        local child = CreateFrame("Frame", "ScrollChildByName", sf)
+        sf:SetScrollChild(child)
+        assert(not pcall(sf.SetScrollChild, sf, nil))
+        assert(not pcall(sf.SetScrollChild, sf, "ScrollChildByName"))
+        assert(not pcall(sf.SetScrollChild, sf))
+        assert(sf:GetScrollChild() == child and child:GetParent() == sf)
         "#,
     )
     .unwrap();

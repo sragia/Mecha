@@ -192,8 +192,8 @@ fn dispatch_tick_handlers(
     let started = Instant::now();
     super::frame::methods::button_anchor_hierarchy::advance_animation_groups_state(state, elapsed)?;
     timings.animation_groups = started.elapsed();
-    super::frame::methods::widgets::tick_scroll_range_updates(state)?;
     fire_layout_size_changes(state)?;
+    super::frame::methods::widgets::tick_scroll_ranges(state)?;
     let started = Instant::now();
     fire_on_post_update_handlers(state, ids, elapsed)?;
     timings.on_post_update = started.elapsed();

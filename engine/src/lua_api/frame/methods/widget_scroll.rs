@@ -1,7 +1,7 @@
-//! Pure scroll-child helpers shared by loader and template code.
+//! The child of a ScrollFrame and its place. See docs/specs/scroll-frames.md.
 
 use crate::lua_api::frame::methods::methods_hierarchy::reparent_widget;
-use crate::widget::AnchorPoint;
+use crate::widget::{AnchorPoint, anchor_at};
 
 pub(crate) fn assign_scroll_child(
     state: &mut crate::lua_api::SimState,
@@ -14,26 +14,22 @@ pub(crate) fn assign_scroll_child(
         clear_scroll_child(state, parent_id);
         state.invalidate_strata_buckets();
     }
-    invalidate_scroll_presentation(state, parent_id);
     if let Some(frame) = state.widgets.get_mut_visual(parent_id) {
         frame.scroll_child_id = Some(child_id);
-        frame.scroll_child_rect_size = None;
     }
     if should_reparent {
         reparent_widget(&mut state.widgets, child_id, Some(parent_id));
     }
-    anchor_scroll_child_to_parent_if_needed(state, parent_id, child_id);
+    place_scroll_child(state, parent_id);
+    state.pending_scroll_range_updates.insert(parent_id);
     state.visible_on_update_cache = None;
     state.invalidate_layout(child_id);
-    invalidate_scroll_presentation(state, parent_id);
 }
 
 pub(crate) fn clear_scroll_child(state: &mut crate::lua_api::SimState, parent_id: u64) {
-    invalidate_scroll_presentation(state, parent_id);
     let old_child = state.widgets.get(parent_id).and_then(|f| f.scroll_child_id);
     if let Some(frame) = state.widgets.get_mut_visual(parent_id) {
         frame.scroll_child_id = None;
-        frame.scroll_child_rect_size = None;
     }
     if let Some(child_id) = old_child {
         state.invalidate_strata_buckets();
@@ -43,49 +39,28 @@ pub(crate) fn clear_scroll_child(state: &mut crate::lua_api::SimState, parent_id
     }
 }
 
-/// Scroll changes presentation only; dirty every affected strata and hit entry.
-pub(crate) fn invalidate_scroll_presentation(
-    state: &mut crate::lua_api::SimState,
-    scroll_frame_id: u64,
-) {
-    let Some(child_id) = state
-        .widgets
-        .get(scroll_frame_id)
-        .and_then(|f| f.scroll_child_id)
-    else {
+/// The scroll frame decides where its child is, whatever points the child had: MEASURED on Retail
+/// for `SetScrollChild` (wowless, `addon/Wowless/uiobjects.lua`). Every new offset does it again
+/// (3.3.5: whoa, `CSimpleScrollFrame::UpdateScrollChild`).
+pub(crate) fn place_scroll_child(state: &mut crate::lua_api::SimState, scroll_frame: u64) {
+    let Some(frame) = state.widgets.get(scroll_frame) else {
         return;
     };
-    let mut pending = vec![child_id];
-    while let Some(id) = pending.pop() {
-        state.widgets.mark_visual_dirty(id);
-        if let Some(frame) = state.widgets.get(id) {
-            pending.extend_from_slice(&frame.children);
-        }
-    }
-    state.pending_hit_grid_changes.push((child_id, true));
-}
-
-fn anchor_scroll_child_to_parent_if_needed(
-    state: &mut crate::lua_api::SimState,
-    parent_id: u64,
-    child_id: u64,
-) {
-    let needs_anchor = state
-        .widgets
-        .get(child_id)
-        .is_some_and(|child| child.anchors.is_empty());
-    if !needs_anchor {
+    let Some(child) = frame.scroll_child_id else {
+        return;
+    };
+    let offset = (
+        0.0 - frame.scroll_horizontal as f32,
+        frame.scroll_vertical as f32,
+    );
+    let is_secret = frame.secret_scroll_horizontal || frame.secret_scroll_vertical;
+    if state.widgets.would_create_anchor_cycle(child, scroll_frame) {
         return;
     }
-
-    if let Some(child) = state.widgets.get_mut_visual(child_id) {
-        child.set_point(
-            AnchorPoint::TopLeft,
-            Some(parent_id as usize),
-            AnchorPoint::TopLeft,
-            0.0,
-            0.0,
-        );
+    let point = AnchorPoint::TopLeft;
+    let anchor = anchor_at(point, scroll_frame, offset);
+    state.widgets.replace_anchors(child, Some(anchor));
+    if is_secret && let Some(child) = state.widgets.get_mut(child) {
+        child.secret_anchor_points.push(point);
     }
-    state.widgets.add_anchor_dependent(parent_id, child_id);
 }

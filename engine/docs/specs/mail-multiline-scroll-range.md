@@ -10,7 +10,7 @@ The original Send Mail body uses a multiline EditBox inside a scroll child. The 
 
 ## How it works
 
-- [ScrollFrame offsets](scrollframe-offsets.md)
+- [ScrollFrame](scroll-frames.md)
 - Forever `Blizzard_MailFrame.toc:7–8` selects `MailFrame.xml:513–577`; Retail 70783 selects the equivalent view at `MailFrame.xml:494–541`. These views share `Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.lua:21–95`.
 
 ## Implementation inventory

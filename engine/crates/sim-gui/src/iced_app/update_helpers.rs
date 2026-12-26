@@ -27,12 +27,11 @@ pub(super) fn apply_hit_grid_batch(
     visibility_changes: &[(u64, bool)],
 ) {
     grid.update_render_order(strata_buckets);
-    let mut offsets = wow_ui_sim::layout::ScrollOffsetCache::default();
     let mut layouts = wow_ui_sim::layout::RenderLayouts::default();
     let visibility_roots = visibility_changes.iter().map(|&(root, _)| root);
     for id in collect_touched_subtrees(registry, geometry_roots.into_iter().chain(visibility_roots))
     {
-        sync_hit_grid_frame(grid, registry, id, &mut offsets, &mut layouts);
+        sync_hit_grid_frame(grid, registry, id, &mut layouts);
     }
 }
 
@@ -66,12 +65,11 @@ fn sync_hit_grid_frame(
     grid: &mut super::hit_grid::HitGrid,
     registry: &wow_ui_sim::widget::WidgetRegistry,
     id: u64,
-    offsets: &mut wow_ui_sim::layout::ScrollOffsetCache,
     layouts: &mut wow_ui_sim::layout::RenderLayouts,
 ) {
     let hit = registry.get(id).and_then(|frame| {
         grid.render_order_key(id)
-            .zip(hittable_rect(registry, id, frame, offsets, layouts))
+            .zip(hittable_rect(registry, id, frame, layouts))
     });
     match hit {
         Some((key, rect)) => grid.insert(id, rect, key),
@@ -84,7 +82,6 @@ fn hittable_rect(
     registry: &wow_ui_sim::widget::WidgetRegistry,
     id: u64,
     f: &wow_ui_sim::widget::Frame,
-    offsets: &mut wow_ui_sim::layout::ScrollOffsetCache,
     layouts: &mut wow_ui_sim::layout::RenderLayouts,
 ) -> Option<iced::Rectangle> {
     if !f.has_hit_grid_input() || !registry.is_ancestor_visible(id) {
@@ -99,7 +96,7 @@ fn hittable_rect(
     {
         return None;
     }
-    super::hit_area::hit_grid_rect(registry, id, f.layout_rect?, offsets)
+    super::hit_area::hit_grid_rect(registry, id, f.layout_rect?)
 }
 
 #[cfg(test)]

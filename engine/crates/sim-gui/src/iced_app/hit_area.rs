@@ -9,7 +9,6 @@ use std::f32::consts::FRAC_1_SQRT_2;
 
 use iced::{Point, Rectangle, Size};
 use wow_ui_sim::LayoutRect;
-use wow_ui_sim::layout::ScrollOffsetCache;
 use wow_ui_sim::render::texture::UI_SCALE;
 use wow_ui_sim::widget::{Frame, WidgetRegistry, WidgetType};
 
@@ -24,24 +23,11 @@ struct LineHit {
 }
 
 impl LineHit {
-    fn of(
-        registry: &WidgetRegistry,
-        line: &Frame,
-        offsets: &mut ScrollOffsetCache,
-    ) -> Option<Self> {
+    fn of(registry: &WidgetRegistry, line: &Frame) -> Option<Self> {
         let (start, end) = set_line_ends(line, registry)?;
-        let origin = LayoutRect {
-            x: 0.0,
-            y: 0.0,
-            width: 0.0,
-            height: 0.0,
-        };
-        let scrolled = offsets.apply(registry, line.id, origin);
-        let at =
-            |(x, y): (f32, f32)| Point::new(x + scrolled.x * UI_SCALE, y + scrolled.y * UI_SCALE);
         Some(Self {
-            start: at(start),
-            end: at(end),
+            start: start.into(),
+            end: end.into(),
             width: set_thickness(line) + line.line_hit_thickness * UI_SCALE,
         })
     }
@@ -79,14 +65,12 @@ impl LineHit {
 pub(super) fn hit_grid_rect(
     registry: &WidgetRegistry,
     id: u64,
-    layout_rect: LayoutRect,
-    offsets: &mut ScrollOffsetCache,
+    rect: LayoutRect,
 ) -> Option<Rectangle> {
     let frame = registry.get(id)?;
     if frame.widget_type == WidgetType::Line {
-        return LineHit::of(registry, frame, offsets).map(|hit| hit.bounds());
+        return LineHit::of(registry, frame).map(|hit| hit.bounds());
     }
-    let rect = offsets.apply(registry, id, layout_rect);
     let (left, right, top, bottom) = scaled_hit_rect_insets(frame);
     Some(Rectangle::new(
         Point::new((rect.x + left) * UI_SCALE, (rect.y + top) * UI_SCALE),
@@ -99,21 +83,11 @@ pub(super) fn hit_grid_rect(
 
 /// The precise test behind the grid rect. Only a Line has an area smaller than
 /// its grid rect; every other frame passes.
-pub(super) fn passes_line_test(
-    registry: &WidgetRegistry,
-    frame: &Frame,
-    point: Point,
-    offsets: &mut ScrollOffsetCache,
-) -> bool {
-    frame.widget_type != WidgetType::Line || line_contains(registry, frame, point, offsets)
+pub(super) fn passes_line_test(registry: &WidgetRegistry, frame: &Frame, point: Point) -> bool {
+    frame.widget_type != WidgetType::Line || line_contains(registry, frame, point)
 }
 
 /// Whether the pointer area of the Line `line` holds `point`.
-pub(super) fn line_contains(
-    registry: &WidgetRegistry,
-    line: &Frame,
-    point: Point,
-    offsets: &mut ScrollOffsetCache,
-) -> bool {
-    LineHit::of(registry, line, offsets).is_some_and(|hit| hit.contains(point))
+pub(super) fn line_contains(registry: &WidgetRegistry, line: &Frame, point: Point) -> bool {
+    LineHit::of(registry, line).is_some_and(|hit| hit.contains(point))
 }

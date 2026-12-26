@@ -22,7 +22,7 @@ mod hit_grid_tests {
         ScrollHitViewport:SetScrollChild(child)
         ScrollHitContent = CreateFrame("Button", "ScrollHitContent", child)
         ScrollHitContent:SetSize(20, 20)
-        ScrollHitContent:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 70, -70)
+        ScrollHitContent:SetPoint("TOPLEFT", child, "TOPLEFT", 50, -50)
         ScrollHitContent:EnableMouse(true)
         ScrollHitContent:RegisterForClicks("LeftButtonUp")
         ScrollHitChrome = CreateFrame("Button", "ScrollHitChrome", ScrollHitViewport)
@@ -78,24 +78,8 @@ mod hit_grid_tests {
         app.hit_test_mouse_button(point, "LeftButton", false)
     }
 
-    fn scroll_content_logical_rect(app: &App) -> (f64, f64, f64, f64) {
-        app.env
-            .borrow()
-            .eval("return ScrollHitContent:GetRect()")
-            .expect("content logical rectangle should be readable")
-    }
-
-    #[track_caller]
-    fn assert_scroll_rect_unchanged(app: &App, expected: (f64, f64, f64, f64)) {
-        assert_eq!(
-            scroll_content_logical_rect(app),
-            expected,
-            "scroll presentation must not mutate logical layout"
-        );
-    }
-
     #[test]
-    fn scroll_offsets_move_cached_hit_target_without_moving_chrome_or_logical_rect() {
+    fn scroll_offsets_move_cached_hit_target_without_moving_chrome() {
         let app = build_scroll_hit_app(SCROLL_HIT_LUA);
         let original = Point::new(75.0, 75.0);
         let shifted = Point::new(35.0, 35.0);
@@ -106,12 +90,10 @@ mod hit_grid_tests {
         assert_initial_hit(&app, "ScrollHitChrome", chrome, chrome_target);
         assert_ne!(target, chrome_target);
         assert_ne!(hit_at(&app, shifted), target);
-        let logical_rect = scroll_content_logical_rect(&app);
         set_scroll(&app, "ScrollHitViewport", 40);
         assert_eq!(hit_at(&app, shifted), target);
         assert_ne!(hit_at(&app, original), target);
         assert_eq!(hit_at(&app, chrome), chrome_target);
-        assert_scroll_rect_unchanged(&app, logical_rect);
         set_scroll(&app, "ScrollHitViewport", 40);
         assert_eq!(
             hit_at(&app, shifted),

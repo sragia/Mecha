@@ -34,6 +34,7 @@ const SCROLL_SETUP: &str = r#"
     local sf = CreateFrame('ScrollFrame', 'ScrollBindingTarget', UIParent,
         'ScrollBindingPre,ScrollBindingPost')
     sf:SetSize(100, 100)
+    sf:SetPoint('CENTER')
     local child = CreateFrame('Frame', nil, sf)
     child:SetSize(100, 100)
     child:SetPoint('TOPLEFT', sf, 'TOPLEFT')
@@ -184,6 +185,7 @@ fn ordinary_xml_scrollframe_registers_and_dispatches_all_scroll_scripts() {
             assert(type(sf:GetScript(event)) == 'function', event .. ' XML handler missing')
         end
         sf:SetSize(100, 100)
+        sf:SetPoint('CENTER')
         local child = CreateFrame('Frame', nil, sf)
         child:SetSize(100, 100)
         child:SetPoint('TOPLEFT', sf, 'TOPLEFT')
@@ -235,6 +237,7 @@ fn bare_scrollframe_property_named_intrinsic_is_not_a_registered_binding() {
         assert(sf:GetScript('OnVerticalScroll', 0) == nil)
         assert(sf:GetScript('OnScrollRangeChanged', 0) == nil)
         sf:SetSize(100, 100)
+        sf:SetPoint('CENTER')
         local child = CreateFrame('Frame', nil, sf)
         child:SetSize(180, 220)
         child:SetPoint('TOPLEFT', sf, 'TOPLEFT')
@@ -278,6 +281,7 @@ fn cached_event_scrollframe_callbacks_precede_normal_scripts_once() {
         r#"
         local sf = CreateFrame('ScrollFrame', 'RealEventScrollBindingTarget', UIParent, 'FixtureEventScrollFrame')
         sf:SetSize(100, 100)
+        sf:SetPoint('CENTER')
         local child = CreateFrame('Frame', nil, sf)
         child:SetSize(100, 100)
         child:SetPoint('TOPLEFT', sf, 'TOPLEFT')
@@ -351,6 +355,7 @@ fn cached_event_scrollframe_native_callback_registration() {
         r#"
         local sf = CreateFrame('ScrollFrame', 'RealEventScrollBindingTarget', UIParent, 'EventScrollFrame')
         sf:SetSize(100, 100)
+        sf:SetPoint('CENTER')
         local child = CreateFrame('Frame', nil, sf)
         child:SetSize(100, 100)
         child:SetPoint('TOPLEFT', sf, 'TOPLEFT')

@@ -11,8 +11,7 @@ impl SliderDragTrack {
         widgets: &wow_ui_sim::widget::WidgetRegistry,
         slider: &wow_ui_sim::widget::Frame,
     ) -> Option<Self> {
-        let track =
-            wow_ui_sim::layout::apply_scroll_offsets(widgets, slider.id, slider.layout_rect?);
+        let track = slider.layout_rect?;
         let thumb = slider
             .children_keys
             .get("ThumbTexture")

@@ -18,7 +18,8 @@ use super::frame::methods::text_attribute_event::write_editbox_text;
 use super::methods::{borrow_state, borrow_state_mut};
 use crate::render::editbox_layout::editbox_lines;
 use crate::render::font::WowFontSystem;
-use crate::widget::editbox::{EditBoxForm, ShownMarks, TextArea, anchor_at};
+use crate::widget::anchor_at;
+use crate::widget::editbox::{EditBoxForm, ShownMarks, TextArea};
 use crate::widget::{AnchorPoint, EditBoxRegions, Frame};
 
 /// Build 12340 sends `OnTextChanged` only from the dirty pass that has just sent
@@ -274,7 +275,10 @@ fn fit_height(state: &mut LuaState, id: u64, space: &EditBoxSpace) -> LuaResult<
         return Ok(());
     }
     let (_, _, top, bottom) = space.insets;
-    set_native_height(state, id, height + top + bottom)
+    if set_native_height(state, id, height + top + bottom)? {
+        borrow_state_mut(state)?.widgets.note_content_change(id);
+    }
+    Ok(())
 }
 
 fn show_text(
@@ -398,18 +402,6 @@ fn publish_editor_scroll_range(state: &mut LuaState, editor: u64) -> LuaResult<(
 
 fn multiline_scroll_parent(sim: &SimState, id: u64) -> Option<u64> {
     let editor = sim.widgets.get(id)?;
-    if !editor.editbox_multi_line {
-        return None;
-    }
-    let mut child = id;
-    let mut parent = editor.parent_id;
-    while let Some(id) = parent {
-        let frame = sim.widgets.get(id)?;
-        if frame.scroll_child_id == Some(child) {
-            return Some(id);
-        }
-        child = id;
-        parent = frame.parent_id;
-    }
-    None
+    editor.editbox_multi_line.then_some(())?;
+    sim.widgets.scroll_frame_around(id)
 }

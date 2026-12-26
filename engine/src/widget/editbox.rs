@@ -7,8 +7,7 @@ use std::ops::Range;
 use sim_render::escapes::part_with_colors;
 
 use super::{
-    Anchor, AnchorPoint, Color, DrawLayer, Frame, TextJustify, TextOutline, WidgetRegistry,
-    WidgetType,
+    Anchor, Color, DrawLayer, Frame, TextJustify, TextOutline, WidgetRegistry, WidgetType,
 };
 use crate::render::editbox_layout::{EditBoxLines, EditBoxTextRequest, justify_offset};
 use crate::render::inline_markup::has_inline_icons;
@@ -407,31 +406,12 @@ impl WidgetRegistry {
         if has_size && region.anchors.as_slice() == anchor.as_slice() {
             return;
         }
-        let target = anchor.as_ref().and_then(|anchor| anchor.relative_to_id);
-        self.remove_all_anchor_dependents_for(id);
         if let Some(region) = self.get_mut_visual(id) {
-            region.clear_all_points();
-            region.anchors.extend(anchor);
             region.width = size.0;
             region.width_is_text_auto = false;
             region.height = size.1.unwrap_or(region.height);
             region.height_is_text_auto = size.1.is_none();
         }
-        if let Some(target) = target {
-            self.add_anchor_dependent(target as u64, id);
-        }
-        self.queue_geometry_change(id);
-    }
-}
-
-/// The same point of a region and of another one, with a distance.
-pub(crate) fn anchor_at(point: AnchorPoint, target: u64, (x, y): (f32, f32)) -> Anchor {
-    Anchor {
-        point,
-        relative_to: None,
-        relative_to_id: Some(target as usize),
-        relative_point: point,
-        x_offset: x,
-        y_offset: y,
+        self.replace_anchors(id, anchor);
     }
 }

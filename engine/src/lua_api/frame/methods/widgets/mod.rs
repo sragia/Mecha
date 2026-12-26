@@ -21,11 +21,12 @@ pub mod message_frame;
 mod model;
 pub(crate) use model::{register_cinematic_methods, register_model_scene_actor_methods};
 mod movie;
+mod scroll_range;
+pub(crate) use scroll_range::{tick_editor_scroll_range, tick_scroll_ranges};
 pub(super) mod shared;
 mod slider;
 #[cfg(feature = "gui")]
 pub use slider::set_slider_value_from_drag;
-pub(crate) use slider::{tick_editor_scroll_range, tick_scroll_range_updates};
 mod statusbar;
 pub(crate) use statusbar::tick_moving_status_bars;
 pub(super) mod texture;
@@ -52,13 +53,6 @@ pub(super) fn special_texture_methods()
         .iter()
         .chain(slider::THUMB_TEXTURE_METHODS)
         .chain(slider::COLORSELECT_TEXTURE_METHODS)
-}
-
-pub(crate) fn refresh_scroll_frames_for_resized_frame(
-    state: &mut LuaState,
-    resized_id: u64,
-) -> LuaResult<()> {
-    slider::refresh_scroll_frames_for_resized_frame(state, resized_id)
 }
 
 pub(crate) fn toggle_checkbutton_for_click(state: &mut LuaState, id: u64) -> LuaResult<()> {

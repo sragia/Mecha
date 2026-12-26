@@ -70,7 +70,6 @@ fn is_mouse_over_bounds(
     let Some(rect) = fresh.or(frame.layout_rect) else {
         return false;
     };
-    let rect = crate::layout::apply_scroll_offsets(&state.widgets, id, rect);
     let scale = frame.effective_scale.max(1e-6);
     let [top, bottom, left, right] = offsets.map(|offset| offset * scale);
     mouse_x > rect.x + left

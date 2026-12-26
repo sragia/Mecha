@@ -131,7 +131,6 @@ fn letter_under_pointer(state: &mut LuaState, edit_box: u64) -> LuaResult<Option
     let (Some((x, y)), Some(rect)) = (sim.mouse_position, region.layout_rect) else {
         return Ok(None);
     };
-    let rect = crate::layout::apply_scroll_offsets(&sim.widgets, text, rect);
     let scale = region.effective_scale;
     let place = ((x - rect.x) / scale, (y - rect.y) / scale);
     Ok(Some(frame.editbox_letter_under(place)))

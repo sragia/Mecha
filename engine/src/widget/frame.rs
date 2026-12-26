@@ -555,8 +555,8 @@ pub struct FrameCold {
     // --- ScrollFrame fields ---
     /// Scroll child frame ID.
     pub scroll_child_id: Option<u64>,
-    /// Cached scroll child subtree bounds after UpdateScrollChildRect().
-    pub scroll_child_rect_size: Option<(f32, f32)>,
+    /// How far the content reaches beyond the frame to the side and down, as last measured.
+    pub scroll_range: (f64, f64),
     /// Horizontal scroll offset.
     pub scroll_horizontal: f64,
     /// Vertical scroll offset.

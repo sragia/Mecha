@@ -156,7 +156,7 @@ fn finish_set_size(
         refresh_auto_text_width_after_zero_width(state, id);
     }
     if size_changed {
-        finish_explicit_resize(state, id)?;
+        finish_explicit_resize(state, id);
     }
     Ok(0)
 }
@@ -174,10 +174,9 @@ fn clear_auto_dimensions(
     }
 }
 
-fn finish_explicit_resize(state: &mut LuaState, id: u64) -> LuaResult<()> {
+fn finish_explicit_resize(state: &mut LuaState, id: u64) {
     refresh_auto_text_height_after_width_change(state, id);
     mark_nearest_layout_parent_dirty(state, id);
-    super::super::widgets::refresh_scroll_frames_for_resized_frame(state, id)
 }
 
 /// 12.1.0 `ResizeToBoundsRect()`: "resize a frame to match the bounds of its children".
@@ -198,7 +197,7 @@ pub fn resize_to_bounds_rect(state: &mut LuaState) -> LuaResult<u32> {
     };
     apply_explicit_size(&mut sim, id, width, height);
     drop(sim);
-    finish_explicit_resize(state, id)?;
+    finish_explicit_resize(state, id);
     Ok(0)
 }
 
@@ -284,7 +283,6 @@ fn finish_width_change(state: &mut LuaState, id: u64, changed: bool) -> LuaResul
     if changed {
         mark_nearest_layout_parent_dirty(state, id);
         refresh_auto_text_height_after_width_change(state, id);
-        super::super::widgets::refresh_scroll_frames_for_resized_frame(state, id)?;
     }
     Ok(0)
 }
@@ -316,20 +314,21 @@ pub fn set_height(state: &mut LuaState) -> LuaResult<u32> {
 
     apply_explicit_height(&mut sim, id, height);
     drop(sim);
-    finish_explicit_resize(state, id)?;
+    finish_explicit_resize(state, id);
     Ok(0)
 }
 
-/// `SetHeight` by the client itself, which no protection stops.
-pub(crate) fn set_native_height(state: &mut LuaState, id: u64, height: f32) -> LuaResult<()> {
+/// `SetHeight` by the client itself, which no protection stops. Tells whether it was another one.
+pub(crate) fn set_native_height(state: &mut LuaState, id: u64, height: f32) -> LuaResult<bool> {
     let mut sim = borrow_state_mut(state)?;
     let current = current_explicit_size_state(&sim, id);
     if current.is_none_or(|size| size.height == height && !size.height_is_text_auto) {
-        return Ok(());
+        return Ok(false);
     }
     apply_explicit_height(&mut sim, id, height);
     drop(sim);
-    finish_explicit_resize(state, id)
+    finish_explicit_resize(state, id);
+    Ok(true)
 }
 
 pub(crate) fn mark_nearest_layout_parent_dirty(state: &mut LuaState, id: u64) {

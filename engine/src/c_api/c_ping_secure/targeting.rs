@@ -1,9 +1,7 @@
 //! `C_PingSecure` UI receiver and world target selection (WM47 Q8, WM51-F4/F5).
 
 use super::sends::{FAILED_GENERIC, SendResult, push_result, read_number};
-use crate::layout::{
-    LayoutCache, RenderLayouts, apply_scroll_offsets, compute_frame_rect_cached,
-};
+use crate::layout::{LayoutCache, RenderLayouts, compute_frame_rect_cached};
 use crate::lua_api::globals::real::protected_globals::refuse_tainted_caller;
 use crate::lua_api::methods::{borrow_state, frame_ref};
 use crate::lua_api::state::SimState;
@@ -156,7 +154,6 @@ fn hit_rect_contains(
         layout,
     )
     .rect;
-    let rect = apply_scroll_offsets(&sim.widgets, id, rect);
     let scale = frame.effective_scale;
     let (left, right, top, bottom) = frame.hit_rect_insets;
     let (x0, y0) = (rect.x + left * scale, rect.y + top * scale);

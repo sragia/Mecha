@@ -802,6 +802,7 @@ impl SimState {
             self.update_buckets_after_show(id, toplevel_order_changed);
         }
         self.pending_hit_grid_changes.push((id, visible));
+        self.widgets.note_content_change(id);
         self.note_display_change_for_pointer(id);
     }
 
