@@ -46,7 +46,7 @@ function requireSteps(run) {
 }
 
 function printDiagnostics(run) {
-  const own = run.errors.filter((error) => error.origin === 'addon');
+  const own = run.errors.filter(({ origin }) => origin !== 'blizzard');
   const lines = [...own.flatMap((error) => errorLines(error, { stack: false })), ...blockedLines(run.blocked.filter((item) => item.origin === 'addon'))];
   if (lines.length) process.stderr.write(`${lines.join('\n')}\n`);
   return own;
@@ -153,11 +153,13 @@ export async function lua(options) {
 function showResult(run, options, viaWindow = false) {
   const prints = printsOf(run, viaWindow ? 'log' : 'print'); // through a window, print output arrives as plain lines
   const failed = run.failedStep;
+  // Errors in the timers, events and scripts of the given code.
+  const later = run.errors.some(({ origin }) => origin === 'code');
   // Only what the given code called: a value that is a default must not pass for an answer of the game.
   const called = run.items.filter(({ t, source }) => t === 'unmodelled' && source === 'lua');
   const defaults = [...new Map(called.map((item) => [item.name, describeUnmodelled(item)])).values()];
   if (options.json) {
-    json({ ok: !failed, values: run.results ?? [], prints, error: failed && { message: failed.message, stack: failed.stack }, errors: run.errors, blocked: run.blocked, unmodelledCalls: defaults });
+    json({ ok: !failed && !later, values: run.results ?? [], prints, error: failed && { message: failed.message, stack: failed.stack }, errors: run.errors, blocked: run.blocked, unmodelledCalls: defaults });
   } else {
     if (prints.length) print(prints);
     if (run.results?.length) print(run.results);
@@ -165,7 +167,7 @@ function showResult(run, options, viaWindow = false) {
     if (defaults.length) process.stderr.write(`${unmodelledLines(defaults).join('\n')}\n`);
     if (failed) process.stderr.write(`${red('error')} ${failed.message}\n`);
   }
-  return failed ? EXIT.failed : EXIT.ok;
+  return failed || later ? EXIT.failed : EXIT.ok;
 }
 
 export async function scenarios(options) {

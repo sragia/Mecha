@@ -32,6 +32,15 @@ test('names the author\'s file and the owner of an error', () => {
   assert.deepEqual([deep.origin, deep.addon], ['addon', 'Foo']);
 });
 
+test('knows the code of the command line, but not what only runs because of it', () => {
+  const own = describeError('Lua error: Lua Error: lua:4: oops\n[=lua]:4: in function <lua:4>\n[C]: in function \'EnterCombat\'\n[=lua]:6: in main chunk', stage);
+  assert.deepEqual([own.origin, own.path, own.line, own.message], ['code', 'lua', 4, 'oops']);
+  const called = describeError('Lua error: Interface/AddOns/Blizzard_X/b.lua:9: oops\nstack traceback:\n\t[=lua]:2: in function <lua:2>\n\t[=lua]:6: in main chunk', stage);
+  assert.deepEqual([called.origin, called.line], ['code', 9]);
+  const other = describeError('Lua error: Interface/AddOns/Blizzard_X/b.lua:9: oops\nstack traceback:\n\t[C]: in function \'AdvanceTime\'\n\t[=lua]:6: in main chunk', stage);
+  assert.equal(other.origin, 'blizzard');
+});
+
 test('shows the calls of scripts in a stack and leaves out what says nothing', () => {
   const error = describeError([
     'Lua error: Interface/AddOns/Foo/a.lua:3: bad', 'stack traceback:', "\t[C]: in function 'error'",

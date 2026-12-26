@@ -8,7 +8,8 @@ Mecha loads an addon in a simulated 12.2.0 client (interface 120200), without th
 1. `mecha check <addon> --json`: does it load? Lists Lua errors with file and line, blocked and forbidden actions, an outdated .toc.
 2. `mecha test <addon> --json`: runs `<addon>/tests/**/*.lua`. Add `--filter <text>` while working on one test.
 3. `mecha shot <addon> -o out.png --frame <GlobalFrameName> --crop frame`: then look at the image. Use it for anything visual.
-4. `mecha lua '<code>' <addon>`: ask the running client. Values and prints come back; `@file.lua` runs a file.
+4. `mecha lua '<code>' <addon>`: ask the running client. Values and prints come back; `@file.lua` runs a file. An error in the
+   code, also in a timer or an event that it sets up, is printed and gives exit code 1.
 5. `mecha tree <addon> --frame <name>`: position, size, anchors and visibility, when something is missing or misplaced.
 
 An addon can also be a link: `mecha check https://github.com/<owner>/<repository>` downloads the newest release, or the source for a link

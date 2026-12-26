@@ -4,6 +4,9 @@ const EVENT = '@@MECHA ';
 const TIMESTAMP = /^\[\s*\d+\.\d+s\]/;
 const ENGINE_LINES = /^(QuadBatch:|Saved \d|CASC|asset-cache|Running \d|=== |  \x1b\[)/;
 const LOCATION = /((?:\.\.\.|Interface[\\/]AddOns[\\/])[^\s:'"<>\]]*?\.(?:lua|xml)):(\d+)/i;
+/** The code of `mecha lua` and `--exec`: where its error is, and its functions on the stack. */
+const GIVEN_CODE = /^lua:(\d+): /;
+const GIVEN_FUNCTION = /^\[=lua\]:(\d+): in function/;
 const INTERNAL_FRAME = /^\s*=?(?:\(string\):|\[C\]:+ in function 'native_xpcall'|[([]tail call[)\]]|generated\/|\[C\]: \?|\?: \?|\[C\]:: )/;
 const LUA_ERROR = /^Lua error(?: suppressed (\d+) additional times)?: /;
 const UNMODELLED_CALL = /^\[unmodelled\] (\S.*?) called from (.+):(\d+)$/;
@@ -77,7 +80,8 @@ function cleanStack(stack) {
 
 /**
  * One engine error text as `{ message, addon, file, path, line, origin, unmodelled, stack }`.
- * `origin` is "addon" when the addon's code raised it or is on the stack, "blizzard" otherwise.
+ * `origin` is "addon" when the addon's code raised it or is on the stack, "code" for a function of the code on the command
+ * line, "blizzard" otherwise.
  */
 export function describeError(text, stage) {
   let body = text.replace(LUA_ERROR, '');
@@ -85,7 +89,7 @@ export function describeError(text, stage) {
     previous = body;
     body = body.replace(/^(?:Lua error|runtime error): /i, '').replace(/^@?Interface[\\/]\S+?\.(?:lua|xml): (?=Lua error)/i, '');
   }
-  const split = body.search(/\n\s*(stack traceback:|\?: \?|=|\[C\]:|\[tail call\]:|\[string "|\[?Interface\/|\t)/);
+  const split = body.search(/\n\s*(stack traceback:|\?: \?|=|\[=lua\]:|\[C\]:|\[tail call\]:|\[string "|\[?Interface\/|\t)/);
   const head = (split < 0 ? body : body.slice(0, split)).trim();
   const stack = split < 0 ? [] : cleanStack(body.slice(split));
 
@@ -96,6 +100,9 @@ export function describeError(text, stage) {
 
   // The engine counts Lua instructions, at an estimated rate; the game measures time.
   if (/script ran too long$/.test(message)) message += ' (the simulator\'s time limit is an estimate; the game\'s may differ)';
+
+  const given = GIVEN_CODE.exec(message) ?? stack.map((line) => GIVEN_FUNCTION.exec(line)).find(Boolean);
+  if (GIVEN_CODE.test(message)) message = message.replace(GIVEN_CODE, '');
 
   const own = location && stage?.locate(location[1]);
   const frames = [handler?.[4] ?? '', ...stack].map((line) => LOCATION.exec(line) ?? LOCATION.exec(`${line}:0`));
@@ -108,10 +115,10 @@ export function describeError(text, stage) {
   return {
     message,
     addon: owner ?? blizzard ?? null,
-    origin: owner ? 'addon' : 'blizzard',
+    origin: owner ? 'addon' : given ? 'code' : 'blizzard',
     file: own?.file ?? null,
-    path: own ? `${own.addon}/${own.path}` : location?.[1] ?? null,
-    line: location ? Number(location[2]) : null,
+    path: own ? `${own.addon}/${own.path}` : location?.[1] ?? (given ? 'lua' : null),
+    line: location ? Number(location[2]) : given ? Number(given[1]) : null,
     handler: handler ? `${handler[1]} of ${handler[2]}` : null,
     unmodelled: UNMODELLED.test(message),
     stack,

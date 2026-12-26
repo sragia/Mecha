@@ -159,6 +159,9 @@ xpcall(function() middle() end, function(message) return geterrorhandler()(messa
     assert.match(failed.stderr, /boom/);
     const tainted = await mecha(['lua', 'CreateFrame("Frame", nil, nil, "NoSuchTemplate")', GOOD, '--headless', '--as', 'MechaFixture']);
     assert.match(tainted.stderr, /Lua Taint: MechaFixture/);
+    const later = await mecha(['lua', 'C_Timer.After(1, function() error("later") end) Mecha.AdvanceTime(2) return 1', '--headless']);
+    assert.deepEqual([later.code, later.stdout.trim()], [1, '1']);
+    assert.match(later.stderr, /error lua:1: later/);
   });
 
   test('a killed command leaves no client behind', { skip: process.platform === 'win32' && 'needs pgrep' }, async () => {
