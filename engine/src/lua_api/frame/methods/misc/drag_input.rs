@@ -1,5 +1,6 @@
 //! Drag, input movement, and clamping methods.
 
+use crate::lua_api::frame::methods::core_state::identity::object_label;
 use crate::lua_api::frame::methods::methods_helpers::{
     can_change_protected_state_for, emit_addon_action_blocked,
 };
@@ -148,16 +149,20 @@ pub fn start_moving(state: &mut LuaState) -> LuaResult<u32> {
         emit_addon_action_blocked(state, id, "StartMoving");
         return Ok(0);
     }
+    require_allowed(state, id, "StartMoving", "Frame is not movable", |frame| {
+        frame.movable
+    })?;
     let mut sim = borrow_state_mut(state)?;
-    if sim.widgets.get(id).is_some_and(|frame| frame.movable) {
-        if uses_retail_clamp_producers() {
-            anchor_movement_to_coordinate_root(&mut sim, id);
-        }
-        if let Some(frame) = sim.widgets.get_mut_visual(id) {
-            frame.is_moving = true;
-        }
-        sim.set_active_drag_frame(Some(id));
+    if sim.moving_frame.is_some() {
+        return Ok(0);
     }
+    if uses_retail_clamp_producers() {
+        anchor_movement_to_coordinate_root(&mut sim, id);
+    }
+    if let Some(frame) = sim.widgets.get_mut_visual(id) {
+        frame.is_moving = true;
+    }
+    sim.moving_frame = Some(id);
     Ok(0)
 }
 
@@ -170,15 +175,42 @@ pub fn start_sizing(state: &mut LuaState) -> LuaResult<u32> {
     let sizing_point = val_to_string(state, stack_val(state, 2))
         .and_then(|value| AnchorPoint::from_str(&value))
         .unwrap_or(AnchorPoint::BottomRight);
+    require_allowed(
+        state,
+        id,
+        "StartSizing",
+        "Frame is not resizable",
+        |frame| frame.resizable,
+    )?;
     let mut sim = borrow_state_mut(state)?;
-    if let Some(frame) = sim.widgets.get_mut_visual(id)
-        && frame.resizable
-    {
+    if sim.moving_frame.is_some() {
+        return Ok(0);
+    }
+    if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.is_sizing = true;
         frame.sizing_point = sizing_point;
-        sim.set_active_drag_frame(Some(id));
     }
+    sim.moving_frame = Some(id);
     Ok(0)
+}
+
+fn require_allowed(
+    state: &LuaState,
+    id: u64,
+    method: &str,
+    reason: &str,
+    allows: impl Fn(&crate::widget::Frame) -> bool,
+) -> LuaResult<()> {
+    let label = {
+        let sim = borrow_state(state)?;
+        if sim.widgets.get(id).is_none_or(allows) {
+            return Ok(());
+        }
+        object_label(&sim, id)
+    };
+    Err(crate::lua_api::taint::method_error(
+        state, &label, method, reason,
+    ))
 }
 
 pub fn stop_moving_or_sizing(state: &mut LuaState) -> LuaResult<u32> {
@@ -187,28 +219,24 @@ pub fn stop_moving_or_sizing(state: &mut LuaState) -> LuaResult<u32> {
         emit_addon_action_blocked(state, id, "StopMovingOrSizing");
         return Ok(0);
     }
-    let mut sim = borrow_state_mut(state)?;
-    if uses_retail_clamp_producers()
-        && sim.active_drag_frame == Some(id)
-        && sim
-            .widgets
-            .get(id)
-            .is_some_and(|frame| frame.is_moving || frame.is_sizing)
-        && !sim.widgets.has_window_movement_context(Some(id))
-    {
-        anchor_movement_to_coordinate_root(&mut sim, id);
+    stop_following_pointer(&mut *borrow_state_mut(state)?, id);
+    Ok(0)
+}
+
+/// Does nothing for a frame that does not follow the pointer.
+pub(crate) fn stop_following_pointer(sim: &mut crate::lua_api::SimState, id: u64) {
+    if sim.moving_frame != Some(id) {
+        return;
+    }
+    if uses_retail_clamp_producers() && !sim.widgets.has_window_movement_context(Some(id)) {
+        anchor_movement_to_coordinate_root(sim, id);
     }
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
-        if frame.is_moving || frame.is_sizing {
-            frame.user_placed = true;
-        }
+        frame.user_placed = true;
         frame.is_moving = false;
         frame.is_sizing = false;
     }
-    if sim.active_drag_frame == Some(id) {
-        sim.set_active_drag_frame(None);
-    }
-    Ok(0)
+    sim.moving_frame = None;
 }
 
 fn anchor_movement_to_coordinate_root(sim: &mut crate::lua_api::SimState, id: u64) {

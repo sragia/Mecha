@@ -967,7 +967,10 @@ pub struct SimState {
     /// Mouse frames were shown or hidden since the last hit test at `mouse_position`.
     pub pointer_focus_stale: bool,
     pub(crate) mouseover: crate::lua_api::mouseover::MouseoverState,
+    /// The frame that gets `OnDragStop`.
     pub active_drag_frame: Option<u64>,
+    /// The frame that follows the pointer after `StartMoving` or `StartSizing`.
+    pub moving_frame: Option<u64>,
     pub active_slider_thumb_drag_frame: Option<u64>,
     pub next_report_token: i64,
     pub party_members: Vec<PartyMember>,

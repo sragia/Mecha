@@ -7,10 +7,7 @@ use rilua::{LuaApiMut, Val};
 use wow_ui_sim::lua_api::hyperlinks::{LinkArea, LinkScript};
 
 use super::app::App;
-use super::mouse_drag::{
-    SliderDragTrack, active_motion_drag_frame, apply_sizing, find_drag_script_target,
-    moving_drag_anchor_update, reanchor_moving_drag_frame, sizing_drag_update,
-};
+use super::mouse_drag::SliderDragTrack;
 use super::mouse_links::run_link_script;
 pub(crate) use wow_ui_sim::widget::frame_click_registration_matches;
 
@@ -38,8 +35,12 @@ impl App {
         let previous_pos = self.mouse_position;
         self.sync_mouse_position(pos);
         if !self.update_slider_thumb_drag(pos) {
+            if self.is_moving_a_frame() {
+                self.move_frame_with_pointer(previous_pos, pos);
+                return;
+            }
             self.maybe_start_drag(pos);
-            self.maybe_move_active_drag_frame(previous_pos, pos);
+            self.move_frame_with_pointer(previous_pos, pos);
         }
         self.update_hovered_frame(pos, true);
     }
@@ -125,49 +126,26 @@ impl App {
         }
     }
 
-    fn maybe_move_active_drag_frame(&mut self, previous_pos: Option<Point>, pos: Point) {
+    fn is_moving_a_frame(&self) -> bool {
+        self.env.borrow().state().borrow().moving_frame.is_some()
+    }
+
+    fn move_frame_with_pointer(&mut self, previous_pos: Option<Point>, pos: Point) {
         let Some(previous_pos) = previous_pos else {
             return;
         };
-
-        let dx = pos.x - previous_pos.x;
-        let dy = pos.y - previous_pos.y;
+        let (dx, dy) = (pos.x - previous_pos.x, pos.y - previous_pos.y);
         if dx.abs() < f32::EPSILON && dy.abs() < f32::EPSILON {
             return;
         }
-
-        if self.update_active_drag_motion(dx, dy) {
+        let followed = {
+            let env = self.env.borrow();
+            let mut state = env.state().borrow_mut();
+            state.move_with_pointer(dx, dy)
+        };
+        if followed {
             self.mark_all_strata_dirty();
         }
-    }
-
-    fn update_active_drag_motion(&self, dx: f32, dy: f32) -> bool {
-        let env = self.env.borrow();
-        let mut state = env.state().borrow_mut();
-        let Some(active_drag_id) = state.active_drag_frame else {
-            return false;
-        };
-        let drag_id = active_motion_drag_frame(&state, active_drag_id);
-        let screen_size = self.screen_size.get();
-
-        state.ensure_layout_rects();
-
-        if let Some((new_width, new_height)) = sizing_drag_update(&state, drag_id, dx, dy) {
-            apply_sizing(&mut state, drag_id, new_width, new_height);
-            return true;
-        }
-        if let Some((parent_id, x_offset, y_offset)) = moving_drag_anchor_update(
-            &state,
-            drag_id,
-            dx,
-            dy,
-            screen_size.width,
-            screen_size.height,
-        ) {
-            reanchor_moving_drag_frame(&mut state, drag_id, parent_id, x_offset, y_offset);
-            return true;
-        }
-        false
     }
 
     /// The core owns the focus: it drops a hidden frame, and scripts can set it.
@@ -276,6 +254,30 @@ impl App {
     pub(super) fn handle_mouse_down(&mut self, pos: Point) {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state("LeftButton", true);
+        self.press_left_button(pos);
+        self.fire_global_mouse_event("LeftButton", true);
+    }
+
+    /// A button went down or up, wherever the pointer is. The event comes after the scripts of
+    /// the frame: Blizzard_CooldownViewer listens from its `OnMouseUp` on and skips the event of
+    /// that release.
+    fn fire_global_mouse_event(&mut self, button: &str, down: bool) {
+        let event = if down {
+            "GLOBAL_MOUSE_DOWN"
+        } else {
+            "GLOBAL_MOUSE_UP"
+        };
+        let sent = {
+            let env = self.env.borrow();
+            env.fire_event_with_args(event, &[env.lua_string(button)])
+        };
+        if let Err(error) = sent {
+            self.log_messages.push(format!("Event error: {error}"));
+        }
+        self.flush_post_script_updates();
+    }
+
+    fn press_left_button(&mut self, pos: Point) {
         let hit_frame = self.hit_test_mouse_button(pos, "LeftButton", true);
         if self.press_link(pos, "LeftButton", hit_frame) {
             return;
@@ -331,6 +333,7 @@ impl App {
     pub(super) fn handle_mouse_up(&mut self, pos: Point) {
         self.sync_mouse_position(pos);
         self.release_left_button(Some(pos));
+        self.fire_global_mouse_event("LeftButton", false);
         self.update_hovered_frame(pos, true);
     }
 
@@ -339,6 +342,7 @@ impl App {
         {
             self.handle_mouse_leave();
             self.release_left_button(None);
+            self.fire_global_mouse_event("LeftButton", false);
         }
     }
 
@@ -348,12 +352,12 @@ impl App {
             self.flush_post_script_updates();
             return;
         }
-        let (was_dragging, drag_source) = self.take_left_drag_state();
+        let was_dragging = self.take_left_drag_state();
         let released_on = pos.and_then(|pos| self.hit_test_mouse_button(pos, "LeftButton", false));
 
         if was_dragging {
             self.last_button_click = None;
-            self.finish_drag(drag_source, released_on);
+            self.finish_drag(released_on);
         }
         // Finish the drop before mouse-up scripts can change the held thing.
         let over_world = pos.is_some_and(|pos| self.world_at(pos));
@@ -364,7 +368,10 @@ impl App {
         // A click with something on the cursor is a click like any other: only a drag gives a
         // frame `OnReceiveDrag`. Blizzard's action buttons, bags and unit frames look at the
         // cursor in `OnClick`, and AceGUI and LibActionButton handle both for that reason.
-        self.dispatch_left_mouse_release(released_on.filter(|_| !was_dragging));
+        // A drag has neither `OnMouseUp` nor `OnClick` (Blizzard_TimeManager.lua).
+        if !was_dragging {
+            self.dispatch_left_mouse_release(released_on);
+        }
         self.mouse_down_frame = None;
         self.mouse_down_pos = None;
         self.clear_pressed_frame();
@@ -389,21 +396,16 @@ impl App {
         mark_button_state_visuals_dirty(&mut env.state().borrow_mut(), frame_id);
     }
 
-    fn take_left_drag_state(&mut self) -> (bool, Option<u64>) {
-        let was_dragging = self.dragging;
-        let drag_source = self.env.borrow().state().borrow().active_drag_frame;
-        self.dragging = false;
-        {
-            let env = self.env.borrow();
-            let mut state = env.state().borrow_mut();
-            state.set_active_drag_frame(None);
-            state.set_active_slider_thumb_drag_frame(None);
-        }
-        (was_dragging, drag_source)
+    fn take_left_drag_state(&mut self) -> bool {
+        let env = self.env.borrow();
+        let mut state = env.state().borrow_mut();
+        state.set_active_slider_thumb_drag_frame(None);
+        std::mem::take(&mut self.dragging)
     }
 
+    /// A frame that was hidden meanwhile hears nothing of the release.
     fn dispatch_left_mouse_release(&mut self, click_target: Option<u64>) {
-        let Some(frame_id) = self.mouse_down_frame else {
+        let Some(frame_id) = (self.mouse_down_frame).filter(|id| self.is_frame_visible(*id)) else {
             self.last_button_click = None;
             return;
         };
@@ -524,6 +526,11 @@ impl App {
     pub(super) fn handle_right_mouse_down(&mut self, pos: Point) {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state("RightButton", true);
+        self.press_right_button(pos);
+        self.fire_global_mouse_event("RightButton", true);
+    }
+
+    fn press_right_button(&mut self, pos: Point) {
         let hit_frame = self.hit_test_mouse_button(pos, "RightButton", true);
         if self.press_link(pos, "RightButton", hit_frame) {
             return;
@@ -555,6 +562,7 @@ impl App {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state("RightButton", false);
         self.release_right_button(Some(pos));
+        self.fire_global_mouse_event("RightButton", false);
     }
 
     pub(super) fn handle_right_mouse_up_outside(&mut self) {
@@ -564,6 +572,7 @@ impl App {
             self.set_mouse_button_state("RightButton", false);
             self.handle_mouse_leave();
             self.release_right_button(None);
+            self.fire_global_mouse_event("RightButton", false);
         }
     }
 
@@ -573,7 +582,7 @@ impl App {
             return;
         }
         self.release_world(pos, "RightButton");
-        let pressed = self.right_mouse_down_frame.take();
+        let pressed = (self.right_mouse_down_frame.take()).filter(|id| self.is_frame_visible(*id));
         // Right-click clears the cursor (drops held spell/action) in WoW.
         // Use the Lua ClearCursor() function so events fire properly.
         let clear_cursor = pos.is_some() && self.cursor_holds_item();
@@ -610,6 +619,11 @@ impl App {
         if !clear_cursor && let Some(pos) = pos {
             self.update_hovered_frame(pos, true);
         }
+    }
+
+    fn is_frame_visible(&self, frame_id: u64) -> bool {
+        let env = self.env.borrow();
+        env.state().borrow().widgets.is_ancestor_visible(frame_id)
     }
 
     fn frame_clicks_on_edge(&self, frame_id: u64, button_name: &str, down: bool) -> bool {
@@ -715,71 +729,17 @@ impl App {
         }
     }
 
-    /// Fire OnDragStart on the source frame (walks up parent chain).
     fn fire_drag_start(&mut self, frame_id: u64, button_name: &str) -> bool {
-        let drag_target = {
-            let env = self.env.borrow();
-            find_drag_script_target(&env, frame_id, "OnDragStart")
-        };
-        let Some(drag_target) = drag_target else {
-            return false;
-        };
-
-        let drag_button_registered = {
-            let env = self.env.borrow();
-            env.state()
-                .borrow()
-                .widgets
-                .get(drag_target)
-                .map(|frame| frame.registered_drag_buttons.contains(button_name))
-                .unwrap_or(false)
-        };
-        if !drag_button_registered {
-            return false;
-        }
-
-        {
-            let env = self.env.borrow();
-            env.state()
-                .borrow_mut()
-                .set_active_drag_frame(Some(drag_target));
-        }
-
-        let env = self.env.borrow();
-        let button_val = env.lua_string(button_name);
-        eprintln!("[drag] OnDragStart fired on frame {}", drag_target);
-        let _ = env.fire_script_handler(drag_target, "OnDragStart", vec![button_val]);
-        true
+        let started = self.env.borrow().start_drag(frame_id, button_name);
+        started.unwrap_or_else(|error| {
+            eprintln!("drag of frame {frame_id} failed: {error}");
+            false
+        })
     }
 
-    /// Fire OnDragStop on source and OnReceiveDrag on target.
-    fn finish_drag(&mut self, source: Option<u64>, target: Option<u64>) {
-        // Fire OnDragStop on the source frame (walk up parent chain).
-        if let Some(src_id) = source {
-            let env = self.env.borrow();
-            let button_val = env.lua_string("LeftButton");
-            if let Some(drag_stop_target) = find_drag_script_target(&env, src_id, "OnDragStop") {
-                eprintln!("[drag] OnDragStop fired on frame {}", drag_stop_target);
-                let _ = env.fire_script_handler(drag_stop_target, "OnDragStop", vec![button_val]);
-            }
-        }
-
-        if let Some(tgt_id) = target {
-            self.fire_receive_drag(tgt_id);
-        }
-    }
-
-    /// Fire OnReceiveDrag on a frame (walks up parent chain).
-    fn fire_receive_drag(&mut self, frame_id: u64) {
-        let env = self.env.borrow();
-        let button_val = env.lua_string("LeftButton");
-        if let Some(receive_drag_target) = find_drag_script_target(&env, frame_id, "OnReceiveDrag")
-        {
-            eprintln!(
-                "[drag] OnReceiveDrag fired on frame {}",
-                receive_drag_target
-            );
-            let _ = env.fire_script_handler(receive_drag_target, "OnReceiveDrag", vec![button_val]);
+    fn finish_drag(&mut self, target: Option<u64>) {
+        if let Err(error) = self.env.borrow().finish_drag(target) {
+            eprintln!("end of a drag failed: {error}");
         }
     }
 

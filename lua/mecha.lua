@@ -485,7 +485,26 @@ local function mouseClick(frame, button)
 	end
 end
 
--- A click on a nameplate targets its unit.
+local function takesMouse(frame, verb)
+	if not frame:IsMouseEnabled() then
+		error(("cannot %s %s: it ignores the mouse"):format(verb, nameOf(frame)), 0)
+	end
+end
+
+local function isEnabled(frame)
+	return not frame.IsEnabled or frame:IsEnabled()
+end
+
+-- Every press and release sends its event after the scripts of the frame. Menus close on it.
+local function pressed(button)
+	I.fire("GLOBAL_MOUSE_DOWN", button)
+end
+
+local function released(button)
+	I.fire("GLOBAL_MOUSE_UP", button)
+end
+
+-- The mouse goes to the frame first. A click on a nameplate targets its unit.
 Mecha.Click = I.entry(function(frame, button)
 	button = button or "LeftButton"
 	interactive(frame, "click")
@@ -493,18 +512,82 @@ Mecha.Click = I.entry(function(frame, button)
 	if nameplate then
 		return true
 	end
-	if nameplate == false or not frame:IsMouseEnabled() then
+	if nameplate == false then
 		error("cannot click " .. nameOf(frame) .. ": it ignores the mouse", 0)
 	end
-	if frame.IsEnabled and not frame:IsEnabled() then
-		return false
+	takesMouse(frame, "click")
+	if frame ~= I.hovered then
+		Mecha.Hover(frame)
+	end
+	local enabled = isEnabled(frame)
+	if enabled then
+		runScript(frame, "OnMouseDown", button)
+	end
+	pressed(button)
+	-- A frame that was hidden meanwhile hears nothing of the release.
+	if enabled and frame:IsVisible() then
+		runScript(frame, "OnMouseUp", button, true)
+		if frame.Click then
+			mouseClick(frame, button)
+		end
+	end
+	released(button)
+	return enabled
+end)
+
+-- Mecha.Drag(frame, target): drags a frame with the left mouse button and lets go over another
+-- frame, or over WorldFrame for the world, where no frame is.
+-- Mecha.Drag(frame, x, y): the mouse moves by that much instead, to the right and up, as when a
+-- window is taken to another place.
+-- A tenth of a second passes on the way, so scripts that follow the mouse run.
+Mecha.Drag = I.entry(function(frame, target, y)
+	local startDrag, movePointer = I.need("StartDrag"), I.need("MovePointer")
+	local byDistance = type(target) == "number" and type(y) == "number"
+	if not byDistance and not (type(target) == "table" and target.IsVisible) then
+		error("Mecha.Drag(frame, target): expected a frame, WorldFrame for the world, or a distance x, y", 0)
+	end
+	interactive(frame, "drag")
+	takesMouse(frame, "drag")
+	if not isEnabled(frame) then
+		error("cannot drag " .. nameOf(frame) .. ": it is disabled", 0)
+	end
+	if not byDistance then
+		interactive(target, "drop something on")
+	end
+
+	local button = "LeftButton"
+	if frame ~= I.hovered then
+		Mecha.Hover(frame)
 	end
 	runScript(frame, "OnMouseDown", button)
-	runScript(frame, "OnMouseUp", button, true)
-	if frame.Click then
-		mouseClick(frame, button)
+	pressed(button)
+	local dragged = startDrag(frame, button)
+	-- A window can also follow the mouse from its OnMouseDown on.
+	local moved = byDistance and movePointer(target, y)
+	if dragged or moved then
+		if byDistance then
+			Mecha.AdvanceTime(0.1)
+		elseif target == WorldFrame then
+			Mecha.Unhover()
+			Mecha.AdvanceTime(0.1)
+		elseif target ~= frame then
+			Mecha.Hover(target)
+			Mecha.AdvanceTime(0.1)
+		end
 	end
-	return true
+	if dragged then
+		A_Admin.FinishDrag(not byDistance and target ~= WorldFrame and target or nil)
+		if target == WorldFrame then
+			A_Admin.DropOnWorld()
+		end
+	elseif frame:IsVisible() then
+		runScript(frame, "OnMouseUp", button, moved == true)
+	end
+	released(button)
+	if not (dragged or moved) then
+		local reason = [[: it has no OnDragStart script, or RegisterForDrag("LeftButton") is missing]]
+		error("cannot drag " .. nameOf(frame) .. reason, 0)
+	end
 end)
 
 -- Mecha.PressKey(key): presses and releases a key like a player, such as "F5" or "SHIFT-T". A frame

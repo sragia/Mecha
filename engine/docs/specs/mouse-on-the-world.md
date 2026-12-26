@@ -10,7 +10,7 @@ What the window does where no frame takes the mouse. Code: `crates/sim-gui/src/i
 
 ## Dropping what the cursor holds
 
-- [x] Only the end of a drag gives a frame `OnReceiveDrag`. A click with something held is a click like any other: `SECURE_ACTIONS.target` and `ActionBarActionButtonMixin:OnClick` look at the cursor themselves, and AceGUI and LibActionButton handle both.
+- [x] Only the end of a drag gives a frame `OnReceiveDrag` ([frame dragging](frame-dragging.md)). A click with something held is a click like any other: `SECURE_ACTIONS.target` and `ActionBarActionButtonMixin:OnClick` look at the cursor themselves, and AceGUI and LibActionButton handle both.
 - [x] A drag that ends on the world, or a left click on it, empties the cursor. A frame without `OnReceiveDrag` keeps it full.
 - [x] An item of the bags or of the equipment stays on the cursor and sends `DELETE_ITEM_CONFIRM(name, quality, bonding, questWarn)`. `DeleteCursorItem` destroys it, any other answer clears the cursor.
 - [x] `UseAction` of a click places what the cursor holds instead of using the action. A key press uses it.

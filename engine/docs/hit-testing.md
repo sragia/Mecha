@@ -79,7 +79,7 @@ A 200x100 frame with `SetHitRectInsets(10, 20, 5, 15)` has an effective clickabl
 4. **Wheel** selects a target from the hit grid, including wheel-only frames, then walks up the parent chain to the first eligible `OnMouseWheel` handler. A click-only frame with an eligible ancestor can route the event to that ancestor. A click-only overlay without a handler on its parent chain lets the search continue.
 5. **Middle click** uses the hover hit to open the simulator inspector.
 
-Drag detection uses a 5px threshold from the mouse-down position before firing `OnDragStart`.
+Drag detection uses a 5px threshold from the mouse-down position before firing `OnDragStart` ([frame dragging](specs/frame-dragging.md)).
 
 ## Key Files
 

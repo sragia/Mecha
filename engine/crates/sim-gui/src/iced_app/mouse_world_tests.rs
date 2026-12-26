@@ -99,7 +99,7 @@ fn only_a_drag_gives_a_frame_what_the_cursor_holds() {
     drag(&mut app, ON_SOURCE, ON_TARGET);
     assert_eq!(
         log(&app),
-        "Source OnMouseDown, Source OnDragStart, Source OnDragStop, Target OnReceiveDrag, Source OnMouseUp"
+        "Source OnMouseDown, Source OnDragStart, Source OnDragStop, Target OnReceiveDrag"
     );
     assert!(holds_something(&app), "Target's scripts did not take it");
 }

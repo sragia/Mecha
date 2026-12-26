@@ -108,3 +108,110 @@ fn dragged_window_moves_and_its_children_keep_their_size() {
     app.handle_mouse_up(Point::new(190.0, 170.0));
     assert_eq!(measure(&app), (140.0, 200.0, 190.0), "after the drag");
 }
+
+/// A window at 100, 100 that its title bar moves, as in most addons, with a button that does
+/// not, and a log of the scripts and events.
+const WINDOW: &str = r#"
+    Log = {}
+    local function log(name)
+        return function(_, ...)
+            local parts = { name, ... }
+            for index, part in ipairs(parts) do parts[index] = tostring(part) end
+            table.insert(Log, table.concat(parts, " "))
+        end
+    end
+    Window = CreateFrame("Frame", "Window", UIParent)
+    Window:SetSize(200, 200)
+    Window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
+    Window:SetMovable(true)
+    TitleBar = CreateFrame("Frame", "TitleBar", Window)
+    TitleBar:SetSize(200, 30)
+    TitleBar:SetPoint("TOPLEFT")
+    TitleBar:EnableMouse(true)
+    TitleBar:RegisterForDrag("LeftButton")
+    TitleBar:SetScript("OnMouseDown", log("down"))
+    TitleBar:SetScript("OnMouseUp", log("up"))
+    TitleBar:SetScript("OnDragStart", function(...)
+        log("start")(...)
+        Window:StartMoving()
+        table.insert(Log, tostring(TitleBar:IsDragging()) .. " " .. tostring(Window:IsDragging()))
+    end)
+    TitleBar:SetScript("OnDragStop", function(...)
+        log("stop")(...)
+        Window:StopMovingOrSizing()
+    end)
+    CloseButton = CreateFrame("Button", "CloseButton", TitleBar)
+    CloseButton:SetSize(20, 20)
+    CloseButton:SetPoint("TOPRIGHT", -5, -5)
+    CloseButton:SetScript("OnClick", function() log("click")() end)
+    local events = CreateFrame("Frame")
+    events:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    events:RegisterEvent("GLOBAL_MOUSE_UP")
+    events:SetScript("OnEvent", function(_, ...) log("event")(nil, ...) end)
+"#;
+
+fn app_with_window() -> App {
+    let app = build_test_app(ScreenKind::Game);
+    app.env.borrow().exec(WINDOW).expect("window");
+    rebuild_hittable_cache(&app);
+    app
+}
+
+fn log_and_place(app: &App) -> (String, f64) {
+    let read = "local log = table.concat(Log, ', '); wipe(Log); return log, Window:GetLeft()";
+    app.env.borrow().eval(read).expect("log and place")
+}
+
+#[test]
+fn a_title_bar_hears_the_end_of_the_drag_that_moves_its_window() {
+    let mut app = app_with_window();
+    app.handle_mouse_move(Point::new(150.0, 110.0));
+    app.handle_mouse_down(Point::new(150.0, 110.0));
+    app.handle_mouse_move(Point::new(160.0, 110.0));
+    app.handle_mouse_move(Point::new(180.0, 110.0));
+    app.handle_mouse_up(Point::new(180.0, 110.0));
+    let scripts = "down LeftButton, event GLOBAL_MOUSE_DOWN LeftButton, start LeftButton, \
+                   true false, stop, event GLOBAL_MOUSE_UP LeftButton";
+    assert_eq!(log_and_place(&app), (scripts.to_string(), 130.0));
+    app.handle_mouse_move(Point::new(300.0, 110.0));
+    assert_eq!(log_and_place(&app).1, 130.0, "nobody drags it any more");
+}
+
+#[test]
+fn a_window_follows_the_mouse_until_it_is_stopped_or_hidden() {
+    let mut app = app_with_window();
+    app.env.borrow().exec("Window:StartMoving()").unwrap();
+    app.handle_mouse_move(Point::new(150.0, 400.0));
+    app.handle_mouse_move(Point::new(170.0, 400.0));
+    assert_eq!(log_and_place(&app).1, 120.0, "without a button");
+    app.env
+        .borrow()
+        .exec("Window:StopMovingOrSizing()")
+        .unwrap();
+    app.handle_mouse_move(Point::new(190.0, 400.0));
+    assert_eq!(log_and_place(&app).1, 120.0);
+
+    app.handle_mouse_move(Point::new(150.0, 110.0));
+    app.handle_mouse_down(Point::new(150.0, 110.0));
+    app.handle_mouse_move(Point::new(160.0, 110.0));
+    log_and_place(&app);
+    app.env.borrow().exec("Window:Hide()").unwrap();
+    app.handle_mouse_move(Point::new(180.0, 110.0));
+    app.handle_mouse_up(Point::new(180.0, 110.0));
+    app.env.borrow().exec("Window:Show()").unwrap();
+    app.handle_mouse_move(Point::new(200.0, 110.0));
+    let ended = "event GLOBAL_MOUSE_UP LeftButton".to_string();
+    assert_eq!(log_and_place(&app), (ended, 130.0));
+}
+
+#[test]
+fn a_button_on_a_title_bar_does_not_drag_it() {
+    let mut app = app_with_window();
+    app.handle_mouse_move(Point::new(285.0, 115.0));
+    app.handle_mouse_down(Point::new(285.0, 115.0));
+    app.handle_mouse_move(Point::new(275.0, 115.0));
+    assert!(!app.dragging);
+    app.handle_mouse_up(Point::new(285.0, 115.0));
+    let scripts = "event GLOBAL_MOUSE_DOWN LeftButton, click, event GLOBAL_MOUSE_UP LeftButton";
+    assert_eq!(log_and_place(&app), (scripts.to_string(), 100.0));
+}

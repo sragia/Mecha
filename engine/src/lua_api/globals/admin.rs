@@ -135,8 +135,15 @@ pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
             crate::lua_api::hyperlinks::run_link_script_from_lua,
         )?;
     #[cfg(feature = "retail-12-2-0")]
-    let builder =
-        builder.set_function("ClickNamePlate", crate::lua_api::mouseover::click_from_lua)?;
+    let builder = {
+        use crate::lua_api::mouse_drag;
+        builder
+            .set_function("ClickNamePlate", crate::lua_api::mouseover::click_from_lua)?
+            .set_function("StartDrag", mouse_drag::start_from_lua)?
+            .set_function("FinishDrag", mouse_drag::finish_from_lua)?
+            .set_function("MovePointer", mouse_drag::move_pointer_from_lua)?
+            .set_function("DropOnWorld", crate::c_api::cursor_world::drop_from_lua)?
+    };
     #[cfg(feature = "retail-12-1-5")]
     let builder = crate::c_api::c_frame_manager::register_admin(builder)?;
     #[cfg(any(

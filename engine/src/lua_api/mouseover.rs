@@ -87,10 +87,14 @@ pub(crate) fn hover(state: &mut LuaState, frame: Option<u64>) -> LuaResult<()> {
 }
 
 /// A frame that is no longer visible leaves the pointer focus at once, with
-/// `OnLeave(false)`. Call it before the `OnHide` handlers. Only the next hit test
-/// gives the focus to another frame.
+/// `OnLeave(false)`, and is no longer dragged or moved. Call it before the `OnHide`
+/// handlers. Only the next hit test gives the focus to another frame.
 pub(crate) fn leave_hidden_focus(state: &mut LuaState) -> LuaResult<()> {
-    let taken = take_hidden_focus(&mut *borrow_state_mut(state)?);
+    let taken = {
+        let mut sim = borrow_state_mut(state)?;
+        super::mouse_drag::release_hidden(&mut sim);
+        take_hidden_focus(&mut sim)
+    };
     let Some((id, motion_scripts)) = taken else {
         return Ok(());
     };

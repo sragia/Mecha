@@ -792,6 +792,7 @@ macro_rules! build_empty_sim_state {
             mouseover: Default::default(),
             pointer_focus_stale: false,
             active_drag_frame: $runtime.active_drag_frame,
+            moving_frame: None,
             active_slider_thumb_drag_frame: $runtime.active_slider_thumb_drag_frame,
             mouse_buttons: $runtime.mouse_buttons,
             #[cfg(feature = "simulated-mouse-input")]

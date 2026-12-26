@@ -50,6 +50,7 @@ pub(crate) mod manual_clock;
 mod manual_timers;
 pub mod message_frame;
 pub(crate) mod methods;
+pub(crate) mod mouse_drag;
 pub(crate) mod mouseover;
 #[cfg(feature = "retail-12-2-0")]
 pub(crate) mod nameplates;

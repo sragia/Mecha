@@ -60,6 +60,21 @@ pub(crate) fn drop_on_world(state: &mut LuaState) -> LuaResult<()> {
     )
 }
 
+/// `A_Admin.DropOnWorld()`: the mouse lets go of what the cursor holds where no frame is.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn drop_from_lua(state: &mut LuaState) -> LuaResult<u32> {
+    use crate::lua_api::methods::borrow_state_mut;
+    let set_over_world = |state: &LuaState, over: bool| {
+        borrow_state_mut(state)
+            .map(|mut sim| std::mem::replace(&mut sim.cursor_storage.over_world, over))
+    };
+    let before = set_over_world(state, true)?;
+    let dropped = drop_on_world(state);
+    set_over_world(state, before)?;
+    dropped?;
+    Ok(0)
+}
+
 pub use crate::lua_api::globals::real::cursor_presentation::pointer_texture;
 
 /// The texture of the held thing; `None` for an empty cursor, or without a known picture.

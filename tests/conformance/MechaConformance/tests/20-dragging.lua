@@ -1,0 +1,221 @@
+-- Dragging with the mouse: which frame hears of it, windows that follow the pointer, and the events of every press.
+local C = MechaConformance
+local TIME_MANAGER = "ui:Blizzard_TimeManager/Mainline/Blizzard_TimeManager.lua OnMouseUp won't fire if OnDragStart fired after OnMouseDown"
+local MOVING = "wiki:API Frame StartMoving "
+local SCRIPTS = { "OnMouseDown", "OnMouseUp", "OnClick", "OnDragStart", "OnDragStop", "OnReceiveDrag" }
+
+local log = {}
+local function logger(name)
+	return function(_, ...)
+		log[#log + 1] = strjoin(" ", name, tostringall(...))
+	end
+end
+
+local function logged()
+	local all = table.concat(log, ", ")
+	wipe(log)
+	return all
+end
+
+local function has(text, part)
+	C.eq(text:find(part, 1, true) ~= nil, true, ("'%s' in '%s'"):format(part, text))
+end
+
+local function box(name, kind, parent, x)
+	local frame = CreateFrame(kind, nil, parent or UIParent)
+	frame:SetSize(60, 60)
+	frame:SetPoint("CENTER", x or 0, 0)
+	frame:EnableMouse(true)
+	for _, script in ipairs(SCRIPTS) do
+		if frame:HasScript(script) then
+			frame:SetScript(script, logger(name .. " " .. script))
+		end
+	end
+	return frame
+end
+
+-- A window whose title bar moves it.
+local function window()
+	local frame = CreateFrame("Frame", nil, UIParent)
+	frame:SetSize(200, 100)
+	frame:SetPoint("CENTER", 30, 40)
+	frame:SetMovable(true)
+	local bar = CreateFrame("Frame", nil, frame)
+	bar:SetPoint("TOPLEFT")
+	bar:SetPoint("TOPRIGHT")
+	bar:SetHeight(20)
+	bar:EnableMouse(true)
+	bar:RegisterForDrag("LeftButton")
+	bar:SetScript("OnDragStart", function() frame:StartMoving() end)
+	bar:SetScript("OnDragStop", function()
+		log[#log + 1] = "stop"
+		frame:StopMovingOrSizing()
+	end)
+	return frame, bar
+end
+
+local function near(actual, expected, what)
+	C.eq(math.abs(actual - expected) < 0.01, true, ("%s: %s instead of %s"):format(what, actual, expected))
+end
+
+C.documented("drag.scripts-and-arguments", TIME_MANAGER, function()
+	local source, target = box("source", "Button"), box("target", "Button", nil, 100)
+	source:RegisterForDrag("LeftButton")
+	Mecha.Drag(source, target)
+	C.eq(logged(), "source OnMouseDown LeftButton, source OnDragStart LeftButton, source OnDragStop, target OnReceiveDrag", "drag")
+	Mecha.Drag(source, WorldFrame)
+	C.eq(logged(), "source OnMouseDown LeftButton, source OnDragStart LeftButton, source OnDragStop", "onto the world")
+	source:Hide()
+	target:Hide()
+end)
+
+C.documented("drag.needs-a-registered-button", "wiki:API Frame RegisterForDrag", function()
+	local source = box("source", "Frame")
+	C.eq(pcall(Mecha.Drag, source, 10, 10), false, "not registered")
+	source:RegisterForDrag("RightButton")
+	C.eq(pcall(Mecha.Drag, source, 10, 10), false, "another button")
+	logged()
+	source:RegisterForDrag("RightButton", "LeftButton")
+	Mecha.Drag(source, 10, 10)
+	C.eq(logged(), "source OnMouseDown LeftButton, source OnDragStart LeftButton, source OnDragStop", "registered")
+	source:Hide()
+end)
+
+C.documented("drag.a-title-bar-moves-its-window", "ui:Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua PanelDragBarMixin", function()
+	local frame, bar = window()
+	local x, y = frame:GetCenter()
+	Mecha.Drag(bar, 100, -50)
+	C.eq(logged(), "stop", "the title bar hears the end")
+	local newX, newY = frame:GetCenter()
+	near(newX, x + 100, "x")
+	near(newY, y - 50, "y")
+	C.eq(frame:IsUserPlaced(), true, "IsUserPlaced")
+	frame:Hide()
+end)
+
+C.documented("drag.the-frame-that-was-pressed-is-dragging", "ui:Blizzard_EditMode/Shared/EditModeSystemTemplates.lua IsEditModeDragging", function()
+	local frame, bar = window()
+	local during
+	bar:HookScript("OnDragStart", function() during = { bar:IsDragging(), frame:IsDragging() } end)
+	Mecha.Drag(bar, 10, 10)
+	C.eq(during[1], true, "title bar")
+	C.eq(during[2], false, "window")
+	C.eq(bar:IsDragging(), false, "afterwards")
+	logged()
+	frame:Hide()
+end)
+
+C.inferred("drag.a-child-does-not-drag-its-parent", "ui:Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua registers each child for the drag", function()
+	local parent = box("parent", "Frame")
+	parent:RegisterForDrag("LeftButton")
+	local child = box("child", "Frame", parent)
+	C.eq(pcall(Mecha.Drag, child, 10, 10), false, "a child takes the mouse")
+	logged()
+	child:SetPropagateMouseClicks(true)
+	Mecha.Drag(child, 10, 10)
+	has(logged(), "parent OnDragStart LeftButton, parent OnDragStop")
+	child:SetPropagateMouseClicks(false)
+	Mecha.Drag(parent, child)
+	C.eq(logged():find("parent OnReceiveDrag", 1, true), nil, "nor does it hand over what it is given")
+	parent:Hide()
+end)
+
+C.documented("drag.another-frame-can-take-it-over", "ui:Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua InterceptStartDrag", function()
+	local source, delegate = box("source", "Frame"), box("delegate", "Frame", nil, 100)
+	source:RegisterForDrag("LeftButton")
+	source:SetScript("OnDragStart", function(self)
+		log[#log + 1] = tostring(self:InterceptStartDrag(delegate))
+		self:Hide()
+		log[#log + 1] = tostring(delegate:IsDragging())
+	end)
+	Mecha.Drag(source, 10, 10)
+	C.eq(logged(), "source OnMouseDown LeftButton, true, true, delegate OnDragStop", "the drag goes on")
+	delegate:Hide()
+end)
+
+C.inferred("drag.hiding-the-frame-ends-it", "ui:Blizzard_ChatFrameBase/Mainline/FloatingChatFrame.xml the OnDragStop never fires", function()
+	local frame, bar = window()
+	bar:HookScript("OnDragStart", function() frame:Hide() end)
+	local x = frame:GetCenter()
+	Mecha.Drag(bar, 100, 0)
+	C.eq(logged(), "", "no OnDragStop")
+	frame:Show()
+	near((frame:GetCenter()), x, "it stayed where it was hidden")
+end)
+
+C.documented("moving.a-frame-that-cannot-move", MOVING .. "Frame is not movable", function()
+	local frame = CreateFrame("Frame", "ConformanceFixed", UIParent)
+	has(C.raises(function() frame:StartMoving() end, "StartMoving"), "ConformanceFixed:StartMoving(): Frame is not movable")
+	has(C.raises(function() frame:StartSizing() end, "StartSizing"), "ConformanceFixed:StartSizing(): Frame is not resizable")
+	frame:StopMovingOrSizing()
+	C.eq(frame:IsUserPlaced(), false, "it never moved")
+end)
+
+C.documented("moving.one-frame-at-a-time", "wiki:Making draggable frames the client can only keep track of one moving frame at a time", function()
+	local first, bar = window()
+	local second = CreateFrame("Frame", nil, UIParent)
+	second:SetSize(20, 20)
+	second:SetPoint("CENTER")
+	second:SetMovable(true)
+	bar:HookScript("OnDragStart", function()
+		second:StartMoving()
+		second:StopMovingOrSizing()
+	end)
+	local x, other = first:GetCenter(), second:GetCenter()
+	Mecha.Drag(bar, 40, 0)
+	near((first:GetCenter()), x + 40, "the first one")
+	near((second:GetCenter()), other, "the second one")
+	logged()
+	first:Hide()
+end)
+
+C.documented("moving.sizing-keeps-the-other-corner", "wiki:API Frame StartSizing", function()
+	local frame = CreateFrame("Frame", nil, UIParent)
+	frame:SetSize(100, 100)
+	frame:SetPoint("CENTER")
+	frame:SetResizable(true)
+	frame:SetResizeBounds(50, 50, 120, 300)
+	local grip = CreateFrame("Button", nil, frame)
+	grip:SetSize(16, 16)
+	grip:SetPoint("BOTTOMRIGHT")
+	grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
+	grip:SetScript("OnMouseUp", function() frame:StopMovingOrSizing() end)
+	local left, top = frame:GetLeft(), frame:GetTop()
+	Mecha.Drag(grip, 60, -60)
+	near(frame:GetWidth(), 120, "the largest width")
+	near(frame:GetHeight(), 160, "height")
+	near(frame:GetLeft(), left, "left")
+	near(frame:GetTop(), top, "top")
+	frame:Hide()
+end)
+
+C.documented("mouse.global-events-come-after-the-scripts", "ui:Blizzard_CooldownViewer/CooldownViewerSettings.lua eatNextGlobalMouseUp", function()
+	local events = CreateFrame("Frame")
+	events:RegisterEvent("GLOBAL_MOUSE_DOWN")
+	events:RegisterEvent("GLOBAL_MOUSE_UP")
+	events:SetScript("OnEvent", function(_, ...) logger("event")(nil, ...) end)
+	local button = box("button", "Button")
+	button:SetScript("OnClick", function() log[#log + 1] = "click" end)
+	button:RegisterForClicks("AnyUp")
+	Mecha.Click(button, "RightButton")
+	C.eq(logged(), "button OnMouseDown RightButton, event GLOBAL_MOUSE_DOWN RightButton, "
+		.. "button OnMouseUp RightButton true, click, event GLOBAL_MOUSE_UP RightButton", "click")
+	events:UnregisterAllEvents()
+	button:Hide()
+end)
+
+C.documented("mouse.a-click-elsewhere-closes-a-menu", "ui:Blizzard_Menu/Menu.lua HandleGlobalMouseEvent", function()
+	local owner, elsewhere = box("owner", "Button"), box("elsewhere", "Frame", nil, 300)
+	local menu = MenuUtil.CreateContextMenu(owner, function(_, description)
+		description:CreateTitle("Title")
+		description:CreateButton("Entry", function() end)
+	end)
+	C.eq(menu:IsShown(), true, "open")
+	Mecha.Click(elsewhere)
+	C.eq(menu:IsShown(), false, "after a click elsewhere")
+	logged()
+	owner:Hide()
+	elsewhere:Hide()
+end)
+
+C.done()
