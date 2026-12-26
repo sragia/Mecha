@@ -273,10 +273,16 @@ fn is_frame_child(sim: &crate::lua_api::SimState, cid: u64) -> bool {
     if sim.anim_frame_to_group.contains_key(&cid) || sim.anim_frame_to_anim.contains_key(&cid) {
         return false;
     }
-    sim.widgets
-        .get(cid)
-        .map(|child| !is_region_widget_type(child.widget_type))
-        .unwrap_or(false)
+    sim.widgets.get(cid).is_some_and(|child| {
+        !is_region_widget_type(child.widget_type) && !is_scene_actor(sim, child.parent_id, cid)
+    })
+}
+
+/// The actors of a model scene are no frames. `GetActorAtIndex` lists them.
+fn is_scene_actor(sim: &crate::lua_api::SimState, scene_id: Option<u64>, id: u64) -> bool {
+    scene_id
+        .and_then(|scene_id| sim.widgets.get(scene_id))
+        .is_some_and(|scene| scene.model_state().model_scene_actor_ids.contains(&id))
 }
 
 fn is_region_widget_type(widget_type: crate::widget::WidgetType) -> bool {

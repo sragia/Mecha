@@ -14,7 +14,7 @@ Target client: **12.2.0** (interface 120200, build 71601, product `wowxptr`).
 | `panel/` | The control window: one page for macOS and Windows. Shows what the backend in `cli/` says: [CONTROL-PROTOCOL.md](CONTROL-PROTOCOL.md). |
 | `mac/` | The macOS app that shows `panel/`. |
 | `lua/` | Scenario library and test helpers that run inside the simulated client. |
-| `tests/` | Mecha's own tests, including the taint/secret/forbidden conformance suite. |
+| `tests/` | Mecha's own tests: `run-conformance.mjs` checks the client's rules, `run-render.mjs` what it draws, `run-windows.mjs` opens and clicks through Blizzard's windows. |
 
 12.2 is a new epoch, `retail-12-2-0`, on the engine's Retail profile (not its PTR profile, which models far less).
 
@@ -54,7 +54,7 @@ answers `{"muted", "volume"}`; `"GetFrameStats"` answers the measured `fps`, `fr
 `drawMs` and `prepareMs`), `ticksPerSecond` and `mainThreadBusyPercent`, sampled each second. The window only redraws on change,
 so a low `fps` alone does not mean that it is slow. Lua's `GetFramerate` stays 60, so runs are repeatable. Answers are JSON
 text inside `{"Output": "..."}`. Mouse coordinates are canvas units: 768 from top to bottom. `{"MouseMove": {"x", "y"}}`,
-`{"MouseClick": {"x", "y"}}`, `{"MouseButton": {"x", "y", "button": "LeftButton" or "RightButton", "down": bool}}` and
+`{"MouseClick": {"x", "y"}}`, `{"MouseButton": {"x", "y", "button": "LeftButton", "RightButton", "MiddleButton", "Button4" or "Button5", "down": bool}}` and
 `{"MouseWheel": {"x", "y", "delta"}}` (notches, positive away from the user) go through the window's own mouse code, so a drag is
 a press, moves and a release. They work in a window that is not on the screen.
 
