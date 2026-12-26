@@ -76,18 +76,23 @@ fn get_colorselect_texture(state: &mut LuaState, id: u64, key: &str) -> LuaResul
     Ok(1)
 }
 
-fn set_colorselect_texture(state: &mut LuaState, id: u64, key: &str, value: Val) -> LuaResult<u32> {
+fn set_colorselect_texture(
+    state: &mut LuaState,
+    id: u64,
+    key: &'static str,
+    value: Val,
+) -> LuaResult<u32> {
     if matches!(value, Val::Nil) {
         let mut sim = borrow_state_mut(state)?;
         if let Some(frame) = sim.widgets.get_mut_visual(id) {
-            frame.children_keys.remove(key);
+            frame.native_regions.remove(key);
         }
         return Ok(0);
     }
     if let Some(child_id) = extract_frame_id(state, value) {
         let mut sim = borrow_state_mut(state)?;
         if let Some(frame) = sim.widgets.get_mut_visual(id) {
-            frame.children_keys.insert(key.to_string(), child_id);
+            frame.native_regions.put(key, child_id);
         }
         return Ok(0);
     }

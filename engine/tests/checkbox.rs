@@ -183,12 +183,12 @@ fn minimal_checkbox_set_checked_visibility() {
         let state = env.state().borrow();
         let id = state.widgets.get_id_by_name("TestMinCbVis").unwrap();
         let frame = state.widgets.get(id).unwrap();
-        let checked_tex_id = frame.children_keys.get("CheckedTexture");
+        let checked_tex_id = frame.native_regions.get("CheckedTexture");
         assert!(
             checked_tex_id.is_some(),
             "CheckedTexture child should exist after template application"
         );
-        let tex = state.widgets.get(*checked_tex_id.unwrap()).unwrap();
+        let tex = state.widgets.get(checked_tex_id.unwrap()).unwrap();
         assert!(!tex.visible, "CheckedTexture should start hidden");
     }
 
@@ -198,7 +198,7 @@ fn minimal_checkbox_set_checked_visibility() {
         let state = env.state().borrow();
         let id = state.widgets.get_id_by_name("TestMinCbVis").unwrap();
         let frame = state.widgets.get(id).unwrap();
-        let checked_tex_id = *frame.children_keys.get("CheckedTexture").unwrap();
+        let checked_tex_id = frame.native_regions.get("CheckedTexture").unwrap();
         let tex = state.widgets.get(checked_tex_id).unwrap();
         assert!(
             tex.visible,
@@ -212,7 +212,7 @@ fn minimal_checkbox_set_checked_visibility() {
         let state = env.state().borrow();
         let id = state.widgets.get_id_by_name("TestMinCbVis").unwrap();
         let frame = state.widgets.get(id).unwrap();
-        let checked_tex_id = *frame.children_keys.get("CheckedTexture").unwrap();
+        let checked_tex_id = frame.native_regions.get("CheckedTexture").unwrap();
         let tex = state.widgets.get(checked_tex_id).unwrap();
         assert!(
             !tex.visible,
@@ -311,7 +311,7 @@ fn assert_checked_texture_visible(
     let state = env.state().borrow();
     let id = state.widgets.get_id_by_name(name).unwrap();
     let frame = state.widgets.get(id).unwrap();
-    let tex_id = *frame.children_keys.get("CheckedTexture").unwrap();
+    let tex_id = frame.native_regions.get("CheckedTexture").unwrap();
     let tex = state.widgets.get(tex_id).unwrap();
     assert_eq!(
         tex.visible,

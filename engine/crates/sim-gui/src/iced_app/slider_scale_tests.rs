@@ -63,7 +63,7 @@ fn capture_render_rects(
     let slider_id = state.widgets.get_id_by_name("ScaleSlider").unwrap();
     let ancestor = state.widgets.get(ancestor_id).unwrap();
     let slider = state.widgets.get(slider_id).unwrap();
-    let thumb_id = slider.children_keys["ThumbTexture"];
+    let thumb_id = slider.native_regions.get("ThumbTexture").unwrap();
     let thumb = state.widgets.get(thumb_id).unwrap();
     assert_close(ancestor.effective_scale, ancestor_scale);
     assert_close(slider.scale, 1.0);

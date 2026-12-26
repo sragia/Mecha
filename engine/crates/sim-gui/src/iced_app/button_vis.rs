@@ -1,71 +1,30 @@
 //! Frame visibility resolution for rendering.
 //!
-//! Handles button state-dependent texture visibility (NormalTexture, PushedTexture,
-//! HighlightTexture, DisabledTexture) and WoW HIGHLIGHT draw layer semantics
-//! (regions only visible when parent is hovered).
+//! Handles disabled draw layers and the HIGHLIGHT layer, whose regions are only visible while the
+//! mouse is on their parent.
 
 use rustc_hash::FxHashSet;
 
-use wow_ui_sim::widget::{DrawLayer, WidgetRegistry, WidgetType};
+use wow_ui_sim::widget::{DrawLayer, WidgetRegistry, WidgetType, frame_is_button};
 
 /// Decide whether a frame should be skipped during rendering.
 ///
-/// Checks: subtree filter, zero alpha, HIGHLIGHT draw layer hover rules,
-/// and button state texture visibility.
+/// Checks: subtree filter, zero alpha, disabled draw layers, the HIGHLIGHT layer and visibility.
+/// The textures of a button need no rule of their own: the button shows and hides them itself.
 pub fn should_skip_frame(
     f: &wow_ui_sim::widget::Frame,
     id: u64,
     eff_alpha: f32,
     visible_ids: &Option<FxHashSet<u64>>,
     registry: &WidgetRegistry,
-    pressed_frame: Option<u64>,
     hovered_frame: Option<u64>,
 ) -> bool {
-    if let Some(ids) = visible_ids {
-        if !ids.contains(&id) {
-            return true;
-        }
-    }
-    if eff_alpha <= 0.0 {
+    if visible_ids.as_ref().is_some_and(|ids| !ids.contains(&id)) || eff_alpha <= 0.0 {
         return true;
     }
-    if parent_draw_layer_is_disabled(f, registry) {
-        return true;
-    }
-    // Generic HIGHLIGHT regions require hover; a locked Button slot child
-    // instead renders in the regular draw pass.
-    if f.draw_layer == DrawLayer::Highlight {
-        let parent_hovered = f.parent_id.is_some() && hovered_frame == f.parent_id;
-        if !locked_button_highlight_child(f, registry)
-            && (!parent_hovered || !parent_allows_hover_highlight(f, registry))
-        {
-            return true;
-        }
-    }
-
-    let state_override = resolve_button_visibility(f, id, registry, pressed_frame);
-    if state_override.is_some() && has_hidden_ancestor(f, registry) {
-        return true;
-    }
-    match state_override {
-        Some(false) => true,
-        Some(true) => false,
-        None => !registry.is_ancestor_visible(id),
-    }
-}
-
-fn has_hidden_ancestor(f: &wow_ui_sim::widget::Frame, registry: &WidgetRegistry) -> bool {
-    let mut current_id = f.parent_id;
-    while let Some(id) = current_id {
-        let Some(parent) = registry.get(id) else {
-            return true;
-        };
-        if !parent.visible {
-            return true;
-        }
-        current_id = parent.parent_id;
-    }
-    false
+    parent_draw_layer_is_disabled(f, registry)
+        || f.draw_layer == DrawLayer::Highlight && !shows_highlight(f, registry, hovered_frame)
+        || !registry.is_ancestor_visible(id)
 }
 
 fn parent_draw_layer_is_disabled(f: &wow_ui_sim::widget::Frame, registry: &WidgetRegistry) -> bool {
@@ -84,102 +43,19 @@ fn parent_draw_layer_is_disabled(f: &wow_ui_sim::widget::Frame, registry: &Widge
     !parent.is_draw_layer_enabled(f.draw_layer)
 }
 
-pub(super) fn should_append_hover_highlight(
-    registry: &WidgetRegistry,
-    button: &wow_ui_sim::widget::Frame,
-) -> bool {
-    !button.highlight_locked && registry.is_ancestor_visible(button.id)
-}
-
-fn locked_button_highlight_child(f: &wow_ui_sim::widget::Frame, registry: &WidgetRegistry) -> bool {
-    f.parent_id
-        .and_then(|id| registry.get(id))
-        .is_some_and(|parent| {
-            matches!(
-                parent.widget_type,
-                WidgetType::Button | WidgetType::CheckButton
-            ) && parent.highlight_locked
-                && parent.children_keys.get("HighlightTexture") == Some(&f.id)
-        })
-}
-
-fn parent_allows_hover_highlight(f: &wow_ui_sim::widget::Frame, registry: &WidgetRegistry) -> bool {
-    let Some(parent_id) = f.parent_id else {
-        return false;
-    };
-    let Some(parent) = registry.get(parent_id) else {
-        return false;
-    };
-    if matches!(
-        parent.widget_type,
-        WidgetType::Button | WidgetType::CheckButton
-    ) {
-        // Suppress the HighlightTexture slot child here — it is rendered exclusively
-        // by append_hover_highlight, which controls timing and blend mode. Allowing
-        // it through the regular draw loop produces double additive blending on hover.
-        if parent.children_keys.get("HighlightTexture") == Some(&f.id) {
-            return false;
-        }
-        return parent.is_enabled();
-    }
-    true
-}
-
-fn resolve_button_visibility(
+/// The layer HIGHLIGHT of a frame shows while the mouse is on the frame or its highlight is
+/// locked, but not on a disabled button (3.3.5: whoa, `CSimpleFrame::LockHighlight`,
+/// `CSimpleButton::Enable`).
+fn shows_highlight(
     f: &wow_ui_sim::widget::Frame,
-    id: u64,
     registry: &WidgetRegistry,
-    pressed_frame: Option<u64>,
-) -> Option<bool> {
-    if !matches!(f.widget_type, WidgetType::Texture) {
-        return None;
-    }
-    let parent_id = f.parent_id?;
-    let parent = registry.get(parent_id)?;
-    texture_visibility(parent, id, parent_id, pressed_frame)
-}
-
-/// Determine if a Texture child of a Button should render based on button state.
-///
-/// Returns `Some(true)` if the texture should render (overrides frame.visible),
-/// `Some(false)` if it should be hidden, or `None` if this is not a button
-/// state texture (use normal visibility rules).
-///
-/// WoW button state texture rules:
-/// - Disabled: DisabledTexture shown, all others hidden
-/// - Pressed: PushedTexture shown, NormalTexture hidden
-/// - Hovered: HighlightTexture shown (overlays NormalTexture)
-/// - Normal: NormalTexture shown, all others hidden
-fn texture_visibility(
-    parent: &wow_ui_sim::widget::Frame,
-    texture_id: u64,
-    parent_id: u64,
-    pressed_frame: Option<u64>,
-) -> Option<bool> {
-    if !matches!(
-        parent.widget_type,
-        WidgetType::Button | WidgetType::CheckButton
-    ) {
-        return None;
-    }
-    let is_disabled = !parent.is_enabled();
-    let is_pressed = !is_disabled && (pressed_frame == Some(parent_id) || parent.button_state == 1);
-
-    if parent.children_keys.get("DisabledTexture") == Some(&texture_id) {
-        return Some(is_disabled);
-    }
-    if parent.children_keys.get("NormalTexture") == Some(&texture_id) {
-        return Some(!is_disabled && !is_pressed);
-    }
-    if parent.children_keys.get("PushedTexture") == Some(&texture_id) {
-        return Some(is_pressed);
-    }
-    if parent.children_keys.get("HighlightTexture") == Some(&texture_id) {
-        // Locked highlight renders in the regular pass; unlocked highlight
-        // renders in the hover pass. Never emit the same child in both.
-        return Some(parent.highlight_locked && !is_disabled && !is_pressed);
-    }
-    None
+    hovered_frame: Option<u64>,
+) -> bool {
+    let Some(parent) = f.parent_id.and_then(|id| registry.get(id)) else {
+        return false;
+    };
+    let is_disabled = frame_is_button(parent) && !parent.is_enabled();
+    (parent.highlight_locked || hovered_frame == Some(parent.id)) && !is_disabled
 }
 
 #[cfg(test)]
@@ -207,7 +83,7 @@ mod tests {
         registry.add_child(parent_id, child_id);
 
         let child = registry.get(child_id).unwrap();
-        let skipped = should_skip_frame(child, child_id, 1.0, &None, &registry, None, None);
+        let skipped = should_skip_frame(child, child_id, 1.0, &None, &registry, None);
         assert!(
             skipped,
             "child region should be skipped when its parent draw layer is disabled",
@@ -236,19 +112,38 @@ mod tests {
         registry.add_child(parent_id, child_id);
 
         let child = registry.get(child_id).unwrap();
-        let skipped = should_skip_frame(
-            child,
-            child_id,
-            1.0,
-            &None,
-            &registry,
-            None,
-            Some(parent_id),
-        );
+        let skipped = should_skip_frame(child, child_id, 1.0, &None, &registry, Some(parent_id));
         assert!(
             skipped,
             "disabled button should not render HIGHLIGHT draw-layer children on hover",
         );
+    }
+
+    #[test]
+    fn a_highlight_shows_under_the_mouse_or_while_it_is_locked() {
+        let is_drawn = |locked: bool, enabled: bool, hovered: bool| {
+            let mut registry = WidgetRegistry::new();
+            let mut button = Frame::new(WidgetType::Button, None, None);
+            button.highlight_locked = locked;
+            let is_enabled = AttributeValue::Boolean(enabled);
+            button
+                .attributes
+                .insert("__enabled".to_string(), is_enabled);
+            let button_id = button.id;
+            registry.register(button);
+            let mut highlight = Frame::new(WidgetType::Texture, None, Some(button_id));
+            highlight.draw_layer = DrawLayer::Highlight;
+            let id = highlight.id;
+            registry.register(highlight);
+            registry.add_child(button_id, id);
+            let hovered = hovered.then_some(button_id);
+            let highlight = registry.get(id).unwrap();
+            !should_skip_frame(highlight, id, 1.0, &None, &registry, hovered)
+        };
+        assert!(!is_drawn(false, true, false));
+        assert!(is_drawn(false, true, true));
+        assert!(is_drawn(true, true, false));
+        assert!(!is_drawn(true, false, true), "a disabled button");
     }
 
     #[test]
@@ -271,11 +166,11 @@ mod tests {
         registry
             .get_mut(parent_id)
             .unwrap()
-            .children_keys
-            .insert("NormalTexture".to_string(), child_id);
+            .native_regions
+            .put("NormalTexture", child_id);
 
         let child = registry.get(child_id).unwrap();
-        let skipped = should_skip_frame(child, child_id, 1.0, &None, &registry, None, None);
+        let skipped = should_skip_frame(child, child_id, 1.0, &None, &registry, None);
         assert!(
             skipped,
             "state texture child should stay hidden when its button parent is hidden",

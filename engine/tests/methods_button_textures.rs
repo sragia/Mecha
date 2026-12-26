@@ -204,8 +204,8 @@ fn test_set_checked_texture() {
         "checked_texture should be set after SetCheckedTexture"
     );
 
-    let tex_id = cb.children_keys.get("CheckedTexture").unwrap();
-    let tex = state.widgets.get(*tex_id).unwrap();
+    let tex_id = cb.native_regions.get("CheckedTexture").unwrap();
+    let tex = state.widgets.get(tex_id).unwrap();
     assert!(!tex.visible, "CheckedTexture child should start hidden");
 }
 
@@ -230,8 +230,8 @@ fn test_set_disabled_checked_texture() {
         "disabled_checked_texture should be set after SetDisabledCheckedTexture"
     );
 
-    let tex_id = cb.children_keys.get("DisabledCheckedTexture").unwrap();
-    let tex = state.widgets.get(*tex_id).unwrap();
+    let tex_id = cb.native_regions.get("DisabledCheckedTexture").unwrap();
+    let tex = state.widgets.get(tex_id).unwrap();
     assert!(
         !tex.visible,
         "DisabledCheckedTexture child should start hidden"
@@ -381,7 +381,7 @@ fn test_set_highlight_atlas_creates_texture() {
     let btn_id = state.widgets.get_id_by_name("TestHlAtlas").unwrap();
     let btn = state.widgets.get(btn_id).unwrap();
     assert!(
-        btn.children_keys.contains_key("HighlightTexture"),
+        btn.native_regions.get("HighlightTexture").is_some(),
         "SetHighlightAtlas should create HighlightTexture child"
     );
 }
@@ -413,10 +413,10 @@ fn test_texture_children_have_fill_parent_anchors() {
         "DisabledTexture",
     ] {
         let tex_id = btn
-            .children_keys
-            .get(*key)
+            .native_regions
+            .get(key)
             .unwrap_or_else(|| panic!("{} should exist", key));
-        let tex = state.widgets.get(*tex_id).unwrap();
+        let tex = state.widgets.get(tex_id).unwrap();
         assert!(
             !tex.anchors.is_empty(),
             "{} should have fill-parent anchors",
@@ -443,7 +443,13 @@ fn test_set_normal_texture_same_calendar_atlas_does_not_mark_render_dirty() {
             .widgets
             .get_id_by_name("TestRepeatCalendarAtlas")
             .unwrap();
-        let tex_id = state.widgets.get(btn_id).unwrap().children_keys["NormalTexture"];
+        let tex_id = state
+            .widgets
+            .get(btn_id)
+            .unwrap()
+            .native_regions
+            .get("NormalTexture")
+            .unwrap();
         (btn_id, tex_id)
     };
 

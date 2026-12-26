@@ -688,7 +688,13 @@ fn button_highlight_replacement_keeps_hidden_slots_invalid_until_visible() {
     let button_id = frame_id_by_name(&env, "ReplaceProbeButton");
     let old_id = {
         let state = env.state().borrow();
-        state.widgets.get(button_id).unwrap().children_keys["HighlightTexture"]
+        state
+            .widgets
+            .get(button_id)
+            .unwrap()
+            .native_regions
+            .get("HighlightTexture")
+            .unwrap()
     };
     let new_id = frame_id_by_name(&env, "ReplaceProbeHighlightB");
     env.exec("ReplaceProbeHighlightB:SetWidth(80)").unwrap();

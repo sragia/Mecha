@@ -519,7 +519,7 @@ fn is_runtime_button(state: &LuaState, frame_id: u64) -> LuaResult<bool> {
 /// A button texture slot with the parentKey and the name that its XML declares.
 struct CreatedSlot<'a> {
     texture_id: u64,
-    alias: Option<&'a str>,
+    parent_key: Option<&'a str>,
     name: Option<&'a str>,
 }
 
@@ -540,13 +540,9 @@ fn create_runtime_button_texture_slots<'a>(
             if let Some(region) = sim.widgets.get_mut_visual(texture_id) {
                 region.region_order = region.region_order.min(slot_order);
             }
-            let alias = texture.parent_key.as_deref().filter(|alias| *alias != key);
-            if let Some(alias) = alias {
-                add_runtime_button_texture_alias(&mut sim, frame_id, alias, texture_id);
-            }
             slots.push(CreatedSlot {
                 texture_id,
-                alias,
+                parent_key: texture.parent_key.as_deref(),
                 name: texture.name.as_deref(),
             });
         }
@@ -565,19 +561,6 @@ fn runtime_button_texture_slots(frame: &crate::xml::FrameXml) -> [RuntimeButtonT
     ]
 }
 
-fn add_runtime_button_texture_alias(
-    sim: &mut crate::lua_api::SimState,
-    frame_id: u64,
-    parent_key: &str,
-    texture_id: u64,
-) {
-    if let Some(button) = sim.widgets.get_mut_visual(frame_id) {
-        button
-            .children_keys
-            .insert(parent_key.to_string(), texture_id);
-    }
-}
-
 fn publish_runtime_button_texture_slots(
     state: &mut LuaState,
     frame_id: u64,
@@ -586,11 +569,11 @@ fn publish_runtime_button_texture_slots(
 ) -> LuaResult<()> {
     use crate::lua_api::frame::methods::button_anchor_hierarchy::bind_named_region_global;
     for slot in slots {
-        if let Some(alias) = slot.alias {
+        if let Some(parent_key) = slot.parent_key {
             crate::lua_api::globals::template::declare_parent_key(
                 state,
                 frame_id,
-                alias,
+                parent_key,
                 slot.texture_id,
             )?;
         }

@@ -117,7 +117,9 @@ pub(crate) mod wrath_arguments;
 // Re-export public types
 pub(crate) use env::WowLuaAppData;
 pub use env::WowLuaEnv;
-pub use frame::methods::button_anchor_hierarchy::refresh_button_font;
+pub use frame::methods::button_anchor_hierarchy::{
+    refresh_button_font, set_checked as set_button_checked,
+};
 pub use frame::methods::forbidden_aspects::input_propagation_forced;
 #[cfg(feature = "gui")]
 pub use frame::methods::widgets::set_slider_value_from_drag;

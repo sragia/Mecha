@@ -1,6 +1,11 @@
 //! Button texture and text application from XML.
 
+use rilua::Val;
+
 use crate::lua_api::LoaderEnv;
+use crate::lua_api::frame::methods::button_anchor_hierarchy::show_as_button_text;
+use crate::lua_api::frame::methods::text_attribute_event::set_frame_text_value;
+use crate::lua_api::methods::{table_get, val_to_string};
 
 use super::error::LoadError;
 use super::helpers::{escape_lua_string, generate_set_point_code, get_size_values, lua_global_ref};
@@ -15,6 +20,9 @@ struct ButtonTextureSlot<'a> {
     get: String,
     set: String,
     texture: &'a crate::xml::TextureXml,
+    /// What the texture gets without an `alphaMode`. The highlight of a button blends like every
+    /// texture then (3.3.5: whoa, `CSimpleButton::LoadXML`), other than that of a script.
+    default_blend: Option<&'static str>,
 }
 
 impl<'a> ButtonTextureSlot<'a> {
@@ -31,6 +39,7 @@ impl<'a> ButtonTextureSlot<'a> {
             get: args.bind_special_texture_method(&method.replace("Set", "Get")),
             set: args.bind_special_texture_method(method),
             texture,
+            default_blend: (method == "SetHighlightTexture").then_some("BLEND"),
         }
     }
 }
@@ -158,7 +167,7 @@ fn generate_texture_presentation(slot: &ButtonTextureSlot<'_>) -> String {
     if let Some(scale) = slot.texture.scale {
         commands.push_str(&format!("t:SetScale({scale}); "));
     }
-    if let Some(blend) = slot.texture.effective_blend_mode() {
+    if let Some(blend) = slot.texture.effective_blend_mode().or(slot.default_blend) {
         let blend = escape_lua_string(blend);
         commands.push_str(&format!("t:SetBlendMode(\"{blend}\"); "));
     }
@@ -356,19 +365,6 @@ fn resolve_button_text_child<'a>(
         .find_map(|entry| entry.frame.button_text().cloned())
 }
 
-/// Generate Lua code to set text on a button and its Text fontstring child.
-fn generate_set_text_code(button_ref_name: &str, text_key: &str) -> String {
-    format!(
-        "local frame = {ref}\nif frame then\n\
-         local text = _G[\"{key}\"] or \"{key}\"\n\
-         if frame.SetText then frame:SetText(text) end\n\
-         if frame.Text and frame.Text.SetText then frame.Text:SetText(text) end\n\
-         end\n",
-        ref = lua_global_ref(button_ref_name),
-        key = escape_lua_string(text_key),
-    )
-}
-
 /// Resolve a button font ref slot (NormalFont/HighlightFont/DisabledFont) from a frame
 /// or its inherited template chain.
 fn resolve_button_font_slot(
@@ -469,92 +465,60 @@ pub fn apply_button_fonts_with_ref(
 }
 
 /// Apply button text from the text attribute and ButtonText child element.
-pub fn apply_button_text_with_ref(
+pub fn apply_button_text(
     env: &LoaderEnv<'_>,
     frame_xml: &crate::xml::FrameXml,
     button_name: &str,
-    button_ref_name: &str,
+    button_id: u64,
     inherits: &str,
 ) -> Result<(), LoadError> {
-    create_button_text_with_ref(env, frame_xml, button_name, button_ref_name, inherits)?;
-    apply_button_text_key_with_ref(env, frame_xml, button_ref_name, inherits)
+    create_button_text(env, frame_xml, button_name, button_id, inherits)?;
+    apply_button_text_key(env, frame_xml, button_id, inherits)
 }
 
 /// Create the region of the ButtonText child that the frame or its templates declare.
-pub(crate) fn create_button_text_with_ref(
+pub(crate) fn create_button_text(
     env: &LoaderEnv<'_>,
     frame_xml: &crate::xml::FrameXml,
     button_name: &str,
-    button_ref_name: &str,
+    button_id: u64,
     inherits: &str,
 ) -> Result<(), LoadError> {
-    if let Some(button_text) = resolve_button_text_child(frame_xml, inherits) {
-        with_slot_source(
-            env,
-            frame_xml,
-            inherits,
-            |frame| frame.button_text().is_some(),
-            || create_button_text(env, button_text, button_name, button_ref_name),
-        )?;
-    }
-    Ok(())
-}
-
-/// Set the button text from the `text` attribute.
-pub(crate) fn apply_button_text_key_with_ref(
-    env: &LoaderEnv<'_>,
-    frame_xml: &crate::xml::FrameXml,
-    button_ref_name: &str,
-    inherits: &str,
-) -> Result<(), LoadError> {
-    if let Some(text_key) = resolve_button_text_key(frame_xml, inherits) {
-        env.exec(&generate_set_text_code(button_ref_name, &text_key))
-            .ok();
-    }
-    Ok(())
-}
-
-fn create_button_text(
-    env: &LoaderEnv<'_>,
-    mut button_text: crate::xml::FontStringXml,
-    button_name: &str,
-    button_ref_name: &str,
-) -> Result<(), LoadError> {
-    if button_text.parent_key.is_none() {
-        button_text.parent_key = Some("Text".to_string());
-    }
-    super::xml_fontstring::create_fontstring_from_xml_with_ref(
-        env,
-        &button_text,
-        button_name,
-        button_ref_name,
-        "ARTWORK",
-        0,
-    )?;
-    if button_text.is_virtual != Some(true) {
-        attach_declared_button_text(env, button_ref_name, button_text.parent_key.as_deref())?;
-    }
-    Ok(())
-}
-
-// INFERRED: a custom ButtonText key supplies the button text when no Text
-// region was authored. It must not replace a separately declared Text region.
-fn attach_declared_button_text(
-    env: &LoaderEnv<'_>,
-    button_ref_name: &str,
-    parent_key: Option<&str>,
-) -> Result<(), LoadError> {
-    let Some(key) = parent_key.filter(|key| *key != "Text") else {
+    let Some(button_text) = resolve_button_text_child(frame_xml, inherits) else {
         return Ok(());
     };
-    let button = lua_global_ref(button_ref_name);
-    let region = super::helpers::lua_table_field_ref(&button, key);
-    env.exec(&format!(
-        "if not {button}.Text then {button}:SetFontString({region}) end"
-    ))
-    .map_err(|e| {
-        LoadError::Lua(format!(
-            "Failed to attach ButtonText on {button_ref_name}: {e}"
-        ))
+    let declares = |frame: &crate::xml::FrameXml| frame.button_text().is_some();
+    with_slot_source(env, frame_xml, inherits, declares, || {
+        let region = super::xml_fontstring::create_fontstring_from_xml_with_ref(
+            env,
+            &button_text,
+            button_name,
+            &format!("__frame_{button_id}"),
+            "ARTWORK",
+            0,
+        )?;
+        let Some(region) = region else {
+            return Ok(());
+        };
+        env.with_state(|state| show_as_button_text(state, button_id, region))
+            .map_err(|error| LoadError::Lua(error.to_string()))
     })
+}
+
+/// Set the button text from the `text` attribute, which can name a global string.
+pub(crate) fn apply_button_text_key(
+    env: &LoaderEnv<'_>,
+    frame_xml: &crate::xml::FrameXml,
+    button_id: u64,
+    inherits: &str,
+) -> Result<(), LoadError> {
+    let Some(text) = resolve_button_text_key(frame_xml, inherits) else {
+        return Ok(());
+    };
+    env.with_state(|state| {
+        let global = table_get(state, Val::Table(state.global), &text);
+        let text = val_to_string(state, global).unwrap_or(text);
+        set_frame_text_value(state, button_id, Some(text), false).map(drop)
+    })
+    .map_err(|error| LoadError::Lua(error.to_string()))
 }

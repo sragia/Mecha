@@ -79,25 +79,18 @@ fn push_frame_bool(state: &mut LuaState, read: impl FnOnce(&Frame) -> bool) -> L
 
 pub fn lock_highlight(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    set_highlight_with_texture(state, id, true)
+    write_highlight_lock(state, id, true)
 }
 
 pub fn unlock_highlight(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    set_highlight_with_texture(state, id, false)
+    write_highlight_lock(state, id, false)
 }
 
-fn set_highlight_with_texture(state: &mut LuaState, id: u64, locked: bool) -> LuaResult<u32> {
+fn write_highlight_lock(state: &mut LuaState, id: u64, locked: bool) -> LuaResult<u32> {
     let mut sim = borrow_state_mut(state)?;
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.highlight_locked = locked;
-    }
-    if let Some(highlight_id) = sim
-        .widgets
-        .get(id)
-        .and_then(|frame| frame.children_keys.get("HighlightTexture").copied())
-    {
-        sim.widgets.set_visible(highlight_id, locked);
     }
     drop(sim);
     super::super::button_anchor_hierarchy::refresh_button_font(state, id)?;

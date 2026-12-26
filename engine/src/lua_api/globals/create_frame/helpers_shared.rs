@@ -1,11 +1,11 @@
 //! Minimal CreateFrame helpers kept alive while the implementation moves to rilua.
 
 use crate::lua_api::SimState;
+use crate::lua_api::frame::methods::widgets::ensure_named_child_texture;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, frame_ref, get_or_create_frame_fields,
-    sync_child_to_rilua,
 };
-use crate::widget::{AnchorPoint, EditBoxRegions, Frame, WidgetType};
+use crate::widget::{EditBoxRegions, Frame, NativeRegions, WidgetType};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
@@ -146,15 +146,10 @@ fn install_default_children(
         return install_editbox_regions(state, frame_id);
     }
 
-    if widget_type != WidgetType::Slider {
-        return Ok(());
-    }
-
-    for key in ["Low", "High", "Text"] {
-        register_named_child(state, frame_id, key, WidgetType::FontString, true)?;
-    }
-    if !crate::client_profile::ACTIVE.creates_slider_thumb_lazily() {
-        register_named_child(state, frame_id, "ThumbTexture", WidgetType::Texture, true)?;
+    if widget_type == WidgetType::Slider
+        && !crate::client_profile::ACTIVE.creates_slider_thumb_lazily()
+    {
+        ensure_named_child_texture(state, frame_id, "ThumbTexture")?;
     }
     Ok(())
 }
@@ -183,43 +178,6 @@ fn install_editbox_regions(state: &mut LuaState, edit_box: u64) -> LuaResult<()>
     Ok(())
 }
 
-fn register_named_child(
-    state: &mut LuaState,
-    parent_id: u64,
-    key: &str,
-    child_type: WidgetType,
-    anchor_slider_label: bool,
-) -> LuaResult<u64> {
-    let mut child = Frame::new(child_type, None, Some(parent_id));
-    child.parent_key = Some(key.to_string());
-    if anchor_slider_label {
-        anchor_slider_label_child(&mut child, parent_id, key);
-    }
-    let child_id = child.id;
-    {
-        let mut sim = borrow_state_mut(state)?;
-        sim.widgets.register(child);
-        sim.widgets.add_child(parent_id, child_id);
-        if let Some(parent) = sim.widgets.get_mut_visual(parent_id) {
-            parent.children_keys.insert(key.to_string(), child_id);
-        }
-    }
-    sync_child_to_rilua(state, parent_id, key, child_id)?;
-    Ok(child_id)
-}
-
-fn anchor_slider_label_child(child: &mut Frame, parent_id: u64, key: &str) {
-    let anchor = match key {
-        "Low" => Some((AnchorPoint::TopLeft, AnchorPoint::BottomLeft)),
-        "High" => Some((AnchorPoint::TopRight, AnchorPoint::BottomRight)),
-        "Text" => Some((AnchorPoint::Bottom, AnchorPoint::Top)),
-        _ => None,
-    };
-    if let Some((point, relative_point)) = anchor {
-        child.set_point(point, Some(parent_id as usize), relative_point, 0.0, 0.0);
-    }
-}
-
 fn should_preserve_object_type_name(widget_type: WidgetType, frame_type: &str) -> bool {
     if widget_type.as_str().eq_ignore_ascii_case(frame_type) {
         return false;
@@ -239,7 +197,7 @@ fn should_preserve_object_type_name(widget_type: WidgetType, frame_type: &str) -
     )
 }
 
-fn apply_addon_ownership(
+pub(crate) fn apply_addon_ownership(
     state: &mut LuaState,
     parent_id: Option<u64>,
     frame: &mut Frame,
@@ -365,28 +323,32 @@ fn retire_replaced_named_frame(sim: &mut SimState, old_frame_id: u64, new_frame_
         .widgets
         .get(old_frame_id)
         .and_then(|frame| frame.parent_id);
-    let Some((old_children, old_children_keys)) = detach_retired_frame(sim, old_frame_id) else {
+    let Some(old) = detach_retired_frame(sim, old_frame_id) else {
         return;
     };
     detach_retired_frame_from_parent(sim, old_parent_id, old_frame_id);
-    migrate_retired_children(sim, new_frame_id, old_children, old_children_keys);
+    migrate_retired_children(sim, new_frame_id, old);
     sim.visible_on_update_cache = None;
     sim.invalidate_strata_buckets();
     sim.widgets.wake_deferred_roots_in_subtree(new_frame_id);
 }
 
-fn detach_retired_frame(
-    sim: &mut SimState,
-    old_frame_id: u64,
-) -> Option<(Vec<u64>, std::collections::HashMap<String, u64>)> {
+struct RetiredChildren {
+    ids: Vec<u64>,
+    keys: std::collections::HashMap<String, u64>,
+    native: NativeRegions,
+}
+
+fn detach_retired_frame(sim: &mut SimState, old_frame_id: u64) -> Option<RetiredChildren> {
     let old_frame = sim.widgets.get_mut_visual(old_frame_id)?;
     old_frame.visible = false;
     old_frame.effective_alpha = 0.0;
     old_frame.parent_id = None;
-    Some((
-        std::mem::take(&mut old_frame.children),
-        std::mem::take(&mut old_frame.children_keys),
-    ))
+    Some(RetiredChildren {
+        ids: std::mem::take(&mut old_frame.children),
+        keys: std::mem::take(&mut old_frame.children_keys),
+        native: std::mem::take(&mut old_frame.native_regions),
+    })
 }
 
 fn detach_retired_frame_from_parent(
@@ -397,28 +359,19 @@ fn detach_retired_frame_from_parent(
     if let Some(old_parent_id) = old_parent_id
         && let Some(old_parent) = sim.widgets.get_mut(old_parent_id)
     {
-        old_parent
-            .children
-            .retain(|child_id| *child_id != old_frame_id);
-        old_parent
-            .children_keys
-            .retain(|_, child_id| *child_id != old_frame_id);
+        old_parent.forget_child(old_frame_id);
     }
 }
 
-fn migrate_retired_children(
-    sim: &mut SimState,
-    new_frame_id: u64,
-    old_children: Vec<u64>,
-    old_children_keys: std::collections::HashMap<String, u64>,
-) {
-    for child_id in old_children {
+fn migrate_retired_children(sim: &mut SimState, new_frame_id: u64, old: RetiredChildren) {
+    for child_id in old.ids {
         sim.widgets.add_child(new_frame_id, child_id);
     }
     if let Some(new_frame) = sim.widgets.get_mut(new_frame_id) {
-        for (key, child_id) in old_children_keys {
+        for (key, child_id) in old.keys {
             new_frame.children_keys.entry(key).or_insert(child_id);
         }
+        new_frame.native_regions.adopt(old.native);
     }
 }
 

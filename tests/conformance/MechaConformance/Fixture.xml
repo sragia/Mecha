@@ -42,6 +42,13 @@
 			</Frame>
 		</ScrollChild>
 	</ScrollFrame>
+	<Button name="MechaConfButton" parent="UIParent" hidden="true" text="OKAY">
+		<Size x="60" y="20"/>
+		<NormalTexture parentKey="Picture" file="Interface\Icons\INV_Misc_QuestionMark"/>
+		<HighlightTexture file="Interface\Icons\INV_Misc_QuestionMark"/>
+		<ButtonText name="$parentLabel" justifyH="LEFT"/>
+		<NormalFont style="GameFontNormal"/>
+	</Button>
 	<Frame name="MechaConfXmlFrame" parent="UIParent">
 		<Frames>
 			<Frame name="$parentChild" parentKey="Child" parentArray="Children"/>

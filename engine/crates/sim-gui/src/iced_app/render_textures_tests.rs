@@ -1,10 +1,11 @@
 use super::{
-    TextureLoadBatchTelemetry, append_highlight_of_hovered, process_budgeted_texture_request,
+    TextureLoadBatchTelemetry, process_budgeted_texture_request,
     should_pause_texture_loading_state, texture_request_base_path,
     unresolved_texture_request_paths,
 };
 use crate::iced_app::App;
 use crate::iced_app::app::AppInit;
+use crate::iced_app::strata_emit::{RegistryQuadBatchParams, build_quad_batch_for_registry};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,27 +23,28 @@ fn hover_gradient_uses_parent_alpha_for_both_endpoints() {
     env.exec(
         r#"
         local b = CreateFrame('Button', 'GradientHoverProbe', UIParent)
+        b:SetSize(32, 32)
+        b:SetPoint('TOPLEFT')
         b:SetAlpha(0.5)
         local t = b:CreateTexture('GradientHoverTexture')
         t:SetColorTexture(1, 1, 1)
         t:SetGradient('HORIZONTAL', CreateColor(1, 0, 0, 0.2), CreateColor(0, 1, 0, 0.8))
-        b.HighlightTexture = t
+        b:SetHighlightTexture(t)
         "#,
     )
     .unwrap();
+    env.set_screen_size(100.0, 100.0);
     let mut state = env.state().borrow_mut();
-    let registry = &mut state.widgets;
-    let button = registry.get_id_by_name("GradientHoverProbe").unwrap();
-    let texture = registry.get_id_by_name("GradientHoverTexture").unwrap();
-    registry.get_mut_visual(texture).unwrap().layout_rect = Some(LayoutRect {
-        x: 0.0,
-        y: 0.0,
-        width: 32.0,
-        height: 32.0,
-    });
-    let mut batch = QuadBatch::new();
-    append_highlight_of_hovered(&mut batch, registry, Some(button), None);
-    let alphas: Vec<_> = batch.vertices.iter().map(|v| v.color[3]).collect();
+    state.ensure_layout_rects();
+    let buckets = state.get_strata_buckets().unwrap().clone();
+    let button = state.widgets.get_id_by_name("GradientHoverProbe");
+    let params = RegistryQuadBatchParams::new(&state.widgets, (100.0, 100.0), &buckets)
+        .root_name(Some("GradientHoverProbe"))
+        .hovered_frame(button);
+    let batch = build_quad_batch_for_registry(params);
+    let is_colored = |color: [f32; 4]| color[0] != color[1];
+    let vertices = batch.vertices.iter().filter(|v| is_colored(v.color));
+    let alphas: Vec<_> = vertices.map(|v| v.color[3]).collect();
     assert_eq!(alphas, [25, 102, 102, 25].map(texture_alpha_from_byte));
 }
 

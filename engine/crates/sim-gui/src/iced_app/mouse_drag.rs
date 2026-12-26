@@ -13,9 +13,9 @@ impl SliderDragTrack {
     ) -> Option<Self> {
         let track = slider.layout_rect?;
         let thumb = slider
-            .children_keys
+            .native_regions
             .get("ThumbTexture")
-            .and_then(|id| widgets.get(*id))
+            .and_then(|id| widgets.get(id))
             .and_then(|thumb| thumb.layout_rect);
         let vertical = slider.slider_orientation == "VERTICAL";
         let (origin, track_extent, thumb_extent) = if vertical {

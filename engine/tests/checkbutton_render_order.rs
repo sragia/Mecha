@@ -25,8 +25,8 @@ fn checked_texture_renders_after_normal_texture() {
         .get_id_by_name("RenderOrderCheckButton")
         .unwrap();
     let button = state.widgets.get(button_id).unwrap();
-    let normal_id = *button.children_keys.get("NormalTexture").unwrap();
-    let checked_id = *button.children_keys.get("CheckedTexture").unwrap();
+    let normal_id = button.native_regions.get("NormalTexture").unwrap();
+    let checked_id = button.native_regions.get("CheckedTexture").unwrap();
 
     let bucket = state
         .strata_buckets

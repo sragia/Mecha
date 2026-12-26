@@ -790,26 +790,13 @@ pub(crate) fn frame_click_registration_accepts_button(
         || frame_click_registration_matches(frame, button_name, false)
 }
 
+/// The HIGHLIGHT layer of the frame, and the font and the place of the text of a button.
 fn mark_button_state_visuals_dirty(
     state: &mut wow_ui_sim::lua_api::SimState,
     frame_id: Option<u64>,
 ) {
-    let Some(frame_id) = frame_id else {
-        return;
-    };
-    state.widgets.mark_visual_dirty(frame_id);
-    let Some(frame) = state.widgets.get(frame_id) else {
-        return;
-    };
-    for parent_key in [
-        "NormalTexture",
-        "PushedTexture",
-        "HighlightTexture",
-        "DisabledTexture",
-    ] {
-        if let Some(child_id) = frame.children_keys.get(parent_key) {
-            state.widgets.mark_visual_dirty(*child_id);
-        }
+    if let Some(frame_id) = frame_id {
+        state.widgets.mark_visual_dirty(frame_id);
     }
 }
 

@@ -3,14 +3,10 @@
 use iced::{Point, Rectangle, Size};
 
 use wow_ui_sim::render::{BlendMode, QuadBatch, ThreeSlicePathParams};
-use wow_ui_sim::widget::{TextJustify, WidgetType};
+use wow_ui_sim::widget::{BUTTON_TEXT, WidgetType};
 
+use super::FrameQuadEmit;
 use super::textures::remap_atlas_crop;
-use super::{
-    FrameQuadEmit, WidgetTextLayout, WidgetTextRenderer, emit_widget_text_quads, letter_scale,
-};
-
-const BUTTON_TEXT_CHILD_KEYS: [&str; 3] = ["Text", "text", "ButtonText"];
 
 type ButtonTextureState<'a> = (Option<&'a String>, Option<(f32, f32, f32, f32)>, bool);
 
@@ -79,15 +75,15 @@ pub(super) fn build_button_quads(
         emit_button_texture(batch, bounds, texture_path, tex_coords, alpha);
     }
 
-    let has_highlight_child = f.children_keys.contains_key("HighlightTexture");
+    let has_highlight_child = f.native_regions.get("HighlightTexture").is_some();
     if is_hovered && !is_pressed && !has_highlight_child {
         emit_button_highlight(batch, bounds, f, alpha);
     }
 }
 
 fn button_texture_state(f: &wow_ui_sim::widget::Frame, is_pressed: bool) -> ButtonTextureState<'_> {
-    let has_normal_child = f.children_keys.contains_key("NormalTexture");
-    let has_pushed_child = f.children_keys.contains_key("PushedTexture");
+    let has_normal_child = f.native_regions.get("NormalTexture").is_some();
+    let has_pushed_child = f.native_regions.get("PushedTexture").is_some();
 
     if is_pressed {
         let texture_path = f.pushed_texture.as_ref().or(f.normal_texture.as_ref());
@@ -322,30 +318,12 @@ pub(super) fn pressed_button_text_offset(frame: &FrameQuadEmit<'_>) -> Option<(f
         WidgetType::FontString => {
             let parent_id = frame.widget.parent_id?;
             let parent = frame.registry.get(parent_id)?;
-            let is_button_text_child = has_button_text_child_id(parent, frame.id);
-            (is_button_text_child
-                && matches!(
-                    parent.widget_type,
-                    WidgetType::Button | WidgetType::CheckButton
-                ))
-            .then_some(parent)
-            .filter(|parent| is_button_pressed(parent, parent_id, frame.pressed_frame))
-            .map(|parent| parent.pushed_text_offset)
+            let is_text = parent.native_regions.get(BUTTON_TEXT) == Some(frame.id);
+            (is_text && is_button_pressed(parent, parent_id, frame.pressed_frame))
+                .then_some(parent.pushed_text_offset)
         }
         _ => None,
     }
-}
-
-fn has_button_text_child_id(parent: &wow_ui_sim::widget::Frame, child_id: u64) -> bool {
-    BUTTON_TEXT_CHILD_KEYS
-        .iter()
-        .any(|key| parent.children_keys.get(*key).copied() == Some(child_id))
-}
-
-fn has_button_text_child(parent: &wow_ui_sim::widget::Frame) -> bool {
-    BUTTON_TEXT_CHILD_KEYS
-        .iter()
-        .any(|key| parent.children_keys.contains_key(*key))
 }
 
 pub(super) fn button_text_bounds(frame: &FrameQuadEmit<'_>) -> Rectangle {
@@ -354,14 +332,8 @@ pub(super) fn button_text_bounds(frame: &FrameQuadEmit<'_>) -> Rectangle {
         .unwrap_or(frame.bounds)
 }
 
-pub(super) fn emit_button_quads_with_text(
-    batch: &mut QuadBatch,
-    text_ctx: &mut Option<(
-        &mut wow_ui_sim::render::font::WowFontSystem,
-        &mut wow_ui_sim::render::glyph::GlyphAtlas,
-    )>,
-    frame: &FrameQuadEmit<'_>,
-) {
+/// What a button draws itself. Its text and its textures are regions.
+pub(super) fn emit_button_quads(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>) {
     build_button_quads(
         batch,
         frame.bounds,
@@ -370,74 +342,4 @@ pub(super) fn emit_button_quads_with_text(
         frame.hovered_frame == Some(frame.id),
         frame.eff_alpha,
     );
-    if !has_button_text_child(frame.widget)
-        && let Some((fs, ga)) = text_ctx
-        && let Some(ref txt) = frame.widget.text
-    {
-        let text_bounds = button_text_bounds(frame);
-        let mut text_renderer = WidgetTextRenderer {
-            batch,
-            font_sys: fs,
-            glyph_atlas: ga,
-        };
-        emit_widget_text_quads(
-            &mut text_renderer,
-            frame.widget,
-            WidgetTextLayout {
-                text: txt.into(),
-                bounds: text_bounds,
-                justify_h: frame.widget.justify_h,
-                justify_v: frame.widget.justify_v,
-                word_wrap: false,
-                max_lines: 0,
-                scale: letter_scale(frame.widget),
-                alpha: frame.eff_alpha,
-            },
-        );
-    }
-}
-
-pub(super) fn emit_checkbutton_quads(
-    batch: &mut QuadBatch,
-    text_ctx: &mut Option<(
-        &mut wow_ui_sim::render::font::WowFontSystem,
-        &mut wow_ui_sim::render::glyph::GlyphAtlas,
-    )>,
-    frame: &FrameQuadEmit<'_>,
-) {
-    build_button_quads(
-        batch,
-        frame.bounds,
-        frame.widget,
-        is_button_pressed(frame.widget, frame.id, frame.pressed_frame),
-        frame.hovered_frame == Some(frame.id),
-        frame.eff_alpha,
-    );
-    if let Some((fs, ga)) = text_ctx
-        && let Some(ref txt) = frame.widget.text
-    {
-        let label_bounds = Rectangle::new(
-            Point::new(frame.bounds.x + 20.0, frame.bounds.y),
-            Size::new(frame.bounds.width - 20.0, frame.bounds.height),
-        );
-        let mut text_renderer = WidgetTextRenderer {
-            batch,
-            font_sys: fs,
-            glyph_atlas: ga,
-        };
-        emit_widget_text_quads(
-            &mut text_renderer,
-            frame.widget,
-            WidgetTextLayout {
-                text: txt.into(),
-                bounds: label_bounds,
-                justify_h: TextJustify::Left,
-                justify_v: TextJustify::Center,
-                word_wrap: false,
-                max_lines: 0,
-                scale: letter_scale(frame.widget),
-                alpha: frame.eff_alpha,
-            },
-        );
-    }
 }

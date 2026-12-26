@@ -1,6 +1,7 @@
 use super::*;
 use wow_ui_sim::render::glyph::GlyphAtlas;
 use wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX;
+use wow_ui_sim::render::widget_text::letter_scale;
 use wow_ui_sim::widget::{Frame, TextJustify, TextSegment, WidgetRegistry, WidgetType};
 
 fn has_glyph_color(batch: &QuadBatch, color: [f32; 4]) -> bool {
@@ -17,67 +18,6 @@ fn max_glyph_x(batch: &QuadBatch) -> f32 {
         .filter(|vertex| vertex.tex_index == GLYPH_ATLAS_TEX_INDEX && vertex.color[3] > 0.0)
         .map(|vertex| vertex.position[0])
         .fold(0.0, f32::max)
-}
-
-fn button_highlight_frame(
-    registry: &WidgetRegistry,
-    hovered_frame: Option<u64>,
-) -> FrameQuadEmit<'_> {
-    let widget = registry
-        .get(2)
-        .expect("highlight texture should be registered");
-    FrameQuadEmit {
-        id: 2,
-        widget,
-        bounds: Rectangle::new(iced::Point::ORIGIN, iced::Size::new(100.0, 20.0)),
-        clip_bounds: None,
-        bar_fill: None,
-        pressed_frame: None,
-        hovered_frame,
-        message_frames: None,
-        tooltip_data: None,
-        quest_blobs: None,
-        registry,
-        elapsed_secs: 0.0,
-        eff_alpha: 1.0,
-    }
-}
-
-fn registry_with_button_highlight(locked: bool) -> WidgetRegistry {
-    let mut registry = WidgetRegistry::new();
-    let mut button = Frame::new(WidgetType::Button, None, None);
-    button.id = 1;
-    button.highlight_locked = locked;
-    let mut highlight = Frame::new(WidgetType::Texture, None, Some(1));
-    highlight.id = 2;
-    highlight.parent_key = Some("HighlightTexture".to_string());
-    registry.register(button);
-    registry.register(highlight);
-    registry
-}
-
-#[test]
-fn button_highlight_texture_is_inactive_when_parent_not_hovered() {
-    let registry = registry_with_button_highlight(false);
-    let frame = button_highlight_frame(&registry, None);
-
-    assert!(is_inactive_button_highlight_texture(&frame));
-}
-
-#[test]
-fn locked_button_highlight_texture_renders_without_hover() {
-    let registry = registry_with_button_highlight(true);
-    let frame = button_highlight_frame(&registry, None);
-
-    assert!(!is_inactive_button_highlight_texture(&frame));
-}
-
-#[test]
-fn hovered_button_highlight_texture_stays_out_of_generic_pass() {
-    let registry = registry_with_button_highlight(false);
-    let frame = button_highlight_frame(&registry, Some(1));
-
-    assert!(is_inactive_button_highlight_texture(&frame));
 }
 
 #[test]

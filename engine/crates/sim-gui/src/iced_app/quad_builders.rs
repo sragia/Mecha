@@ -7,7 +7,7 @@ use wow_ui_sim::render::glyph::{
     GlyphAtlas, GlyphStyle, InlineTextRun, StyledTextRequest, TextStyle, emit_inline_markup_quads,
     emit_styled_text_quads,
 };
-use wow_ui_sim::render::widget_text::{WidgetTextLayout, letter_scale, shadow_offset_in_pixels};
+use wow_ui_sim::render::widget_text::{WidgetTextLayout, shadow_offset_in_pixels};
 use wow_ui_sim::render::{BlendMode, QuadBatch};
 use wow_ui_sim::widget::{Affine2, WidgetType};
 
@@ -35,10 +35,7 @@ mod cooldown;
 mod button;
 
 use animation::move_region_vertices;
-pub(super) use animation::{
-    animate_region_quads, region_transform, transform_vertices, transformed_bounds,
-};
-pub(super) use button::emit_button_highlight;
+pub(super) use animation::{region_transform, transform_vertices, transformed_bounds};
 pub(super) use clipping::{
     clip_deformed_texture, clip_deformed_texture_to_cells, clip_recent_quads, clip_to_sector,
 };
@@ -379,7 +376,7 @@ fn dispatch_widget_quads(
         WidgetType::Minimap => {
             build_minimap_quads(batch, frame.bounds, frame.widget, frame.eff_alpha)
         }
-        WidgetType::Button => button::emit_button_quads_with_text(batch, text_ctx, frame),
+        WidgetType::Button => button::emit_button_quads(batch, frame),
         WidgetType::Texture => {
             emit_texture_region_quads(batch, frame, place, pixel_scale(text_ctx))
         }
@@ -387,7 +384,7 @@ fn dispatch_widget_quads(
         WidgetType::SimpleHTML => {
             super::simple_html_render::emit_simple_html(batch, text_ctx, frame)
         }
-        WidgetType::CheckButton => button::emit_checkbutton_quads(batch, text_ctx, frame),
+        WidgetType::CheckButton => button::emit_button_quads(batch, frame),
         WidgetType::Cooldown => cooldown::emit_cooldown_quads(batch, frame),
         WidgetType::Line => {
             let vert_before = batch.vertices.len();
@@ -465,9 +462,6 @@ fn emit_texture_region_quads(
     pixel_scale: Option<f32>,
 ) {
     if frame.widget.is_mask {
-        return;
-    }
-    if is_inactive_button_highlight_texture(frame) {
         return;
     }
     let vert_before = batch.vertices.len();
@@ -553,29 +547,6 @@ fn has_inner_vertices(frame: &FrameQuadEmit<'_>, place: &Affine2) -> bool {
         || frame.bar_fill.is_some_and(|fill| fill.radial)
         || draws_deformed(frame.widget, Some(place))
         || has_turned_mask(frame.registry, place, &frame.widget.mask_textures)
-}
-
-fn is_inactive_button_highlight_texture(frame: &FrameQuadEmit<'_>) -> bool {
-    if frame.widget.parent_key.as_deref() != Some("HighlightTexture") {
-        return false;
-    }
-    let Some(parent_id) = frame.widget.parent_id else {
-        return false;
-    };
-    let Some(parent) = frame.registry.get(parent_id) else {
-        return false;
-    };
-    if !matches!(
-        parent.widget_type,
-        WidgetType::Button | WidgetType::CheckButton
-    ) {
-        return false;
-    }
-    // Hover render goes through `append_hover_highlight` (overlay batch); the
-    // generic draw loop must treat the slot child as inactive so additive
-    // blending is applied once. Locked highlights bypass the suppression and
-    // render through the generic loop because no hover state will toggle them.
-    !parent.highlight_locked
 }
 
 fn emit_fontstring_quads(

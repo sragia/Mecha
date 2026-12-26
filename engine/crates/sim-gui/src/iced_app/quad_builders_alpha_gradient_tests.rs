@@ -1,5 +1,6 @@
 use super::*;
 use wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX;
+use wow_ui_sim::render::widget_text::letter_scale;
 
 fn render_gradient_frame(frame: &wow_ui_sim::widget::Frame) -> QuadBatch {
     let mut batch = QuadBatch::new();

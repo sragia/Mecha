@@ -76,12 +76,7 @@ fn visible_same_strata_subtree_ids(
     subtree_ids
         .iter()
         .copied()
-        .filter(|&id| {
-            state
-                .widgets
-                .get(id)
-                .is_some_and(|frame| state.frame_belongs_in_strata_bucket(id, frame))
-        })
+        .filter(|&id| state.widgets.is_ancestor_visible(id))
         .collect()
 }
 

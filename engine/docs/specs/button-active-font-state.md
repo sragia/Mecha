@@ -13,7 +13,7 @@ Button text selects a configured FontObject and projects its supplied fields int
 ## How it works
 
 - [Widget system](../widget-system.md)
-- [Existing locked highlight texture contract](button-locked-highlight-rendering.md)
+- [The text and the textures of a button](button-regions.md)
 - [FontString spacing and snapshot boundary](fontstring-spacing.md)
 
 ## Implementation inventory

@@ -4,7 +4,8 @@
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val};
 
-use super::buttons::{button_enabled, sync_button_slot_visibility};
+use super::buttons::button_enabled;
+use super::state_textures::switch_state_texture;
 use crate::lua_api::env::WowLuaEnv;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack};
 use crate::lua_api::state::SimState;
@@ -33,7 +34,7 @@ pub(super) fn write(sim: &mut SimState, id: u64, look: Look) {
     if look.pushed && !look.locked {
         sim.pushed_buttons.push(id);
     }
-    sync_button_slot_visibility(sim, id);
+    switch_state_texture(sim, id);
 }
 
 /// Push a button in for a mouse button or a key, or let it go. A disabled button and a locked one

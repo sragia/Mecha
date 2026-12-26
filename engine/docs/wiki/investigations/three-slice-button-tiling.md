@@ -39,7 +39,7 @@ Follow-up `e545bdcda` corrects the initial locked-path regression for pressed/di
 - [quad_builders.rs](../../src/iced_app/quad_builders.rs) — button highlight child gating
 - [quad.wgsl](../../src/render/shader/quad.wgsl) — additive overlays bypass brightness boost
 - [tiling.rs](../../src/iced_app/tiling.rs) — simulator tile-size computation and regression test
-- [Button locked-highlight rendering](../../specs/button-locked-highlight-rendering.md) — verified shared emission boundary and limits
+- [Button locked-highlight rendering](../../specs/button-regions.md) — verified shared emission boundary and limits
 - `/tmp/cross-version-locked-highlight-proof.md` — actual RED/GREEN commands and logs for `204f52235`
 
 ## See Also

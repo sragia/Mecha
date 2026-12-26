@@ -471,7 +471,7 @@ fn plot_pin_is_hit_testable_at_screen_position() {
             for id in state.widgets.iter_ids() {
                 let Some(f) = state.widgets.get(id) else { continue };
                 if f.children_keys.contains_key("SelectedUnderlay")
-                    && f.children_keys.contains_key("HighlightTexture")
+                    && f.native_regions.get("HighlightTexture").is_some()
                     && f.visible
                 {
                     pin_id = Some(id);

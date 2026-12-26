@@ -485,10 +485,7 @@ impl WidgetRegistry {
             if let Some(old_parent_id) = old_parent_id {
                 self.child_links.remove(&(old_parent_id, child_id));
                 if let Some(old_parent) = self.widgets.get_mut(&old_parent_id) {
-                    old_parent.children.retain(|&id| id != child_id);
-                    old_parent
-                        .children_keys
-                        .retain(|_, mapped_id| *mapped_id != child_id);
+                    old_parent.forget_child(child_id);
                 }
             }
             if let Some(child) = self.widgets.get_mut(&child_id) {
@@ -821,6 +818,11 @@ impl WidgetRegistry {
         }
     }
 
+    /// The FontString with the text of a button.
+    pub fn button_text(&self, button: &Frame) -> Option<&Frame> {
+        self.get(button.native_regions.get(crate::widget::BUTTON_TEXT)?)
+    }
+
     /// Mark a frame as rect-dirty root. O(1), no subtree walk.
     /// Descendants discover dirtiness lazily via `is_rect_dirty` ancestor walk.
     pub fn mark_rect_dirty(&mut self, id: u64) {
@@ -830,12 +832,6 @@ impl WidgetRegistry {
             self.hit_grid_dirty_ids.insert(id);
             self.record_visual_dirty(id);
         }
-    }
-
-    /// Whether a parent's live child-key slot maps to this exact child id.
-    pub(crate) fn child_slot_maps_to(&self, parent_id: u64, key: &str, child_id: u64) -> bool {
-        self.get(parent_id)
-            .is_some_and(|parent| parent.children_keys.get(key).copied() == Some(child_id))
     }
 
     pub fn drain_hit_grid_dirty(&mut self) -> FxHashSet<u64> {

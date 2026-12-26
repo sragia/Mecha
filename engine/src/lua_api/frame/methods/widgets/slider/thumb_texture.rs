@@ -13,13 +13,13 @@ pub(super) fn get_named_child_texture_id(state: &LuaState, id: u64, key: &str) -
         .ok()?
         .widgets
         .get(id)
-        .and_then(|frame| frame.children_keys.get(key).copied())
+        .and_then(|frame| frame.native_regions.get(key))
 }
 
-pub(super) fn ensure_named_child_texture(
+pub(crate) fn ensure_named_child_texture(
     state: &mut LuaState,
     id: u64,
-    key: &str,
+    key: &'static str,
 ) -> LuaResult<u64> {
     if let Some(child_id) = get_named_child_texture_id(state, id, key) {
         return Ok(child_id);
@@ -31,7 +31,7 @@ pub(super) fn ensure_named_child_texture(
     sim.widgets.register(child);
     sim.widgets.add_child(id, child_id);
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
-        frame.children_keys.insert(key.to_string(), child_id);
+        frame.native_regions.put(key, child_id);
     }
     Ok(child_id)
 }
@@ -91,8 +91,8 @@ fn bind_thumb_texture(state: &LuaState, id: u64, child_id: u64) -> LuaResult<()>
         if sim
             .widgets
             .get(id)
-            .and_then(|slider| slider.children_keys.get("ThumbTexture"))
-            == Some(&child_id)
+            .and_then(|slider| slider.native_regions.get("ThumbTexture"))
+            == Some(child_id)
         {
             return Ok(());
         }
@@ -102,9 +102,7 @@ fn bind_thumb_texture(state: &LuaState, id: u64, child_id: u64) -> LuaResult<()>
         reset_thumb_draw_layer(&mut sim, child_id);
     }
     if let Some(slider) = sim.widgets.get_mut_visual(id) {
-        slider
-            .children_keys
-            .insert("ThumbTexture".to_owned(), child_id);
+        slider.native_regions.put("ThumbTexture", child_id);
     }
     sim.widgets.mark_rect_dirty(id);
     Ok(())

@@ -130,6 +130,7 @@ fn normal_vs_pressed_texture() {
     );
 
     // Pressed state: PushedTexture renders, NormalTexture does not
+    assert!(env.push_button(btn_id, true));
     let batch = build_batch_for_button(&env, "TestStateTex", Some(btn_id), None);
     assert!(
         !batch
@@ -316,8 +317,8 @@ fn locked_button_highlight_renders_once_without_hover_and_unlock_restores_hover(
             disabled_hovered,
             enabled_again
         ),
-        (0, 0, 0, 0, 1),
-        "locking must preserve pressed/disabled suppression and resume after enabling"
+        (1, 1, 0, 0, 1),
+        "pushing keeps a highlight, and disabling hides it until the button is enabled"
     );
 
     env.exec("TestLockButton:UnlockHighlight()").unwrap();
@@ -483,50 +484,6 @@ fn pressed_button_text_child_uses_pushed_text_offset() {
         "Pressed text max_y should shift by +3; normal={:?} pushed={:?}",
         normal_bounds,
         pushed_bounds
-    );
-}
-
-#[test]
-fn lowercase_button_text_child_suppresses_direct_button_text_rendering() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local childOnly = CreateFrame("Button", "TestLowercaseChildOnlyText", UIParent)
-        childOnly:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -20)
-        childOnly:SetSize(100, 30)
-        local childOnlyText = childOnly:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        childOnlyText:SetPoint("LEFT", 20, 0)
-        childOnlyText:SetText("World")
-        childOnly.text = childOnlyText
-        childOnly:Show()
-
-        local withButtonText = CreateFrame("Button", "TestLowercaseChildAndButtonText", UIParent)
-        withButtonText:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -60)
-        withButtonText:SetSize(100, 30)
-        local explicitText = withButtonText:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        explicitText:SetPoint("LEFT", 20, 0)
-        explicitText:SetText("World")
-        withButtonText.text = explicitText
-        withButtonText:SetText("World")
-        withButtonText:Show()
-    "#,
-    )
-    .unwrap();
-
-    let child_only_batch = build_text_batch_for_button(&env, "TestLowercaseChildOnlyText");
-    let with_button_text_batch =
-        build_text_batch_for_button(&env, "TestLowercaseChildAndButtonText");
-    let child_only_glyphs = glyph_vertex_count(&child_only_batch);
-    let with_button_text_glyphs = glyph_vertex_count(&with_button_text_batch);
-
-    assert!(
-        child_only_glyphs > 0,
-        "Lowercase text child should render its label"
-    );
-    assert_eq!(
-        with_button_text_glyphs, child_only_glyphs,
-        "Button:SetText should not add a second rendered label when a lowercase text child exists"
     );
 }
 

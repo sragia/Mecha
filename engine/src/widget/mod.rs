@@ -13,6 +13,7 @@ mod filter_mode;
 mod font_properties;
 mod frame;
 mod frame_id_cache;
+mod native_regions;
 mod wrap_mode;
 pub(crate) use frame_id_cache::FrameIdCache;
 use sim_widget::widget::frame_enums;
@@ -39,6 +40,7 @@ pub use frame::{
 };
 pub use frame_enums::{DrawLayer, FrameStrata};
 pub use frame_types::{RadialProgress, TextSegment, texture_alpha_byte, texture_alpha_from_byte};
+pub use native_regions::{BUTTON_TEXT, NativeRegions, ShownState};
 pub(crate) use registry::anchor_at;
 #[cfg(feature = "client-wrath")]
 pub(crate) use registry::has_queryable_rect;

@@ -545,10 +545,18 @@ fn test_create_button_has_text_fontstring() {
     )
     .unwrap();
 
-    let has_text: bool = env.eval("return TestButtonText.Text ~= nil").unwrap();
+    let (kind, has_key, has_global): (String, bool, bool) = env
+        .eval(
+            "return TestButtonText:GetFontString():GetObjectType(), \
+             TestButtonText.Text ~= nil, TestButtonTextText ~= nil",
+        )
+        .unwrap();
     let text_content: String = env.eval("return TestButtonText:GetText()").unwrap();
 
-    assert!(has_text, "Button should have Text FontString");
+    assert_eq!(
+        (kind.as_str(), has_key, has_global),
+        ("FontString", false, false)
+    );
     assert_eq!(text_content, "Click Me");
 }
 
@@ -557,51 +565,17 @@ fn test_create_button_has_text_fontstring() {
 // ============================================================================
 
 #[test]
-fn test_create_slider_has_children() {
+fn a_new_slider_has_no_regions_and_no_fields() {
     let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local slider = CreateFrame("Slider", "TestSliderChildren", UIParent)
-        slider:SetSize(200, 20)
-    "#,
-    )
-    .unwrap();
-
-    let has_low: bool = env.eval("return TestSliderChildren.Low ~= nil").unwrap();
-    let has_high: bool = env.eval("return TestSliderChildren.High ~= nil").unwrap();
-    let has_text: bool = env.eval("return TestSliderChildren.Text ~= nil").unwrap();
-    assert!(has_low, "Slider should have Low fontstring");
-    assert!(has_high, "Slider should have High fontstring");
-    assert!(has_text, "Slider should have Text fontstring");
-}
-
-#[test]
-fn test_create_slider_default_fontstrings_are_anchored() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local slider = CreateFrame("Slider", "TestSliderAnchoredChildren", UIParent)
-        slider:SetSize(200, 20)
-    "#,
-    )
-    .unwrap();
-
-    let anchored: bool = env
+    let (regions, has_fields): (i32, bool) = env
         .eval(
             r#"
-            local lowPoint, _, lowRelative = TestSliderAnchoredChildren.Low:GetPoint()
-            local highPoint, _, highRelative = TestSliderAnchoredChildren.High:GetPoint()
-            local textPoint, _, textRelative = TestSliderAnchoredChildren.Text:GetPoint()
-            return lowPoint == "TOPLEFT" and lowRelative == "BOTTOMLEFT"
-               and highPoint == "TOPRIGHT" and highRelative == "BOTTOMRIGHT"
-               and textPoint == "BOTTOM" and textRelative == "TOP"
+            local slider = CreateFrame("Slider", "TestSliderChildren", UIParent)
+            return slider:GetNumRegions(), (slider.Low or slider.High or slider.Text) ~= nil
             "#,
         )
         .unwrap();
-
-    assert!(anchored, "Slider label fontstrings should have points");
+    assert_eq!((regions, has_fields), (0, false));
 }
 
 // ============================================================================

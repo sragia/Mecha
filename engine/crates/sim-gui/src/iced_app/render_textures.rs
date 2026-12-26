@@ -14,7 +14,6 @@ use wow_ui_sim::render::{GpuBcTextureData, GpuTextureData, QuadBatch};
 use wow_ui_sim::widget::{Frame, FrameStrata};
 
 use super::super::app::App;
-use super::super::strata_emit::append_highlight_of_hovered;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct TextureLoadBatchTelemetry {
@@ -103,7 +102,6 @@ impl App {
     pub(crate) fn build_overlay(&self) -> QuadBatch {
         let mut overlay = QuadBatch::new();
         self.append_debug_overlay(&mut overlay);
-        self.append_hover_highlight(&mut overlay);
         if let Some(pos) = self.cursor_overlay_position() {
             self.append_cursor_item_icon(&mut overlay, pos);
             const CURSOR_SIZE: f32 = 32.0;
@@ -362,18 +360,6 @@ impl App {
             self.remove_pending_texture_path(&path);
         }
         pending_texture_queue_step(scan_elapsed, load_elapsed, false, false)
-    }
-
-    /// Append hover highlight quads for the currently hovered button.
-    fn append_hover_highlight(&self, quads: &mut QuadBatch) {
-        let env = self.env.borrow();
-        let state = env.state().borrow();
-        append_highlight_of_hovered(
-            quads,
-            &state.widgets,
-            self.hovered_frame,
-            self.pressed_frame,
-        );
     }
 
     /// The picture of what the cursor holds, with its corner at the tip of the pointer.

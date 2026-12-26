@@ -41,14 +41,14 @@ use crate::lua_api::script_helpers::{
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::stack_val;
 use crate::render::font::WowFontSystem;
-use crate::widget::WidgetType;
+use crate::widget::{BUTTON_TEXT, WidgetType, frame_is_button};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 use simple_html::{build_simple_html_text_data, is_simple_html_frame};
 
-use crate::lua_api::frame::methods::button_anchor_hierarchy::ensure_button_text_child;
-
-const BUTTON_TEXT_CHILD_KEYS: [&str; 3] = ["Text", "text", "ButtonText"];
+use crate::lua_api::frame::methods::button_anchor_hierarchy::{
+    button_text_region, ensure_button_text_region,
+};
 
 #[derive(Copy, Clone)]
 struct TooltipLineValues {
@@ -137,13 +137,13 @@ fn mark_secret_text_aspect(state: &LuaState, id: u64) -> LuaResult<()> {
 pub(crate) fn write_native_text(
     state: &mut LuaState,
     id: u64,
-    text: String,
+    text: Option<String>,
     secret: bool,
 ) -> LuaResult<()> {
     if secret && crate::lua_api::frame::methods::misc::secret::uses_recorded_secret_state() {
         mark_secret_text_aspect(state, id)?;
     }
-    if store_fontstring_text(state, id, &Some(text), secret)? {
+    if store_fontstring_text(state, id, &text, secret)? {
         refresh_text_measurements(state, id);
     }
     Ok(())
@@ -186,13 +186,20 @@ fn commit_frame_text(
     secret: bool,
     source: ScriptSource,
 ) -> LuaResult<u32> {
+    if borrow_state(state)?
+        .widgets
+        .get(id)
+        .is_some_and(frame_is_button)
+    {
+        return write_button_text(state, id, text, secret);
+    }
     let text = truncate_editbox_text(state, id, text)?;
     let tooltip = read_tooltip_line_values(state);
     let stripped_text = stripped_text_for_frame(state, id, text.clone())?;
-    let (is_tooltip, should_update_button_child, editbox_text_changed) =
-        update_text_frame(state, id, &text, &stripped_text)?;
-    sync_button_text_child(state, id, &text, &stripped_text, should_update_button_child)?;
-    set_text_secret_origin(state, id, secret)?;
+    let (is_tooltip, editbox_text_changed) = update_text_frame(state, id, &text, &stripped_text)?;
+    if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut(id) {
+        frame.secret_text = secret;
+    }
     refresh_text_measurements(state, id);
     if is_tooltip {
         sync_tooltip_text(state, id, text, tooltip)?;
@@ -200,6 +207,27 @@ fn commit_frame_text(
     if editbox_text_changed {
         fire_editbox_text_script(state, id, "OnTextSet", &[], source)?;
     }
+    Ok(0)
+}
+
+/// The client makes the FontString of a button for the first text that is not empty (3.3.5: whoa,
+/// `CSimpleButton::SetText`).
+fn write_button_text(
+    state: &mut LuaState,
+    id: u64,
+    text: Option<String>,
+    secret: bool,
+) -> LuaResult<u32> {
+    let is_empty = text.as_deref().unwrap_or_default().is_empty();
+    let region = match button_text_region(state, id)? {
+        None if is_empty => return Ok(0),
+        None => ensure_button_text_region(state, id)?,
+        Some(region) => region,
+    };
+    if let Some(button) = borrow_state_mut(state)?.widgets.get_mut(id) {
+        button.secret_text = secret;
+    }
+    write_native_text(state, region, text, secret)?;
     Ok(0)
 }
 
@@ -305,30 +333,6 @@ fn stripped_text_for_frame(
         .map(|frame| frame.widget_type)
         .unwrap_or(WidgetType::FontString);
     Ok(prepare_stripped_text(widget_type, text))
-}
-
-fn sync_button_text_child(
-    state: &mut LuaState,
-    id: u64,
-    text: &Option<String>,
-    stripped_text: &Option<String>,
-    should_update_button_child: bool,
-) -> LuaResult<()> {
-    if !should_update_button_child {
-        return Ok(());
-    }
-    let Some(text_child_id) = ensure_button_text_child(state, id)? else {
-        return Ok(());
-    };
-    {
-        let mut sim = borrow_state_mut(state)?;
-        if let Some(text_child) = sim.widgets.get_mut_visual(text_child_id) {
-            text_child.text = text.clone();
-            text_child.text_stripped = stripped_text.clone();
-        }
-    }
-    refresh_text_measurements(state, text_child_id);
-    Ok(())
 }
 
 fn update_auto_text_height(state: &mut LuaState, id: u64, mark_rect_dirty: bool) {
@@ -701,17 +705,6 @@ fn show_tooltip_from_set_text(state: &mut LuaState, id: u64) -> LuaResult<()> {
     crate::lua_api::frame::methods::core_state::visibility::show_or_hide(state, id, true)
 }
 
-fn set_text_secret_origin(state: &LuaState, id: u64, secret: bool) -> LuaResult<()> {
-    let mut sim = borrow_state_mut(state)?;
-    let child = sim.widgets.get(id).and_then(button_text_child_id);
-    for frame_id in std::iter::once(id).chain(child) {
-        if let Some(frame) = sim.widgets.get_mut(frame_id) {
-            frame.secret_text = secret;
-        }
-    }
-    Ok(())
-}
-
 fn read_text_arg(state: &LuaState, value: Val) -> Option<String> {
     match value {
         Val::Str(s) => state
@@ -737,7 +730,7 @@ pub(super) fn get_text(state: &mut LuaState) -> LuaResult<u32> {
     crate::lua_api::frame::methods::secret_origin::require_text_readable(state, id)?;
     let sim = borrow_state(state)?;
     let frame = sim.widgets.get(id);
-    if let Some(child) = frame.and_then(button_text_child_id) {
+    if let Some(child) = frame.and_then(|frame| frame.native_regions.get(BUTTON_TEXT)) {
         crate::lua_api::frame::methods::secret_origin::require_text_readable(state, child)?;
     }
     let use_stripped = frame
@@ -785,18 +778,10 @@ fn push_text_result(
 pub(crate) fn clear_text(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let mut sim = borrow_state_mut(state)?;
-    clear_frame_text(&mut sim, id);
-    let text_child_id = sim.widgets.get(id).and_then(button_text_child_id);
-    if let Some(child_id) = text_child_id {
-        clear_frame_text(&mut sim, child_id);
-    }
+    let frame = sim.widgets.get(id);
+    let text = frame.and_then(|frame| frame.native_regions.get(BUTTON_TEXT));
+    clear_frame_text(&mut sim, text.unwrap_or(id));
     Ok(0)
-}
-
-fn button_text_child_id(frame: &crate::widget::Frame) -> Option<u64> {
-    BUTTON_TEXT_CHILD_KEYS
-        .iter()
-        .find_map(|key| frame.children_keys.get(*key).copied())
 }
 
 fn clear_frame_text(sim: &mut SimState, id: u64) {
@@ -815,38 +800,19 @@ fn clear_frame_text(sim: &mut SimState, id: u64) {
     }
 }
 
+/// The text of a button is that of its FontString.
 pub(super) fn frame_text_value(
     sim: &SimState,
     frame: &crate::widget::Frame,
     stripped: bool,
 ) -> Option<String> {
-    let own_text = || {
-        if stripped {
-            frame.text_stripped.clone().or_else(|| frame.text.clone())
-        } else {
-            frame.text.clone()
-        }
+    let frame = if frame_is_button(frame) {
+        sim.widgets.button_text(frame)?
+    } else {
+        frame
     };
-
-    if !matches!(
-        frame.widget_type,
-        WidgetType::Button | WidgetType::CheckButton
-    ) {
-        return own_text();
-    }
-
-    frame
-        .children_keys
-        .get("Text")
-        .and_then(|&cid| sim.widgets.get(cid))
-        .and_then(|child| {
-            if stripped {
-                child.text_stripped.clone().or_else(|| child.text.clone())
-            } else {
-                child.text.clone()
-            }
-        })
-        .or_else(own_text)
+    let stripped = frame.text_stripped.as_ref().filter(|_| stripped);
+    stripped.or(frame.text.as_ref()).cloned()
 }
 
 fn frame_text_measurement(state: &LuaState, id: u64) -> (String, Option<String>, f32) {
@@ -867,14 +833,7 @@ fn text_measurement_frame<'a>(
     sim: &'a SimState,
     frame: &'a crate::widget::Frame,
 ) -> &'a crate::widget::Frame {
-    if frame.widget_type == WidgetType::EditBox {
-        return frame;
-    }
-    frame
-        .children_keys
-        .get("Text")
-        .and_then(|&id| sim.widgets.get(id))
-        .unwrap_or(frame)
+    sim.widgets.button_text(frame).unwrap_or(frame)
 }
 
 /// Screen units per unit of the frame. Text is laid out in screen units, as it

@@ -1,6 +1,7 @@
 //! Button state, enable/disable, click, and related methods.
 
 use super::pushed::{self, Look};
+use super::state_textures::show_checked_texture;
 use crate::lua_api::frame::methods::forbidden_aspects::ensure_forbidden_aspect_absent;
 use crate::lua_api::frame::methods::methods_helpers::{
     can_change_protected_state_for, emit_addon_action_blocked,
@@ -31,25 +32,6 @@ pub(crate) fn button_enabled(frame: &crate::widget::Frame) -> bool {
         .unwrap_or(true)
 }
 
-pub(super) fn sync_button_slot_visibility(sim: &mut crate::lua_api::SimState, button_id: u64) {
-    for key in [
-        "NormalTexture",
-        "PushedTexture",
-        "DisabledTexture",
-        "CheckedTexture",
-        "DisabledCheckedTexture",
-    ] {
-        let child_id = sim
-            .widgets
-            .get(button_id)
-            .and_then(|button| button.children_keys.get(key).copied());
-        if let Some(child_id) = child_id {
-            let should_show = super::textures::button_texture_should_show(sim, button_id, key);
-            sim.widgets.set_visible(child_id, should_show);
-        }
-    }
-}
-
 pub(super) fn set_button_enabled_value(
     state: &mut LuaState,
     id: u64,
@@ -69,6 +51,7 @@ pub(super) fn set_button_enabled_value(
             );
         }
         pushed::write(&mut sim, id, Look::default());
+        show_checked_texture(&mut sim, id);
     }
     drop(sim);
     if changed {
@@ -516,8 +499,8 @@ pub fn refresh_button_font(state: &mut LuaState, id: u64) -> LuaResult<()> {
     if !matches!(font_object, Val::Table(_)) {
         return Ok(());
     }
-    if let Some(child_id) = super::font_strings::ensure_button_text_child(state, id)? {
-        super::font_strings::project_font_object_for_frame(state, child_id, font_object)?;
+    if let Some(text) = super::font_strings::button_text_region(state, id)? {
+        super::font_strings::project_font_object_for_frame(state, text, font_object)?;
     }
     Ok(())
 }

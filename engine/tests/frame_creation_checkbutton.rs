@@ -91,14 +91,8 @@ fn test_checkbutton_settext_creates_text_child() {
     )
     .unwrap();
 
-    let has_text: bool = env.eval("return TestCheckBoxTemplate.Text ~= nil").unwrap();
-    assert!(
-        has_text,
-        "SetText should lazily create Text FontString child"
-    );
-
     let text_type: String = env
-        .eval("return TestCheckBoxTemplate.Text:GetObjectType()")
+        .eval("return TestCheckBoxTemplate:GetFontString():GetObjectType()")
         .unwrap();
     assert_eq!(text_type, "FontString");
 }
@@ -208,8 +202,8 @@ fn test_checkbutton_setatlas_propagates_to_parent() {
         cb.normal_texture
     );
 
-    let normal_tex_id = cb.children_keys.get("NormalTexture").unwrap();
-    let normal_tex = registry.get(*normal_tex_id).unwrap();
+    let normal_tex_id = cb.native_regions.get("NormalTexture").unwrap();
+    let normal_tex = registry.get(normal_tex_id).unwrap();
     assert!(
         normal_tex.texture.is_some(),
         "NormalTexture child should have texture set via SetAtlas"

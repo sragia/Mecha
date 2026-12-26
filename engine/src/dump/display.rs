@@ -28,6 +28,10 @@ pub(crate) fn resolve_display_name(widgets: &WidgetRegistry, frame: &Frame, id: 
     {
         return name.clone();
     }
+    let parent = frame.parent_id.and_then(|id| widgets.get(id));
+    if let Some(place) = parent.and_then(|parent| parent.native_regions.place_of(id)) {
+        return format!("<{place}>");
+    }
     if let Some(ref text) = frame.text {
         if text.chars().count() > 20 {
             return format!("\"{}...\"", first_chars(text, 17));
@@ -69,7 +73,8 @@ fn should_prefer_parent_key(name: Option<&str>, parent_key: &str) -> bool {
 }
 
 pub(crate) fn resolve_display_text(widgets: &WidgetRegistry, frame: &Frame) -> Option<String> {
-    if let Some(ref t) = frame.text
+    let shown = widgets.button_text(frame).unwrap_or(frame);
+    if let Some(ref t) = shown.text
         && !t.is_empty()
     {
         return Some(strip_wow_escapes(t));
@@ -230,8 +235,7 @@ fn skip_wow_escape(chars: &mut std::iter::Peekable<std::str::Chars>) {
     }
 }
 
-/// For Texture children with parentKey like NormalTexture/PushedTexture/etc.,
-/// look up the texture path from the parent button's corresponding field.
+/// The path that a button keeps for its texture.
 pub(crate) fn resolve_button_state_texture<'a>(
     widgets: &'a WidgetRegistry,
     frame: &Frame,
@@ -241,12 +245,7 @@ pub(crate) fn resolve_button_state_texture<'a>(
         return None;
     }
     let parent = widgets.get(frame.parent_id?)?;
-    let key = parent
-        .children_keys
-        .iter()
-        .find(|&(_, cid)| *cid == id)
-        .map(|(k, _)| k.as_str())?;
-    match key {
+    match parent.native_regions.place_of(id)? {
         "NormalTexture" => parent.normal_texture.as_deref(),
         "PushedTexture" => parent.pushed_texture.as_deref(),
         "HighlightTexture" => parent.highlight_texture.as_deref(),

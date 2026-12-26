@@ -133,7 +133,7 @@ fn clear_atlas_texture(widgets: &mut crate::widget::WidgetRegistry, id: u64) {
     }
     resize_to_source(widgets, id);
     if let Some((parent_id, parent_key)) = parent_info {
-        clear_button_slot(widgets, parent_id, &parent_key);
+        clear_button_slot(widgets, parent_id, parent_key);
     }
 }
 
@@ -154,12 +154,10 @@ fn apply_atlas(
         propagate_atlas_to_button_slot(
             widgets,
             parent_id,
-            &parent_key,
+            parent_key,
             info.file.to_string(),
             tex_coords,
         );
-        let should_show = button_texture_should_show(widgets, parent_id, &parent_key);
-        widgets.set_visible(id, should_show);
     }
 }
 
@@ -173,28 +171,18 @@ fn atlas_slot_tex_coords(info: &crate::atlas::AtlasInfo) -> (f32, f32, f32, f32)
     )
 }
 
-/// A standard texture slot on a Button or CheckButton. Custom parentKeys
-/// and non-button parents keep their own visibility when an atlas changes.
-fn collect_parent_slot(widgets: &crate::widget::WidgetRegistry, id: u64) -> Option<(u64, String)> {
-    let frame = widgets.get(id)?;
-    let parent_id = frame.parent_id?;
-    let parent_key = frame.parent_key.as_deref()?;
-    let parent = widgets.get(parent_id)?;
-    if !matches!(
+/// The button that has this texture as one of its own, and the place of it.
+fn collect_parent_slot(
+    widgets: &crate::widget::WidgetRegistry,
+    id: u64,
+) -> Option<(u64, &'static str)> {
+    let parent = widgets.get(widgets.get(id)?.parent_id?)?;
+    let is_button = matches!(
         parent.widget_type,
         crate::widget::WidgetType::Button | crate::widget::WidgetType::CheckButton
-    ) || !matches!(
-        parent_key,
-        "NormalTexture"
-            | "PushedTexture"
-            | "HighlightTexture"
-            | "DisabledTexture"
-            | "CheckedTexture"
-            | "DisabledCheckedTexture"
-    ) {
-        return None;
-    }
-    Some((parent_id, parent_key.to_string()))
+    );
+    let place = parent.native_regions.place_of(id);
+    place.filter(|_| is_button).map(|place| (parent.id, place))
 }
 
 /// Write atlas name, source texture, and atlas UVs into the child frame.
@@ -325,45 +313,6 @@ fn clear_button_slot(
             parent.disabled_checked_tex_coords = None;
         }
         _ => {}
-    }
-}
-
-fn button_texture_should_show(
-    widgets: &crate::widget::WidgetRegistry,
-    button_id: u64,
-    parent_key: &str,
-) -> bool {
-    let (enabled, checked, button_state) = widgets
-        .get(button_id)
-        .map(|frame| {
-            let enabled = frame
-                .attributes
-                .get("__enabled")
-                .and_then(|value| match value {
-                    crate::widget::AttributeValue::Boolean(flag) => Some(*flag),
-                    _ => None,
-                })
-                .unwrap_or(true);
-            let checked = frame
-                .attributes
-                .get("__checked")
-                .and_then(|value| match value {
-                    crate::widget::AttributeValue::Boolean(flag) => Some(*flag),
-                    _ => None,
-                })
-                .unwrap_or(false);
-            (enabled, checked, frame.button_state)
-        })
-        .unwrap_or((true, false, 0));
-
-    match parent_key {
-        "NormalTexture" => enabled && button_state == 0,
-        "PushedTexture" => enabled && button_state == 1,
-        "DisabledTexture" => !enabled,
-        "HighlightTexture" => false,
-        "CheckedTexture" => enabled && checked,
-        "DisabledCheckedTexture" => !enabled && checked,
-        _ => true,
     }
 }
 

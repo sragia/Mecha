@@ -75,7 +75,7 @@ pub(super) fn update_numbers(state: &mut LuaState, cooldown_id: u64, now: f64) -
     match (text, font_string) {
         (Some(text), _) => {
             let id = font_string_of(state, cooldown_id)?;
-            write_native_text(state, id, text, secret)?;
+            write_native_text(state, id, Some(text), secret)?;
             show_or_hide(state, id, true)
         }
         (None, Some(id)) => show_or_hide(state, id, false),

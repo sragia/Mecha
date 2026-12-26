@@ -1,201 +1,110 @@
 //! FontString methods: GetFontString, SetFontString, CreateFontString.
 
 use crate::lua_api::globals::create_frame::has_named_font_global;
+use crate::lua_api::globals::create_frame::helpers_shared::{
+    apply_addon_ownership, register_region,
+};
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, extract_frame_id, frame_id_from_stack,
     frame_id_from_stack_reject_fully_locked_down, frame_id_from_stack_unrestricted, frame_ref,
-    registry_table_or_create, sync_child_to_rilua, table_get, table_get_static, table_set,
-    val_to_string,
+    registry_table_or_create, table_get, table_get_static, table_set, val_to_string,
 };
 use crate::lua_bridge::{FromStack, stack_val};
-use crate::widget::FontProperties;
+use crate::widget::{
+    AnchorPoint, BUTTON_TEXT, DrawLayer, FontProperties, Frame, TextJustify, WidgetType, anchor_at,
+};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 use std::collections::HashSet;
 
+use super::super::methods_hierarchy::reparent_widget;
 use super::shared::{bind_named_region_global, opt_string};
-use crate::lua_api::globals::create_frame::helpers_shared::register_region;
 
-const BUTTON_TEXT_CHILD_KEYS: [&str; 3] = ["Text", "text", "ButtonText"];
 const FONT_OBJECTS_REGISTRY_KEY: &str = "__font_objects";
 
-/// GetFontString() -> fontstring
+/// GetFontString() -> fontstring, or nil for a button that never had a text.
 pub(super) fn get_font_string(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    if let Some(tid) = find_existing_text_child(state, id) {
-        let val = frame_ref(state, tid)?;
-        state.push(val);
-        return Ok(1);
-    }
-    create_synthetic_text_child(state, id)
-}
-
-fn find_existing_text_child(state: &mut LuaState, id: u64) -> Option<u64> {
-    let sim = borrow_state(state).ok()?;
-    if let Some(frame) = sim.widgets.get(id) {
-        for key in BUTTON_TEXT_CHILD_KEYS {
-            if let Some(child_id) = frame.children_keys.get(key).copied() {
-                return Some(child_id);
-            }
-        }
-        for key in BUTTON_TEXT_CHILD_KEYS {
-            if let Some(child_id) = find_child_by_parent_key(&sim, frame.children.as_slice(), key) {
-                return Some(child_id);
-            }
-        }
-    }
-    let fallback_name = sim.widgets.get(id)?.name.as_ref()?.to_string() + "Text";
-    let child_id = sim.widgets.get_id_by_name(&fallback_name)?;
-    let child = sim.widgets.get(child_id)?;
-    if child.parent_id == Some(id) && child.widget_type == crate::widget::WidgetType::FontString {
-        Some(child_id)
-    } else {
-        None
-    }
-}
-
-fn find_child_by_parent_key(
-    sim: &crate::lua_api::state::SimState,
-    children: &[u64],
-    key: &str,
-) -> Option<u64> {
-    children.iter().copied().find(|child_id| {
-        sim.widgets.get(*child_id).is_some_and(|child| {
-            child.widget_type == crate::widget::WidgetType::FontString
-                && child.parent_key.as_deref() == Some(key)
-        })
-    })
-}
-
-fn create_synthetic_text_child(state: &mut LuaState, id: u64) -> LuaResult<u32> {
-    let fallback = {
-        let sim = borrow_state(state)?;
-        sim.widgets.get(id).map(|frame| {
-            (
-                matches!(
-                    frame.widget_type,
-                    crate::widget::WidgetType::Button | crate::widget::WidgetType::CheckButton
-                ),
-                frame.name.as_ref().map(|name| format!("{name}Text")),
-                frame.text.clone(),
-            )
-        })
+    let text = match button_text_region(state, id)? {
+        Some(region) => frame_ref(state, region)?,
+        None => Val::Nil,
     };
-    let Some((is_button, _child_name, text_value)) = fallback else {
-        state.push(Val::Nil);
-        return Ok(1);
-    };
-    let has_normal_font_object = super::buttons::has_normal_font_object(state, id);
-    if !is_button || (text_value.is_none() && !has_normal_font_object) {
-        state.push(Val::Nil);
-        return Ok(1);
-    }
-
-    let Some(child_id) = ensure_button_text_child(state, id)? else {
-        state.push(Val::Nil);
-        return Ok(1);
-    };
-    let val = frame_ref(state, child_id)?;
-    state.push(val);
+    state.push(text);
     Ok(1)
 }
 
-pub(crate) fn ensure_button_text_child(state: &mut LuaState, id: u64) -> LuaResult<Option<u64>> {
-    if let Some(tid) = find_existing_text_child(state, id) {
-        return Ok(Some(tid));
-    }
-
-    let fallback = {
-        let sim = borrow_state(state)?;
-        sim.widgets.get(id).map(|frame| {
-            (
-                matches!(
-                    frame.widget_type,
-                    crate::widget::WidgetType::Button | crate::widget::WidgetType::CheckButton
-                ),
-                frame.name.as_ref().map(|name| format!("{name}Text")),
-                frame.text.clone(),
-            )
-        })
-    };
-
-    let Some((is_button, child_name, text_value)) = fallback else {
-        return Ok(None);
-    };
-    if !is_button {
-        return Ok(None);
-    }
-
-    let child_id = register_font_string_child(state, id, child_name, text_value)?;
-    let _ = sync_child_to_rilua(state, id, "Text", child_id);
-    Ok(Some(child_id))
+/// The FontString that shows the text of a button.
+pub(crate) fn button_text_region(state: &LuaState, button: u64) -> LuaResult<Option<u64>> {
+    let sim = borrow_state(state)?;
+    let button = sim.widgets.get(button);
+    Ok(button.and_then(|button| button.native_regions.get(BUTTON_TEXT)))
 }
 
-fn register_font_string_child(
-    state: &mut LuaState,
-    id: u64,
-    child_name: Option<String>,
-    text_value: Option<String>,
-) -> LuaResult<u64> {
-    use crate::widget::{Frame, WidgetType};
-    let mut font_string = Frame::new(WidgetType::FontString, child_name, Some(id));
-    font_string.parent_key = Some("Text".to_string());
-    if let Some(text_value) = text_value {
-        font_string.text_stripped = Some(crate::render::strip_wow_markup(&text_value));
-        font_string.text = Some(text_value);
+/// The same for a text that needs one. The client makes a FontString without a name.
+pub(crate) fn ensure_button_text_region(state: &mut LuaState, button: u64) -> LuaResult<u64> {
+    if let Some(region) = button_text_region(state, button)? {
+        return Ok(region);
     }
-    super::super::methods_helpers::set_all_points_anchors_pub(&mut font_string, id);
-    let child_id = font_string.id;
-    let child_global_name = font_string.name.clone();
+    let mut font_string = Frame::new(WidgetType::FontString, None, Some(button));
+    apply_addon_ownership(state, Some(button), &mut font_string)?;
+    let region = font_string.id;
+    {
+        let mut sim = borrow_state_mut(state)?;
+        sim.widgets.register(font_string);
+        sim.widgets.add_child(button, region);
+    }
+    show_as_button_text(state, button, region)?;
+    Ok(region)
+}
 
-    register_region(state, font_string)?;
+/// Make a FontString the text of a button (3.3.5: whoa, `CSimpleButton::SetFontString`): it comes
+/// to the layer ARTWORK, shows, and gets the font for the state of the button. Without a point, it
+/// goes to the side that the normal font of the button is justified to.
+pub(crate) fn show_as_button_text(state: &mut LuaState, button: u64, region: u64) -> LuaResult<()> {
+    if button_text_region(state, button)? == Some(region) {
+        return Ok(());
+    }
+    {
+        let mut sim = borrow_state_mut(state)?;
+        let parent = sim.widgets.get(region).and_then(|text| text.parent_id);
+        if parent != Some(button) {
+            reparent_widget(&mut sim.widgets, region, Some(button));
+        }
+        if let Some(text) = sim.widgets.get_mut_visual(region) {
+            text.draw_layer = DrawLayer::Artwork;
+            text.draw_sub_layer = 0;
+        }
+        if let Some(button) = sim.widgets.get_mut_visual(button) {
+            button.native_regions.put(BUTTON_TEXT, region);
+        }
+        sim.set_frame_visible(region, true);
+        sim.invalidate_strata_buckets();
+    }
+    super::buttons::refresh_button_font(state, button)?;
+    let has_font = super::buttons::has_normal_font_object(state, button);
     let mut sim = borrow_state_mut(state)?;
-    sim.widgets.add_child(id, child_id);
-    if let Some(button) = sim.widgets.get_mut_visual(id) {
-        button.children_keys.insert("Text".to_string(), child_id);
-    }
-    sim.invalidate_strata_buckets();
-    drop(sim);
-    if let Some(child_global_name) = child_global_name {
-        bind_named_region_global(state, &child_global_name, child_id)?;
-    }
-    Ok(child_id)
+    let text = sim.widgets.get(region);
+    let Some(text) = text.filter(|text| text.anchors.is_empty()) else {
+        return Ok(());
+    };
+    let point = match text.justify_h {
+        TextJustify::Left if has_font => AnchorPoint::Left,
+        TextJustify::Right if has_font => AnchorPoint::Right,
+        _ => AnchorPoint::Center,
+    };
+    let anchor = anchor_at(point, button, (0.0, 0.0));
+    sim.widgets.replace_anchors(region, Some(anchor));
+    Ok(())
 }
 
 /// SetFontString(fontstring)
 pub(super) fn set_font_string(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let fontstring_val = stack_val(state, 2);
-    let fs_id_opt = extract_frame_id(state, fontstring_val);
-    if let Some(fs_id) = fs_id_opt {
-        attach_font_string_to_button(state, id, fs_id)?;
-    } else {
-        let mut sim = borrow_state_mut(state)?;
-        if let Some(btn) = sim.widgets.get_mut_visual(id) {
-            btn.children_keys.remove("Text");
-        }
+    let font_string = stack_val(state, 2);
+    if let Some(region) = extract_frame_id(state, font_string) {
+        show_as_button_text(state, id, region)?;
     }
     Ok(0)
-}
-
-fn attach_font_string_to_button(state: &mut LuaState, id: u64, fs_id: u64) -> LuaResult<()> {
-    {
-        let mut sim = borrow_state_mut(state)?;
-        super::super::methods_hierarchy::reparent_widget(&mut sim.widgets, fs_id, Some(id));
-        if let Some(btn) = sim.widgets.get_mut_visual(id) {
-            btn.children_keys.insert("Text".to_string(), fs_id);
-        }
-        if let Some(fs) = sim.widgets.get_mut_visual(fs_id) {
-            fs.parent_key = Some("Text".to_string());
-            if fs.anchors.is_empty() {
-                super::super::methods_helpers::set_all_points_anchors_pub(fs, id);
-                sim.widgets.add_anchor_dependent(id, fs_id);
-                sim.widgets.mark_rect_dirty(fs_id);
-            }
-        }
-    }
-    let _ = sync_child_to_rilua(state, id, "Text", fs_id);
-    Ok(())
 }
 
 /// CreateFontString([name [, layer [, inherits]]]) -> fontstring

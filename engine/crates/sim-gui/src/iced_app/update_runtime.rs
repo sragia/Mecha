@@ -254,22 +254,9 @@ impl App {
 
     pub(super) fn toggle_checkbutton_if_needed(&self, frame_id: u64, env: &WowLuaEnv) {
         let mut state = env.state().borrow_mut();
-        if !is_toggleable_checkbutton(&state, frame_id) {
-            return;
-        }
-        let new_checked = !get_checked_attribute(&state, frame_id);
-        if let Some(frame) = state.widgets.get_mut(frame_id) {
-            frame.attributes.insert(
-                "__checked".to_string(),
-                wow_ui_sim::widget::AttributeValue::Boolean(new_checked),
-            );
-        }
-        let tex_id = state
-            .widgets
-            .get(frame_id)
-            .and_then(|f| f.children_keys.get("CheckedTexture").copied());
-        if let Some(tex_id) = tex_id {
-            state.set_frame_visible(tex_id, new_checked);
+        if is_toggleable_checkbutton(&state, frame_id) {
+            let checked = !get_checked_attribute(&state, frame_id);
+            wow_ui_sim::lua_api::set_button_checked(&mut state, frame_id, checked);
         }
     }
 

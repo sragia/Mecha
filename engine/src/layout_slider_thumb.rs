@@ -14,7 +14,7 @@ fn bound_slider_thumb_parent<'a>(registry: &'a WidgetRegistry, frame: &Frame) ->
     if parent.widget_type != WidgetType::Slider {
         return None;
     }
-    let bound = parent.children_keys.get("ThumbTexture") == Some(&frame.id);
+    let bound = parent.native_regions.get("ThumbTexture") == Some(frame.id);
     bound.then_some(parent)
 }
 

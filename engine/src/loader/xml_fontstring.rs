@@ -417,6 +417,7 @@ fn append_fontstring_animations_code(code: &mut String, fontstring: &FontStringX
 }
 
 /// Create a fontstring from XML definition.
+/// Gives the new FontString, or nothing for a template.
 pub fn create_fontstring_from_xml_with_ref(
     env: &LoaderEnv<'_>,
     fontstring: &crate::xml::FontStringXml,
@@ -424,9 +425,9 @@ pub fn create_fontstring_from_xml_with_ref(
     parent_ref_name: &str,
     draw_layer: &str,
     sub_level: i32,
-) -> Result<(), LoadError> {
+) -> Result<Option<u64>, LoadError> {
     if fontstring.is_virtual == Some(true) {
-        return Ok(());
+        return Ok(None);
     }
 
     let fontstring = &crate::xml::resolve_font_string_inheritance(fontstring);
@@ -446,7 +447,8 @@ pub fn create_fontstring_from_xml_with_ref(
     code.push_str("\nreturn fs");
     let owner = XmlLuaArgs::owner_id(env, parent_ref_name)?;
     let child_id = create_fontstring_handle(env, &code, &args, parent_name)?;
-    sync_fontstring_child_to_rilua(env, owner, child_id, fontstring, text.as_deref())
+    sync_fontstring_child_to_rilua(env, owner, child_id, fontstring, text.as_deref())?;
+    Ok(Some(child_id))
 }
 
 fn create_fontstring_handle(

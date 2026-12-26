@@ -8,8 +8,7 @@ use crate::lua_api::globals::lua_duration_object::{
 };
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, extract_frame_id, frame_id_from_stack, frame_ref,
-    get_or_create_frame_fields, sync_child_to_rilua, table_get_static, table_set_static,
-    val_to_string,
+    get_or_create_frame_fields, table_get_static, table_set_static, val_to_string,
 };
 use crate::lua_bridge::{IntoStack, stack_val, table_set_rust_fn};
 use crate::widget::{StatusBarTimer, VertexColor, WidgetType};
@@ -49,10 +48,8 @@ fn resolve_bar_id(state: &mut LuaState, id: u64) -> LuaResult<u64> {
     }
 }
 
-/// Create a new Texture child named "BarTexture" under `id`.
 fn create_bar_texture_child(state: &mut LuaState, id: u64) -> LuaResult<u64> {
-    let mut child = crate::widget::Frame::new(WidgetType::Texture, None, Some(id));
-    child.parent_key = Some("BarTexture".to_string());
+    let child = crate::widget::Frame::new(WidgetType::Texture, None, Some(id));
     let child_id = child.id;
     {
         let mut sim = borrow_state_mut(state)?;
@@ -60,13 +57,9 @@ fn create_bar_texture_child(state: &mut LuaState, id: u64) -> LuaResult<u64> {
         sim.widgets.add_child(id, child_id);
         if let Some(parent) = sim.widgets.get_mut_visual(id) {
             parent.statusbar_bar_id = Some(child_id);
-            parent
-                .children_keys
-                .insert("BarTexture".to_string(), child_id);
         }
         sim.invalidate_strata_buckets();
     }
-    sync_child_to_rilua(state, id, "BarTexture", child_id)?;
     Ok(child_id)
 }
 
@@ -81,9 +74,6 @@ fn apply_bar_texture(
     if let Some(parent) = sim.widgets.get_mut_visual(id) {
         parent.statusbar_bar_id = Some(bar_id);
         parent.statusbar_texture_path = path.clone();
-        parent
-            .children_keys
-            .insert("BarTexture".to_string(), bar_id);
     }
     let rotates = sim
         .widgets
@@ -91,7 +81,6 @@ fn apply_bar_texture(
         .is_some_and(|f| f.statusbar_rotates_texture);
     if let Some(bar) = sim.widgets.get_mut_visual(bar_id) {
         bar.parent_id = Some(id);
-        bar.parent_key = Some("BarTexture".to_string());
         bar.texture_file_data_id = file_id;
         bar.color_texture = None;
         apply_statusbar_texture_source(bar, path);
@@ -118,9 +107,6 @@ fn adopt_bar_texture(sim: &mut crate::lua_api::SimState, id: u64, bar_id: u64) {
     if let Some(parent) = sim.widgets.get_mut_visual(id) {
         parent.statusbar_bar_id = Some(bar_id);
         parent.statusbar_texture_path = inherited_path;
-        parent
-            .children_keys
-            .insert("BarTexture".to_string(), bar_id);
     }
 
     let rotates = sim
@@ -128,7 +114,6 @@ fn adopt_bar_texture(sim: &mut crate::lua_api::SimState, id: u64, bar_id: u64) {
         .get(id)
         .is_some_and(|f| f.statusbar_rotates_texture);
     if let Some(bar) = sim.widgets.get_mut_visual(bar_id) {
-        bar.parent_key = Some("BarTexture".to_string());
         if rotates {
             apply_bar_texture_rotation(bar, true);
         }

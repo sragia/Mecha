@@ -173,9 +173,8 @@ fn test_clear_button_texture_methods_clear_parent_fields_and_child_textures() {
         "DisabledTexture",
     ] {
         let child_id = button
-            .children_keys
+            .native_regions
             .get(key)
-            .copied()
             .unwrap_or_else(|| panic!("Expected {key} child to exist"));
         let child = state.widgets.get(child_id).unwrap();
         assert_eq!(
@@ -220,8 +219,8 @@ fn test_get_font_string_returns_text_child() {
     let btn_id = state.widgets.get_id_by_name("TestGetFontStr").unwrap();
     let btn = state.widgets.get(btn_id).unwrap();
     assert!(
-        btn.children_keys.contains_key("Text"),
-        "Button should have a Text child in children_keys"
+        btn.native_regions.get("ButtonText").is_some(),
+        "Button should have the region of its text"
     );
 }
 
@@ -246,185 +245,35 @@ fn test_get_font_string_nil_when_no_text() {
 }
 
 #[test]
-fn test_get_font_string_exists_for_button_with_normal_font_but_no_text() {
+fn a_font_alone_gives_a_button_no_text_region() {
     let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local frame = CreateFrame("Button", "TestNoTextNormalFontFrame", UIParent)
-        local font = CreateFrame("Frame", "TestNoTextNormalFontObject", UIParent)
-        frame:SetNormalFontObject(font)
-    "#,
-    )
-    .unwrap();
-
-    let not_nil: bool = env
-        .eval("return TestNoTextNormalFontFrame:GetFontString() ~= nil")
-        .unwrap();
-    assert!(
-        not_nil,
-        "GetFontString should synthesize a text region once a normal font object exists"
-    );
-
-    let obj_type: String = env
-        .eval("return TestNoTextNormalFontFrame:GetFontString():GetObjectType()")
-        .unwrap();
-    assert_eq!(
-        obj_type, "FontString",
-        "buttons with only a normal font object should still expose a FontString"
-    );
-
-    let matches_named_global: bool = env
-        .eval(
-            "return TestNoTextNormalFontFrameText ~= nil and TestNoTextNormalFontFrame:GetFontString() == TestNoTextNormalFontFrameText",
-        )
-        .unwrap();
-    assert!(
-        matches_named_global,
-        "synthetic button text child should bind the conventional $parentText global"
-    );
-}
-
-#[test]
-fn test_set_text_updates_button_text_child_without_synthesizing_text_key() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local btn = CreateFrame("Button", "TestButtonButtonTextChild", UIParent)
-        local fs = btn:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        fs:SetPoint("CENTER")
-        btn.ButtonText = fs
-        btn:SetText("Category Header")
-    "#,
-    )
-    .unwrap();
-
-    let button_text: String = env
+    let (has_region, regions): (bool, i32) = env
         .eval(
             r#"
-            return TestButtonButtonTextChild.ButtonText
-                and TestButtonButtonTextChild.ButtonText:GetText()
-                or ""
+            local button = CreateFrame("Button", nil, UIParent)
+            button:SetNormalFontObject(CreateFont("TestNoTextNormalFontObject"))
+            return button:GetFontString() ~= nil, button:GetNumRegions()
             "#,
         )
         .unwrap();
-    assert_eq!(
-        button_text, "Category Header",
-        "SetText should update an existing ButtonText region"
-    );
-
-    let synthesized_text_exists: bool = env
-        .eval("return TestButtonButtonTextChild.Text ~= nil")
-        .unwrap();
-    assert!(
-        !synthesized_text_exists,
-        "SetText should reuse ButtonText instead of creating a synthetic Text child"
-    );
+    assert_eq!((has_region, regions), (false, 0));
 }
 
 #[test]
-fn test_set_text_updates_lowercase_text_child_without_synthesizing_text_key() {
+fn a_font_string_in_a_field_is_not_the_text_of_the_button() {
     let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local btn = CreateFrame("Button", "TestButtonLowercaseTextChild", UIParent)
-        local fs = btn:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        fs:SetPoint("CENTER")
-        btn.text = fs
-        btn:SetText("World")
-    "#,
-    )
-    .unwrap();
-
-    let button_text: String = env
+    let (field, own, regions): (String, String, i32) = env
         .eval(
             r#"
-            return TestButtonLowercaseTextChild.text
-                and TestButtonLowercaseTextChild.text:GetText()
-                or ""
+            local button = CreateFrame("Button", nil, UIParent)
+            button.Text = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+            button.Text:SetText("field")
+            button:SetText("own")
+            return button.Text:GetText(), button:GetText(), button:GetNumRegions()
             "#,
         )
         .unwrap();
-    assert_eq!(
-        button_text, "World",
-        "SetText should update an existing lowercase text region"
-    );
-
-    let synthesized_text_exists: bool = env
-        .eval("return TestButtonLowercaseTextChild.Text ~= nil")
-        .unwrap();
-    assert!(
-        !synthesized_text_exists,
-        "SetText should reuse lowercase text instead of creating a synthetic Text child"
-    );
-}
-
-#[test]
-fn test_set_text_finds_button_text_child_by_parent_key_when_children_keys_missing() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local btn = CreateFrame("Button", "TestButtonTextParentKeyFallback", UIParent)
-        local fs = btn:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        fs:SetPoint("CENTER")
-        btn.ButtonText = fs
-    "#,
-    )
-    .unwrap();
-
-    {
-        let mut state = env.state().borrow_mut();
-        let button_id = state
-            .widgets
-            .get_id_by_name("TestButtonTextParentKeyFallback")
-            .expect("button should exist");
-        let text_child_id = state
-            .widgets
-            .get(button_id)
-            .and_then(|button| button.children_keys.get("ButtonText").copied())
-            .expect("button should have a ButtonText child");
-
-        let button = state
-            .widgets
-            .get_mut_visual(button_id)
-            .expect("button should be mutable");
-        button.children_keys.remove("ButtonText");
-        button.children_keys.remove("Text");
-
-        let text_child = state
-            .widgets
-            .get_mut_visual(text_child_id)
-            .expect("button text child should be mutable");
-        text_child.parent_key = Some("ButtonText".to_string());
-    }
-
-    env.exec(r#"TestButtonTextParentKeyFallback:SetText("Category Header")"#)
-        .unwrap();
-
-    let button_text: String = env
-        .eval(
-            r#"
-            return TestButtonTextParentKeyFallback.ButtonText
-                and TestButtonTextParentKeyFallback.ButtonText:GetText()
-                or ""
-            "#,
-        )
-        .unwrap();
-    assert_eq!(
-        button_text, "Category Header",
-        "SetText should still update ButtonText when children_keys is stale"
-    );
-
-    let synthesized_text_exists: bool = env
-        .eval("return TestButtonTextParentKeyFallback.Text ~= nil")
-        .unwrap();
-    assert!(
-        !synthesized_text_exists,
-        "SetText should not synthesize a Text child when an existing ButtonText child is discoverable"
-    );
+    assert_eq!((field.as_str(), own.as_str(), regions), ("field", "own", 2));
 }
 
 // ============================================================================
@@ -703,12 +552,12 @@ fn test_set_font_string_resolves_default_anchors_after_geometry_query() {
 
         button:SetFontString(label)
 
-        assert(button:GetFontString() == label and label:GetNumPoints() == 2)
-        local labelRect = {label:GetRect()}
-        assert(#labelRect == 4 and #buttonRect == 4)
-        for i = 1, 4 do
-            assert(math.abs(labelRect[i] - buttonRect[i]) < 0.01, "label should fill button")
-        end
+        assert(button:GetFontString() == label and label:GetNumPoints() == 1)
+        local point, target, targetPoint, x, y = label:GetPoint(1)
+        assert(point == "CENTER" and target == button and targetPoint == "CENTER")
+        assert(x == 0 and y == 0)
+        local center = label:GetCenter()
+        assert(math.abs(center - buttonRect[1] - buttonRect[3] / 2) < 0.01, "in the middle")
         "#,
     )
     .unwrap();

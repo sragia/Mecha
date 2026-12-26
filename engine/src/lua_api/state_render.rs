@@ -14,7 +14,6 @@ mod state_render_order;
 mod state_render_repairs;
 use state_render_buckets::{
     dfs_emit, is_region, is_strata_root_boundary, should_trace_strata_invalidations,
-    uses_parent_alpha_fallback,
 };
 use state_render_order::order_group_regions;
 pub use state_render_order::own_content_frame;
@@ -119,7 +118,7 @@ impl SimState {
         path: &mut Vec<u64>,
     ) -> bool {
         let displayed = frame.is_displayed();
-        if !displayed && !hidden_region_can_render(frame) {
+        if !displayed {
             return false;
         }
         let Some(parent) = frame.parent_id else {
@@ -260,24 +259,6 @@ impl SimState {
             return order > 0;
         }
         true
-    }
-
-    fn frame_belongs_in_strata_bucket(&self, id: u64, frame: &crate::widget::Frame) -> bool {
-        self.widgets.is_ancestor_visible(id) || self.hidden_button_texture_has_visible_parent(frame)
-    }
-
-    fn hidden_button_texture_has_visible_parent(&self, frame: &crate::widget::Frame) -> bool {
-        if !hidden_region_can_render(frame) {
-            return false;
-        }
-        let Some(parent_id) = frame.parent_id else {
-            return false;
-        };
-        let Some(key) = frame.parent_key.as_deref() else {
-            return false;
-        };
-        self.widgets.child_slot_maps_to(parent_id, key, frame.id)
-            && self.widgets.is_ancestor_visible(parent_id)
     }
 
     /// Find region and frame roots in one scan of the visible strata IDs.
@@ -929,7 +910,7 @@ impl SimState {
             let parent = self.widgets.get(parent_id)?;
             if is_strata_root_boundary(parent)
                 || self.frame_bucket_strata(parent).as_index() != target_strata
-                || !self.frame_belongs_in_strata_bucket(parent_id, parent)
+                || !self.widgets.is_ancestor_visible(parent_id)
             {
                 break;
             }
@@ -1220,10 +1201,6 @@ fn subtree_takes_mouse(widgets: &crate::widget::WidgetRegistry, id: u64) -> bool
                     && subtree_takes_mouse(widgets, child)
             })
     })
-}
-
-fn hidden_region_can_render(frame: &crate::widget::Frame) -> bool {
-    frame.alpha > 0.0 && uses_parent_alpha_fallback(frame)
 }
 
 fn push_anchor_dependents(

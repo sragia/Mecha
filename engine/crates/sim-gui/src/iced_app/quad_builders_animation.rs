@@ -3,9 +3,9 @@
 
 use iced::{Point, Rectangle, Size};
 
+use wow_ui_sim::render::QuadVertex;
 use wow_ui_sim::render::shader::{FLAG_SNAP_X, FLAG_SNAP_Y};
 use wow_ui_sim::render::texture::UI_SCALE;
-use wow_ui_sim::render::{QuadBatch, QuadVertex};
 use wow_ui_sim::widget::{Affine2, Quad, WidgetRegistry, WidgetType};
 
 /// The map, in layout units, that animations apply to what is drawn for region
@@ -59,20 +59,6 @@ pub(in crate::iced_app) fn move_region_vertices(vertices: &mut [QuadVertex], map
         for vertex in vertices {
             vertex.flags &= !(FLAG_SNAP_X | FLAG_SNAP_Y);
         }
-    }
-}
-
-/// Draw the vertices emitted for region `id` since `vert_before` where its
-/// animations put them.
-pub(in crate::iced_app) fn animate_region_quads(
-    batch: &mut QuadBatch,
-    registry: &WidgetRegistry,
-    id: u64,
-    bounds: Rectangle,
-    vert_before: usize,
-) {
-    if let Some(map) = region_transform(registry, id, bounds) {
-        move_region_vertices(&mut batch.vertices[vert_before..], &map);
     }
 }
 

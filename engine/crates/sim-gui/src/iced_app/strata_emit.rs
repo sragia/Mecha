@@ -13,10 +13,7 @@ use wow_ui_sim::widget::WidgetType;
 
 use super::frame_collect::{CollectedFrames, collect_subtree_ids};
 use super::hit_area::hit_grid_rect;
-use super::quad_builders::{
-    FrameQuadEmit, animate_region_quads, build_texture_quads, draws_deformed,
-    emit_button_highlight, emit_frame_quads, region_transform, transformed_bounds,
-};
+use super::quad_builders::{FrameQuadEmit, emit_frame_quads, region_transform, transformed_bounds};
 use super::quad_builders_line::drawn_line_ends;
 use super::statusbar::collect_statusbar_fills;
 use super::tooltip::TooltipRenderData;
@@ -25,13 +22,6 @@ pub type MessageFrameMap =
     std::collections::HashMap<u64, wow_ui_sim::lua_api::message_frame::MessageFrameData>;
 pub type TooltipDataMap = std::collections::HashMap<u64, TooltipRenderData>;
 pub type QuestBlobMap = std::collections::HashMap<u64, wow_ui_sim::lua_api::state::QuestBlobState>;
-
-fn uses_parent_alpha_fallback(frame: &wow_ui_sim::widget::Frame) -> bool {
-    matches!(
-        frame.parent_key.as_deref(),
-        Some("NormalTexture" | "PushedTexture" | "HighlightTexture" | "DisabledTexture")
-    )
-}
 
 /// What the parents leave of a frame's own alpha: their product, as far up as the frames inherit
 /// alpha. A hidden parent hides everything below it, also a frame that ignores its alpha.
@@ -58,7 +48,6 @@ fn inherited_alpha(
 /// Emit quads for a single strata bucket (used by headless/screenshot paths).
 ///
 /// Reads rect and effective_alpha fresh from the registry for each frame.
-/// Button state textures use parent's effective_alpha as fallback.
 pub(super) fn emit_single_strata(
     batch: &mut QuadBatch,
     text_ctx: &mut Option<(&mut WowFontSystem, &mut GlyphAtlas)>,
@@ -123,7 +112,6 @@ fn render_list_frame(
         eff_alpha,
         params.visible_ids,
         params.registry,
-        params.pressed_frame,
         params.hovered_frame,
     ) {
         return None;
@@ -267,7 +255,7 @@ pub(super) fn resolve_eff_alpha(
     if f.widget_type == WidgetType::Texture && f.gradient.is_some() {
         return super::quad_builders::texture_render_alpha(f, registry, f.alpha);
     }
-    if f.is_displayed() || uses_parent_alpha_fallback(f) {
+    if f.is_displayed() {
         return f.alpha * inherited_alpha(f, registry);
     }
     0.0
@@ -448,7 +436,6 @@ pub fn build_quad_batch_for_registry_with_quest_blobs(
         .root_name
         .map(|name| collect_subtree_ids(params.registry, name));
     emit_cached_strata(&mut batch, &mut params, &visible_ids);
-    append_hover_highlight(&mut batch, &params, &visible_ids);
     batch
 }
 
@@ -509,113 +496,9 @@ fn emit_cached_strata(
     }
 }
 
-fn append_hover_highlight(
-    batch: &mut QuadBatch,
-    params: &RegistryQuadBatchParams<'_, '_>,
-    visible_ids: &Option<FxHashSet<u64>>,
-) {
-    let hovered_id = params
-        .hovered_frame
-        .filter(|id| visible_ids.as_ref().is_none_or(|ids| ids.contains(id)));
-    append_highlight_of_hovered(batch, params.registry, hovered_id, params.pressed_frame);
-}
-
-pub(super) fn append_highlight_of_hovered(
-    batch: &mut QuadBatch,
-    registry: &WidgetRegistry,
-    hovered_id: Option<u64>,
-    pressed_id: Option<u64>,
-) {
-    let Some(frame) = hovered_id.and_then(|id| registry.get(id)) else {
-        return;
-    };
-    if !matches!(
-        frame.widget_type,
-        WidgetType::Button | WidgetType::CheckButton
-    ) {
-        return;
-    }
-    if pressed_id == hovered_id
-        || frame.button_state == 1
-        || !super::button_vis::should_append_hover_highlight(registry, frame)
-    {
-        return;
-    }
-
-    append_hover_highlight_from_frame(batch, registry, frame);
-}
-
-fn append_hover_highlight_from_frame(
-    batch: &mut QuadBatch,
-    registry: &WidgetRegistry,
-    frame: &wow_ui_sim::widget::Frame,
-) {
-    if !frame.children_keys.contains_key("HighlightTexture") {
-        if let Some(rect) = frame.layout_rect {
-            let before = batch.vertices.len();
-            emit_button_highlight(batch, layout_rect_to_screen_rect(rect), frame, frame.alpha);
-            let bounds = layout_rect_to_screen_rect(rect);
-            animate_region_quads(batch, registry, frame.id, bounds, before);
-            clip_hover_highlight(batch, before, frame.id, bounds, registry);
-        }
-        return;
-    }
-
-    let Some(&highlight_id) = frame.children_keys.get("HighlightTexture") else {
-        return;
-    };
-    let Some(highlight) = registry.get(highlight_id) else {
-        return;
-    };
-    append_texture_hover_highlight(batch, registry, highlight);
-}
-
-fn append_texture_hover_highlight(
-    batch: &mut QuadBatch,
-    registry: &WidgetRegistry,
-    highlight: &wow_ui_sim::widget::Frame,
-) {
-    let highlight_id = highlight.id;
-    if let Some(rect) = highlight.layout_rect {
-        let before = batch.vertices.len();
-        build_texture_quads(
-            batch,
-            layout_rect_to_screen_rect(rect),
-            highlight,
-            None,
-            super::quad_builders::texture_render_alpha(highlight, registry, highlight.alpha),
-        );
-        let bounds = layout_rect_to_screen_rect(rect);
-        super::quad_builders::snap_region_to_pixel_grid(batch, before, bounds, highlight);
-        animate_region_quads(batch, registry, highlight_id, bounds, before);
-        clip_hover_highlight(batch, before, highlight_id, bounds, registry);
-    }
-}
-
-fn clip_hover_highlight(
-    batch: &mut QuadBatch,
-    before: usize,
-    id: u64,
-    bounds: iced::Rectangle,
-    registry: &WidgetRegistry,
-) {
-    if let Some(clip) = resolve_clip_rect(id, registry) {
-        let clip = layout_rect_to_screen_rect(clip);
-        let map = region_transform(registry, id, bounds);
-        if registry
-            .get(id)
-            .is_some_and(|region| draws_deformed(region, map.as_ref()))
-        {
-            super::quad_builders::clip_deformed_texture(batch, before, clip);
-        } else {
-            super::quad_builders::clip_recent_quads(batch, before, clip);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{build_render_list, resolve_eff_alpha};
+    use super::build_render_list;
     use wow_ui_sim::widget::{AnchorPoint, Frame, WidgetRegistry, WidgetType};
 
     const BYTE_LAYOUT_FIXTURE: &str = r#"
@@ -706,7 +589,7 @@ mod tests {
         state.ensure_layout_rects();
         let slider_id = state.widgets.get_id_by_name("RenderModelSlider").unwrap();
         let slider = state.widgets.get(slider_id).unwrap();
-        let thumb_id = slider.children_keys["ThumbTexture"];
+        let thumb_id = slider.native_regions.get("ThumbTexture").unwrap();
         let ordinary_id = state.widgets.get_id_by_name("RenderModelOrdinary").unwrap();
         let list = build_render_list(
             &[thumb_id, ordinary_id],
@@ -755,41 +638,6 @@ mod tests {
         let (resized, _) = render_thumb();
         assert_eq!((resized.width, resized.height), (20.0, 30.0));
         assert!(resized.y > down.y);
-    }
-
-    #[test]
-    fn button_state_texture_alpha_fallback_multiplies_own_alpha() {
-        let mut registry = WidgetRegistry::new();
-
-        let root = Frame::new(WidgetType::Frame, Some("UIParent".to_string()), None);
-        let root_id = root.id;
-        registry.register(root);
-
-        let mut button = Frame::new(
-            WidgetType::Button,
-            Some("GameMenuButton".to_string()),
-            Some(root_id),
-        );
-        button.alpha = 0.8;
-        let button_id = button.id;
-        registry.register(button);
-        registry.add_child(root_id, button_id);
-
-        let mut normal = Frame::new(WidgetType::Texture, None, Some(button_id));
-        normal.visible = false;
-        normal.alpha = 0.4;
-        normal.parent_key = Some("NormalTexture".to_string());
-        let normal_id = normal.id;
-        registry.register(normal);
-        registry.add_child(button_id, normal_id);
-
-        registry.propagate_all_effective_alpha();
-
-        let alpha = resolve_eff_alpha(registry.get(normal_id).unwrap(), &registry);
-        assert!(
-            (alpha - 0.32).abs() < f32::EPSILON,
-            "expected hidden button texture alpha fallback to keep child alpha, got {alpha}"
-        );
     }
 
     #[test]

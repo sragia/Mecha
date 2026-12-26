@@ -25,6 +25,7 @@ mod scroll_range;
 pub(crate) use scroll_range::{tick_editor_scroll_range, tick_scroll_ranges};
 pub(super) mod shared;
 mod slider;
+pub(crate) use slider::ensure_named_child_texture;
 #[cfg(feature = "gui")]
 pub use slider::set_slider_value_from_drag;
 mod statusbar;

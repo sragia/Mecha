@@ -281,6 +281,9 @@ macro_rules! frame_defaults {
                 editbox_highlight_color: Color::new(1.0, 1.0, 1.0, 1.0),
                 editbox_focused: false,
 
+                native_regions: Default::default(),
+                shown_state: Default::default(),
+
                 // ScrollFrame
                 scroll_child_id: None,
                 scroll_range: (0.0, 0.0),

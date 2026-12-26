@@ -294,10 +294,6 @@ mod tests {
         paths
     }
 
-    fn overlay_texture_request_count(app: &App) -> usize {
-        app.build_overlay().texture_requests.len()
-    }
-
     #[test]
     fn cursor_talent_icon_renders_in_overlay() {
         // Camelot 70707: Holy Power (134816) and Sanctified Light (134817).
@@ -511,12 +507,12 @@ mod tests {
                 .widgets
                 .get_by_name("CachedMicroButton")
                 .expect("cached micro button should exist");
-            let normal_id = *button
-                .children_keys
+            let normal_id = button
+                .native_regions
                 .get("NormalTexture")
                 .expect("normal texture child should exist");
-            let highlight_id = *button
-                .children_keys
+            let highlight_id = button
+                .native_regions
                 .get("HighlightTexture")
                 .expect("highlight texture child should exist");
             let normal = state
@@ -545,11 +541,9 @@ mod tests {
         app.hovered_frame = Some(button_id);
         mark_frames_dirty(&app, &[button_id, normal_id, highlight_id]);
         rebuild_after_widget_dirty(&app, size);
-        let hovered_overlay_requests = overlay_texture_request_count(&app);
         assert!(
-            hovered_overlay_requests > 0,
-            "hover should emit the highlight texture through the overlay batch \
-             (append_hover_highlight)"
+            !snapshot_texture_alphas(&app, highlight_id).is_empty(),
+            "hover should draw the highlight texture"
         );
 
         app.env
@@ -573,11 +567,9 @@ mod tests {
                 .any(|path| path.contains("@crop:")),
             "restored normal texture should render through an isolated atlas crop"
         );
-        let unhovered_overlay_requests = overlay_texture_request_count(&app);
         assert!(
-            unhovered_overlay_requests < hovered_overlay_requests,
-            "leaving hover should drop highlight texture requests from the overlay batch \
-             (was {hovered_overlay_requests}, now {unhovered_overlay_requests})"
+            snapshot_texture_alphas(&app, highlight_id).is_empty(),
+            "leaving hover should remove the highlight texture"
         );
     }
 
@@ -603,22 +595,22 @@ mod tests {
             )
             .expect("mouse-leave micro button setup should succeed");
 
-        let normal_id = {
+        let (normal_id, highlight_id) = {
             let env = app.env.borrow();
             let state = env.state().borrow();
             let button = state
                 .widgets
                 .get_by_name("MouseLeaveMicroButton")
                 .expect("mouse-leave micro button should exist");
-            let normal_id = *button
-                .children_keys
+            let normal_id = button
+                .native_regions
                 .get("NormalTexture")
                 .expect("normal texture child should exist");
-            let _ = *button
-                .children_keys
+            let highlight_id = button
+                .native_regions
                 .get("HighlightTexture")
                 .expect("highlight texture child should exist");
-            normal_id
+            (normal_id, highlight_id)
         };
 
         let size = Size::new(320.0, 240.0);
@@ -627,11 +619,9 @@ mod tests {
 
         app.handle_mouse_move(Point::new(30.0, 40.0));
         app.rebuild_dirty_strata(size, app.strata_dirty.get());
-        let hovered_overlay_requests = overlay_texture_request_count(&app);
         assert!(
-            hovered_overlay_requests > 0,
-            "hover should emit the highlight texture through the overlay batch \
-             (append_hover_highlight) on the real mouse path"
+            !snapshot_texture_alphas(&app, highlight_id).is_empty(),
+            "the mouse should draw the highlight texture"
         );
 
         app.handle_mouse_leave();
@@ -640,11 +630,9 @@ mod tests {
             snapshot_texture_alphas(&app, normal_id).contains(&1.0),
             "mouse leave should re-emit the normal texture after OnLeave restores alpha"
         );
-        let unhovered_overlay_requests = overlay_texture_request_count(&app);
         assert!(
-            unhovered_overlay_requests < hovered_overlay_requests,
-            "mouse leave should drop highlight texture requests from the overlay batch \
-             (was {hovered_overlay_requests}, now {unhovered_overlay_requests})"
+            snapshot_texture_alphas(&app, highlight_id).is_empty(),
+            "mouse leave should remove the highlight texture"
         );
     }
 
@@ -672,12 +660,12 @@ mod tests {
                 .widgets
                 .get_by_name("PressedMicroButton")
                 .expect("pressed micro button should exist");
-            let normal_id = *button
-                .children_keys
+            let normal_id = button
+                .native_regions
                 .get("NormalTexture")
                 .expect("normal texture child should exist");
-            let pushed_id = *button
-                .children_keys
+            let pushed_id = button
+                .native_regions
                 .get("PushedTexture")
                 .expect("pushed texture child should exist");
             (normal_id, pushed_id)
@@ -690,27 +678,17 @@ mod tests {
         rebuild_hittable_cache(&app, size);
 
         let click_pos = Point::new(30.0, 40.0);
+        let normal = snapshot_texture_paths(&app, normal_id).remove(0);
         app.handle_mouse_down(click_pos);
         app.rebuild_dirty_strata(size, app.strata_dirty.get());
-        assert!(
-            snapshot_texture_alphas(&app, normal_id).is_empty(),
-            "pressed button should remove the normal texture snapshot"
-        );
-        assert!(
-            snapshot_texture_alphas(&app, pushed_id).contains(&1.0),
-            "pressed button should emit the pushed texture snapshot"
-        );
+        let pushed = snapshot_texture_paths(&app, pushed_id).remove(0);
+        assert!(texture_request_alphas(&app, &normal).is_empty());
+        assert!(texture_request_alphas(&app, &pushed).contains(&1.0));
 
         app.handle_mouse_up(click_pos);
         app.rebuild_dirty_strata(size, app.strata_dirty.get());
-        assert!(
-            snapshot_texture_alphas(&app, normal_id).contains(&1.0),
-            "mouse up should dirty and re-emit the normal texture snapshot"
-        );
-        assert!(
-            snapshot_texture_alphas(&app, pushed_id).is_empty(),
-            "mouse up should remove the pushed texture snapshot"
-        );
+        assert!(texture_request_alphas(&app, &normal).contains(&1.0));
+        assert!(texture_request_alphas(&app, &pushed).is_empty());
     }
 
     #[test]
@@ -737,8 +715,8 @@ mod tests {
                 .widgets
                 .get_by_name("PressedLeaveMicroButton")
                 .expect("pressed leave micro button should exist");
-            *button
-                .children_keys
+            button
+                .native_regions
                 .get("NormalTexture")
                 .expect("normal texture child should exist")
         };

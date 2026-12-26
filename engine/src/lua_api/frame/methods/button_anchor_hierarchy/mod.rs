@@ -6,6 +6,7 @@
 //! - `buttons`     — button state, enable/disable, click, font objects, pushed text offset
 //! - `pushed`      — whether a button is pushed in, by the mouse, a key or a script
 //! - `textures`    — button texture setters/getters, atlas setters, clear methods
+//! - `state_textures` — which of its textures a button shows
 //! - `font_strings`— GetFontString, SetFontString, CreateFontString
 //! - `animations`  — animation group/animation creation and control
 //! - `hierarchy`   — parent/children/regions hierarchy, CreateTexture, CreateLine, masks
@@ -18,6 +19,7 @@ mod hierarchy;
 mod line_xml;
 mod pushed;
 mod shared;
+mod state_textures;
 mod textures;
 
 pub(crate) use anchors::{set_all_points_for_xml, set_point_for_xml};
@@ -32,6 +34,8 @@ pub(crate) use line_xml::finish_line_end_for_xml;
 pub(crate) use pushed::{click_edges_from_lua, push_from_lua};
 pub(crate) use pushed::{release_hidden as release_hidden_buttons, set_button_pushed};
 pub(crate) use shared::{bind_named_region_global, publish_region_for_xml};
+pub use state_textures::set_checked;
+pub(crate) use state_textures::{is_checked, place_button_texture};
 
 pub(crate) use animations::{
     advance_animation_groups, advance_animation_groups_state, animation_time_left,
@@ -39,9 +43,10 @@ pub(crate) use animations::{
     stop_animation_groups_for_hidden_subtree,
 };
 pub(crate) use font_strings::{
-    apply_font_source_to_frame, create_font_string_for_xml, ensure_button_text_child,
-    is_font_string, linked_font_object, project_font_object_for_frame, read_font_object_fields,
-    store_font_object_for_frame, take_font_of, update_font_dependents,
+    apply_font_source_to_frame, button_text_region, create_font_string_for_xml,
+    ensure_button_text_region, is_font_string, linked_font_object, project_font_object_for_frame,
+    read_font_object_fields, show_as_button_text, store_font_object_for_frame, take_font_of,
+    update_font_dependents,
 };
 
 use crate::lua_bridge::table_set_rust_fn_static;

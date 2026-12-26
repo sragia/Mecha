@@ -234,9 +234,9 @@ pub struct FrameCold {
     pub attributes: HashMap<String, AttributeValue>,
     /// Backdrop configuration.
     pub backdrop: Backdrop,
-    /// Named child references (e.g., "Text" -> FontString child ID for CheckButtons).
+    /// The children that a field of the Lua object leads to, by its name.
     pub children_keys: HashMap<String, u64>,
-    /// Key under which this frame is stored on its parent (e.g., "NormalTexture").
+    /// The field of the parent that leads to this frame, such as the `parentKey` of the XML.
     pub parent_key: Option<String>,
     /// Only anonymous children declared by a runtime template forward descendant keys.
     pub anonymous_template_child: bool,
@@ -552,6 +552,10 @@ pub struct FrameCold {
     /// Whether this EditBox currently has keyboard focus.
     pub editbox_focused: bool,
 
+    /// The regions that the widget itself works with, such as the textures of a button.
+    pub native_regions: super::NativeRegions,
+    pub shown_state: super::ShownState,
+
     // --- ScrollFrame fields ---
     /// Scroll child frame ID.
     pub scroll_child_id: Option<u64>,
@@ -783,6 +787,16 @@ impl Frame {
     /// INFERRED from Blizzard's use of it: the offsets of its own anchors still count.
     pub(crate) fn is_collapsed(&self) -> bool {
         self.collapses_layout && !self.visible
+    }
+
+    /// A child or region has left this frame.
+    pub(crate) fn forget_child(&mut self, child: u64) {
+        self.children.retain(|&id| id != child);
+        self.children_keys.retain(|_, id| *id != child);
+        self.native_regions.forget(child);
+        if self.shown_state.texture == Some(child) {
+            self.shown_state.texture = None;
+        }
     }
 
     /// Own shown state after roleset filtering; ancestors are not consulted.

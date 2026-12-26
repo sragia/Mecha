@@ -239,7 +239,6 @@ fn should_emit_frame(
         entry.eff_alpha,
         &no_visible_ids,
         ctx.registry,
-        ctx.pressed_frame,
         ctx.hovered_frame,
     );
     !skip_frame && has_renderable_size(frame, entry.rect)

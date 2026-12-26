@@ -749,31 +749,6 @@ fn test_slider_basic() {
     assert_eq!(max_val, 100.0);
 }
 
-#[test]
-fn test_slider_has_fontstrings() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local slider = CreateFrame("Slider", "TestSliderFontStrings", UIParent)
-        slider:SetSize(200, 20)
-    "#,
-    )
-    .unwrap();
-
-    let has_low: bool = env.eval("return TestSliderFontStrings.Low ~= nil").unwrap();
-    let has_high: bool = env
-        .eval("return TestSliderFontStrings.High ~= nil")
-        .unwrap();
-    let has_text: bool = env
-        .eval("return TestSliderFontStrings.Text ~= nil")
-        .unwrap();
-
-    assert!(has_low, "Slider should have Low FontString");
-    assert!(has_high, "Slider should have High FontString");
-    assert!(has_text, "Slider should have Text FontString");
-}
-
 // ============================================================================
 // Button Texture Tests (requires SharedXML)
 // ============================================================================

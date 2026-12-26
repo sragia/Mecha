@@ -7,7 +7,6 @@ use crate::lua_api::frame::methods::methods_helpers::{
 };
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, extract_frame_id, frame_id_from_stack, frame_ref,
-    sync_child_to_rilua,
 };
 use crate::lua_api::script_helpers::{
     ScriptSource, get_scripts_for_dispatch, run_script_entry, run_script_entry_from,
@@ -24,6 +23,7 @@ mod checkbutton;
 mod colorselect;
 mod scroll_controller;
 mod thumb_texture;
+pub(crate) use thumb_texture::ensure_named_child_texture;
 
 pub(super) use colorselect::COLORSELECT_TEXTURE_METHODS;
 
@@ -580,7 +580,6 @@ pub(super) fn set_scroll_child(state: &mut LuaState) -> LuaResult<u32> {
             &mut sim, id, child_id, true,
         );
     }
-    let _ = sync_child_to_rilua(state, id, "ScrollChild", child_id);
     Ok(0)
 }
 

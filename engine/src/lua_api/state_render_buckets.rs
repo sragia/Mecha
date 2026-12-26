@@ -12,13 +12,6 @@ struct RegionEntry {
     id: u64,
 }
 
-pub(super) fn uses_parent_alpha_fallback(frame: &crate::widget::Frame) -> bool {
-    matches!(
-        frame.parent_key.as_deref(),
-        Some("NormalTexture" | "PushedTexture" | "HighlightTexture" | "DisabledTexture")
-    )
-}
-
 pub(super) fn is_region(wt: crate::widget::WidgetType) -> bool {
     matches!(
         wt,

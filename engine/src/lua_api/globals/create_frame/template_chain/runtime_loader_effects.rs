@@ -51,11 +51,11 @@ pub(super) fn create_chain_button_text(
     inherits: &str,
 ) -> LuaResult<()> {
     let name = region_name_parent(frame_name, name_parent);
-    crate::loader::button::create_button_text_with_ref(
+    crate::loader::button::create_button_text(
         loader_env,
         &crate::xml::FrameXml::default(),
         name,
-        &format!("__frame_{frame_id}"),
+        frame_id,
         inherits,
     )
     .map_err(|error| rilua::runtime_error(error.to_string()))
@@ -83,7 +83,7 @@ fn apply_loader_frame_button_parts(
     frame_id: u64,
 ) -> LuaResult<()> {
     use crate::loader::button::{
-        apply_button_fonts_with_ref, apply_button_text_key_with_ref, create_button_text_with_ref,
+        apply_button_fonts_with_ref, apply_button_text_key, create_button_text,
     };
     use crate::loader::editbox_font::apply_editbox_font_with_ref;
     let reference = &format!("__frame_{frame_id}");
@@ -92,9 +92,9 @@ fn apply_loader_frame_button_parts(
     )
     .map_err(|error| rilua::runtime_error(error.to_string()))?;
     // A chain made its ButtonText with its entries; only an own child is new.
-    create_button_text_with_ref(loader_env, frame, frame_name, reference, "")
+    create_button_text(loader_env, frame, frame_name, frame_id, "")
         .map_err(|error| rilua::runtime_error(error.to_string()))?;
-    apply_button_text_key_with_ref(loader_env, frame, reference, inherits)
+    apply_button_text_key(loader_env, frame, frame_id, inherits)
         .map_err(|error| rilua::runtime_error(error.to_string()))?;
     apply_button_fonts_with_ref(loader_env, frame, frame_name, reference, inherits)
         .map_err(|error| rilua::runtime_error(error.to_string()))?;
