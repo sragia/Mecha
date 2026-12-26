@@ -8,6 +8,7 @@ Clock.lua
 Character.lua
 Talents.lua
 Tooltips.lua
+Widgets.lua
 Engine.lua
 Render.lua
 Secrets.lua
