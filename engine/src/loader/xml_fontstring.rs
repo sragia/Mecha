@@ -50,7 +50,7 @@ fn generate_fontstring_visual_code(fs: &crate::xml::FontStringXml) -> String {
     code
 }
 
-fn generate_fontstring_justify_color(code: &mut String, fs: &crate::xml::FontStringXml) {
+pub(super) fn generate_fontstring_justify_color(code: &mut String, fs: &crate::xml::FontStringXml) {
     if let Some(justify_h) = fs.xml_justify_h() {
         code.push_str(&format!(
             "\n        fs:SetJustifyH(\"{}\")\n        ",
@@ -239,7 +239,10 @@ fn build_fontstring_extra_code(
     code
 }
 
-fn append_fontstring_font_code(code: &mut String, fontstring: &crate::xml::FontStringXml) {
+pub(super) fn append_fontstring_font_code(
+    code: &mut String,
+    fontstring: &crate::xml::FontStringXml,
+) {
     if let Some(font) = fontstring.font_object_name() {
         code.push_str(&format!(
             "\n        fs:SetFontObject(\"{}\")\n        ",

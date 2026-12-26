@@ -6,7 +6,7 @@ use iced::Rectangle;
 use super::{
     CachedLayoutRun, GlyphAtlas, GlyphCacheEmitRequest, GlyphStyle, ShapeCacheEntry,
     TextShapeRequest, emit_glyphs_from_cache, extract_layout_runs, shape_cache_hash,
-    shape_text_to_runs, shaped_text_total_height,
+    shape_text_to_runs, shape_width,
 };
 use crate::render::font::WowFontSystem;
 use crate::render::shader::QuadBatch;
@@ -174,79 +174,6 @@ fn paint_styled_text(
     emit_glyph_paint(batch, glyph_atlas, font_system, pass, paint);
 }
 
-/// Geometry settings and current paint for an already prepared full-content buffer.
-pub struct PreparedBufferTextRequest<'a> {
-    pub buffer: &'a cosmic_text::Buffer,
-    pub bounds: Rectangle,
-    pub spacing: f32,
-    pub justify_h: TextJustify,
-    pub justify_v: TextJustify,
-    pub color: [f32; 4],
-    pub glyph_tex_index: i32,
-    pub shadow_color: Option<[f32; 4]>,
-    /// Physical pixels, y down.
-    pub shadow_offset: (f32, f32),
-    pub glyph_style: GlyphStyle,
-}
-
-/// Emit every prepared run without reshaping or limiting it to the viewport.
-/// The caller clips the emitted quads after full-content alignment.
-pub fn emit_prepared_buffer_text_quads(
-    batch: &mut QuadBatch,
-    font_system: &mut WowFontSystem,
-    glyph_atlas: &mut GlyphAtlas,
-    request: PreparedBufferTextRequest<'_>,
-) {
-    let runs = extract_layout_runs(
-        font_system,
-        request.buffer,
-        0,
-        request.spacing,
-        glyph_atlas.raster_scale,
-    );
-    let total_height = shaped_text_total_height(
-        request.buffer,
-        0,
-        request.buffer.metrics().line_height,
-        request.spacing,
-    );
-    let pass = TextPassContext {
-        runs: &runs,
-        bounds: request.bounds,
-        y_offset: vertical_text_offset(request.justify_v, request.bounds.height, total_height),
-        justify_h: request.justify_h,
-        glyph_style: request.glyph_style,
-        glyph_tex_index: request.glyph_tex_index,
-        alpha_gradient: None,
-    };
-    paint_prepared_text(batch, glyph_atlas, font_system, &pass, &request);
-}
-
-fn paint_prepared_text(
-    batch: &mut QuadBatch,
-    glyph_atlas: &mut GlyphAtlas,
-    font_system: &mut WowFontSystem,
-    pass: &TextPassContext<'_>,
-    request: &PreparedBufferTextRequest<'_>,
-) {
-    emit_shadow_text_pass(
-        batch,
-        glyph_atlas,
-        font_system,
-        pass,
-        request.shadow_color,
-        request.shadow_offset,
-    );
-    emit_text_pass(
-        batch,
-        glyph_atlas,
-        font_system,
-        pass,
-        request.color,
-        (0.0, 0.0),
-    );
-}
-
 fn can_emit_text(text: &str, bounds: Rectangle, font_size: f32) -> bool {
     !text.is_empty() && bounds.height > 0.0 && font_size.is_finite() && font_size > 0.0
 }
@@ -286,7 +213,7 @@ fn cached_text_layout(
         request.text,
         request.font_path,
         request.font_size,
-        shape_width_for_bounds(request.word_wrap, request.bounds.width),
+        shape_width(request.word_wrap, request.bounds.width),
         request.bounds.height,
         request.max_lines,
         request.spacing,
@@ -344,7 +271,7 @@ pub(super) fn shape_as_drawn(
         font_size: request.font_size,
         bounds_width: request.bounds.width,
         bounds_height: if request.truncate.is_some() {
-            10000.0
+            f32::INFINITY
         } else {
             request.bounds.height
         },
@@ -419,14 +346,6 @@ fn first_text_that_does_not_fit(
         }
     }
     None
-}
-
-fn shape_width_for_bounds(word_wrap: bool, bounds_width: f32) -> f32 {
-    if word_wrap && bounds_width > 0.0 {
-        bounds_width
-    } else {
-        10000.0
-    }
 }
 
 pub(super) fn vertical_text_offset(

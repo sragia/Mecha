@@ -320,6 +320,18 @@ pub fn set_height(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
+/// `SetHeight` by the client itself, which no protection stops.
+pub(crate) fn set_native_height(state: &mut LuaState, id: u64, height: f32) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    let current = current_explicit_size_state(&sim, id);
+    if current.is_none_or(|size| size.height == height && !size.height_is_text_auto) {
+        return Ok(());
+    }
+    apply_explicit_height(&mut sim, id, height);
+    drop(sim);
+    finish_explicit_resize(state, id)
+}
+
 pub(crate) fn mark_nearest_layout_parent_dirty(state: &mut LuaState, id: u64) {
     if is_loading_addon(state) {
         return;

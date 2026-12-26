@@ -629,7 +629,7 @@ impl WowFontSystem {
         if text.is_empty() {
             return 0.0;
         }
-        let size = (Some(10000.0), Some(metrics.line_height));
+        let size = (None, Some(metrics.line_height));
         let buffer = self.text_buffer(text, font_path, metrics, false, size);
         buffer
             .layout_runs()
@@ -733,7 +733,7 @@ impl WowFontSystem {
         if text.is_empty() || width <= 0.0 {
             return 0.0;
         }
-        let size = (Some(width), Some(10000.0));
+        let size = (Some(width), None);
         let buffer = self.text_buffer(text, font_path, metrics, false, size);
         buffer
             .layout_runs()
@@ -752,7 +752,7 @@ impl WowFontSystem {
         let Some(metrics) = self.text_metrics(font_size, false) else {
             return Vec::new();
         };
-        let size = (Some(width), Some(10000.0));
+        let size = (Some(width), None);
         let buffer = self.text_buffer(text, None, metrics, false, size);
         let paragraph_starts: Vec<usize> = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(offset, _)| offset + 1))
@@ -787,11 +787,7 @@ impl WowFontSystem {
             return (0.0, 0);
         }
         let line_height = metrics.line_height;
-        let shape_width = match wrap_width {
-            Some(w) if w > 0.0 => w,
-            _ => 10000.0,
-        };
-        let size = (Some(shape_width), Some(10000.0));
+        let size = (wrap_width.filter(|width| *width > 0.0), None);
         let buffer = self.text_buffer(text, font_path, metrics, smooth_scaling, size);
 
         let runs: Vec<_> = buffer.layout_runs().collect();

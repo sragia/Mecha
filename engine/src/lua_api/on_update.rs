@@ -138,6 +138,7 @@ fn begin_tick(state: &mut LuaState, elapsed: f64) -> crate::Result<()> {
     }
     super::frame::methods::widgets::auto_focus_new_editboxes(state)?;
     super::editbox_update::flush_state(state)?;
+    super::editbox_update::blink(state, elapsed)?;
     super::mouseover::tick(state)?;
     super::script_helpers::reconcile_on_update_runtime_cache_if_dirty(state);
     Ok(())

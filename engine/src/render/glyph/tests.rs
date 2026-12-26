@@ -1,7 +1,7 @@
 use super::{
-    GLYPH_ATLAS_SIZE, GlyphAtlas, PreparedBufferTextRequest, SwashContent, TextShapeRequest,
-    build_glyph_entry, emit_prepared_buffer_text_quads, emit_text_quads, glyph_atlas_pixel_offset,
-    shape_text_to_runs, subpixel_mask_alpha, write_glyph_pixels,
+    GLYPH_ATLAS_SIZE, GlyphAtlas, SwashContent, TextShapeRequest, build_glyph_entry,
+    emit_text_quads, glyph_atlas_pixel_offset, shape_text_to_runs, subpixel_mask_alpha,
+    write_glyph_pixels,
 };
 use crate::font::WowFontSystem;
 use crate::render::shader::QuadBatch;
@@ -198,30 +198,6 @@ fn glyph_raster_scale_uses_native_texels_without_resizing_layout() {
             // fraction of the layout position, which blurred the glyph.)
             let start = top_left.position[axis] * scale;
             assert!((start - start.round()).abs() < 0.001);
-        }
-
-        let mut prepared = QuadBatch::new();
-        emit_prepared_buffer_text_quads(
-            &mut prepared,
-            &mut fonts,
-            &mut glyphs,
-            PreparedBufferTextRequest {
-                buffer: &buffer,
-                bounds,
-                spacing: 0.0,
-                justify_h: TextJustify::Left,
-                justify_v: TextJustify::Left,
-                color: [1.0; 4],
-                glyph_tex_index: 0,
-                shadow_color: None,
-                shadow_offset: (0.0, 0.0),
-                glyph_style: TextOutline::None.into(),
-            },
-        );
-        assert_eq!(prepared.quad_count(), batch.quad_count());
-        for (prepared, cached) in prepared.vertices.iter().zip(batch.vertices) {
-            assert_eq!(prepared.position, cached.position);
-            assert_eq!(prepared.tex_coords, cached.tex_coords);
         }
         raster_span
     });

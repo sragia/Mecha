@@ -64,6 +64,7 @@ impl<'a> WidgetTextLayout<'a> {
             spacing: frame.text_line_spacing * self.scale,
             smooth_scaling: frame.font_string_smooth_scaling,
             truncate: (frame.widget_type == WidgetType::FontString
+                && !frame.is_editbox_text
                 && (frame.text_width_is_constrained() || !frame.height_is_text_auto))
                 .then_some(frame.font_outline),
         }

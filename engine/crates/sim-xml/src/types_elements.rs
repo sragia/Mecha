@@ -539,6 +539,9 @@ pub struct FontStringXml {
     pub scale_animation_mode: Option<String>,
     #[serde(rename = "FontHeight")]
     pub font_height: Option<FontHeightXml>,
+    /// The limit for the text of an EditBox, with the byte that ends it.
+    #[serde(rename = "@bytes")]
+    pub bytes: Option<i32>,
 }
 
 impl FontStringXml {

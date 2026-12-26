@@ -1,10 +1,10 @@
 # EditBox XML text properties
 
-`src/loader/editbox_font.rs` applies an EditBox's own or nearest inherited `<FontString>` text properties. This is a simulator model; the contributor's Forever client observations are not independent native verification. See [EditBox investigation](../wiki/investigations/editbox-text-font.md).
+`src/loader/editbox_font.rs` applies the `<FontString>` elements of an EditBox and of its templates, base first ([the regions of an EditBox](editbox-regions.md)). This is a simulator model; the contributor's Forever client observations are not independent native verification. See [EditBox investigation](../wiki/investigations/editbox-text-font.md).
 
 ## What it must do
 
-- [ ] Apply the selected XML text font object, explicit horizontal/vertical justification and color on ordinary XML and runtime template paths.
+- [ ] Apply the font object, file, height, outline, justification, color, shadow and spacing of the XML on ordinary XML and runtime template paths.
 - [ ] Apply instance text insets or the nearest template's text-inset record on both paths.
 - [ ] Keep unverified XML font-source selection and justification precedence behind `optional-tests`.
 - [x] On Retail and Forever, `GetFontObject()` returns the EditBox-owned Font. `SetFontObject(source)` links the source without replacing the owned Font. Clean-room item 42: Retail 70688 owned store `0x1438157e1`, source store `0x140520561`; Forever 70707 `0x14385e061` and `0x1405331d1`.
@@ -36,4 +36,4 @@
 
 ## Out of scope
 
-This change does not model the contributor-reported SearchBoxTemplate/Instructions font replacement or the name/flags of the owned Font. It does not establish partial-property merging, inline font file/size application, native default font/color, vertical justification or alpha parity. Existing master assertions remain unchanged.
+This change does not model the contributor-reported SearchBoxTemplate/Instructions font replacement or the name/flags of the owned Font. It does not establish native default font/color or alpha parity. Existing master assertions remain unchanged.

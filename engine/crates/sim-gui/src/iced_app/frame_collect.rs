@@ -187,8 +187,7 @@ fn is_hit_test_excluded(frame: &wow_ui_sim::widget::Frame) -> bool {
 }
 
 pub fn frame_accepts_mouse_button(frame: &wow_ui_sim::widget::Frame, button_name: &str) -> bool {
-    let mouse_enabled = frame.mouse_enabled || matches!(frame.widget_type, WidgetType::EditBox);
-    mouse_enabled
+    frame.mouse_enabled
         && !frame
             .pass_through_buttons
             .contains(&button_name.to_ascii_lowercase())

@@ -1,10 +1,11 @@
 //! XML attributes that have the effect of one setter method, such as `movable`.
 
 use super::input_switches::apply_input_switches;
-use crate::lua_api::global_colors::xml_color_rgba;
+use crate::lua_api::global_colors::{global_value, xml_color_rgba};
 use crate::lua_api::methods::{
-    borrow_state_mut, call_function_state, create_string, frame_ref, native_method,
+    borrow_state, borrow_state_mut, call_function_state, create_string, frame_ref, native_method,
 };
+use crate::widget::WidgetType;
 use crate::xml::{AttributeArgs, AttributeCall, ColorXml, FrameXml, get_template_chain};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
@@ -65,9 +66,28 @@ fn apply_call(state: &mut LuaState, frame_id: u64, call: AttributeCall) -> LuaRe
             args.push(create_string(state, &file));
             args.extend(color_values(state, color.as_ref()));
         }
+        AttributeArgs::Color(color) => args.extend(color_values(state, Some(&color))),
+        AttributeArgs::Font(name) => {
+            let font = global_value(state, &name);
+            // The client only writes a warning into a log about a missing font.
+            if !matches!(font, Val::Table(_)) {
+                return Ok(());
+            }
+            if is_simple_html(state, frame_id)? {
+                args.push(create_string(state, "P"));
+            }
+            args.push(font);
+        }
         AttributeArgs::None => {}
     }
     call_function_state(state, method, &args).map(|_| ())
+}
+
+/// Its fonts belong to kinds of text; the attribute sets that of the paragraphs.
+fn is_simple_html(state: &LuaState, frame_id: u64) -> LuaResult<bool> {
+    let sim = borrow_state(state)?;
+    let frame = sim.widgets.get(frame_id);
+    Ok(frame.is_some_and(|frame| frame.widget_type == WidgetType::SimpleHTML))
 }
 
 /// A texture without a colour is white.

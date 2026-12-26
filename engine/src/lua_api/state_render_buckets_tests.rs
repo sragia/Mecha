@@ -19,33 +19,6 @@ fn test_frame(id: u64, widget_type: WidgetType, parent_id: Option<u64>) -> Frame
 }
 
 #[test]
-fn editbox_regions_render_before_internal_text_emitter() {
-    let mut widgets = WidgetRegistry::default();
-    widgets.register(test_frame(1, WidgetType::EditBox, None));
-    widgets.register(with_draw_layer(
-        test_frame(2, WidgetType::Texture, Some(1)),
-        DrawLayer::Background,
-    ));
-    widgets.add_child(1, 2);
-
-    let visible = FxHashSet::from_iter([1, 2]);
-    let mut emitted = Vec::new();
-    dfs_emit(
-        1,
-        FrameStrata::Medium.as_index(),
-        &widgets,
-        &visible,
-        &mut emitted,
-    );
-
-    assert_eq!(
-        emitted,
-        vec![2, 1],
-        "EditBox child art must render below the EditBox internal text/caret emitter"
-    );
-}
-
-#[test]
 fn tooltip_texture_regions_render_before_internal_text_emitter() {
     let mut widgets = WidgetRegistry::default();
     widgets.register(test_frame(1, WidgetType::GameTooltip, None));
@@ -443,7 +416,6 @@ fn what_a_frame_draws_itself_follows_levels_and_layers() {
     use crate::lua_api::own_content_frame;
 
     for own_type in [
-        WidgetType::EditBox,
         WidgetType::MessageFrame,
         WidgetType::SimpleHTML,
         WidgetType::Cooldown,

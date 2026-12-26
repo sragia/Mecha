@@ -17,7 +17,8 @@ Steps of the cursor (`GetNumToLen`)
 Keys
 - An arrow left or right moves one step from the cursor and clears the selection, also when something was selected. With Shift it selects, with Ctrl it goes to the next word. INFERRED: letters, digits and `_` make up words, a link is one.
 - Backspace and Delete delete the selection, else one step, with Ctrl one word.
-- Home and End go to the start and the end.
+- INFERRED: Home and End go to the ends of the line, with Ctrl to those of the text.
+- INFERRED: Up and Down go to the nearest letter of the next line in a box with several lines, and select with Shift.
 - Up and Down bring back the lines of `AddHistoryLine` in a box with one line. `SetHistoryLines` gives the number of lines, which is 0 for a new box.
 - INFERRED: Ctrl or Cmd with A, C, X and V, Ctrl-Insert, Shift-Insert, Shift-Delete.
 

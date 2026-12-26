@@ -530,9 +530,7 @@ impl WidgetRegistry {
                 .get_mut(id)
                 .and_then(|frame| frame.editbox_presentation.as_mut())
             {
-                presentation.input = None;
-                presentation.shaped_text = None;
-                presentation.cursor_geometry = None;
+                presentation.forget_lines();
             }
         }
     }

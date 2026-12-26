@@ -301,14 +301,6 @@ fn compute_rect_from_edges(
     rect_from_axis_layouts(horizontal, vertical)
 }
 
-fn intrinsic_layout_height(frame: &crate::widget::Frame) -> f32 {
-    let scroll_height = frame
-        .editbox_presentation
-        .as_ref()
-        .and_then(|presentation| presentation.scroll_content_height);
-    frame.height.max(scroll_height.unwrap_or(0.0))
-}
-
 fn rounded_intrinsic_size(registry: &WidgetRegistry, frame: &crate::widget::Frame) -> (f32, f32) {
     if frame.is_collapsed() {
         return (0.0, 0.0);
@@ -325,7 +317,7 @@ fn rounded_intrinsic_size(registry: &WidgetRegistry, frame: &crate::widget::Fram
     let height = if empty_text && frame.height_is_text_auto {
         0.0
     } else {
-        intrinsic_layout_height(frame)
+        frame.height
     };
     (
         registry.round_layout_dimension(frame, width),

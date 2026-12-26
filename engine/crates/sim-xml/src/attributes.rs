@@ -30,6 +30,10 @@ pub enum AttributeArgs {
     List(Vec<String>),
     /// A file, `""` for a plain colour, and the four values of a colour.
     Texture(String, Option<ColorXml>),
+    /// The four values of a colour.
+    Color(ColorXml),
+    /// The name of a Font object.
+    Font(String),
     None,
 }
 
@@ -184,9 +188,15 @@ impl FrameXml {
         ]);
         calls.switch("SetSecurityDisableSetText", self.security_disable_set_text);
         calls.switch("SetSecurityDisablePaste", self.security_disable_paste);
+        if let Some(color) = self.highlight_color() {
+            calls.push("SetHighlightColor", AttributeArgs::Color(color.clone()));
+        }
     }
 
     fn text_frame_calls(&self, calls: &mut Calls) {
+        if let Some(font) = &self.font {
+            calls.push("SetFontObject", AttributeArgs::Font(font.clone()));
+        }
         calls.booleans(&[("SetFading", self.fade)]);
         calls.numbers(&[
             ("SetFadeDuration", self.fade_duration),
@@ -280,17 +290,24 @@ impl FontStringXml {
             round_layout_to_nearest_pixel: self.round_layout_to_nearest_pixel,
         }
         .lua_calls(var);
-        if let Some(spacing) = self.spacing {
-            calls.push(format!("{var}:SetSpacing({spacing})"));
-        }
         if let Some(wrap) = self.non_space_wrap {
             calls.push(format!("{var}:SetNonSpaceWrap({wrap})"));
         }
-        if let Some(indented) = self.indented {
-            calls.push(format!("{var}:SetIndentedWordWrap({indented})"));
-        }
         if let Some(degrees) = self.degrees {
             calls.push(format!("{var}:SetRotation({})", degrees.to_radians()));
+        }
+        calls.extend(self.font_lua_calls(var));
+        calls
+    }
+
+    /// The calls for spacing, indentation and shadow, which every text widget has.
+    pub fn font_lua_calls(&self, var: &str) -> Vec<String> {
+        let mut calls = Vec::new();
+        if let Some(spacing) = self.spacing {
+            calls.push(format!("{var}:SetSpacing({spacing})"));
+        }
+        if let Some(indented) = self.indented {
+            calls.push(format!("{var}:SetIndentedWordWrap({indented})"));
         }
         calls.extend(self.shadow_lua_calls(var));
         calls

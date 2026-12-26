@@ -17,7 +17,7 @@ pub(super) use text::{
 };
 pub(crate) use text::{
     clear_text, fire_editbox_text_script, get_max_lines, refresh_text_wrap_after_scale_change,
-    set_frame_text_value, set_max_lines, write_native_text,
+    set_frame_text_value, set_max_lines, write_editbox_text, write_native_text,
 };
 mod unit_event;
 

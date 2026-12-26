@@ -247,6 +247,9 @@ pub struct FrameXml {
     /// Preserve the Wrath string-helper input rather than parsing as an XML bool.
     #[serde(rename = "@password")]
     pub password: Option<String>,
+    /// The Font object of an EditBox, a MessageFrame or a SimpleHTML.
+    #[serde(rename = "@font")]
+    pub font: Option<String>,
     #[serde(rename = "@historyLines")]
     pub history_lines: Option<i32>,
     #[serde(rename = "@ignoreArrows")]
@@ -612,6 +615,14 @@ impl FrameXml {
     pub fn button_text(&self) -> Option<&FontStringXml> {
         self.children.iter().find_map(|c| match c {
             FrameChildElement::ButtonText(f) => Some(f),
+            _ => None,
+        })
+    }
+
+    /// The colour behind selected text of an EditBox.
+    pub(crate) fn highlight_color(&self) -> Option<&ColorXml> {
+        self.children.iter().find_map(|child| match child {
+            FrameChildElement::HighlightColor(color) => Some(color),
             _ => None,
         })
     }

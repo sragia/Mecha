@@ -4,7 +4,6 @@
 pub(crate) mod admin;
 mod edit_box;
 mod routing;
-mod wrath;
 
 use super::env::WowLuaEnv;
 use super::script_helpers::call_error_handler_state;

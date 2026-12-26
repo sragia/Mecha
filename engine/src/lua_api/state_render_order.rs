@@ -25,7 +25,7 @@ type DrawKey = (usize, i32, CommandLayer, i32);
 
 /// A FontString lies above the textures of its layer, whose sublevels end at 7.
 const TEXT_SUBLEVEL: i32 = 8;
-/// Marks the entry at which a frame draws its own content, such as the text of an EditBox.
+/// Marks the entry at which a frame draws its own content, such as the lines of a chat window.
 const OWN_CONTENT: u64 = 1 << 63;
 
 /// The frame whose own content is drawn at this entry of a render bucket. Such an entry
@@ -70,7 +70,7 @@ fn insert_own_content(tree: &[u64], widgets: &WidgetRegistry) -> Vec<u64> {
 fn own_content_key(frame: &Frame) -> Option<DrawKey> {
     let sublevel = match frame.widget_type {
         _ if draws_frames_in_one_piece() => return None,
-        WidgetType::EditBox | WidgetType::MessageFrame | WidgetType::SimpleHTML => TEXT_SUBLEVEL,
+        WidgetType::MessageFrame | WidgetType::SimpleHTML => TEXT_SUBLEVEL,
         WidgetType::Cooldown => TEXT_SUBLEVEL + 1,
         _ => return None,
     };

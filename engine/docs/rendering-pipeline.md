@@ -1,10 +1,8 @@
 # Rendering Pipeline
 
-## EditBox presented cache
+## EditBox
 
-Producer `c8d79f3bf`: EditBox glyph/caret emission consumes retained `EditBoxPresentation.input` and cursor geometry, not immediate logical `Frame.text`/`text_stripped`. Those immediate fields remain API state. The cache retains raw text/font/settings input and `shaped_text: Option<cosmic_text::Buffer>`, including configured alignment/wrap. Processed visible text lives inside that Buffer, not a duplicate `input.stripped_text`; color, shadow and outline still come from the frame. Without prepared presentation, no text/caret is emitted.
-
-`src/render/editbox_layout.rs` prepares the full-content cosmic-text Buffer; Editor borrows that SAME Buffer for visible UTF-8 cursor geometry. `emit_prepared_buffer_text_quads` consumes the prepared Buffer without reshaping a finite-viewport subset. Alignment precedes clipping. Normal `emit_text_quads` API is unchanged. This is not an estimated prefix-width caret. The [owning contract](specs/editbox-text-position-selection.md#cursor-geometry-follow-up) records flush ordering and proof limits: Saved `3a530` bounded runtime validation is independently COMPLETE; [saved EditBox receipt](specs/editbox-text-position-selection.md#saved-retail-execution--2026-10-15) owns counts, stderr caveats and historical compile/oracle failures. Genuine cached consumer acceptance remains open; Wrath guard intact. No GPU/native or clean-startup acceptance.
+An EditBox draws nothing itself. Its text, selection and cursor are a FontString and textures that `src/lua_api/editbox_update.rs` brings up to date before a frame; see [the regions of an EditBox](specs/editbox-regions.md). `src/render/editbox_layout.rs` breaks its text into lines with the shaping that draws the FontString.
 
 ## Overview
 
@@ -183,7 +181,7 @@ pub fn build_quad_batch_for_registry(registry, screen_size, ...) -> QuadBatch {
 | Texture | `build_texture_quads()` | Image, atlas, tiling, nine-slice |
 | FontString | `emit_widget_text_quads()` | Text with justify/wrap/max_lines/line spacing |
 | CheckButton | `build_button_quads()` | + left-aligned text offset 20px |
-| EditBox | `build_editbox_quads()` | + flushed presentation text/caret |
+| EditBox | none | Its regions show the text, the selection and the cursor |
 
 **Button texture fallback** (lines 169-188): If tex_coords specified, use custom UVs. Otherwise 3-slice default (4px caps).
 
@@ -346,7 +344,7 @@ Within ordinary content, DFS determines frame slots and same-key ties. The final
 bucket orders ordinary region slots in each render group by owner strata and
 level, then draw layer and effective sublevel (FontString: +8). Nested
 render groups (top-level, flattened, clipped, and scroll-child frames) isolate
-this order. EditBox and GameTooltip subtrees retain their special emitter order.
+this order. GameTooltip subtrees retain their special emitter order.
 The cached DFS buckets remain available for contiguous subtree repairs; the same
 region-order pass derives the render and hit-test buckets after every repair.
 

@@ -41,7 +41,7 @@ use crate::lua_api::script_helpers::{
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::stack_val;
 use crate::render::font::WowFontSystem;
-use crate::widget::{Color, WidgetType};
+use crate::widget::WidgetType;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 use simple_html::{build_simple_html_text_data, is_simple_html_frame};
@@ -62,7 +62,6 @@ struct TooltipLineValues {
 struct AutoTextHeightState {
     fits_html: bool,
     is_fontstring: bool,
-    multiline_editbox: bool,
     has_text: bool,
     height_is_text_auto: bool,
     height: f32,
@@ -146,6 +145,27 @@ pub(crate) fn write_native_text(
     }
     if store_fontstring_text(state, id, &Some(text), secret)? {
         refresh_text_measurements(state, id);
+    }
+    Ok(())
+}
+
+/// What the FontString of an edit box shows. `height` is that of its lines, if they decide
+/// about the height of the FontString.
+pub(crate) fn write_editbox_text(
+    state: &mut LuaState,
+    id: u64,
+    text: String,
+    secret: bool,
+    height: Option<f32>,
+) -> LuaResult<()> {
+    if secret && crate::lua_api::frame::methods::misc::secret::uses_recorded_secret_state() {
+        mark_secret_text_aspect(state, id)?;
+    }
+    let height = height.filter(|_| !text.is_empty());
+    store_fontstring_text(state, id, &Some(text), secret)?;
+    store_named_colors(state, id);
+    if let Some(height) = height {
+        apply_auto_text_height(state, id, height, true);
     }
     Ok(())
 }
@@ -274,19 +294,6 @@ fn prepare_stripped_text(widget_type: WidgetType, text: Option<String>) -> Optio
     })
 }
 
-/// The colour an edit box draws its whole text in: its text renderer has one
-/// colour. All other text changes colour where its escapes say so.
-fn leading_wow_text_color(text: &Option<String>) -> Option<Color> {
-    let text = text.as_deref()?;
-    let color_code = text.strip_prefix("|c")?.get(..8)?;
-    let argb = u32::from_str_radix(color_code, 16).ok()?;
-    let a = ((argb >> 24) & 0xff) as f32 / 255.0;
-    let r = ((argb >> 16) & 0xff) as f32 / 255.0;
-    let g = ((argb >> 8) & 0xff) as f32 / 255.0;
-    let b = (argb & 0xff) as f32 / 255.0;
-    Some(Color::new(r, g, b, a))
-}
-
 fn stripped_text_for_frame(
     state: &LuaState,
     id: u64,
@@ -373,7 +380,6 @@ fn read_auto_text_height_state(state: &LuaState, id: u64) -> Option<AutoTextHeig
     sim.widgets.get(id).map(|frame| AutoTextHeightState {
         fits_html: frame.fits_simple_html_contents(),
         is_fontstring: frame.widget_type == WidgetType::FontString,
-        multiline_editbox: frame.widget_type == WidgetType::EditBox && frame.editbox_multi_line,
         has_text: frame.text.as_ref().is_some_and(|text| !text.is_empty()),
         height_is_text_auto: frame.height_is_text_auto,
         height: frame.height,
@@ -381,7 +387,8 @@ fn read_auto_text_height_state(state: &LuaState, id: u64) -> Option<AutoTextHeig
 }
 
 fn should_update_auto_text_height(current: &AutoTextHeightState) -> bool {
-    (current.multiline_editbox || (current.is_fontstring && current.has_text))
+    current.is_fontstring
+        && current.has_text
         && (current.height.abs() <= f32::EPSILON || current.height_is_text_auto)
 }
 

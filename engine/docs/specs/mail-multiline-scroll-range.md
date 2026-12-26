@@ -5,7 +5,7 @@ The original Send Mail body uses a multiline EditBox inside a scroll child. The 
 ## What it must do
 
 - [ ] Apply the EditBox `multiLine` declaration before lifecycle scripts. The original Send Mail EditBox is multiline without a Lua setter.
-- [ ] Measure wrapped and explicit lines with the same shaping used for the caret and text. The editable extent is at least its supplied layout height and can grow with the text; it must shrink when the draft becomes shorter.
+- [ ] Measure wrapped and explicit lines with the same shaping used for the caret and text. The EditBox is as high as its text, and shrinks when the draft becomes shorter ([the regions of an EditBox](editbox-regions.md)).
 - [ ] After a draft change, the original cursor handler receives the current range and can scroll the last line into the viewport without changing Blizzard Lua or XML. **VERIFIED (simulator replay):** if this callback runs before the new range is published, the original handler consumes its pending update at the old limit and does not retry.
 
 ## How it works
@@ -17,8 +17,7 @@ The original Send Mail body uses a multiline EditBox inside a scroll child. The 
 
 - `crates/sim-xml/src/types.rs` and `src/lua_api/globals/template/direct/editbox.rs` carry the XML `multiLine` value into the editor.
 - `src/render/editbox_layout.rs` measures shaped multiline content.
-- `src/lua_api/editbox_update.rs` publishes an intrinsic extent and invalidates scroll and layout caches.
-- `src/layout.rs` uses the larger of the declared height and the intrinsic extent for the EditBox.
+- `src/lua_api/editbox_update.rs` gives the EditBox the height of its text and publishes the scroll range.
 
 ## Tests asserting this spec
 
@@ -26,4 +25,4 @@ The original Send Mail body uses a multiline EditBox inside a scroll child. The 
 
 ## Out of scope
 
-- Native editor padding beyond its supplied insets, native callback timing, and standalone non-scrolling EditBoxes.
+- Native callback timing.

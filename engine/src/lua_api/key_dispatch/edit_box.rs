@@ -2,12 +2,12 @@
 
 mod clipboard;
 
-use super::wrath;
 use crate::Result;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::key_names::KeyChord;
-use crate::lua_api::editbox_update::flush_during_input;
+use crate::lua_api::editbox_update::{flush_during_input, flush_edit_box};
 use crate::lua_api::env_events::fire_script_handler_state;
+use crate::lua_api::frame::methods::text_attribute_event::set_frame_text_value;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
 use crate::lua_api::script_helpers::get_scripts_for_dispatch;
 use crate::widget::Frame;
@@ -114,10 +114,19 @@ pub(super) fn edit(
         "DELETE" if shift => cut(state, edit_box, chord),
         "BACKSPACE" => delete(state, edit_box, chord, true),
         "DELETE" => delete(state, edit_box, chord, false),
-        "HOME" => move_cursor(state, edit_box, chord, |_| 0),
-        "END" => move_cursor(state, edit_box, chord, |frame| {
-            frame.editbox_text().chars().count()
+        "HOME" | "END" if chord.modifiers.control => move_cursor(state, edit_box, chord, |frame| {
+            if key == "HOME" {
+                0
+            } else {
+                frame.editbox_text().chars().count()
+            }
         }),
+        "HOME" | "END" => {
+            flush_edit_box(state, edit_box)?;
+            move_cursor(state, edit_box, chord, |frame| {
+                frame.editbox_line_edge(key == "HOME")
+            })
+        }
         _ => Ok(()),
     }
 }
@@ -150,11 +159,36 @@ fn press_arrow(state: &mut LuaState, edit_box: u64, chord: &KeyChord) -> Result<
         run_script(state, edit_box, "OnArrowPressed", Some(arrow))?;
     }
     if matches!(arrow, "UP" | "DOWN") {
-        return wrath::press_vertical_arrow(state, edit_box, arrow == "UP");
+        return press_vertical_arrow(state, edit_box, chord);
     }
     move_cursor(state, edit_box, chord, |frame| {
         next_place(frame, chord, arrow == "LEFT")
     })
+}
+
+/// The arrows up and down go through the lines of a longer text and, where there is only one,
+/// through the history.
+fn press_vertical_arrow(state: &mut LuaState, edit_box: u64, chord: &KeyChord) -> Result<()> {
+    let above = chord.key == "UP";
+    let multi_line = {
+        let sim = borrow_state(state)?;
+        (sim.widgets.get(edit_box)).is_some_and(|frame| frame.editbox_multi_line)
+    };
+    if multi_line {
+        flush_edit_box(state, edit_box)?;
+        return move_cursor(state, edit_box, chord, |frame| {
+            frame.editbox_letter_in_next_line(above)
+        });
+    }
+    let recalled = {
+        let mut sim = borrow_state_mut(state)?;
+        let frame = sim.widgets.get_mut_visual(edit_box);
+        frame.and_then(|frame| frame.recall_editbox_history(above))
+    };
+    if let Some(text) = recalled {
+        set_frame_text_value(state, edit_box, Some(text), false)?;
+    }
+    Ok(())
 }
 
 /// Type a letter, as the client 3.3.5 does (whoa, `CSimpleEditBox::Insert`). `OnTextChanged`

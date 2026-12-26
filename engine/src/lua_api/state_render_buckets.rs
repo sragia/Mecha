@@ -33,7 +33,7 @@ pub(super) fn is_strata_root_boundary(frame: &crate::widget::Frame) -> bool {
 }
 
 /// Such a client keeps what a frame draws itself in the place of the frame: the rows of a
-/// tooltip after its skin, the text of an EditBox after its regions.
+/// tooltip after its skin.
 pub(super) fn draws_frames_in_one_piece() -> bool {
     !crate::client_profile::ACTIVE.draws_tooltip_rows_as_font_strings()
 }
@@ -46,8 +46,6 @@ pub(super) fn draws_frames_in_one_piece() -> bool {
 /// In WoW's flat render model, all regions at the
 /// same frame_level are interleaved by draw_layer, so we approximate this by
 /// splitting regions into textures before children and fontstrings after.
-/// EditBox is the exception: its internal text/caret are emitted by the frame
-/// itself, so child regions must come first or opaque backgrounds cover input.
 pub(super) fn dfs_emit(
     id: u64,
     strata_idx: usize,
@@ -128,9 +126,6 @@ fn region_placement_for_frame(
     frame: &crate::widget::Frame,
     suppress_regions: bool,
 ) -> RegionPlacement {
-    if !suppress_regions && frame.widget_type == crate::widget::WidgetType::EditBox {
-        return RegionPlacement::BeforeFrame;
-    }
     if !suppress_regions
         && frame.widget_type == crate::widget::WidgetType::GameTooltip
         && draws_frames_in_one_piece()
@@ -142,7 +137,6 @@ fn region_placement_for_frame(
 
 #[derive(Clone, Copy)]
 enum RegionPlacement {
-    BeforeFrame,
     AfterFrame,
     TexturesBeforeFrame,
 }
@@ -186,11 +180,6 @@ fn emit_regions_around_frame(
     placement: RegionPlacement,
 ) -> Vec<RegionEntry> {
     match placement {
-        RegionPlacement::BeforeFrame => {
-            emit_all_regions(regions, widgets, out);
-            out.push(id);
-            Vec::new()
-        }
         RegionPlacement::AfterFrame => {
             out.push(id);
             emit_immediate_regions(regions, widgets, out)
@@ -265,11 +254,6 @@ fn emit_immediate_regions(
     let (immediate_regions, deferred_regions) = split_font_regions(regions, widgets);
     out.extend(immediate_regions.into_iter().map(|entry| entry.id));
     deferred_regions
-}
-
-fn emit_all_regions(mut regions: Vec<RegionEntry>, widgets: &WidgetRegistry, out: &mut Vec<u64>) {
-    sort_regions(&mut regions, widgets);
-    out.extend(regions.into_iter().map(|entry| entry.id));
 }
 
 fn emit_child_frames_and_hoisted(

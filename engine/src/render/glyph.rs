@@ -23,9 +23,8 @@ pub use inline_emit::{InlineTextRequest, InlineTextRun, emit_inline_markup_quads
 pub use label_areas::{LabelArea, label_areas};
 pub use raster::GlyphStyle;
 pub use text_emit::{
-    PreparedBufferTextRequest, emit_prepared_buffer_text_quads, emit_styled_text_quads,
+    StyledTextRequest, TextLayoutCacheRequest, TextStyle, emit_styled_text_quads, emit_text_quads,
 };
-pub use text_emit::{StyledTextRequest, TextLayoutCacheRequest, TextStyle, emit_text_quads};
 
 /// Size of the glyph atlas texture in pixels.
 pub(crate) const GLYPH_ATLAS_SIZE: u32 = 2048;
@@ -52,7 +51,7 @@ fn shape_cache_hash(
     text: &str,
     font_path: Option<&str>,
     font_size: f32,
-    shape_width: f32,
+    shape_width: Option<f32>,
     bounds_height: f32,
     max_lines: u32,
     spacing: f32,
@@ -64,7 +63,7 @@ fn shape_cache_hash(
     text.hash(&mut h);
     font_path.unwrap_or("").hash(&mut h);
     font_size.to_bits().hash(&mut h);
-    shape_width.to_bits().hash(&mut h);
+    shape_width.map(f32::to_bits).hash(&mut h);
     bounds_height.to_bits().hash(&mut h);
     max_lines.hash(&mut h);
     spacing.to_bits().hash(&mut h);
@@ -457,7 +456,8 @@ fn shape_text_to_runs(
         .text_metrics(shape.font_size, shape.smooth_scaling)
         .expect("shape_text_to_runs requires a positive font size");
     let line_height = metrics.line_height;
-    let size = (Some(text_shape_width(&shape)), Some(shape.bounds_height));
+    let width = shape_width(shape.word_wrap, shape.bounds_width);
+    let size = (width, Some(shape.bounds_height));
     let buffer = font_system.text_buffer(
         shape.text,
         shape.font_path,
@@ -471,12 +471,9 @@ fn shape_text_to_runs(
     (buffer, total_height)
 }
 
-fn text_shape_width(shape: &TextShapeRequest<'_>) -> f32 {
-    if shape.word_wrap && shape.bounds_width > 0.0 {
-        shape.bounds_width
-    } else {
-        10000.0
-    }
+/// The width at which lines break. A text that does not wrap can be of any width.
+fn shape_width(word_wrap: bool, bounds_width: f32) -> Option<f32> {
+    (word_wrap && bounds_width > 0.0).then_some(bounds_width)
 }
 
 fn shaped_text_total_height(
@@ -773,7 +770,7 @@ pub fn measure_text_height(
         font_path,
         font_size,
         bounds_width,
-        bounds_height: 10000.0,
+        bounds_height: f32::INFINITY,
         word_wrap,
         max_lines: 0,
         spacing,
@@ -792,12 +789,11 @@ pub fn measure_text_height(
 }
 
 fn text_measure_cache_key(shape: &TextShapeRequest<'_>) -> u64 {
-    let shape_width = text_shape_width(shape);
     shape_cache_hash(
         shape.text,
         shape.font_path,
         shape.font_size,
-        shape_width,
+        shape_width(shape.word_wrap, shape.bounds_width),
         shape.bounds_height,
         shape.max_lines,
         shape.spacing,

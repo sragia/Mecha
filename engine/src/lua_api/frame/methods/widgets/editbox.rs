@@ -20,7 +20,7 @@ use crate::lua_api::script_helpers::{
     get_scripts_for_dispatch, run_script_entry, run_script_state,
 };
 use crate::lua_bridge::{IntoStack, stack_val};
-use crate::widget::{TextJustify, WidgetType};
+use crate::widget::WidgetType;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
@@ -222,6 +222,10 @@ pub(super) fn set_cursor_position(state: &mut LuaState) -> LuaResult<u32> {
     if let Some(f) = sim.widgets.get_mut_visual(id) {
         let text = f.text.as_deref().unwrap_or("");
         f.editbox_cursor_pos = char_offset(text, pos) as i32;
+        // The client reports the cursor even where it has not moved, which scrolls to it.
+        if let Some(presentation) = &mut f.editbox_presentation {
+            presentation.marks = None;
+        }
     }
     Ok(0)
 }
@@ -325,17 +329,9 @@ pub(super) fn get_max_bytes(state: &mut LuaState) -> LuaResult<u32> {
 pub(super) fn set_multi_line(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let value = val_to_bool(stack_val(state, 2));
-    let mut sim = borrow_state_mut(state)?;
-    if let Some(f) = sim.widgets.get_mut_visual(id) {
-        f.editbox_multi_line = value;
-        // As in the client (whoa, `CSimpleEditBox::SetMultiLine`).
-        f.own_font_property(crate::widget::FontProperties::JUSTIFY_V);
-        f.justify_v = if value {
-            TextJustify::Left
-        } else {
-            TextJustify::Center
-        };
-    }
+    borrow_state_mut(state)?
+        .widgets
+        .set_editbox_multi_line(id, value);
     Ok(0)
 }
 
@@ -585,10 +581,10 @@ pub(super) fn set_highlight_color(state: &mut LuaState) -> LuaResult<u32> {
         Val::Num(n) => n as f32,
         _ => 1.0,
     };
-    let mut sim = borrow_state_mut(state)?;
-    if let Some(f) = sim.widgets.get_mut_visual(id) {
-        f.editbox_highlight_color = crate::widget::Color::new(r, g, b, a);
-    }
+    let color = crate::widget::Color::new(r, g, b, a);
+    borrow_state_mut(state)?
+        .widgets
+        .set_editbox_highlight_color(id, color);
     Ok(0)
 }
 

@@ -1,7 +1,7 @@
 //! Reusable markup and GPU/canvas primitives, below runtime composition.
 pub use sim_texture::{self as texture_data, logging};
 pub mod cursor_stops;
-mod escapes;
+pub mod escapes;
 pub mod font;
 pub mod inline_markup;
 pub mod links;

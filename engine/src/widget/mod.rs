@@ -8,6 +8,7 @@ mod client_type;
 pub(crate) mod editbox;
 pub(crate) mod editbox_editing;
 mod editbox_history;
+mod editbox_places;
 mod filter_mode;
 mod font_properties;
 mod frame;
@@ -28,7 +29,7 @@ pub use clamp_geometry::{ClampGeometryAuxWord, ClampInsetAccessInput};
 pub use click_registration::{
     frame_click_registration_matches, frame_is_button, frame_key_click_registration_matches,
 };
-pub use editbox::{EditBoxLayoutInput, EditBoxLayoutSettings, EditBoxPresentation};
+pub use editbox::{EditBoxPresentation, EditBoxRegions};
 pub use filter_mode::FilterMode;
 pub use font_properties::FontProperties;
 pub use frame::{

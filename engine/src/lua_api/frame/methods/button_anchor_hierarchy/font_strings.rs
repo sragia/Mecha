@@ -398,6 +398,18 @@ pub(crate) fn apply_font_source_to_frame(
     apply_font_fields_to_frame(state, id, fields)
 }
 
+/// Give the text of an edit box its font, colors and alignment, except for what an addon has
+/// set on the text itself.
+pub(crate) fn take_font_of(state: &mut LuaState, edit_box: u64, text: u64) -> LuaResult<()> {
+    let fields = {
+        let sim = borrow_state(state)?;
+        sim.widgets.get(edit_box).map(FontObjectFields::of_frame)
+    };
+    fields.map_or(Ok(()), |fields| {
+        apply_font_fields_to_frame(state, text, fields)
+    })
+}
+
 /// Pass a change of `properties` on a Font object to its linked frames. The Fonts that
 /// follow it are the business of `fonts::inheritance`.
 pub(crate) fn update_font_dependents(
@@ -644,6 +656,22 @@ pub(crate) struct FontObjectFields {
 }
 
 impl FontObjectFields {
+    fn of_frame(frame: &crate::widget::Frame) -> Self {
+        Self {
+            font: frame.font.clone(),
+            font_size: Some(frame.font_size),
+            spacing: Some(frame.text_line_spacing),
+            font_outline: Some(frame.font_outline),
+            font_flags: Some(frame.font_flags),
+            justify_h: Some(frame.justify_h),
+            justify_v: Some(frame.justify_v),
+            text_color: Some(frame.text_color),
+            shadow_color: Some(frame.shadow_color),
+            shadow_offset: Some(frame.shadow_offset),
+            indented_word_wrap: Some(frame.indented_word_wrap),
+        }
+    }
+
     fn only(mut self, properties: FontProperties) -> Self {
         if !properties.contains(FontProperties::FONT_FILE) {
             self.font = None;

@@ -17,28 +17,31 @@ pub fn apply_xml_editbox_attributes(
     let Some(widget) = sim.widgets.get_mut_visual(frame_id) else {
         return;
     };
-    for entry in chain.iter() {
-        apply_declared_editbox_attributes(widget, &entry.frame);
+    let declared = chain.iter().map(|entry| &entry.frame).chain([frame]);
+    let mut multi_line = None;
+    for frame in declared {
+        apply_declared_editbox_attributes(widget, frame);
+        multi_line = frame.multi_line.or(multi_line);
     }
-    apply_declared_editbox_attributes(widget, frame);
+    let is_editbox = widget.widget_type == WidgetType::EditBox;
+    if let Some(multi_line) = multi_line.filter(|_| is_editbox) {
+        sim.widgets.set_editbox_multi_line(frame_id, multi_line);
+    }
 }
 
 fn apply_declared_editbox_attributes(widget: &mut Frame, frame: &FrameXml) {
     if let Some(value) = frame.letters {
         widget.editbox_max_letters = value;
     }
-    if let Some(value) = frame.bytes {
+    // The limit counts the byte that ends the text (whoa, `CSimpleEditBox::LoadXML`).
+    let in_text = frame.font_string_child().and_then(|text| text.bytes);
+    if let Some(value) = in_text.or(frame.bytes) {
         widget.editbox_max_bytes = value;
     }
     if widget.widget_type == WidgetType::EditBox
         && let Some(reference) = &frame.secure_reference_key
     {
         widget.editbox_secure_reference_key = Some(reference.clone());
-    }
-    if widget.widget_type == WidgetType::EditBox
-        && let Some(value) = frame.multi_line
-    {
-        widget.editbox_multi_line = value;
     }
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
         apply_wrath_editbox_attributes(widget, frame);

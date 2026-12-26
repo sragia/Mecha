@@ -140,7 +140,7 @@ pub struct Frame {
     pub registered_events: HashSet<String>,
     /// Unit filters registered via RegisterUnitEvent; no entry means no filter.
     pub registered_unit_events: HashMap<String, Vec<String>>,
-    /// Lazily retained presentation, also allocated by real text edits.
+    /// What the regions of an edit box show, from its first update on.
     pub editbox_presentation: Option<Box<super::EditBoxPresentation>>,
     /// Cold widget-specific state behind one allocation; Deref forwards access.
     pub cold: Box<FrameCold>,
@@ -490,6 +490,9 @@ pub struct FrameCold {
     // --- EditBox fields ---
     /// Pending OnTextChanged origin: None = no change, Some(user_input) = pending.
     pub editbox_pending_text_change: Option<bool>,
+    pub editbox_regions: Option<super::EditBoxRegions>,
+    /// Whether a FontString is the text of an edit box, which has no "..." at its end.
+    pub is_editbox_text: bool,
     /// Cursor position in editbox.
     pub editbox_cursor_pos: i32,
     /// Maximum letters allowed (0 = unlimited).
@@ -860,19 +863,6 @@ impl Frame {
         )) && self.widget_type == WidgetType::FontString
     }
 
-    fn initialize_editbox(&mut self) {
-        // The client starts EditBox text at the left, unlike FontString.
-        self.justify_h = TextJustify::Left;
-        // VERIFIED R88h259 (Retail 70688 and Forever 70707): pending flag 2,
-        // user-input origin flag 16 clear. Delivery uses the existing queue.
-        if cfg!(any(
-            feature = "retail-12-1-5",
-            feature = "client-wowforever"
-        )) {
-            self.editbox_pending_text_change = Some(false);
-        }
-    }
-
     /// EnableMouse: clicks and motion together.
     pub fn set_mouse_enabled(&mut self, enable: bool) {
         self.mouse_enabled = enable;
@@ -889,9 +879,9 @@ impl Frame {
     }
 
     /// Whether the frame takes part in click or hover hit testing.
-    /// INFERRED: either click or motion input qualifies; EditBoxes always do.
+    /// INFERRED: either click or motion input qualifies.
     pub fn accepts_mouse(&self) -> bool {
-        self.mouse_enabled || self.mouse_motion_enabled || self.widget_type == WidgetType::EditBox
+        self.mouse_enabled || self.mouse_motion_enabled
     }
 
     pub(crate) fn may_have_links(&self) -> bool {

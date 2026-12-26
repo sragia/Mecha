@@ -5,7 +5,7 @@ use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, frame_ref, get_or_create_frame_fields,
     sync_child_to_rilua,
 };
-use crate::widget::{AnchorPoint, Frame, WidgetType};
+use crate::widget::{AnchorPoint, EditBoxRegions, Frame, WidgetType};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
@@ -143,8 +143,7 @@ fn install_default_children(
     frame_id: u64,
 ) -> LuaResult<()> {
     if widget_type == WidgetType::EditBox {
-        register_named_child(state, frame_id, "Text", WidgetType::FontString, false)?;
-        return Ok(());
+        return install_editbox_regions(state, frame_id);
     }
 
     if widget_type != WidgetType::Slider {
@@ -156,6 +155,30 @@ fn install_default_children(
     }
     if !crate::client_profile::ACTIVE.creates_slider_thumb_lazily() {
         register_named_child(state, frame_id, "ThumbTexture", WidgetType::Texture, true)?;
+    }
+    Ok(())
+}
+
+/// The regions of an edit box come before those of its template. No key leads to them.
+fn install_editbox_regions(state: &mut LuaState, edit_box: u64) -> LuaResult<()> {
+    let created = {
+        let sim = borrow_state(state)?;
+        sim.widgets.get(edit_box).map(EditBoxRegions::create)
+    };
+    let Some((regions, mut frames)) = created else {
+        return Ok(());
+    };
+    for region in &mut frames {
+        apply_addon_ownership(state, Some(edit_box), region)?;
+    }
+    let mut sim = borrow_state_mut(state)?;
+    for region in frames {
+        let id = region.id;
+        sim.widgets.register(region);
+        sim.widgets.add_child(edit_box, id);
+    }
+    if let Some(frame) = sim.widgets.get_mut(edit_box) {
+        frame.editbox_regions = Some(regions);
     }
     Ok(())
 }

@@ -249,6 +249,8 @@ macro_rules! frame_defaults {
 
                 // EditBox
                 editbox_pending_text_change: None,
+                editbox_regions: None,
+                is_editbox_text: false,
                 editbox_cursor_pos: 0,
                 editbox_max_letters: 0,
                 editbox_max_bytes: 0,

@@ -1,6 +1,4 @@
-use super::{
-    button_text_child_id, frame_text_value, leading_wow_text_color, prepare_stripped_text,
-};
+use super::{button_text_child_id, frame_text_value, prepare_stripped_text};
 use crate::lua_api::methods::borrow_state_mut;
 use crate::widget::{Frame, WidgetType};
 use rilua::{LuaResult, vm::state::LuaState};
@@ -9,7 +7,11 @@ fn drawn_text(text: &Option<String>) -> &str {
     text.as_deref().unwrap_or_default()
 }
 
+/// A new text shows from its start on, as far as the cursor allows.
 fn update_editbox(frame: &mut Frame, visible_change: bool) {
+    if let Some(presentation) = &mut frame.editbox_presentation {
+        presentation.visible = 0..0;
+    }
     if visible_change {
         // INFERRED (R88et-b): defer OnTextChanged so MoneyInputFrame reads its updated counter.
         frame.mark_editbox_text_changed(Some(false));
@@ -76,18 +78,13 @@ pub(super) fn update_text_frame(
     let editbox = frame.is_some_and(|f| f.widget_type == WidgetType::EditBox);
     let changed = tooltip || current != *text || plain != *stripped;
     let button = should_sync_button(frame, changed, text.is_some());
-    let color = leading_wow_text_color(text).filter(|_| editbox);
     // nil and "" have different storage but draw the same text.
     let visible_change = drawn_text(&current) != drawn_text(text);
-    let recolor = color.is_some_and(|c| frame.is_some_and(|f| f.text_color != c));
-    if tooltip || visible_change || drawn_text(&plain) != drawn_text(stripped) || recolor {
+    if tooltip || visible_change || drawn_text(&plain) != drawn_text(stripped) {
         sim.widgets.mark_visual_dirty(id);
     }
     if changed && let Some(frame) = sim.widgets.get_mut(id) {
         store_text(frame, text, stripped);
-        if let Some(color) = color {
-            frame.text_color = color;
-        }
         if editbox && current != *text {
             update_editbox(frame, visible_change);
         }
