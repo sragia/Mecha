@@ -32,6 +32,14 @@ pub(crate) fn loot_filter_type(item: Option<&ItemInfo>) -> Option<i32> {
     Some(SlotFilter::Head as i32) // Unchanged legacy projection.
 }
 
+/// The filter as scripts see it: all slots, -1 inside, have a name of their own in Retail.
+pub(crate) fn public_slot_filter(filter: i32) -> i32 {
+    if ACTIVE.uses_retail_model() && filter == -1 {
+        return SlotFilter::NoFilter as i32;
+    }
+    filter
+}
+
 pub(crate) fn matches_loot_slot(sim: &SimState, item_id: u32, filter: i32) -> bool {
     if !ACTIVE.uses_retail_model() || filter == -1 || filter == SlotFilter::NoFilter as i32 {
         return true;

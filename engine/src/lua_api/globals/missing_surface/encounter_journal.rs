@@ -284,8 +284,10 @@ fn section_icon_indices_table(state: &mut LuaState, icon_flags: u32) -> Option<V
     Some(table)
 }
 
+/// Blizzard's journal hands the value back to `SetSlotFilter`, which takes the enum only.
 fn get_slot_filter(state: &mut LuaState) -> LuaResult<u32> {
     let slot = borrow_state(state)?.encounter_journal.slot_filter;
+    let slot = crate::c_api::c_encounter_journal_loot::public_slot_filter(slot);
     state.push(Val::Num(slot as f64));
     Ok(1)
 }
