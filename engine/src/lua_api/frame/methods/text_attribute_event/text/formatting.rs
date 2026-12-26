@@ -17,7 +17,7 @@ use crate::lua_api::methods::{
     table_get_static, table_set, table_set_static, val_to_string,
 };
 use crate::lua_bridge::stack_val;
-use crate::widget::FontProperties;
+use crate::widget::{FontProperties, Frame};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
@@ -488,11 +488,9 @@ pub(crate) fn get_font(state: &mut LuaState) -> LuaResult<u32> {
     // VERIFIED (70688/70707): absent descriptor -> nil first result; the
     // served height/flags still return. Empty name -> signed id is UNKNOWN
     // (no live ids modeled); empty stored name also yields nil here.
-    let font_path = frame
-        .and_then(|f| f.font.as_deref())
-        .filter(|p| !p.is_empty())
-        .map(str::to_string);
-    let font_size = frame.map(|f| f.font_size).unwrap_or(12.0);
+    let font = frame.and_then(font_file_and_height);
+    let font_path = font.map(|(file, _)| file.to_string());
+    let font_size = font.map_or(0.0, |(_, height)| height);
     let flags = frame
         .map(|f| f.font_flags.to_wow_string())
         .unwrap_or_default();
@@ -531,10 +529,18 @@ pub(crate) fn set_text_height(state: &mut LuaState) -> LuaResult<u32> {
     set_font_height(state)
 }
 
+/// Without a font the height is 0 (real client: wowless, `Wowless/uiobjects.lua`, the own fonts
+/// of an EditBox and a MessageFrame; 3.3.5: whoa, `CSimpleFontString`).
+fn font_file_and_height(frame: &Frame) -> Option<(&str, f32)> {
+    let file = frame.font.as_deref().filter(|file| !file.is_empty())?;
+    Some((file, frame.font_size))
+}
+
 pub(crate) fn get_font_height(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let sim = borrow_state(state)?;
-    let size = sim.widgets.get(id).map(|f| f.font_size).unwrap_or(12.0);
+    let font = sim.widgets.get(id).and_then(font_file_and_height);
+    let size = font.map_or(0.0, |(_, height)| height);
     drop(sim);
     state.push(Val::Num(size as f64));
     Ok(1)

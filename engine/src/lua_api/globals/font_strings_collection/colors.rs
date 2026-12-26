@@ -430,6 +430,11 @@ pub fn register_rilua_color_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
         let color = make_rilua_color_table(state, r, g, b, a)?;
         set_global_val(state, name, color);
     }
+    // The first fonts name them before Blizzard's Color.lua makes the same globals.
+    for (name, [r, g, b, a]) in crate::c_api::c_ui_color::client_colors() {
+        let color = make_rilua_color_table(state, r, g, b, a)?;
+        set_global_val(state, name, color);
+    }
     let raid_class_colors = crate::c_api::c_class_color::build_cache(lua.state_mut())?;
     set_global_val(lua.state_mut(), "RAID_CLASS_COLORS", raid_class_colors);
     let debuff_type_colors = build_debuff_type_colors(lua)?;

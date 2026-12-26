@@ -319,7 +319,8 @@ fn set_rgba_component_fields(
     let components = [("R", r), ("G", g), ("B", b), ("A", a)];
     for (suffix, value) in components {
         let key = format!("{prefix}{suffix}");
-        table_set(state, font, &key, Val::Num(value));
+        // A text with this font has single precision too.
+        table_set(state, font, &key, Val::Num(f64::from(value as f32)));
     }
     font_properties_set(state, font, properties)?;
     Ok(0)

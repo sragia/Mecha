@@ -5,7 +5,7 @@ use crate::common;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
 #[test]
-fn adventures_combat_log_colors_bootstrap_with_mists_row_rgb_palette() {
+fn adventures_combat_log_colors_exist_before_any_ui_file() {
     let env = WowLuaEnv::new().expect("create combat-log color bootstrap environment");
     env.exec(
         r#"
@@ -23,13 +23,13 @@ fn adventures_combat_log_colors_bootstrap_with_mists_row_rgb_palette() {
             local actual = {color:GetRGB()}
             for index = 1, 3 do
                 assert(type(actual[index]) == 'number', name .. ' channel must be numeric')
-                assert(math.abs(actual[index] - channels[index]) < 1e-12,
+                assert(math.abs(actual[index] - channels[index]) < 1e-6,
                     name .. ' channel mismatch at ' .. index)
             end
         end
         "#,
     )
-    .expect("fresh bootstrap exposes combat-log colors with the simulator Mists row RGB palette");
+    .expect("a fresh environment has the combat-log colors of the GlobalColor table");
 }
 
 #[test]

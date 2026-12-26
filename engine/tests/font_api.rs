@@ -183,7 +183,8 @@ fn test_create_font_shadow() {
             "#,
         )
         .unwrap();
-    assert_eq!((r, g, b, a), (0.1, 0.2, 0.3, 0.4));
+    let single_precision = [0.1_f32, 0.2, 0.3, 0.4].map(f64::from);
+    assert_eq!([r, g, b, a], single_precision);
     assert_eq!((x, y), (2.0, -2.0));
 }
 
@@ -196,9 +197,9 @@ fn test_standard_font_objects_expose_methods_through_metatable_index() {
             local mt = getmetatable(GameFontNormal)
             local index = mt and mt.__index
             GameFontNormal:SetShadowColor(0.2, 0.3, 0.4, 0.5)
-            local r, g, b, a = GameFontNormal:GetShadowColor()
+            local color = strjoin(",", GameFontNormal:GetShadowColor())
             return type(mt), type(index), type(index and index.SetShadowColor),
-                r == 0.2 and g == 0.3 and b == 0.4 and a == 0.5
+                color == "0.20000000298023,0.30000001192093,0.40000000596046,0.5"
             "#,
         )
         .unwrap();

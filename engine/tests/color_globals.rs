@@ -8,8 +8,8 @@ fn color_globals_register_format_and_equality_methods() {
         .eval(
             r#"
             local color = NORMAL_FONT_COLOR
-            return color:GenerateHexColor() == "ffffd100"
-                and color:WrapTextInColorCode("Ready") == "|cffffd100Ready|r"
+            return color:GenerateHexColor() == "ffffd200"
+                and color:WrapTextInColorCode("Ready") == "|cffffd200Ready|r"
                 and color:IsRGBEqualTo(NORMAL_FONT_COLOR)
                 and color:IsEqualTo(NORMAL_FONT_COLOR)
             "#,
@@ -51,7 +51,7 @@ fn rust_created_color_tables_expose_byte_channel_methods() {
         )
         .unwrap();
 
-    assert_eq!(channels, (255, 209, 0, 255, "FFD100".to_string()));
+    assert_eq!(channels, (255, 210, 0, 255, "FFD200".to_string()));
 }
 
 #[test]

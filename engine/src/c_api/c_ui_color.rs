@@ -61,6 +61,14 @@ fn get_colors(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// The colors that the client knows before it loads any UI file, by the names of their globals.
+pub(crate) fn client_colors() -> impl Iterator<Item = (&'static str, [f64; 4])> {
+    let is_known = matches!(ACTIVE, ClientProfile::Retail | ClientProfile::Ptr);
+    let rows = is_known.then_some(RETAIL_GLOBAL_COLORS);
+    let rows = rows.into_iter().flatten();
+    rows.map(|row| (row.base_tag, channels_from_packed_color(row.packed_color)))
+}
+
 pub(crate) fn find_color_mixin(state: &mut LuaState) -> LuaResult<GcRef<Table>> {
     match crate::lua_api::global_colors::global_value(state, "ColorMixin") {
         Val::Table(mixin) => Ok(mixin),
