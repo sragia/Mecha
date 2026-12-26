@@ -26,7 +26,12 @@ for _, frameName in ipairs({
 end
 "#;
 
+/// Not for 12.2: what an addon opens when the player enters the world stays open, as in the
+/// game. Blizzard's UI closes earlier windows itself (`GameEvent.HandlePlayerEnteringWorld`).
 pub(crate) fn close_before_first_frame(env: &crate::lua_api::WowLuaEnv) {
+    if cfg!(feature = "retail-12-2-0") {
+        return;
+    }
     let _ = env.exec(CLOSE_STARTUP_SPECIAL_WINDOWS_LUA);
 }
 

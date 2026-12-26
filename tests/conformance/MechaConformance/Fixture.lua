@@ -128,3 +128,14 @@ end
 function C.secureCall(object, method, ...)
 	return Mecha.RunSecure("local o, m = ...; return o[m](o, select(3, ...))", object, method, ...)
 end
+
+-- Two windows of the addon that open while the player logs in: 08-scenarios.lua.
+for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD" }) do
+	local window = CreateFrame("Frame", "MechaConfWindow_" .. event, UIParent)
+	window:SetSize(1, 1)
+	window:SetPoint("BOTTOMLEFT")
+	window:Hide()
+	tinsert(UISpecialFrames, window:GetName())
+	window:RegisterEvent(event)
+	window:SetScript("OnEvent", function(self) self:Show() end)
+end

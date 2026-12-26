@@ -12,6 +12,12 @@ local function restrictions()
 	return table.concat(out, " ")
 end
 
+-- Fixture.lua opened them. Blizzard's UI closes the windows once, as the first to hear of the new world.
+C.inferred("login.windows-of-addons", "lua:Blizzard_Game/Shared/EventImplementation.lua HandlePlayerEnteringWorld", function()
+	C.eq(MechaConfWindow_PLAYER_LOGIN:IsShown(), false, "opened at PLAYER_LOGIN")
+	C.eq(MechaConfWindow_PLAYER_ENTERING_WORLD:IsShown(), true, "opened at PLAYER_ENTERING_WORLD")
+end)
+
 -- scenario, options, active restrictions
 local situations = {
 	{ "solo-idle", {}, "" }, { "combat", {}, "Combat" }, { "party-dungeon", {}, "Map" },
