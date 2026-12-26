@@ -437,6 +437,39 @@ pub struct ColorXml {
     pub color: Option<String>,
 }
 
+impl ColorXml {
+    /// The values without a name: those of the element, else the defaults of `ColorType` in Blizzard's UI.xsd, which
+    /// are black and opaque.
+    pub fn rgba(&self) -> [f32; 4] {
+        [(self.r, 0.0), (self.g, 0.0), (self.b, 0.0), (self.a, 1.0)]
+            .map(|(value, default)| value.unwrap_or(default).clamp(0.0, 1.0))
+    }
+
+    /// Red, green, blue and alpha as Lua, to hand to a method such as `SetTextColor`. What the element leaves out comes
+    /// from the global that it names, as Blizzard's `color="BLACK_FONT_COLOR" a=".5"` means it. A name that is no
+    /// colour counts as none: Blizzard's own files name `COLOR_BLACK`, the word "Black", for a black background.
+    pub fn lua_values(&self) -> String {
+        let [r, g, b, a] = self.rgba();
+        let Some(name) = &self.color else {
+            return format!("{r}, {g}, {b}, {a}");
+        };
+        let own = [
+            (self.r, "r", r),
+            (self.g, "g", g),
+            (self.b, "b", b),
+            (self.a, "a", a),
+        ];
+        let values = own.map(|(written, field, value)| match written {
+            Some(_) => value.to_string(),
+            None => format!("c.{field} or {value}"),
+        });
+        format!(
+            "(function(c) if type(c) ~= 'table' then c = {{}} end return {} end)(_G[{name:?}])",
+            values.join(", ")
+        )
+    }
+}
+
 #[derive(Debug, Deserialize, Default, Clone)]
 pub struct BindingXml {
     #[serde(rename = "@name")]

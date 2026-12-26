@@ -381,11 +381,8 @@ fn append_texture_color_property(
 ) {
     if let Some(color) = &texture.color {
         code.push_str(&format!(
-            "            {var_name}:SetColorTexture({}, {}, {}, {})\n",
-            color.r.unwrap_or(1.0),
-            color.g.unwrap_or(1.0),
-            color.b.unwrap_or(1.0),
-            color.a.unwrap_or(1.0)
+            "            {var_name}:SetColorTexture({})\n",
+            color.lua_values()
         ));
     }
 }

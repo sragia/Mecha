@@ -1179,19 +1179,7 @@ fn shadow_override_lines(name: &str, shadow: &crate::xml::ShadowXml) -> String {
         ));
     }
     if let Some(color) = &shadow.color {
-        if let Some(named) = &color.color {
-            code.push_str(&format!(
-                "do local c = _G[\"{named}\"]; if c and c.GetRGBA then {name}:SetShadowColor(c:GetRGBA()) end end\n"
-            ));
-        } else {
-            code.push_str(&format!(
-                "{name}:SetShadowColor({}, {}, {}, {})\n",
-                color.r.unwrap_or(0.0),
-                color.g.unwrap_or(0.0),
-                color.b.unwrap_or(0.0),
-                color.a.unwrap_or(1.0)
-            ));
-        }
+        code.push_str(&format!("{name}:SetShadowColor({})\n", color.lua_values()));
     }
     code
 }
@@ -1199,19 +1187,11 @@ fn shadow_override_lines(name: &str, shadow: &crate::xml::ShadowXml) -> String {
 /// Lua statements applying a font's `<Color>` element to font object `name`,
 /// the same two forms as the shadow colour.
 fn text_color_override_lines(name: &str, color: &crate::xml::ColorXml) -> String {
+    let mut code = format!("{name}:SetTextColor({})\n", color.lua_values());
     if let Some(named) = &color.color {
-        format!(
-            "do local c = _G[\"{named}\"]; if c and c.GetRGBA then {name}:SetTextColor(c:GetRGBA()) elseif type(c) == 'table' then {name}:SetTextColor(c.r or 0, c.g or 0, c.b or 0, c.a or 1) end end\n{name}.__wow_named_color = \"{named}\"\n"
-        )
-    } else {
-        format!(
-            "{name}:SetTextColor({}, {}, {}, {})\n",
-            color.r.unwrap_or(1.0),
-            color.g.unwrap_or(1.0),
-            color.b.unwrap_or(1.0),
-            color.a.unwrap_or(1.0)
-        )
+        code.push_str(&format!("{name}.__wow_named_color = \"{named}\"\n"));
     }
+    code
 }
 
 fn append_font_override_lines(

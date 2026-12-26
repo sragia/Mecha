@@ -54,23 +54,26 @@ fn apply_font_role(
         ))
         .map_err(|error| LoadError::Lua(error.to_string()))?;
     }
-    apply_role_style(env, id, role, font)
+    apply_role_style(env, id, role, font);
+    let Some(color) = &font.color else {
+        return Ok(());
+    };
+    env.exec(&format!(
+        "{}:SetTextColor('{role}', {})",
+        super::helpers::lua_frame_ref_by_id(id),
+        color.lua_values()
+    ))
+    .map_err(|error| LoadError::Lua(error.to_string()))
 }
 
-fn apply_role_style(
-    env: &LoaderEnv<'_>,
-    id: u64,
-    role: &str,
-    font: &crate::xml::FontStringXml,
-) -> Result<(), LoadError> {
+fn apply_role_style(env: &LoaderEnv<'_>, id: u64, role: &str, font: &crate::xml::FontStringXml) {
     let mut sim = env.state().borrow_mut();
     let Some(frame) = sim.widgets.get_mut_visual(id) else {
-        return Ok(());
+        return;
     };
     let data = frame.simple_html.get_or_insert_with(Default::default);
     let style = data.style_mut(role);
     set_font_style(style, font);
-    Ok(())
 }
 
 fn set_font_style(
@@ -88,13 +91,5 @@ fn set_font_style(
     }
     if let Some(justify) = &font.justify_h {
         style.justify_h = justify.clone();
-    }
-    if let Some(color) = &font.color {
-        style.text_color = (
-            color.r.unwrap_or(1.0),
-            color.g.unwrap_or(1.0),
-            color.b.unwrap_or(1.0),
-            color.a.unwrap_or(1.0),
-        );
     }
 }

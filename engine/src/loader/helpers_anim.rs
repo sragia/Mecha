@@ -360,13 +360,7 @@ fn emit_animation_color_props(code: &mut String, anim: &crate::xml::AnimationXml
         ("SetEndColor", &anim.end_color),
     ] {
         if let Some(color) = color {
-            let color = format!(
-                "CreateColor({}, {}, {}, {})",
-                color.r.unwrap_or(1.0),
-                color.g.unwrap_or(1.0),
-                color.b.unwrap_or(1.0),
-                color.a.unwrap_or(1.0),
-            );
+            let color = format!("CreateColor({})", color.lua_values());
             emit_call(code, "__anim", method, &color);
         }
     }

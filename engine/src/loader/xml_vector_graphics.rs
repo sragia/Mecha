@@ -3,7 +3,6 @@
 use super::helpers::{emit_region_parent_refs, emit_region_size, resolve_region_name};
 use super::xml_layer_batch::LayerLoadContext;
 use super::xml_lua_args::XmlLuaArgs;
-use super::xml_texture::emit_rgba_color_code;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::xml::VectorGraphicsXml;
 
@@ -57,6 +56,6 @@ fn append_child_colors(code: &mut String, graphics: &VectorGraphicsXml) {
         return;
     }
     for color in &graphics.colors {
-        code.push_str(&emit_rgba_color_code("vg", color, "SetVertexColor"));
+        code.push_str(&format!("vg:SetVertexColor({})\n", color.lua_values()));
     }
 }

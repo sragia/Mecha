@@ -61,13 +61,7 @@ fn generate_editbox_font_code(box_ref: &str, font_string: &crate::xml::FontStrin
         "box:SetJustifyH({justify_h})\nbox:SetJustifyV({justify_v})\n"
     ));
     if let Some(color) = font_string.color.as_ref() {
-        body.push_str(&format!(
-            "box:SetTextColor({}, {}, {}, {})\n",
-            color.r.unwrap_or(1.0),
-            color.g.unwrap_or(1.0),
-            color.b.unwrap_or(1.0),
-            color.a.unwrap_or(1.0)
-        ));
+        body.push_str(&format!("box:SetTextColor({})\n", color.lua_values()));
     }
     format!(
         "do local box = {box} if box and box.GetObjectType and box:GetObjectType() == \"EditBox\" then\n{body}end end\n",

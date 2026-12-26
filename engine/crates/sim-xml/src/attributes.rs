@@ -305,13 +305,7 @@ impl FontStringXml {
             calls.push(format!("{var}:SetShadowOffset({}, {})", offset.x(), offset.y()));
         }
         if let Some(color) = &shadow.color {
-            calls.push(format!(
-                "{var}:SetShadowColor({}, {}, {}, {})",
-                color.r.unwrap_or(1.0),
-                color.g.unwrap_or(1.0),
-                color.b.unwrap_or(1.0),
-                color.a.unwrap_or(1.0)
-            ));
+            calls.push(format!("{var}:SetShadowColor({})", color.lua_values()));
         }
         calls
     }

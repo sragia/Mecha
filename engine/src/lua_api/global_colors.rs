@@ -48,6 +48,25 @@ pub(crate) fn global_color_rgba(state: &mut LuaState, name: &str) -> Option<(f64
     Some((r, g, b, color_component(state, color, "a").unwrap_or(1.0)))
 }
 
+/// The values of a `<Color>`: its own ones, then those of the color that it names, then the defaults of the schema.
+/// `ColorXml::lua_values` is the same rule for generated Lua.
+pub(crate) fn xml_color_rgba(state: &mut LuaState, color: &crate::xml::ColorXml) -> [f64; 4] {
+    let named = match color.color.as_deref() {
+        Some(name) => global_value(state, name),
+        None => Val::Nil,
+    };
+    let own = [color.r, color.g, color.b, color.a];
+    let mut values = color.rgba().map(f64::from);
+    for (index, field) in ["r", "g", "b", "a"].into_iter().enumerate() {
+        if own[index].is_none()
+            && let Some(value) = color_component(state, named, field)
+        {
+            values[index] = value;
+        }
+    }
+    values
+}
+
 /// `text` with each `|cnNAME:` of a known color as `|cffRRGGBB`, when it has one.
 pub(crate) fn write_out_named_colors(state: &mut LuaState, text: &str) -> Option<String> {
     let mut written = String::new();

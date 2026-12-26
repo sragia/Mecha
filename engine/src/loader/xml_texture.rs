@@ -140,71 +140,34 @@ fn texture_color_method(texture: &crate::xml::TextureXml) -> &'static str {
     }
 }
 
-fn emit_named_color_code(name: &str, color_method: &str) -> String {
-    format!(
-        r#"
-        do
-            local c = {name}
-            if c then
-                tex:{color_method}(c:GetRGBA())
-            end
-        end
-        "#,
-        name = name,
-        color_method = color_method
-    )
-}
-
-pub(super) fn emit_rgba_color_code(
-    target: &str,
-    color: &crate::xml::ColorXml,
-    color_method: &str,
-) -> String {
-    format!(
-        r#"
-        {target}:{color_method}({}, {}, {}, {})
-        "#,
-        color.r.unwrap_or(1.0),
-        color.g.unwrap_or(1.0),
-        color.b.unwrap_or(1.0),
-        color.a.unwrap_or(1.0),
-        color_method = color_method
-    )
-}
-
 fn emit_color_code(texture: &crate::xml::TextureXml) -> String {
     let Some(color) = &texture.color else {
         return String::new();
     };
-    let color_method = texture_color_method(texture);
-
-    if let Some(name) = &color.color {
-        emit_named_color_code(name, color_method)
-    } else {
-        emit_rgba_color_code("tex", color, color_method)
-    }
+    format!(
+        "\n        tex:{}({})\n        ",
+        texture_color_method(texture),
+        color.lua_values()
+    )
 }
 
 fn emit_gradient_code(texture: &crate::xml::TextureXml) -> String {
     let Some(gradient) = &texture.gradient else {
         return String::new();
     };
-    let orientation = gradient.orientation.as_deref().unwrap_or("VERTICAL");
-    let min = gradient.min_color.as_ref();
-    let max = gradient.max_color.as_ref();
+    let orientation = gradient.orientation.as_deref().unwrap_or("HORIZONTAL");
+    let end = |color: &Option<crate::xml::ColorXml>| {
+        let values = color.as_ref().map(crate::xml::ColorXml::lua_values);
+        format!(
+            "(function(r, g, b, a) return {{ r = r, g = g, b = b, a = a }} end)({})",
+            values.as_deref().unwrap_or("1, 1, 1, 1")
+        )
+    };
     format!(
-        r#"
-        tex:SetGradient("{}", {{ r = {}, g = {}, b = {}, a = {} }}, {{ r = {}, g = {}, b = {}, a = {} }})
-        "#,
-        escape_lua_string(orientation),
-        min.and_then(|color| color.r).unwrap_or(1.0),
-        min.and_then(|color| color.g).unwrap_or(1.0),
-        min.and_then(|color| color.b).unwrap_or(1.0),
-        min.and_then(|color| color.a).unwrap_or(1.0),
-        max.and_then(|color| color.r).unwrap_or(1.0),
-        max.and_then(|color| color.g).unwrap_or(1.0),
-        max.and_then(|color| color.b).unwrap_or(1.0),
-        max.and_then(|color| color.a).unwrap_or(1.0),
+        "\n        tex:SetGradient(\"{}\", {}, {})\n        ",
+        escape_lua_string(&orientation.to_uppercase()),
+        end(&gradient.min_color),
+        end(&gradient.max_color),
     )
 }
 

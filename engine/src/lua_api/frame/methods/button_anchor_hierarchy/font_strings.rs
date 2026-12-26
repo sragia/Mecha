@@ -592,23 +592,9 @@ fn template_color(
     state: &mut LuaState,
     color: Option<&crate::xml::ColorXml>,
 ) -> Option<crate::widget::Color> {
-    let color = color?;
-    if let Some(name) = color.color.as_deref() {
-        return named_color(state, name);
-    }
-    Some(crate::widget::Color::new(
-        color.r.unwrap_or(1.0),
-        color.g.unwrap_or(1.0),
-        color.b.unwrap_or(1.0),
-        color.a.unwrap_or(1.0),
-    ))
-}
-
-fn named_color(state: &mut LuaState, name: &str) -> Option<crate::widget::Color> {
-    let (r, g, b, a) = crate::lua_api::global_colors::global_color_rgba(state, name)?;
-    Some(crate::widget::Color::new(
-        r as f32, g as f32, b as f32, a as f32,
-    ))
+    let values = crate::lua_api::global_colors::xml_color_rgba(state, color?);
+    let [r, g, b, a] = values.map(|value| value as f32);
+    Some(crate::widget::Color::new(r, g, b, a))
 }
 
 fn apply_font_string_template_mixins<'a>(
