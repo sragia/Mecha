@@ -1,9 +1,8 @@
-//! Ordered, per-environment speech requests without audio playback.
-//! Secret text remains unmodeled: rilua unwrap_secret denies tainted callers.
+//! `C_VoiceChat.SpeakText` and `C_CombatAudioAlert.SpeakText`. `lua_api::speech` says the texts of the first one.
 
 use crate::lua_api::methods::borrow_state_mut;
 use crate::lua_api::methods::val_to_string;
-use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
+use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 use rilua::table_security::is_secret_value;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
@@ -41,16 +40,18 @@ pub(crate) fn register_combat_audio_alert(state: &mut LuaState) -> LuaResult<()>
 }
 
 fn stop_speaking_text(state: &mut LuaState) -> LuaResult<u32> {
-    borrow_state_mut(state)?.voice_chat_speak_stop_count += 1;
+    let mut sim = borrow_state_mut(state)?;
+    sim.voice_chat_speak_stop_count += 1;
+    sim.stop_speaking();
     Ok(0)
 }
 
 fn speak_text(state: &mut LuaState) -> LuaResult<u32> {
     reject_secret_arguments(state)?;
     let request = read_public_request(state)?;
-    borrow_state_mut(state)?
-        .voice_chat_speak_requests
-        .push(request);
+    let mut sim = borrow_state_mut(state)?;
+    sim.voice_chat_speak_requests.push(request.clone());
+    sim.speak(request);
     Ok(0)
 }
 
@@ -135,10 +136,9 @@ fn reject_secret_arguments(state: &LuaState) -> LuaResult<()> {
 
 fn read_public_request(state: &LuaState) -> LuaResult<SpeakTextRequest> {
     let voice_id = read_finite_number(state, 1, "voiceID")?;
-    // INFERRED representation: UTF-8 strings only, without numeric coercion.
+    // INFERRED representation: UTF-8 strings only. A number is its text, as for every `cstring`.
     let text = match stack_val(state, 2) {
-        Val::Str(_) => val_to_string(state, stack_val(state, 2))
-            .ok_or_else(|| runtime_error(format!("{API_NAME}: text must be a UTF-8 string")))?,
+        Val::Str(_) | Val::Num(_) => String::from_stack(state, 2)?,
         _ => return Err(runtime_error(format!("{API_NAME}: text must be a string"))),
     };
     let rate = read_finite_number(state, 3, "rate")?;

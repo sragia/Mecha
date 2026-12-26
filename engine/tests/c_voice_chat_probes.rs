@@ -263,7 +263,7 @@ fn get_output_volume_returns_seeded_value() {
 }
 
 #[test]
-fn transcription_and_tts_voices_default_to_unavailable() {
+fn transcription_defaults_to_unavailable_and_the_system_has_voices() {
     let env = env();
     let (transcription_allowed, voice_count): (bool, i32) = env
         .eval(
@@ -275,7 +275,12 @@ fn transcription_and_tts_voices_default_to_unavailable() {
         .unwrap();
 
     assert!(!transcription_allowed);
-    assert_eq!(voice_count, 0);
+    let expected = if cfg!(feature = "retail-12-2-0") {
+        2
+    } else {
+        0
+    };
+    assert_eq!(voice_count, expected);
 }
 
 // ── GetNumActiveChannels / GetNumMembers ──────────────────────────────────────

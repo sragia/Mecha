@@ -11,6 +11,8 @@ pub use mix::{HostSound, SoundChannel};
 
 #[cfg(feature = "sound")]
 mod real;
+#[cfg(feature = "sound")]
+mod voice;
 
 #[cfg(all(
     feature = "sound",

@@ -2024,9 +2024,11 @@ pub struct SimState {
     pub hidden_spell_item_enchantments: std::collections::HashSet<u32>,
     #[cfg(feature = "bnet-presence")]
     pub bnet_presence: crate::c_api::c_battle_net::Presence,
-    /// Accepted public SpeakText requests in call order; no audio playback.
+    /// Accepted public SpeakText requests in call order.
     #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
     pub voice_chat_speak_requests: Vec<crate::c_api::c_voice_chat_speak::SpeakTextRequest>,
+    #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
+    pub speech: crate::lua_api::speech::Speech,
     #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub(crate) tts_language_proficiency:
         HashMap<i32, crate::c_api::c_tts_settings::LanguageProficiency>,
@@ -2040,7 +2042,7 @@ pub struct SimState {
     /// Completion events held until a later `process_timers` tick.
     #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub pending_combat_audio_utterance_ids: std::collections::VecDeque<u32>,
-    /// `C_VoiceChat.StopSpeakingText` calls; no playback is modeled to stop.
+    /// `C_VoiceChat.StopSpeakingText` calls.
     pub voice_chat_speak_stop_count: u32,
     /// Whether the account accepted the social contract (default: established account).
     pub social_contract_accepted: bool,

@@ -2,10 +2,11 @@ use rodio::stream::{OutputStream, OutputStreamBuilder};
 use rodio::{Decoder, Sink};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use super::SoundChannel;
+use super::voice::Reading;
 
 struct ActiveSound {
     sink: Sink,
@@ -18,6 +19,8 @@ struct ActiveSound {
 pub struct SoundManager {
     stream: OutputStream,
     active_sounds: HashMap<u32, ActiveSound>,
+    /// Texts that the voice of the computer still reads, with their volume.
+    readings: HashMap<u32, (Reading, f32)>,
     cache_dir: PathBuf,
     /// SoundKit ID -> fileDataID from SoundKitEntry.db2.
     soundkit_map: HashMap<u32, u32>,
@@ -34,6 +37,7 @@ impl SoundManager {
         Some(Self {
             stream,
             active_sounds: HashMap::new(),
+            readings: HashMap::new(),
             cache_dir,
             soundkit_map: build_soundkit_map(),
         })
@@ -81,6 +85,7 @@ impl SoundManager {
 
     /// Stop a playing sound by handle.
     pub fn stop_sound(&mut self, handle: u32) {
+        self.readings.remove(&handle);
         if let Some(sound) = self.active_sounds.remove(&handle) {
             sound.sink.stop();
         }
@@ -106,18 +111,58 @@ impl SoundManager {
         gain: f32,
     ) -> Option<u32> {
         let file = File::open(path).ok()?;
-        let source = Decoder::new(BufReader::new(file)).ok()?;
+        let handle = super::mix::next_handle();
+        self.play_data(handle, BufReader::new(file), channel, volume, gain)?;
+        Some(handle)
+    }
+
+    fn play_data(
+        &mut self,
+        handle: u32,
+        data: impl Read + Seek + Send + Sync + 'static,
+        channel: SoundChannel,
+        volume: f32,
+        gain: f32,
+    ) -> Option<()> {
+        let source = Decoder::new(data).ok()?;
         let sink = Sink::connect_new(self.stream.mixer());
         sink.set_volume(volume * gain);
         sink.append(source);
-        let handle = super::mix::next_handle();
         let sound = ActiveSound {
             sink,
             channel,
             volume,
         };
         self.active_sounds.insert(handle, sound);
+        Some(())
+    }
+
+    /// Say a text with the voice of the computer. It is heard as soon as the voice has read it.
+    pub fn speak(&mut self, text: &str, voice: i32, rate: f64, volume: f32) -> Option<u32> {
+        let handle = super::mix::next_handle();
+        let name = format!("mecha-voice-{}-{handle}.wav", std::process::id());
+        let reading = Reading::start(text, voice, rate, std::env::temp_dir().join(name))?;
+        self.readings.insert(handle, (reading, volume));
         Some(handle)
+    }
+
+    /// Whether a text is still being read or heard. The answer moves it on, so ask in each frame.
+    pub fn is_speaking(&mut self, handle: u32, gain: f32) -> bool {
+        if let Some((reading, volume)) = self.readings.get_mut(&handle) {
+            let Some(sound) = reading.sound() else {
+                return true;
+            };
+            let volume = *volume;
+            self.readings.remove(&handle);
+            self.play_data(
+                handle,
+                Cursor::new(sound),
+                SoundChannel::Master,
+                volume,
+                gain,
+            );
+        }
+        self.is_playing(handle)
     }
 
     fn ensure_fdid_cached(&self, fdid: u32) -> Option<PathBuf> {

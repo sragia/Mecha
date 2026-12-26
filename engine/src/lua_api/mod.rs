@@ -88,6 +88,8 @@ pub mod simple_html;
 mod unsupported_unit_inputs;
 #[cfg(feature = "retail-12-0-5")]
 pub use cast_success::CastSuccess;
+#[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
+pub(crate) mod speech;
 pub(crate) mod spellcast_events;
 pub mod state;
 mod state_defaults;

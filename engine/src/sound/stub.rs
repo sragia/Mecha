@@ -50,4 +50,12 @@ impl SoundManager {
     pub fn is_playing(&self, _handle: u32) -> bool {
         false
     }
+
+    pub fn speak(&mut self, _text: &str, _voice: i32, _rate: f64, _volume: f32) -> Option<u32> {
+        None
+    }
+
+    pub fn is_speaking(&mut self, _handle: u32, _gain: f32) -> bool {
+        false
+    }
 }

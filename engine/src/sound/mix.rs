@@ -105,6 +105,11 @@ impl HostSound {
     }
 }
 
+/// How fast a voice is at one of the game's rates, from -10 to 10. As in Windows, ten steps are three times as fast.
+pub(crate) fn voice_speed(rate: f64) -> f64 {
+    3_f64.powf(rate.clamp(-10.0, 10.0) / 10.0)
+}
+
 /// Sound handles are unique for the process, with or without a device.
 pub(crate) fn next_handle() -> u32 {
     static NEXT_HANDLE: AtomicU32 = AtomicU32::new(1);

@@ -160,7 +160,8 @@ fn assert_voice_and_calendar_namespaces(env: &WowLuaEnv) {
     let (voices, count, transcription, allowed): (String, i64, String, bool) =
         env.eval(STARTUP_VOICE_READS).unwrap();
     assert_eq!(voices, "function");
-    assert_eq!(count, 0);
+    let system_voices = if cfg!(feature = "retail-12-2-0") { 2 } else { 0 };
+    assert_eq!(count, system_voices);
     assert_eq!(transcription, "function");
     assert!(!allowed);
     let (calendar, day, tomorrow, reset, weekly_reset): (String, i64, i64, String, i64) =

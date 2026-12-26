@@ -163,7 +163,7 @@ fn test_c_voice_chat_stop_speaking_text_records_each_call() {
 }
 
 #[test]
-fn test_c_voice_chat_get_tts_voices_empty() {
+fn test_c_voice_chat_get_tts_voices() {
     let env = env();
     let count: i32 = env
         .eval(
@@ -174,7 +174,12 @@ fn test_c_voice_chat_get_tts_voices_empty() {
             "#,
         )
         .unwrap();
-    assert_eq!(count, 0);
+    let expected = if cfg!(feature = "retail-12-2-0") {
+        2
+    } else {
+        0
+    };
+    assert_eq!(count, expected);
 }
 
 // ============================================================================

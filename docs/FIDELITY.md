@@ -60,6 +60,8 @@ Assumed: the ranges of most enumerations, that a line with one end at a nameplat
   character, and a condition that Mecha does not know counts as not met.
 - **Power.** How fast each power recharges or fades comes from the client's tables, how fast mana does and how often the events
   come is assumed.
+- **Text to speech.** The client has two voices of Windows, "Microsoft David" and "Microsoft Zira". Texts follow each other with the
+  events of the documentation. A silent client takes 15 letters a second; a window with sound lets the computer speak and waits for it.
 - **The numbers of a fight.** Enemies cast and lose health, and the damage meter fills, but the amounts are made up.
 
 The source files mark each such rule with the word INFERRED.

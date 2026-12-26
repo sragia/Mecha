@@ -52,7 +52,12 @@ pub(crate) fn signal_rooted(state: &mut LuaState, name: &str, args: &[Val]) -> L
 /// Signal the events that were queued before this call, oldest first. An event
 /// that a listener queues waits for the next call, so one delivery always ends.
 pub(crate) fn deliver_queued(state: &mut LuaState) -> LuaResult<()> {
-    let batch = borrow_state_mut(state)?.events.drain();
+    let batch = {
+        let mut sim = borrow_state_mut(state)?;
+        #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
+        sim.advance_speech();
+        sim.events.drain()
+    };
     for event in batch {
         signal(state, &event.name, &event.args)?;
     }

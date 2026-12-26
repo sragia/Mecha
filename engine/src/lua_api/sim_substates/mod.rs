@@ -506,10 +506,25 @@ pub struct VoiceChatState {
     /// Supplied remote (Speak For Me) TTS voices as `(voiceID, name)`.
     /// INFERRED R88g9 (native evidence pending): empty until supplied.
     pub remote_tts_voices: Vec<(i32, String)>,
-    /// Local host TTS voice catalogue; empty until explicitly supplied.
+    /// The voices of the computer, which `C_VoiceChat.GetTtsVoices` lists.
     pub local_tts_voices: Vec<(i32, String)>,
     /// Host voice capture, key binding and channel discovery state.
     pub forever_session: crate::c_api::VoiceSession,
+}
+
+/// The two that every English Windows has. Their numbers are those of a new character's settings.
+fn system_voices() -> Vec<(i32, String)> {
+    if !cfg!(feature = "retail-12-2-0") {
+        return Vec::new();
+    }
+    [(0, "David"), (1, "Zira")]
+        .map(|(id, name)| {
+            (
+                id,
+                format!("Microsoft {name} Desktop - English (United States)"),
+            )
+        })
+        .to_vec()
 }
 
 impl Default for VoiceChatState {
@@ -541,7 +556,7 @@ impl Default for VoiceChatState {
             join_club_voice_channel_errors: HashMap::new(),
             pending_channel_joins: HashSet::new(),
             remote_tts_voices: Vec::new(),
-            local_tts_voices: Vec::new(),
+            local_tts_voices: system_voices(),
             forever_session: Default::default(),
         }
     }
