@@ -138,7 +138,11 @@ fn a_secret_page_has_secret_texts() {
     env.exec(FONT).unwrap();
     let as_addon = |code: &str| -> String {
         env.eval(&format!(
-            r#"return loadstring([[{code}]], "@Interface/AddOns/Test/Test.lua")()"#
+            r#"
+            local run = loadstring([[{code}]], "@Interface/AddOns/Test/Test.lua")
+            debug.setobjecttaint(run, "Test")
+            return run()
+            "#
         ))
         .unwrap()
     };
