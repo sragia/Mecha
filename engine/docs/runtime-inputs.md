@@ -20,6 +20,7 @@ to a separate writable simulator WTF directory.
 | `WOW_INSTALL_PATH` | Installation used for game content |
 | `WOW_PRODUCT` | CASC product, subject to the compiled client profile |
 | `WOW_SIM_NO_ERROR_DIALOG` | Suppress fatal-error dialogs when present |
+| `WOW_SIM_END_WITH_STDIN` | `1`: end when standard input closes, so the client does not outlive the program that started it |
 
 `--class`, `--race` and `--spec` seed the initial model before addons load, then
 are reapplied after startup; see the [selection contract](specs/cli-class-spec.md).

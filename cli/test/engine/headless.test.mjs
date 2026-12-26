@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { decodePng, pixelAt } from '../../src/png.mjs';
-import { copyFixture, fixture, folder, mecha } from '../helpers.mjs';
+import { MECHA, copyFixture, fixture, folder, mecha } from '../helpers.mjs';
 import { isolated, needsEngine } from './engine.mjs';
 
 const GOOD = fixture('MechaFixture');
@@ -158,6 +159,23 @@ xpcall(function() middle() end, function(message) return geterrorhandler()(messa
     assert.match(failed.stderr, /boom/);
     const tainted = await mecha(['lua', 'CreateFrame("Frame", nil, nil, "NoSuchTemplate")', GOOD, '--headless', '--as', 'MechaFixture']);
     assert.match(tainted.stderr, /Lua Taint: MechaFixture/);
+  });
+
+  test('a killed command leaves no client behind', { skip: process.platform === 'win32' && 'needs pgrep' }, async () => {
+    const command = spawn(process.execPath, [MECHA, 'lua', 'Mecha.AdvanceTime(100000)', '--headless'], { stdio: 'ignore' });
+    const until = async (done, what) => {
+      for (const start = Date.now(); !done();) {
+        assert.ok(Date.now() - start < 30_000, `${what} within 30 s`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    let client = 0;
+    await until(() => {
+      client = Number(spawnSync('pgrep', ['-P', String(command.pid)], { encoding: 'utf8' }).stdout);
+      return client;
+    }, 'a client');
+    command.kill('SIGKILL');
+    await until(() => spawnSync('ps', ['-p', String(client)]).status !== 0, 'no client');
   });
 
   test('tree: a frame, and exit 1 when there is none', async () => {

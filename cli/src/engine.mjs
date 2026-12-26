@@ -74,7 +74,10 @@ export async function runEngine(stage, command, { exec, options = {}, label = 'r
   const log = openSync(logFile, 'a');
   const started = performance.now();
   const timeoutMs = (options.timeout ?? 120) * 1000;
-  const child = trackChild(spawn(engine, args, { env: engineEnv(stage, options), stdio: ['ignore', log, log] }));
+  // The client ends when this pipe closes, also when this program is killed and cannot end it.
+  const env = { ...engineEnv(stage, options), WOW_SIM_END_WITH_STDIN: '1' };
+  const child = trackChild(spawn(engine, args, { env, stdio: ['pipe', log, log] }));
+  child.stdin?.on('error', () => {});
   closeSync(log);
   let timedOut = false;
   const timer = setTimeout(() => {

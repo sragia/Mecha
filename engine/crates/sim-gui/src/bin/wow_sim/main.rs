@@ -273,8 +273,29 @@ fn parse_window_size(value: &str) -> Result<(u32, u32), &'static str> {
     Ok((width, height))
 }
 
+/// `WOW_SIM_END_WITH_STDIN=1`: end when standard input closes. The program that started this one
+/// holds the other end, which closes however that program ends, so no client is left behind.
+fn end_with_stdin() {
+    use std::io::{ErrorKind, Read};
+    if !std::env::var("WOW_SIM_END_WITH_STDIN").is_ok_and(|value| value == "1") {
+        return;
+    }
+    std::thread::spawn(|| {
+        let mut input = std::io::stdin().lock();
+        let mut ignored = [0; 64];
+        loop {
+            match input.read(&mut ignored) {
+                Ok(0) => std::process::exit(1),
+                Err(error) if error.kind() != ErrorKind::Interrupted => std::process::exit(1),
+                _ => {}
+            }
+        }
+    });
+}
+
 fn main() {
     wow_ui_sim::stack::ensure_large_stack();
+    end_with_stdin();
     startup_trace::print_process_started();
     startup_trace::apply_resource_limits();
     tracing_subscriber::fmt()
