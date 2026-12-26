@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { decodePng, pixelAt } from '../../src/png.mjs';
@@ -147,6 +147,16 @@ xpcall(function() middle() end, function(message) return geterrorhandler()(messa
     };
     const [ended, half] = await Promise.all([take('ended.png', fade), take('half.png', `${fade} Mecha.AdvanceTime(0.15)`)]);
     assert.ok(ended > 250 && half < 200, `${ended}, ${half}`);
+  });
+
+  test('check: an error in an XML script has its file and line', async (t) => {
+    const addon = copyFixture(t, 'MechaFixture');
+    writeFileSync(path.join(addon, 'Broken.xml'), '<Ui>\n<Frame name="MechaBroken">\n<Scripts>\n<OnLoad>\nself.x = 1\nMissing()\n</OnLoad>\n</Scripts>\n</Frame>\n</Ui>\n');
+    appendFileSync(path.join(addon, 'MechaFixture.toc'), '\nBroken.xml\n');
+    const run = await mecha(['check', addon, '--json']);
+    const { errors } = JSON.parse(run.stdout);
+    assert.equal(run.code, 1, run.stdout);
+    assert.deepEqual(errors.map(({ file, line, handler }) => [path.basename(file), line, handler]), [['Broken.xml', 6, 'OnLoad of MechaBroken']]);
   });
 
   test('lua: values, scenario, taint and errors', async () => {

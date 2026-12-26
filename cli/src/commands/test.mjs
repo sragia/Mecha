@@ -104,6 +104,7 @@ function testLocator(stage, files) {
       if (hits.length === 1) return { addon: hits[0][1].addon, path: path.relative(path.dirname(path.dirname(hits[0][1].id)), hits[0][1].id), file: hits[0][1].id };
       return stage.locate(reference);
     },
+    locateScript: (...script) => stage.locateScript(...script),
   };
 }
 

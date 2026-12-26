@@ -74,7 +74,7 @@ fn parse_xml_with_diagnostics(
     ctx: &AddonContext<'_>,
     warnings: &mut Vec<String>,
 ) -> Result<(String, crate::xml::UiXml), LoadError> {
-    parse_xml_file_with_source(path).map_err(|error| {
+    parse_xml_file_with_source(path, ctx.taint).map_err(|error| {
         if uses_wrath_file_diagnostics() {
             let message = match &error {
                 crate::xml::XmlLoadError::Parse(_) => "Couldn't parse XML in",

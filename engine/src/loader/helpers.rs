@@ -817,9 +817,12 @@ fn build_inline_handler_expr(
     if uses_native_xml_wrapper_text() {
         let local = EVALUATE_SCRIPT_LOCAL;
         let source = inline_wrapper_source(handler_name, body);
+        let file = script.source_file.as_deref().unwrap_or("UnknownFile");
         let line = script.source_line.unwrap_or(0);
         let declaration = script.declaration_id.unwrap_or(0);
-        let chunk = format!("*UnknownFile:{line}_{handler_name}");
+        // As in error reports of 2023 to December 2026 (12.1.7), such as
+        // `[string "*FloatingChatFrame.xml:378_OnClick"]:1:`. The line is that of the element.
+        let chunk = format!("*{file}:{line}_{handler_name}");
         return Some(format!(
             "{local}({target}, \"{}\", \"{}\", {declaration})",
             escape_lua_string(&source),

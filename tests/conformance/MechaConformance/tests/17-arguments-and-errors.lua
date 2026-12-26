@@ -396,4 +396,20 @@ C.documented("files.known-by-path", "doc:UIFileAssetDocumentation.lua IsKnownFil
 	C.eq(known("Interface\\Nothing\\Here"), false, "a path that is not there")
 end)
 
+-- [*FloatingChatFrame.xml:378_OnClick]:1: in function <[string "*FloatingChatFrame.xml:378_OnClick"]:1>
+C.documented("errors.xml-script", "client:12.1.7, an error report of 12 December 2026", function()
+	local errors = Mecha.CaptureErrors(function()
+		MechaConfScriptButton:Click()
+	end)
+	local function withoutLine(text)
+		return (text:gsub("xml:%d+_", "xml:N_"))
+	end
+	C.eq(withoutLine(errors[1]:match("^[^\n]+")), '[string "*Fixture.xml:N_OnClick"]:2: oops', "the message")
+	C.eq(
+		withoutLine(MechaConfScriptButton.stack:match("^[^\n]+")),
+		'[*Fixture.xml:N_OnClick]:1: in function <[string "*Fixture.xml:N_OnClick"]:1>',
+		"the stack"
+	)
+end)
+
 C.done()

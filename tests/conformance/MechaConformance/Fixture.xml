@@ -49,6 +49,14 @@
 		<ButtonText name="$parentLabel" justifyH="LEFT"/>
 		<NormalFont style="GameFontNormal"/>
 	</Button>
+	<Button name="MechaConfScriptButton" parent="UIParent" hidden="true">
+		<Scripts>
+			<OnClick>
+				self.stack = debugstack(1, 1, 0)
+				error("oops")
+			</OnClick>
+		</Scripts>
+	</Button>
 	<Frame name="MechaConfXmlFrame" parent="UIParent">
 		<Frames>
 			<Frame name="$parentChild" parentKey="Child" parentArray="Children"/>

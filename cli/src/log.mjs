@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { parseScriptName } from './xmlscripts.mjs';
 
 const EVENT = '@@MECHA ';
 const TIMESTAMP = /^\[\s*\d+\.\d+s\]/;
@@ -89,13 +90,20 @@ export function describeError(text, stage) {
     previous = body;
     body = body.replace(/^(?:Lua error|runtime error): /i, '').replace(/^@?Interface[\\/]\S+?\.(?:lua|xml): (?=Lua error)/i, '');
   }
-  const split = body.search(/\n\s*(stack traceback:|\?: \?|=|\[=lua\]:|\[C\]:|\[tail call\]:|\[string "|\[?Interface\/|\t)/);
+  const split = body.search(/\n\s*(stack traceback:|\?: \?|=|\[=lua\]:|\[\*[^\]\n]+\]:|\[C\]:|\[tail call\]:|\[string "|\[?Interface\/|\t)/);
   const head = (split < 0 ? body : body.slice(0, split)).trim();
   const stack = split < 0 ? [] : cleanStack(body.slice(split));
 
-  const handler = /^\[(\w+)\] frame=(\S+) (?:addon=(\S+) )?(?:source=@?(\S+): )?/.exec(head);
+  const handler = /^\[(\w+)\] frame=(\S+) (?:addon=(\S+) )?(?:source=@?(\S+): )?/.exec(head) ?? /^\[(On\w+)\] (\S+): /.exec(head);
   let message = handler ? head.slice(handler[0].length) : head;
-  const location = LOCATION.exec(message.slice(0, 300)) ?? LOCATION.exec(stack.join('\n'));
+  // An error in a script of an XML file: the message starts with its name, which can be cut, or the stack does.
+  const named = parseScriptName(message);
+  if (named) message = message.slice(named.text.length);
+  const script = named && !named.file.startsWith('...') ? named : /^\[string /.test(message) ? parseScriptName(stack[0] ?? '') : named;
+  if (script && !named) message = message.replace(/^\[string "[^\n]*?"\]:\d+: /, '');
+  const inXml = script && stage?.locateScript?.(script, message);
+
+  const location = script ? null : LOCATION.exec(message.slice(0, 300)) ?? LOCATION.exec(stack.join('\n'));
   if (location && message.startsWith(location[0])) message = message.slice(location[0].length).replace(/^:\s*/, '');
 
   // The engine counts Lua instructions, at an estimated rate; the game measures time.
@@ -104,9 +112,9 @@ export function describeError(text, stage) {
   const given = GIVEN_CODE.exec(message) ?? stack.map((line) => GIVEN_FUNCTION.exec(line)).find(Boolean);
   if (GIVEN_CODE.test(message)) message = message.replace(GIVEN_CODE, '');
 
-  const own = location && stage?.locate(location[1]);
+  const own = inXml ?? (location && stage?.locate(location[1]));
   const frames = [handler?.[4] ?? '', ...stack].map((line) => LOCATION.exec(line) ?? LOCATION.exec(`${line}:0`));
-  const onStack = own ?? frames.map((match) => match && stage?.locate(match[1])).find(Boolean);
+  const onStack = own ?? frames.map((match) => match && stage?.locate(match[1])).find(Boolean) ?? stack.map((line) => scriptOnStack(line, stage)).find(Boolean);
   const mentioned = stage?.addons.find(
     ({ name }) => handler?.[3] === name || message.toLowerCase().replaceAll('\\', '/').includes(`interface/addons/${name.toLowerCase()}/`),
   );
@@ -117,14 +125,19 @@ export function describeError(text, stage) {
     addon: owner ?? blizzard ?? null,
     origin: owner ? 'addon' : given ? 'code' : 'blizzard',
     file: own?.file ?? null,
-    path: own ? `${own.addon}/${own.path}` : location?.[1] ?? (given ? 'lua' : null),
-    line: location ? Number(location[2]) : given ? Number(given[1]) : null,
+    path: own ? `${own.addon}/${own.path}` : location?.[1] ?? script?.file ?? (given ? 'lua' : null),
+    line: inXml ? inXml.line : location ? Number(location[2]) : script ? script.element : given ? Number(given[1]) : null,
     handler: handler ? `${handler[1]} of ${handler[2]}` : null,
     unmodelled: UNMODELLED.test(message),
     stack,
     // How many reports this stands for: at the end the engine sums up what it stopped printing.
     count: Number(LUA_ERROR.exec(text)?.[1] ?? 1),
   };
+}
+
+function scriptOnStack(line, stage) {
+  const script = parseScriptName(line);
+  return script && stage?.locateScript?.(script);
 }
 
 /** The engine reports most errors twice, raw and through Blizzard's error handler. */

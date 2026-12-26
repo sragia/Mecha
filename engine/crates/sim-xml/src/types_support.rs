@@ -370,6 +370,11 @@ pub struct ScriptBodyXml {
     pub source_line: Option<usize>,
     #[serde(rename = "@wowdecl", default)]
     pub declaration_id: Option<u64>,
+    /// The name of the file, and whether the script is compiled by itself: see `XmlOrigin`.
+    #[serde(rename = "@wowfile", default)]
+    pub source_file: Option<String>,
+    #[serde(rename = "@wowown", default)]
+    pub own_chunk: bool,
     #[serde(rename = "$text")]
     pub body: Option<String>,
     #[serde(rename = "@function")]

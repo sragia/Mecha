@@ -2,9 +2,22 @@
 
 use super::types::UiXml;
 
+/// What the scripts of an XML text have to know about their file.
+#[derive(Clone, Copy, Debug)]
+pub struct XmlOrigin<'a> {
+    /// The name of the file, which the client puts into the chunk names of its scripts.
+    pub file: &'a str,
+    /// Whether each script is compiled by itself, so that its errors name it.
+    pub own_chunks: bool,
+}
+
 /// Parse a WoW UI XML file from a string.
 pub fn parse_xml(xml: &str) -> Result<UiXml, quick_xml::DeError> {
-    let annotated = annotate_script_lines(xml)?;
+    parse_xml_from(xml, None)
+}
+
+fn parse_xml_from(xml: &str, origin: Option<XmlOrigin<'_>>) -> Result<UiXml, quick_xml::DeError> {
+    let annotated = annotate_script_lines(xml, origin)?;
     let fixed = preprocess_xml(&annotated)?;
     quick_xml::de::from_str(&fixed)
 }
@@ -15,14 +28,24 @@ static NEXT_SCRIPT_DECLARATION_ID: std::sync::atomic::AtomicU64 =
 struct ScanState {
     line: usize,
     scripts_depth: usize,
+    /// The attributes of all scripts of the file.
+    origin: String,
 }
 
-/// Add compiler-only line and declaration attributes to script handler tags.
-fn annotate_script_lines(xml: &str) -> Result<String, quick_xml::DeError> {
+/// Add compiler-only file, line and declaration attributes to script handler tags.
+fn annotate_script_lines(
+    xml: &str,
+    origin: Option<XmlOrigin<'_>>,
+) -> Result<String, quick_xml::DeError> {
     let mut out = String::with_capacity(xml.len() + 128);
+    let origin = origin.map_or_else(String::new, |origin| {
+        let file = quick_xml::escape::escape(origin.file);
+        format!(" wowfile=\"{file}\" wowown=\"{}\"", origin.own_chunks)
+    });
     let mut state = ScanState {
         line: 1,
         scripts_depth: 0,
+        origin,
     };
     let mut index = 0usize;
     while index < xml.len() {
@@ -110,7 +133,7 @@ fn annotate_tag(xml: &str, start: usize, end: usize, state: &mut ScanState, out:
         }
     }
     if !closing && state.scripts_depth > 0 && !is_scripts {
-        append_script_tag(out, segment, state.line);
+        append_script_tag(out, segment, state);
     } else {
         out.push_str(segment);
     }
@@ -128,7 +151,7 @@ fn tag_name(xml: &str, start: usize) -> &str {
     &xml[start..end]
 }
 
-fn append_script_tag(out: &mut String, slice: &str, line: usize) {
+fn append_script_tag(out: &mut String, slice: &str, state: &ScanState) {
     let close = slice.rfind('>').expect("scanned tag has closing bracket");
     let before = &slice[..close];
     let insert = if before.trim_end().ends_with('/') {
@@ -138,7 +161,10 @@ fn append_script_tag(out: &mut String, slice: &str, line: usize) {
     };
     let declaration = NEXT_SCRIPT_DECLARATION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     out.push_str(&slice[..insert]);
-    out.push_str(&format!(" wowline=\"{line}\" wowdecl=\"{declaration}\""));
+    let ScanState { line, origin, .. } = state;
+    out.push_str(&format!(
+        " wowline=\"{line}\" wowdecl=\"{declaration}\"{origin}"
+    ));
     out.push_str(&slice[insert..]);
 }
 
@@ -146,16 +172,25 @@ fn append_script_tag(out: &mut String, slice: &str, line: usize) {
 ///
 /// Applies fixups for known Blizzard XML quirks before parsing.
 pub fn parse_xml_file(path: &std::path::Path) -> Result<UiXml, XmlLoadError> {
-    parse_xml_file_with_source(path).map(|(_, ui)| ui)
+    parse_xml_file_with_source(path, false).map(|(_, ui)| ui)
 }
 
 /// Read and parse an XML file, retaining its original source for caller diagnostics.
-pub fn parse_xml_file_with_source(path: &std::path::Path) -> Result<(String, UiXml), XmlLoadError> {
+/// `own_chunks` is that of [`XmlOrigin`].
+pub fn parse_xml_file_with_source(
+    path: &std::path::Path,
+    own_chunks: bool,
+) -> Result<(String, UiXml), XmlLoadError> {
     let contents = std::fs::read_to_string(path).map_err(|source| XmlLoadError::IoWithPath {
         path: path.to_path_buf(),
         source,
     })?;
-    let ui = parse_xml(&contents)?;
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    let origin = XmlOrigin {
+        file: &file,
+        own_chunks,
+    };
+    let ui = parse_xml_from(&contents, Some(origin))?;
     Ok((contents, ui))
 }
 

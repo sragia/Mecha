@@ -18,6 +18,9 @@ architecture.
 - [ ] Preserve a newline already in the source after a line comment. `GeneralDockManager` in `Mainline/FloatingChatFrame.xml` depends on this distinction.
 - [ ] `end, expr--` closes the function and comments out the suffix. The chunk evaluates `expr` and returns the function as its first result.
 
+- [x] The chunk is named `*<file name>:<line of the element>_<handler>`, and its lines count from the first one with code. VERIFIED by error reports of 2023 to 12 December 2026: `[*FloatingChatFrame.xml:378_OnClick]:1: in function <[string "*FloatingChatFrame.xml:378_OnClick"]:1>` is `<OnClick>` in line 378 of that file in 12.1.7.
+- [x] The inline scripts of an addon are always compiled this way, so that its errors name them. Blizzard's own can take the fast template path, whose shared functions have internal names.
+
 ### Per-handler argument lists
 - [ ] `OnAttributeChanged` exposes `self, name, value`; `OnSizeChanged` exposes `self, w, h` (W18 supersedes W13); `OnEvent` exposes `self, event, ...`.
 - [ ] The three signatures declare real parameters (VERIFIED templates, INFERRED name mapping). Other signatures retain their current argument and vararg contracts pending native confirmation.
@@ -55,7 +58,6 @@ architecture.
 
 ## Known gaps (current cycle)
 
-- [ ] Exact chunk name for the native wrapper is UNKNOWN (clean-room W13); separate wrapper chunks use the VM's default name.
 - [ ] `inherit="prepend"/"append"` chained forms install the helper result as `__new`; chained *call-time* error reporting follows the existing path (wrap-time evaluation itself is protected by the helper).
 - [ ] Whether native evaluation fires at *every* inheritance stage is INFERRED; the per-stage test pins the simulator contract.
 

@@ -904,7 +904,7 @@ fn inline_xml_script_compile_warning_strips_leading_whitespace_and_lua_error_pre
     let _ = load_fixture(&env, &fixture);
     assert_eq!(
         drain_and_capture(&env),
-        vec!["[string \"*UnknownFile:4_OnLoad\"]:3: unexpected symbol near 'end'"]
+        vec!["[string \"*probe.xml:4_OnLoad\"]:3: unexpected symbol near 'end'"]
     );
 }
 
@@ -1206,7 +1206,7 @@ ignored comment
     let _ = load_fixture(&env, &fixture);
     assert_eq!(
         drain_and_capture(&env),
-        vec!["[string \"*UnknownFile:7_OnLoad\"]:3: unexpected symbol near 'end'"]
+        vec!["[string \"*probe.xml:7_OnLoad\"]:3: unexpected symbol near 'end'"]
     );
 }
 
@@ -1244,7 +1244,7 @@ fn xml_script_compile_failures_are_reported_per_declaration() {
     assert!(
         warnings
             .iter()
-            .all(|w| w.contains("*UnknownFile:4_OnEvent"))
+            .all(|w| w.contains("*A.xml:4_OnEvent") || w.contains("*B.xml:4_OnEvent"))
     );
     assert!(!warnings.iter().any(|w| w.contains("Attempt to reuse")));
 }
@@ -1321,7 +1321,7 @@ fn xml_script_broken_template_warns_when_reused() {
     assert_eq!(recorded_error_count(&env), 1);
     let warnings = drain_and_capture(&env);
     assert_eq!(warnings.len(), 2);
-    assert!(warnings[0].contains("*UnknownFile:4_OnLoad"));
+    assert!(warnings[0].contains("*probe.xml:4_OnLoad"));
     assert_eq!(
         warnings[1],
         "Frame ReuseBrokenTwo: Attempt to reuse function 0 with different environment"

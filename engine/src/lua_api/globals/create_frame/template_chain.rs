@@ -926,6 +926,10 @@ fn fast_handler_ref<'a>(
         return Some(FastHandlerRef::Function(function_name));
     }
     if let Some(body) = script.body.as_deref() {
+        // The shared functions of the fast handlers have no name that an error could show.
+        if script.own_chunk {
+            return None;
+        }
         return parser::parse_inline_fast_handler(handler_name, body);
     }
     Some(FastHandlerRef::NoOp)

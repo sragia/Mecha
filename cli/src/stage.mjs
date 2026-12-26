@@ -7,6 +7,7 @@ import path from 'node:path';
 import { bridgeSource } from './execlua.mjs';
 import { TARGET } from './paths.mjs';
 import { stageParent } from './platform.mjs';
+import { scriptLines } from './xmlscripts.mjs';
 
 export const BRIDGE = '!Mecha';
 const stages = new Set();
@@ -118,6 +119,21 @@ export class Stage {
       }
     }
     return matches.length === 1 ? matches[0] : null;
+  }
+
+  /** The author's file and line for a script in an XML file, from what `parseScriptName` gives. The line is null if it can be several. */
+  locateScript(script, message) {
+    const name = script.file.toLowerCase();
+    const found = [];
+    for (const addon of this.addons) {
+      for (const file of this.copied.get(addon.name).keys()) {
+        if (!`/interface/addons/${addon.name}/${file}`.toLowerCase().endsWith(`/${name}`)) continue;
+        const place = { addon: addon.name, path: file, file: path.join(addon.dir, file) };
+        const lines = scriptLines(readFileSync(place.file, 'utf8'), script, message);
+        if (lines.length) found.push({ ...place, line: lines.length === 1 ? lines[0] : null });
+      }
+    }
+    return found.length === 1 ? found[0] : null;
   }
 
   remove() {

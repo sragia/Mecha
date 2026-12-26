@@ -149,9 +149,9 @@ fn wowless_loader_xml_onload_chunknames_keep_owner_line_numbers() {
     );
     write_addon_file(root.path(), CHUNK_ADDON, "Sub/Inc.xml", ONLOAD_INCLUDE_XML);
     let env = load_addon(root.path(), CHUNK_ADDON);
-    for (field, line) in [("mainStack", 5), ("subStack", 4)] {
+    for (field, file, line) in [("mainStack", "Main.xml", 5), ("subStack", "Inc.xml", 4)] {
         let actual: String = env.eval(&format!("return {field}")).unwrap();
-        let chunk = format!("*UnknownFile:{line}_OnLoad");
+        let chunk = format!("*{file}:{line}_OnLoad");
         assert_eq!(
             actual,
             format!("[{chunk}]:1: in function <[string \"{chunk}\"]:1>\n")
