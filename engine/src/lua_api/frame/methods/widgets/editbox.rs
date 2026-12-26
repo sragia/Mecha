@@ -786,10 +786,7 @@ pub(super) fn set_spacing(state: &mut LuaState) -> LuaResult<u32> {
     frame.text_line_spacing = spacing;
     let change = if frame.uses_fontstring_auto_size_floor() {
         Some(MeasurementInputChange::HeightPreservingRect)
-    } else if matches!(
-        frame.widget_type,
-        WidgetType::FontString | WidgetType::SimpleHTML
-    ) {
+    } else if frame.widget_type == WidgetType::FontString {
         Some(MeasurementInputChange::IntrinsicExtent)
     } else {
         None

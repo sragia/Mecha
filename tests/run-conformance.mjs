@@ -25,7 +25,8 @@ const KNOWN_GAPS = {
 	"taint.local-holding-tainted-value": "a local variable does not keep the taint of its value",
 };
 /** These read the size of a picture of the game. */
-const NEEDS_ART = new Set(["center", "no-anchor", "left-right", "left-right-sliced", "width-only", "texcoord", "atlas"].map((name) => `texture-size.${name}`));
+const TEXTURE_SIZES = ["center", "no-anchor", "left-right", "left-right-sliced", "width-only", "texcoord", "atlas"];
+const NEEDS_ART = new Set([...TEXTURE_SIZES.map((name) => `texture-size.${name}`), "html.picture-size"]);
 
 function fail(message) {
 	console.error(message);

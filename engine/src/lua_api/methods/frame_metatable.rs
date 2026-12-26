@@ -188,6 +188,9 @@ fn build_widget_metatable(
         }
         _ => {}
     }
+    if source.widget_type == WidgetType::SimpleHTML {
+        widgets::simple_html::register(state, index_clone).expect("register SimpleHTML methods");
+    }
     if let Some(client_type) = source.client_type {
         complete_client_methods(state, index_clone, client_type);
     }

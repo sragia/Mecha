@@ -84,7 +84,7 @@ Historical pre-fix GPU evidence records zero thumb pixels and `THUMB_NO_ANCHOR_R
 
 Frame, Button, FontString, Texture, EditBox, ScrollFrame, Slider, CheckButton, StatusBar, Cooldown, Model (stub), ModelScene (stub), PlayerModel, ColorSelect, MessageFrame, SimpleHTML, GameTooltip, Minimap.
 
-[[simple-html]] describes the bounded structured block/font-role/anchor implementation; plain GetText projection remains separate. [Owning contract](../../specs/simple-html-structured-content.md) and [proof limits](../../baselines/approved-batch-2026-10-16.md) exclude full HTML/native acceptance.
+The page of a [[simple-html]] frame consists of regions; see [its spec](../../specs/simple-html.md).
 
 `from_str()` maps WoW aliases: "ItemButton" → Button, "ScrollingMessageFrame" → MessageFrame.
 

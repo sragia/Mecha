@@ -1,4 +1,4 @@
-use super::{frame_text_value, prepare_stripped_text};
+use super::frame_text_value;
 use crate::lua_api::methods::borrow_state_mut;
 use crate::widget::{Frame, WidgetType};
 use rilua::{LuaResult, vm::state::LuaState};
@@ -42,7 +42,7 @@ pub(super) fn store_fontstring_text(
     // GetText distinguishes nil from ""; item 45's geometry gate does not.
     let next_text = drawn_text(text);
     let visible_change = drawn_text(&frame.text) != next_text;
-    let stripped = prepare_stripped_text(WidgetType::FontString, text.clone());
+    let stripped = text.as_deref().map(crate::render::strip_wow_markup);
     store_text(frame, text, &stripped);
     if !visible_change {
         return Ok(false);

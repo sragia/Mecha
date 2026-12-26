@@ -2,7 +2,6 @@
 
 mod formatting;
 mod metrics;
-mod simple_html;
 mod style;
 mod update;
 #[cfg(feature = "retail-12-1-0")]
@@ -20,12 +19,11 @@ pub(super) use formatting::{
 };
 use metrics::{approximate_text_height, approximate_text_layout, approximate_text_width};
 pub(super) use style::{
-    can_non_space_wrap, can_word_wrap, get_hyperlink_format, get_hyperlinks_enabled,
-    get_indented_word_wrap, get_justify_h, get_justify_v, get_shadow_color, get_shadow_offset,
-    get_text_color, get_text_scale, get_word_wrap, set_fixed_color, set_hyperlink_format,
-    set_hyperlinks_enabled, set_indented_word_wrap, set_justify_h, set_justify_v,
-    set_non_space_wrap, set_shadow_color, set_shadow_offset, set_text_color, set_text_scale,
-    set_word_wrap,
+    can_non_space_wrap, can_word_wrap, get_hyperlinks_enabled, get_indented_word_wrap,
+    get_justify_h, get_justify_v, get_shadow_color, get_shadow_offset, get_text_color,
+    get_text_scale, get_word_wrap, set_fixed_color, set_hyperlinks_enabled, set_indented_word_wrap,
+    set_justify_h, set_justify_v, set_non_space_wrap, set_shadow_color, set_shadow_offset,
+    set_text_color, set_text_scale, set_word_wrap,
 };
 pub(crate) use style::{get_max_lines, set_max_lines};
 
@@ -44,11 +42,11 @@ use crate::render::font::WowFontSystem;
 use crate::widget::{BUTTON_TEXT, WidgetType, frame_is_button};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
-use simple_html::{build_simple_html_text_data, is_simple_html_frame};
 
 use crate::lua_api::frame::methods::button_anchor_hierarchy::{
     button_text_region, ensure_button_text_region,
 };
+use crate::lua_api::frame::methods::widgets::simple_html::{fit_contents, rewrap};
 
 #[derive(Copy, Clone)]
 struct TooltipLineValues {
@@ -60,7 +58,7 @@ struct TooltipLineValues {
 }
 
 struct AutoTextHeightState {
-    fits_html: bool,
+    fits_page: bool,
     is_fontstring: bool,
     has_text: bool,
     height_is_text_auto: bool,
@@ -117,6 +115,17 @@ pub(super) fn set_text(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     }
     commit_frame_text(state, id, text, secret, ScriptSource::CallerOrStored)
+}
+
+/// The frame got a text, secret or not.
+pub(crate) fn mark_secret_text(state: &LuaState, id: u64, secret: bool) -> LuaResult<()> {
+    if secret && crate::lua_api::frame::methods::misc::secret::uses_recorded_secret_state() {
+        mark_secret_text_aspect(state, id)?;
+    }
+    if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut(id) {
+        frame.secret_text = secret;
+    }
+    Ok(())
 }
 
 fn mark_secret_text_aspect(state: &LuaState, id: u64) -> LuaResult<()> {
@@ -195,7 +204,7 @@ fn commit_frame_text(
     }
     let text = truncate_editbox_text(state, id, text)?;
     let tooltip = read_tooltip_line_values(state);
-    let stripped_text = stripped_text_for_frame(state, id, text.clone())?;
+    let stripped_text = text.as_deref().map(crate::render::strip_wow_markup);
     let (is_tooltip, editbox_text_changed) = update_text_frame(state, id, &text, &stripped_text)?;
     if let Some(frame) = borrow_state_mut(state)?.widgets.get_mut(id) {
         frame.secret_text = secret;
@@ -281,67 +290,12 @@ fn read_tooltip_line_values(state: &LuaState) -> TooltipLineValues {
     }
 }
 
-fn resolved_frame_width(state: &LuaState, id: u64) -> f32 {
-    let Ok(sim) = borrow_state(state) else {
-        return 0.0;
-    };
-    let mut cache = crate::layout::LayoutCache::default();
-    crate::layout::compute_frame_rect_cached(
-        &sim.widgets,
-        id,
-        sim.screen_width,
-        sim.screen_height,
-        &mut cache,
-    )
-    .rect
-    .width
-    .max(0.0)
-}
-
-fn strip_html_tags(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut in_tag = false;
-    for ch in text.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    out
-}
-
-fn prepare_stripped_text(widget_type: WidgetType, text: Option<String>) -> Option<String> {
-    text.map(|value| {
-        if widget_type == WidgetType::SimpleHTML {
-            crate::render::strip_wow_markup(&strip_html_tags(&value))
-        } else {
-            crate::render::strip_wow_markup(&value)
-        }
-    })
-}
-
-fn stripped_text_for_frame(
-    state: &LuaState,
-    id: u64,
-    text: Option<String>,
-) -> LuaResult<Option<String>> {
-    let widget_type = borrow_state(state)?
-        .widgets
-        .get(id)
-        .map(|frame| frame.widget_type)
-        .unwrap_or(WidgetType::FontString);
-    Ok(prepare_stripped_text(widget_type, text))
-}
-
 fn update_auto_text_height(state: &mut LuaState, id: u64, mark_rect_dirty: bool) {
     let Some(current) = read_auto_text_height_state(state, id) else {
         return;
     };
-    if current.fits_html {
-        let height = simple_html::measure_document_height(state, id);
-        apply_auto_text_height(state, id, height, mark_rect_dirty);
+    if current.fits_page {
+        rewrap(state, id);
         return;
     }
     if !should_update_auto_text_height(&current) {
@@ -354,35 +308,50 @@ fn update_auto_text_height(state: &mut LuaState, id: u64, mark_rect_dirty: bool)
     apply_auto_text_height(state, id, height, mark_rect_dirty);
 }
 
-fn apply_auto_text_height(state: &mut LuaState, id: u64, height: f32, mark_rect_dirty: bool) {
-    let Ok(mut sim) = borrow_state_mut(state) else {
-        return;
-    };
-    let Some(frame) = sim.widgets.get(id) else {
-        return;
-    };
+pub(crate) fn apply_auto_text_height(
+    state: &mut LuaState,
+    id: u64,
+    height: f32,
+    mark_rect_dirty: bool,
+) {
+    if let Some(page) = store_auto_text_height(state, id, height, mark_rect_dirty) {
+        fit_contents(state, page);
+    }
+}
+
+/// Returns the SimpleHTML frame whose page has this text, if the height is a new one.
+fn store_auto_text_height(
+    state: &LuaState,
+    id: u64,
+    height: f32,
+    mark_rect_dirty: bool,
+) -> Option<u64> {
+    let mut sim = borrow_state_mut(state).ok()?;
+    let frame = sim.widgets.get(id)?;
     let tolerance = if frame.uses_fontstring_auto_size_floor() {
         0.0
     } else {
         f32::EPSILON
     };
     if (frame.height - height).abs() <= tolerance && frame.height_is_text_auto {
-        return;
+        return None;
     }
-    let Some(frame) = sim.widgets.get_mut_visual(id) else {
-        return;
-    };
+    let frame = sim.widgets.get_mut_visual(id)?;
     frame.height = height;
     frame.height_is_text_auto = true;
+    let parent = frame.parent_id;
     if mark_rect_dirty {
         sim.widgets.mark_rect_dirty(id);
     }
+    let page = parent.and_then(|id| sim.widgets.get(id));
+    page.filter(|page| page.fits_simple_html_contents())
+        .map(|page| page.id)
 }
 
 fn read_auto_text_height_state(state: &LuaState, id: u64) -> Option<AutoTextHeightState> {
     let sim = borrow_state(state).ok()?;
     sim.widgets.get(id).map(|frame| AutoTextHeightState {
-        fits_html: frame.fits_simple_html_contents(),
+        fits_page: frame.fits_simple_html_contents(),
         is_fontstring: frame.widget_type == WidgetType::FontString,
         has_text: frame.text.as_ref().is_some_and(|text| !text.is_empty()),
         height_is_text_auto: frame.height_is_text_auto,
@@ -733,13 +702,10 @@ pub(super) fn get_text(state: &mut LuaState) -> LuaResult<u32> {
     if let Some(child) = frame.and_then(|frame| frame.native_regions.get(BUTTON_TEXT)) {
         crate::lua_api::frame::methods::secret_origin::require_text_readable(state, child)?;
     }
-    let use_stripped = frame
-        .map(|f| f.widget_type == WidgetType::SimpleHTML)
-        .unwrap_or(false);
     let is_editbox = frame
         .map(|f| f.widget_type == WidgetType::EditBox)
         .unwrap_or(false);
-    let text = frame.and_then(|f| frame_text_value(&sim, f, use_stripped));
+    let text = frame.and_then(|f| frame_text_value(&sim, f, false));
     drop(sim);
     push_text_result(state, text, is_editbox)
 }
@@ -1082,48 +1048,6 @@ pub(super) fn get_text_width(state: &mut LuaState) -> LuaResult<u32> {
 
 pub(super) fn get_text_height(state: &mut LuaState) -> LuaResult<u32> {
     get_string_height(state)
-}
-
-pub(super) fn get_content_height(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    if is_simple_html_frame(state, id) {
-        let height = simple_html::measure_document_height(state, id);
-        state.push(Val::Num(height as f64));
-        return Ok(1);
-    }
-    let has_text = {
-        let sim = borrow_state(state)?;
-        sim.widgets
-            .get(id)
-            .and_then(|frame| frame_text_value(&sim, frame, true))
-            .is_some_and(|text| !text.is_empty())
-    };
-    let height = if has_text {
-        let wrap_width = resolved_frame_width(state, id);
-        measure_text_height(state, id, (wrap_width > 0.0).then_some(wrap_width))
-    } else {
-        0.0
-    };
-    state.push(Val::Num(height));
-    Ok(1)
-}
-
-pub(super) fn get_text_data(state: &mut LuaState) -> LuaResult<u32> {
-    let id = frame_id_from_stack(state, 1)?;
-    crate::lua_api::frame::methods::secret_origin::require_text_readable(state, id)?;
-    let text = {
-        let sim = borrow_state(state)?;
-        sim.widgets
-            .get(id)
-            .and_then(|frame| frame.text.clone().or_else(|| frame.text_stripped.clone()))
-    };
-    let data = if is_simple_html_frame(state, id) {
-        build_simple_html_text_data(state, id, text)
-    } else {
-        create_table(state)
-    };
-    state.push(data);
-    Ok(1)
 }
 
 pub(super) fn get_line_height(state: &mut LuaState) -> LuaResult<u32> {

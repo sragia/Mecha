@@ -323,10 +323,7 @@ impl SimState {
                 _ => return a.cmp(&b),
             };
             let type_flag = |frame: &crate::widget::Frame| -> u8 {
-                u8::from(matches!(
-                    frame.widget_type,
-                    crate::widget::WidgetType::FontString | crate::widget::WidgetType::SimpleHTML
-                ))
+                u8::from(frame.widget_type == crate::widget::WidgetType::FontString)
             };
             (
                 frame_a.draw_layer as i32,

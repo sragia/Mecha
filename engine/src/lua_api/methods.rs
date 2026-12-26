@@ -180,6 +180,12 @@ pub fn frame_ref(state: &mut LuaState, id: u64) -> LuaResult<Val> {
     Ok(val)
 }
 
+/// The widget with this ID is another one now, which gets a Lua object of its own.
+pub(crate) fn forget_frame_ref(state: &mut LuaState, id: u64) {
+    let cache = frame_ref_cache(state);
+    table_set_num(state, cache, id as f64, Val::Nil);
+}
+
 /// Extract the WoW dispatch frame ID from a `Val`.
 ///
 /// Prefer the `frame[0]` identity token and fall back to the table's native

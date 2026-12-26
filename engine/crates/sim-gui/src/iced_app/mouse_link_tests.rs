@@ -134,3 +134,45 @@ fn a_link_that_appears_under_a_resting_mouse_gets_it() {
     exec(&mut app, "Box:Hide()");
     assert_eq!(log(&app), "OnHyperlinkLeave ");
 }
+
+/// A page at 100, 100 with a heading of one line and a link that needs two.
+const PAGE: &str = r#"
+    Log = {}
+    Page = CreateFrame("SimpleHTML", "Page", UIParent)
+    Page:SetSize(120, 100)
+    Page:SetPoint("TOPLEFT", 100, -100)
+    Page:SetFont("P", "Fonts\\FRIZQT__.TTF", 14, "")
+    Page:SetJustifyH("P", "LEFT")
+    Page:SetScript("OnHyperlinkClick", function(_, link, _, button)
+        table.insert(Log, link .. " " .. button)
+    end)
+    function show(text)
+        Page:SetText("<html><body><h1>Heading</h1><p>" .. text .. "</p></body></html>")
+    end
+    show('<a href="page:1">A link that needs two lines</a>')
+"#;
+
+#[test]
+fn each_line_of_a_link_in_a_page_takes_clicks() {
+    let mut app = build_test_app(ScreenKind::Game);
+    app.env
+        .borrow()
+        .set_font_system(std::rc::Rc::clone(&app.font_system));
+    app.env.borrow().exec(PAGE).expect("page");
+    rebuild_hittable_cache(&app);
+    let mut clicks = |code: &str| {
+        app.env.borrow().exec(code).expect(code);
+        app.flush_post_script_updates();
+        for y in [107.0, 121.0, 135.0] {
+            let line = Point::new(120.0, y);
+            app.handle_mouse_move(line);
+            app.handle_mouse_down(line);
+            app.handle_mouse_up(line);
+        }
+        log(&app)
+    };
+    assert_eq!(clicks(""), "page:1 LeftButton, page:1 LeftButton");
+    assert_eq!(clicks("Page:SetHyperlinksEnabled(false)"), "");
+    let without_link = "Page:SetHyperlinksEnabled(true) show('Words that need two lines')";
+    assert_eq!(clicks(without_link), "");
+}

@@ -183,7 +183,7 @@ pub(crate) fn check_font(
     Err(method_error(state, label, "SetFont", &reason))
 }
 
-fn font_set_font(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_font(state: &mut LuaState) -> LuaResult<u32> {
     crate::lua_api::frame::methods::secret_origin::authenticate_retail_arguments(state)?;
     let font = stack_val(state, 1);
     let path = Option::<String>::from_stack(state, 2)?;
@@ -209,7 +209,7 @@ fn font_set_font(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-fn font_get_font(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_get_font(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let path = table_get_static(state, font, "__fontPath");
     let path_val = match path {
@@ -231,7 +231,7 @@ fn add_font_text_color_methods(state: &mut LuaState, font_ref: FontTableRef) -> 
     Ok(())
 }
 
-fn font_set_text_color(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_text_color(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     table_set_static(state, font, "__wow_named_color", Val::Nil);
     if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath {
@@ -251,7 +251,7 @@ fn font_set_text_color(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-fn font_get_text_color(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_get_text_color(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let named = table_get_static(state, font, "__wow_named_color");
     if let Some(name) = val_to_string(state, named) {
@@ -279,15 +279,15 @@ fn add_font_shadow_methods(state: &mut LuaState, font_ref: FontTableRef) -> LuaR
     Ok(())
 }
 
-fn font_set_shadow_color(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_shadow_color(state: &mut LuaState) -> LuaResult<u32> {
     set_rgba_component_fields(state, "__shadowColor", FontProperties::SHADOW)
 }
 
-fn font_get_shadow_color(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_get_shadow_color(state: &mut LuaState) -> LuaResult<u32> {
     get_rgba_component_fields(state, "__shadowColor")
 }
 
-fn font_set_shadow_offset(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_shadow_offset(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let x = f64::from_stack(state, 2)?;
     let y = f64::from_stack(state, 3)?;
@@ -297,7 +297,7 @@ fn font_set_shadow_offset(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-fn font_get_shadow_offset(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_get_shadow_offset(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let x = font_f64_static(state, font, "__shadowOffsetX");
     let y = font_f64_static(state, font, "__shadowOffsetY");
@@ -335,7 +335,7 @@ fn get_rgba_component_fields(state: &mut LuaState, prefix: &str) -> LuaResult<u3
     (r, g, b, a).into_stack(state)
 }
 
-fn font_set_justify_h(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_justify_h(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let j = String::from_stack(state, 2)?;
     let j = if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
@@ -349,13 +349,13 @@ fn font_set_justify_h(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-fn font_get_justify_h(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_get_justify_h(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let j = font_str_static(state, font, "__justifyH");
     create_string(state, &j).into_stack(state)
 }
 
-fn font_set_justify_v(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_justify_v(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let j = String::from_stack(state, 2)?;
     let j = if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
@@ -369,13 +369,13 @@ fn font_set_justify_v(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-fn font_get_justify_v(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_get_justify_v(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let j = font_str_static(state, font, "__justifyV");
     create_string(state, &j).into_stack(state)
 }
 
-fn font_set_spacing(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_spacing(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let spacing = f64::from_stack(state, 2)?;
     table_set_static(state, font, "__spacing", Val::Num(spacing));
@@ -383,7 +383,7 @@ fn font_set_spacing(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-fn font_get_spacing(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_get_spacing(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     font_f64_static(state, font, "__spacing").into_stack(state)
 }
@@ -398,22 +398,36 @@ fn add_font_justify_methods(state: &mut LuaState, font_ref: FontTableRef) -> Lua
     Ok(())
 }
 
+pub(crate) fn font_set_indented_word_wrap(state: &mut LuaState) -> LuaResult<u32> {
+    let font = stack_val(state, 1);
+    let v = bool::from_stack(state, 2)?;
+    table_set_static(state, font, "__indentedWordWrap", Val::Bool(v));
+    font_properties_set(state, font, FontProperties::INDENTED_WORD_WRAP)?;
+    Ok(0)
+}
+
+pub(crate) fn font_get_indented_word_wrap(state: &mut LuaState) -> LuaResult<u32> {
+    let font = stack_val(state, 1);
+    let v = matches!(
+        table_get_static(state, font, "__indentedWordWrap"),
+        Val::Bool(true)
+    );
+    v.into_stack(state)
+}
+
 fn add_font_wrap_methods(state: &mut LuaState, font_ref: FontTableRef) -> LuaResult<()> {
-    table_set_rust_fn_static(state, font_ref, "SetIndentedWordWrap", |state| {
-        let font = stack_val(state, 1);
-        let v = bool::from_stack(state, 2)?;
-        table_set_static(state, font, "__indentedWordWrap", Val::Bool(v));
-        font_properties_set(state, font, FontProperties::INDENTED_WORD_WRAP)?;
-        Ok(0)
-    })?;
-    table_set_rust_fn_static(state, font_ref, "GetIndentedWordWrap", |state| {
-        let font = stack_val(state, 1);
-        let v = matches!(
-            table_get_static(state, font, "__indentedWordWrap"),
-            Val::Bool(true)
-        );
-        v.into_stack(state)
-    })?;
+    table_set_rust_fn_static(
+        state,
+        font_ref,
+        "SetIndentedWordWrap",
+        font_set_indented_word_wrap,
+    )?;
+    table_set_rust_fn_static(
+        state,
+        font_ref,
+        "GetIndentedWordWrap",
+        font_get_indented_word_wrap,
+    )?;
     if !cfg!(feature = "forbidden-aspects") {
         register_legacy_font_max_lines(state, font_ref)?;
     }
@@ -474,7 +488,7 @@ fn font_get_font_object(state: &mut LuaState) -> LuaResult<u32> {
     table_get_static(state, font, "__fontObject").into_stack(state)
 }
 
-fn font_set_font_object(state: &mut LuaState) -> LuaResult<u32> {
+pub(crate) fn font_set_font_object(state: &mut LuaState) -> LuaResult<u32> {
     let font = stack_val(state, 1);
     let target = stack_val(state, 2);
     let resolved = match target {

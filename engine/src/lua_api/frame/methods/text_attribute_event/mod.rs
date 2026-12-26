@@ -16,8 +16,9 @@ pub(super) use text::{
     MeasurementInputChange, refresh_after_measurement_input_change, refresh_text_measurements,
 };
 pub(crate) use text::{
-    clear_text, fire_editbox_text_script, get_max_lines, refresh_text_wrap_after_scale_change,
-    set_frame_text_value, set_max_lines, write_editbox_text, write_native_text,
+    apply_auto_text_height, clear_text, fire_editbox_text_script, get_max_lines, mark_secret_text,
+    refresh_text_wrap_after_scale_change, set_frame_text_value, set_max_lines, write_editbox_text,
+    write_native_text,
 };
 mod unit_event;
 
@@ -267,8 +268,6 @@ fn register_text_measurement(state: &mut LuaState, table: GcRef<Table>) -> LuaRe
     table_set_rust_fn_static(state, table, "GetWrappedWidth", text::get_wrapped_width)?;
     table_set_rust_fn_static(state, table, "GetTextWidth", text::get_text_width)?;
     table_set_rust_fn_static(state, table, "GetTextHeight", text::get_text_height)?;
-    table_set_rust_fn_static(state, table, "GetContentHeight", text::get_content_height)?;
-    table_set_rust_fn_static(state, table, "GetTextData", text::get_text_data)?;
     table_set_rust_fn_static(state, table, "GetLineHeight", text::get_line_height)?;
     table_set_rust_fn_static(state, table, "GetNumLines", text::get_num_lines)?;
     table_set_rust_fn_static(state, table, "IsTruncated", text::is_truncated)?;
@@ -367,18 +366,6 @@ fn register_text_hyperlinks(state: &mut LuaState, table: GcRef<Table>) -> LuaRes
         table,
         "GetHyperlinksEnabled",
         text::get_hyperlinks_enabled,
-    )?;
-    table_set_rust_fn_static(
-        state,
-        table,
-        "SetHyperlinkFormat",
-        text::set_hyperlink_format,
-    )?;
-    table_set_rust_fn_static(
-        state,
-        table,
-        "GetHyperlinkFormat",
-        text::get_hyperlink_format,
     )?;
     Ok(())
 }

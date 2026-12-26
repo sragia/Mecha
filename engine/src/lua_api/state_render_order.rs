@@ -70,7 +70,7 @@ fn insert_own_content(tree: &[u64], widgets: &WidgetRegistry) -> Vec<u64> {
 fn own_content_key(frame: &Frame) -> Option<DrawKey> {
     let sublevel = match frame.widget_type {
         _ if draws_frames_in_one_piece() => return None,
-        WidgetType::MessageFrame | WidgetType::SimpleHTML => TEXT_SUBLEVEL,
+        WidgetType::MessageFrame => TEXT_SUBLEVEL,
         WidgetType::Cooldown => TEXT_SUBLEVEL + 1,
         _ => return None,
     };

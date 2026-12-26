@@ -559,10 +559,7 @@ fn sort_regions(regions: &mut [RegionEntry], widgets: &WidgetRegistry) {
 }
 
 fn region_sort_key(entry: RegionEntry, frame: &crate::widget::Frame) -> (u32, i32, i32, u8) {
-    let text_region = matches!(
-        frame.widget_type,
-        crate::widget::WidgetType::FontString | crate::widget::WidgetType::SimpleHTML
-    ) as u8;
+    let text_region = u8::from(frame.widget_type == crate::widget::WidgetType::FontString);
     (
         entry.depth,
         frame.draw_layer as i32,

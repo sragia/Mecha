@@ -13,6 +13,7 @@ mod region_animation;
 mod screen_clamp;
 mod scroll_content;
 mod size_changes;
+mod spare_regions;
 
 #[cfg(feature = "client-wrath")]
 pub(crate) use size_changes::has_queryable_rect;

@@ -338,66 +338,8 @@ fn test_checkbutton_checked_state() {
 }
 
 // ============================================================================
-// SimpleHTML: SetHyperlinkFormat / GetHyperlinkFormat
+// SimpleHTML: SetIndentedWordWrap / GetIndentedWordWrap
 // ============================================================================
-
-#[test]
-fn test_simplehtml_hyperlink_format() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local sh = CreateFrame("SimpleHTML", "TestSH", UIParent)
-        sh:SetHyperlinkFormat("|H%s|h[%s]|h")
-    "#,
-    )
-    .unwrap();
-
-    let fmt: String = env.eval("return TestSH:GetHyperlinkFormat()").unwrap();
-    assert_eq!(fmt, "|H%s|h[%s]|h");
-}
-
-// ============================================================================
-// SimpleHTML: SetHyperlinksEnabled / GetHyperlinksEnabled
-// ============================================================================
-
-#[test]
-fn test_simplehtml_hyperlinks_enabled() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local sh = CreateFrame("SimpleHTML", "TestSHEnabled", UIParent)
-        sh:SetHyperlinksEnabled(false)
-    "#,
-    )
-    .unwrap();
-
-    let enabled: bool = env
-        .eval("return TestSHEnabled:GetHyperlinksEnabled()")
-        .unwrap();
-    assert!(!enabled);
-}
-
-// ============================================================================
-// SimpleHTML: SetText strips HTML tags
-// ============================================================================
-
-#[test]
-fn test_simplehtml_settext_strips_tags() {
-    let env = WowLuaEnv::new().unwrap();
-
-    env.exec(
-        r#"
-        local sh = CreateFrame("SimpleHTML", "TestSHText", UIParent)
-        sh:SetText("<p>Hello <b>World</b></p>")
-    "#,
-    )
-    .unwrap();
-
-    let text: String = env.eval("return TestSHText:GetText()").unwrap();
-    assert_eq!(text, "Hello World", "HTML tags should be stripped");
-}
 
 #[test]
 fn test_simplehtml_indented_word_wrap_round_trips_by_text_type() {

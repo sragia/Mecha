@@ -786,20 +786,12 @@ impl WowFontSystem {
         if text.is_empty() {
             return (0.0, 0);
         }
-        let line_height = metrics.line_height;
         let size = (wrap_width.filter(|width| *width > 0.0), None);
         let buffer = self.text_buffer(text, font_path, metrics, smooth_scaling, size);
-
-        let runs: Vec<_> = buffer.layout_runs().collect();
-        let num_lines = runs.len();
-        let base_height = match (runs.first(), runs.last()) {
-            (Some(first), Some(last)) => last.line_y - first.line_y + line_height,
-            _ => line_height,
-        };
-        (
-            spaced_text_height(base_height, num_lines, spacing),
-            num_lines,
-        )
+        // Not from the baselines: that of an empty line is elsewhere.
+        let lines = buffer.layout_runs().count();
+        let height = lines.max(1) as f32 * metrics.line_height;
+        (spaced_text_height(height, lines, spacing), lines)
     }
 }
 
@@ -1517,6 +1509,16 @@ mod tests {
             wrapped > single,
             "Wrapped text should be taller: {wrapped} > {single}"
         );
+    }
+
+    #[test]
+    fn an_empty_line_is_as_high_as_the_others() {
+        let mut fonts = WowFontSystem::new();
+        let mut height =
+            |text| fonts.measure_text_height(text, Some(WOW_FONT_FRIZ), 12.0, None, 0.0, false);
+        for (text, lines) in [("a", 1.0), ("a\n", 2.0), ("\na", 2.0), ("a\n\n", 3.0)] {
+            assert_eq!(height(text), lines * 12.0, "{text:?}");
+        }
     }
 
     #[test]

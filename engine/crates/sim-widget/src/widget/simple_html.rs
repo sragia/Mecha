@@ -1,57 +1,84 @@
-//! SimpleHTML frame state data structures.
+//! What a SimpleHTML frame knows about its page. The texts and pictures of the page are regions
+//! of the frame. See docs/specs/simple-html.md.
 
-use std::collections::HashMap;
-
-/// Per-textType style (h1, h2, h3, p, etc.)
-#[derive(Debug, Clone)]
-pub struct TextStyle {
-    pub font: Option<String>,
-    pub font_size: f32,
-    pub font_object: Option<String>,
-    pub text_color: (f32, f32, f32, f32),
-    pub shadow_color: (f32, f32, f32, f32),
-    pub shadow_offset: (f32, f32),
-    pub spacing: f32,
-    pub justify_h: String,
-    pub justify_v: String,
-    pub indented_word_wrap: bool,
+/// The kinds of text. Each has a font of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HtmlTextType {
+    P,
+    H1,
+    H2,
+    H3,
 }
 
-impl Default for TextStyle {
-    fn default() -> Self {
-        Self {
-            font: None,
-            font_size: 12.0,
-            font_object: None,
-            text_color: (1.0, 1.0, 1.0, 1.0),
-            shadow_color: (0.0, 0.0, 0.0, 0.0),
-            shadow_offset: (0.0, 0.0),
-            spacing: 0.0,
-            justify_h: "LEFT".to_string(),
-            justify_v: "TOP".to_string(),
-            indented_word_wrap: false,
+impl HtmlTextType {
+    pub const ALL: [Self; 4] = [Self::P, Self::H1, Self::H2, Self::H3];
+
+    /// In upper or lower case.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|text_type| text_type.name().eq_ignore_ascii_case(name))
+    }
+
+    /// As `GetTextData` gives it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::P => "P",
+            Self::H1 => "H1",
+            Self::H2 => "H2",
+            Self::H3 => "H3",
         }
     }
 }
 
-/// State for a SimpleHTML frame.
+/// A text or a picture of the page.
+#[derive(Debug, Clone)]
+pub struct HtmlBlock {
+    /// The FontString or the Texture.
+    pub region: u64,
+    /// From the bottom of the text before it, or from the top of the frame.
+    pub gap: f32,
+    pub content: HtmlContent,
+}
+
+#[derive(Debug, Clone)]
+pub enum HtmlContent {
+    Text {
+        text_type: HtmlTextType,
+        /// What the FontString shows as soon as it has a font.
+        waiting: Option<HtmlText>,
+    },
+    Image {
+        height: f32,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct HtmlText {
+    pub text: String,
+    pub secret: bool,
+}
+
+/// State of a SimpleHTML frame.
 #[derive(Debug)]
 pub struct SimpleHtmlData {
     pub hyperlink_format: String,
     pub resize_to_fit_contents: bool,
-    /// By text type, in lower case.
-    pub text_styles: HashMap<String, TextStyle>,
+    /// In the order of the page.
+    pub blocks: Vec<HtmlBlock>,
+    /// Regions of former pages, for the next one.
+    pub spare_regions: Vec<u64>,
 }
 
 impl SimpleHtmlData {
-    /// The style of a text type: `h1` to `h3` or `p`, in upper or lower case.
-    pub fn style(&self, text_type: &str) -> Option<&TextStyle> {
-        self.text_styles.get(&text_type.to_ascii_lowercase())
-    }
-
-    pub fn style_mut(&mut self, text_type: &str) -> &mut TextStyle {
-        let text_type = text_type.to_ascii_lowercase();
-        self.text_styles.entry(text_type).or_default()
+    /// What a FontString of the page shows as soon as it has a font.
+    pub fn take_waiting_text(&mut self, region: u64) -> Option<HtmlText> {
+        let mut blocks = self.blocks.iter_mut();
+        let block = blocks.find(|block| block.region == region)?;
+        match &mut block.content {
+            HtmlContent::Text { waiting, .. } => waiting.take(),
+            HtmlContent::Image { .. } => None,
+        }
     }
 }
 
@@ -60,7 +87,8 @@ impl Default for SimpleHtmlData {
         Self {
             hyperlink_format: "|H%s|h%s|h".to_string(),
             resize_to_fit_contents: false,
-            text_styles: HashMap::new(),
+            blocks: Vec::new(),
+            spare_regions: Vec::new(),
         }
     }
 }

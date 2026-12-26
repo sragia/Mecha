@@ -482,22 +482,11 @@ fn shaped_text_total_height(
     line_height: f32,
     spacing: f32,
 ) -> f32 {
-    let mut runs: Vec<_> = buffer.layout_runs().collect();
+    let mut lines = buffer.layout_runs().count();
     if max_lines > 0 {
-        runs.truncate(max_lines as usize);
+        lines = lines.min(max_lines as usize);
     }
-    spaced_text_height(text_total_height(&runs, line_height), runs.len(), spacing)
-}
-
-fn text_total_height(runs: &[cosmic_text::LayoutRun<'_>], line_height: f32) -> f32 {
-    if runs.len() <= 1 {
-        return line_height;
-    }
-
-    let first_y = runs.first().map(|run| run.line_y).unwrap_or(0.0);
-    runs.last()
-        .map(|run| run.line_y - first_y + line_height)
-        .unwrap_or(line_height)
+    spaced_text_height(lines.max(1) as f32 * line_height, lines, spacing)
 }
 
 struct TextShapeRequest<'a> {

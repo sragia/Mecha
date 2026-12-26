@@ -58,6 +58,8 @@ Assumed: the ranges of most enumerations, that a line with one end at a nameplat
 - **Spell tooltips.** The client builds the lines for cost, range, cast time, cooldown and remaining time itself, so their order and
   colours are assumed. The numbers in a description follow the formulas in the client's tables with the stats of the simulated
   character, and a condition that Mecha does not know counts as not met.
+- **Pages of `SimpleHTML` frames.** A player's list of the regions of a page shows that it consists of texts and textures. How they hang
+  together, and which tags count, follows rebuilt code of the 3.3.5 client.
 - **Power.** How fast each power recharges or fades comes from the client's tables, how fast mana does and how often the events
   come is assumed.
 - **Text to speech.** The client has two voices of Windows, "Microsoft David" and "Microsoft Zira". Texts follow each other with the

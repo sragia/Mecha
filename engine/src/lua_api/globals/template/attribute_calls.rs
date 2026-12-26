@@ -5,6 +5,7 @@ use crate::lua_api::global_colors::{global_value, xml_color_rgba};
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, call_function_state, create_string, frame_ref, native_method,
 };
+use crate::lua_api::simple_html::HtmlTextType;
 use crate::widget::WidgetType;
 use crate::xml::{AttributeArgs, AttributeCall, ColorXml, FrameXml, get_template_chain};
 use rilua::vm::state::LuaState;
@@ -74,7 +75,7 @@ fn apply_call(state: &mut LuaState, frame_id: u64, call: AttributeCall) -> LuaRe
                 return Ok(());
             }
             if is_simple_html(state, frame_id)? {
-                args.push(create_string(state, "P"));
+                return set_fonts_of_page(state, method, args[0], font);
             }
             args.push(font);
         }
@@ -83,7 +84,15 @@ fn apply_call(state: &mut LuaState, frame_id: u64, call: AttributeCall) -> LuaRe
     call_function_state(state, method, &args).map(|_| ())
 }
 
-/// Its fonts belong to kinds of text; the attribute sets that of the paragraphs.
+/// The attribute sets the fonts of all kinds of text (3.3.5: whoa, `CSimpleHTML::LoadXML`).
+fn set_fonts_of_page(state: &mut LuaState, method: Val, page: Val, font: Val) -> LuaResult<()> {
+    for text_type in HtmlTextType::ALL {
+        let text_type = create_string(state, text_type.name());
+        call_function_state(state, method, &[page, text_type, font])?;
+    }
+    Ok(())
+}
+
 fn is_simple_html(state: &LuaState, frame_id: u64) -> LuaResult<bool> {
     let sim = borrow_state(state)?;
     let frame = sim.widgets.get(frame_id);

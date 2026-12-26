@@ -457,7 +457,6 @@ impl App {
 
         if click_target == Some(frame_id) {
             click_nameplate(&env, frame_id);
-            self.dispatch_simple_html_link(frame_id, &env);
             if clicks_on_up && !dispatch_double_click(&env, frame_id, &button_val, double_click) {
                 self.fire_click_sequence(frame_id, &env, &button_val, false);
             }
@@ -478,34 +477,6 @@ impl App {
         let double_click = click.kind() == Kind::Double;
         self.last_button_click = (!double_click).then_some((frame_id, click));
         double_click
-    }
-
-    fn dispatch_simple_html_link(&self, id: u64, env: &wow_ui_sim::lua_api::WowLuaEnv) {
-        let Some(pos) = self.mouse_position else {
-            return;
-        };
-        let Some(down) = self.mouse_down_pos else {
-            return;
-        };
-        let link = super::simple_html_input::find_clicked_link(
-            &env.state().borrow(),
-            id,
-            &mut self.font_system.borrow_mut(),
-            (down, pos),
-        );
-        if let Some(link) = link {
-            if let Err(error) = env.fire_script_handler(
-                id,
-                "OnHyperlinkClick",
-                vec![
-                    env.lua_string(&link.target),
-                    env.lua_string(&link.label),
-                    env.lua_string("LeftButton"),
-                ],
-            ) {
-                eprintln!("SimpleHTML {id} hyperlink dispatch failed: {error}");
-            }
-        }
     }
 
     pub(super) fn cursor_holds_item(&self) -> bool {

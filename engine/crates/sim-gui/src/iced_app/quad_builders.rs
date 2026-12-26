@@ -368,7 +368,7 @@ fn dispatch_widget_quads(
     place: &Affine2,
 ) {
     match frame.widget.widget_type {
-        WidgetType::Frame | WidgetType::StatusBar => {
+        WidgetType::Frame | WidgetType::StatusBar | WidgetType::SimpleHTML => {
             build_frame_quads(batch, frame.bounds, frame.widget, frame.eff_alpha)
         }
         WidgetType::MessageFrame => emit_message_frame_quads(batch, text_ctx, frame),
@@ -381,9 +381,6 @@ fn dispatch_widget_quads(
             emit_texture_region_quads(batch, frame, place, pixel_scale(text_ctx))
         }
         WidgetType::FontString => emit_fontstring_quads(batch, text_ctx, frame),
-        WidgetType::SimpleHTML => {
-            super::simple_html_render::emit_simple_html(batch, text_ctx, frame)
-        }
         WidgetType::CheckButton => button::emit_button_quads(batch, frame),
         WidgetType::Cooldown => cooldown::emit_cooldown_quads(batch, frame),
         WidgetType::Line => {

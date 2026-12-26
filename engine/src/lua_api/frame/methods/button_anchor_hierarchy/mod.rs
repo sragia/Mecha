@@ -45,8 +45,7 @@ pub(crate) use animations::{
 pub(crate) use font_strings::{
     apply_font_source_to_frame, button_text_region, create_font_string_for_xml,
     ensure_button_text_region, is_font_string, linked_font_object, project_font_object_for_frame,
-    read_font_object_fields, show_as_button_text, store_font_object_for_frame, take_font_of,
-    update_font_dependents,
+    show_as_button_text, store_font_object_for_frame, take_font_of, update_font_dependents,
 };
 
 use crate::lua_bridge::table_set_rust_fn_static;

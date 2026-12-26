@@ -33,12 +33,12 @@ Coverage:
 
 ## Current boundary
 
-This history concerns the flattened `text_stripped`/GetText projection, not structured document geometry. [[simple-html]] owns the later shared block/height/glyph-region presentation model; it retains this projection separately.
+Since December 2026 the page consists of FontStrings, so nothing is stripped for this widget any more. See [[simple-html]].
 
 ## Sources
 
 - [Text API](../../../src/lua_api/frame/methods/text_attribute_event/text.rs)
-- [Structured contract](../../specs/simple-html-structured-content.md)
+- [The page of a SimpleHTML frame](../../specs/simple-html.md)
 
 ## See Also
 

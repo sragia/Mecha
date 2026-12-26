@@ -22,6 +22,7 @@ mod model;
 pub(crate) use model::{register_cinematic_methods, register_model_scene_actor_methods};
 mod movie;
 mod scroll_range;
+pub(crate) mod simple_html;
 pub(crate) use scroll_range::{tick_editor_scroll_range, tick_scroll_ranges};
 pub(super) mod shared;
 mod slider;

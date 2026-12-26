@@ -65,7 +65,7 @@ pub use startup_addons::{
     load_startup_addon, register_load_with_addons, register_load_with_declarations,
     resolves_load_with_children, startup_bootstrap_eligible, uses_verified_load_with_semantics,
 };
-mod simple_html;
+pub(crate) mod simple_html;
 pub use xml_frame::create_frame_from_xml;
 pub(crate) use xml_frame::registered_intrinsic_tag;
 pub use xml_frame::{fast_create_frame_profile_body_report, fast_create_frame_profile_report};

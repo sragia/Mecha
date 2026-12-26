@@ -399,6 +399,24 @@ fn check_texture_assignment(
     Ok(texture_source_resolves(path, file_data_id, &sim))
 }
 
+/// A picture that a widget makes itself. Gives the height of the file, or 0.
+pub(crate) fn set_texture_file(state: &mut LuaState, id: u64, file: &str) -> LuaResult<f32> {
+    let value = create_string(state, file);
+    let (path, file_data_id) = resolve_texture_value(state, value).unwrap_or_default();
+    let mut sim = borrow_state_mut(state)?;
+    let source = resolve_texture_source_path(path.clone(), file_data_id);
+    let assignment = TextureAssignment {
+        path,
+        file_data_id,
+        secret: false,
+        wrap_modes: Default::default(),
+        filter_mode: Default::default(),
+    };
+    store_texture(&mut sim, id, assignment);
+    let size = source.and_then(|path| load_texture_dimensions_from_source(&sim, &path));
+    Ok(size.map_or(0.0, |(_, height)| height as f32))
+}
+
 fn store_texture(
     sim: &mut crate::lua_api::state::SimState,
     id: u64,

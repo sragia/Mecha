@@ -355,9 +355,14 @@ fn apply_font_fields_to_frame(
         return Ok(());
     }
     let change = font_object_measurement_change(frame, &fields);
+    let had_font = frame.font.is_some();
     apply_font_object_snapshot(frame, &fields);
+    let is_first_font = !had_font && frame.font.is_some();
     sim.widgets.mark_visual_dirty(id);
     drop(sim);
+    if is_first_font {
+        super::super::widgets::simple_html::show_waiting_text(state, id)?;
+    }
     if let Some(change) = change {
         refresh_after_measurement_input_change(state, id, change);
     }
@@ -615,7 +620,7 @@ impl FontObjectFields {
     }
 }
 
-pub(crate) fn read_font_object_fields(state: &mut LuaState, font_object: Val) -> FontObjectFields {
+fn read_font_object_fields(state: &mut LuaState, font_object: Val) -> FontObjectFields {
     FontObjectFields {
         font: font_field_string(state, font_object.clone(), "__fontPath", "__font"),
         font_size: font_field_number(state, font_object.clone(), "__fontHeight", "__height")

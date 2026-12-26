@@ -415,11 +415,7 @@ fn same_level_hoisting_emits_each_region_once_and_preserves_button_labels() {
 fn what_a_frame_draws_itself_follows_levels_and_layers() {
     use crate::lua_api::own_content_frame;
 
-    for own_type in [
-        WidgetType::MessageFrame,
-        WidgetType::SimpleHTML,
-        WidgetType::Cooldown,
-    ] {
+    for own_type in [WidgetType::MessageFrame, WidgetType::Cooldown] {
         let mut widgets = WidgetRegistry::default();
         for (id, kind, parent, level, layer) in [
             (1, WidgetType::Frame, None, 1, DrawLayer::Artwork),

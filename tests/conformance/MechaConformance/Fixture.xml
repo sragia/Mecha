@@ -49,6 +49,14 @@
 		<ButtonText name="$parentLabel" justifyH="LEFT"/>
 		<NormalFont style="GameFontNormal"/>
 	</Button>
+	<SimpleHTML name="MechaConfPageTemplate" virtual="true" resizeToFitContents="true" hyperlinkFormat="|H%s|h[%s]|h">
+		<Size x="300"/>
+		<FontString inherits="GameFontNormal" justifyH="LEFT" spacing="3"/>
+		<FontStringHeader1 inherits="GameFontNormalLarge"><Color g="1"/></FontStringHeader1>
+	</SimpleHTML>
+	<SimpleHTML name="MechaConfPage" parent="UIParent" inherits="MechaConfPageTemplate" hidden="true">
+		<Anchors><Anchor point="TOP"/></Anchors>
+	</SimpleHTML>
 	<Button name="MechaConfScriptButton" parent="UIParent" hidden="true">
 		<Scripts>
 			<OnClick>

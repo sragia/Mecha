@@ -124,7 +124,7 @@ pub enum WidgetType {
     PlayerModel,    // Cinematic model variant
     ColorSelect,    // Color picker
     MessageFrame,   // Scrolling text
-    SimpleHTML,     // Rich text (stub)
+    SimpleHTML,     // Page of texts and pictures
     GameTooltip,    // Tooltip
     Minimap,        // Minimap (stub)
 }

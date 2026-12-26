@@ -172,6 +172,71 @@ local function others()
 	end)
 end
 
+local function pages()
+	local LONG = "<p>" .. ("some words "):rep(12) .. "</p>"
+	local PICTURE = '<img src="Interface\\Icons\\INV_Misc_QuestionMark" width="20" height="10" align="%s"/>'
+	local function body(content) return "<html><body>" .. content .. "</body></html>" end
+	local function page(content)
+		local html = new("SimpleHTML")
+		html:SetFontObject("P", "GameFontNormal")
+		html:SetText(body(content or ""))
+		return html
+	end
+	local function size(it) return Round(it:GetWidth()) .. "x" .. Round(it:GetHeight()) end
+	local function look(html)
+		local list = {}
+		for index, it in ipairs({ html:GetRegions() }) do list[index] = strjoin(" ", region(it), size(it), it.GetText and tostring(it:GetText()) or tostring(it:GetTexture())) end
+		return table.concat(list, "\n") .. "\n" .. size(html) .. " " .. Round(html:GetContentHeight())
+	end
+	ask("widget.html.width", function()
+		local html = page(LONG)
+		local before = look(html)
+		html:SetWidth(200)
+		local after = look(html)
+		html:SetText(body(LONG))
+		return before, after, look(html)
+	end)
+	ask("widget.html.width-of-points", function()
+		local html = page()
+		html:SetWidth(0)
+		html:SetPoint("BOTTOMRIGHT", stage, "BOTTOMLEFT", 150, 0)
+		html:SetText(body(LONG))
+		return look(html)
+	end)
+	ask("widget.html.pictures", function()
+		return look(page(PICTURE:format("left") .. "<p>One</p>" .. PICTURE:format("center") .. "<p>Two</p>" .. PICTURE:format("right") .. "<p>Three</p>" .. PICTURE:format("") .. "<br/><p>Four</p>" .. PICTURE:format("top") .. "<p>Five</p>"))
+	end)
+	ask("widget.html.justify", function()
+		local html = page('<p>One</p><p align="left">Two</p>')
+		local one, two = html:GetRegions()
+		local before = one:GetJustifyH() .. " " .. two:GetJustifyH()
+		html:SetJustifyH("P", "RIGHT")
+		return before, one:GetJustifyH() .. " " .. two:GetJustifyH()
+	end)
+	ask("widget.html.fonts", function()
+		local html = page("<h1>Title</h1><p>One</p>")
+		local title, one = html:GetRegions()
+		html:SetTextColor("P", 1, 0, 0)
+		local font = html:GetFontObject("P")
+		return strjoin(" ", tostringall(font == GameFontNormal, font:GetName(), one:GetFontObject() == font, one:GetTextColor())), strjoin(" ", tostringall(title:GetFont())), strjoin(" ", tostringall(html:GetFont("H1")))
+	end)
+	ask("widget.html.no-font", function()
+		local html = new("SimpleHTML")
+		html:SetText(body("<p>One</p>"))
+		local before = look(html)
+		html:SetFontObject("P", "GameFontNormal")
+		return before, look(html)
+	end)
+	ask("widget.html.data", function()
+		local list = {}
+		for index, node in ipairs(page('<h1>One</h1><p> Two <b>x</b><br/> three&#160;</p><br/>' .. PICTURE:format("left") .. "text<div>x</div>"):GetTextData()) do list[index] = strjoin("/", node.type, node.align, node.text) end
+		return table.concat(list, "\n")
+	end)
+	for index, source in ipairs({ "", "One  <b>two</b>", "<p>One</p>", body("<p>One & two</p>"), body("<p>One"), body("") }) do
+		ask("widget.html.source." .. index, function() local html = page(); html:SetText(source); return look(html) end)
+	end
+end
+
 local function scrolling()
 	local function scroll(parent)
 		local s, content = new("ScrollFrame", parent), CreateFrame("Frame", nil, stage)
@@ -252,5 +317,6 @@ end
 function probe.once.widgets()
 	buttons()
 	others()
+	pages()
 	scrolling()
 end
