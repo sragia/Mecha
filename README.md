@@ -6,7 +6,7 @@ codes, and no window.
 
 It simulates the client's API, taint, secret values and protected functions. It is close to the game, not identical: check
 anything important in the game too. [docs/FIDELITY.md](docs/FIDELITY.md) says what was compared with the real client and what is
-assumed.
+assumed, [docs/WHATS-LEFT.md](docs/WHATS-LEFT.md) lists what is missing.
 
 ## Built on wow-ui-sim
 
