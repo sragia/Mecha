@@ -215,10 +215,22 @@ function assertNoErrors(fn)
 end
 
 -- Input. A real click or hover starts from untainted execution, so these do too; each script
--- then runs with its own owner's taint.
+-- then runs with its own owner's taint. Blizzard's intrinsic frames, such as DropdownButton, have
+-- scripts of their own before and after the one that SetScript sets.
+local BINDINGS = { Enum.ScriptBindingType.Precall, Enum.ScriptBindingType.Extrinsic, Enum.ScriptBindingType.Postcall }
+
+local function hasHandler(frame, script)
+	for _, binding in ipairs(frame:HasScript(script) and BINDINGS or {}) do
+		if frame:GetScript(script, binding) then
+			return true
+		end
+	end
+	return false
+end
+
 local function runScript(frame, script, ...)
-	if frame:HasScript(script) then
-		local handler = frame:GetScript(script)
+	for _, binding in ipairs(frame:HasScript(script) and BINDINGS or {}) do
+		local handler = frame:GetScript(script, binding)
 		if handler then
 			securecallfunction(handler, frame, ...)
 		end
@@ -279,8 +291,8 @@ local function clickEdges(frame, button)
 		return false, true
 	end
 	local onDown, onUp = A_Admin.GetClickEdges(frame, button)
-	local hears = onDown or onUp or frame:GetScript("OnMouseDown") or frame:GetScript("OnMouseUp")
-	if not hears and frame:GetScript("OnClick") then
+	local hears = onDown or onUp or hasHandler(frame, "OnMouseDown") or hasHandler(frame, "OnMouseUp")
+	if not hears and hasHandler(frame, "OnClick") then
 		local reason = ("cannot click %s with %s: RegisterForClicks(\"%sUp\") is missing")
 		error(reason:format(nameOf(frame), button, button), 0)
 	end
@@ -330,6 +342,87 @@ Mecha.Click = I.entry(function(frame, button)
 	end
 	released(button)
 	return enabled
+end)
+
+local function plain(text)
+	if type(text) ~= "string" or issecretvalue(text) then
+		return nil
+	end
+	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", ""))
+end
+
+-- The first text of a menu entry.
+local function entryText(frame)
+	for _, region in ipairs({ frame:GetRegions() }) do
+		local text = region:IsObjectType("FontString") and plain(region:GetText())
+		if text and text ~= "" then
+			return text
+		end
+	end
+end
+
+-- The open menus. Blizzard_Menu gives them this method and no parent.
+local function openMenus()
+	local menus, frame = {}, EnumerateFrames()
+	while frame do
+		if frame.EnumerateElementDescriptions and frame:IsVisible() then
+			menus[#menus + 1] = frame
+		end
+		frame = EnumerateFrames(frame)
+	end
+	return menus
+end
+
+-- Calls fn(entry, text, menu) for each entry of the open menus, except those in `skip`, until it returns true.
+local function eachMenuEntry(skip, fn)
+	local open = false
+	local function walk(menu, frame)
+		for _, child in ipairs({ frame:GetChildren() }) do
+			local text = child.GetElementDescription and entryText(child)
+			if text and fn(child, text, menu) or walk(menu, child) then
+				return true
+			end
+		end
+	end
+	for _, menu in ipairs(openMenus()) do
+		if not skip[menu] then
+			open = true
+			if walk(menu, menu) then
+				break
+			end
+		end
+	end
+	return open
+end
+
+local SUBMENU_DELAY = 0.4
+
+-- Mecha.ChooseFromMenu(text, ...): clicks an entry of the open menu, given by its text. More texts go
+-- through submenus: ChooseFromMenu("Sort by", "Name") points at "Sort by" and clicks "Name".
+Mecha.ChooseFromMenu = I.entry(function(...)
+	local path, visited = { ... }, {}
+	for depth, wanted in ipairs(path) do
+		local found, foundMenu, texts = nil, nil, {}
+		local open = eachMenuEntry(visited, function(entry, text, menu)
+			texts[#texts + 1] = text
+			if text == wanted then
+				found, foundMenu = entry, menu
+				return true
+			end
+		end)
+		if not open then
+			error(("cannot choose %q: no %s is open"):format(tostring(wanted), depth > 1 and "submenu" or "menu"), 0)
+		elseif not found then
+			error(("cannot choose %q: the menu has %s"):format(tostring(wanted), table.concat(texts, ", ")), 0)
+		end
+		visited[foundMenu] = true
+		if depth < #path then
+			Mecha.Hover(found)
+			Mecha.AdvanceTime(SUBMENU_DELAY)
+		else
+			Mecha.Click(found)
+		end
+	end
 end)
 
 -- Mecha.Drag(frame, target): drags a frame with the left mouse button and lets go over another
@@ -398,7 +491,7 @@ Mecha.PressKey = I.entry(function(key)
 end)
 
 local function takesWheel(frame)
-	return frame:IsMouseWheelEnabled() and frame:HasScript("OnMouseWheel") and frame:GetScript("OnMouseWheel")
+	return frame:IsMouseWheelEnabled() and hasHandler(frame, "OnMouseWheel")
 end
 
 -- Mecha.Scroll(frame, steps): turns the wheel over a frame, up by one step, or by `steps`, which are

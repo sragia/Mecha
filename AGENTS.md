@@ -69,6 +69,8 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
 - `Mecha.ClickLink(frame, "item:6948", "LeftButton")` clicks a link in a text of the frame or its children, given by its data, the start
   of it or the text it shows; without it, the first link. `Mecha.HoverLink(frame, link)` puts the mouse on it, `Mecha.Unhover()` takes it away.
 - `Mecha.Scroll(frame, -2)` turns the mouse wheel over a frame two steps down; without a number, one step up.
+- `Mecha.Click(dropdown)` opens its menu, and `Mecha.ChooseFromMenu("Two")` clicks the entry of the open menu that has this text.
+  `Mecha.ChooseFromMenu("Sort by", "Name")` goes through a submenu. It works for menus of `MenuUtil.CreateContextMenu` as well.
 - `Mecha.PressKey("SHIFT-T")` presses a key like a player: the binding of your addon runs, or an action button casts its spell.
   `"BUTTON4"` and `"MOUSEWHEELUP"` run the binding of a mouse button and of the wheel.
   `Mecha.Cast(spell)` casts a spell of the player by ID or name, with the events, cast bar, cooldown, charges and cost of the game (it

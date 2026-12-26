@@ -282,6 +282,31 @@ C.documented("mecha.click-and-hover", "doc:SimpleButtonAPIDocumentation.lua OnCl
 	C.eq(log[#log], "leave", "last script")
 end)
 
+-- A dropdown of Blizzard's is an intrinsic frame: the script that opens it is not the one that GetScript returns.
+C.documented("mecha.menus", "ui:Blizzard_Menu/DropdownButton.xml OnMouseDown_Intrinsic", function()
+	local chosen
+	local function choose(value) chosen = value end
+	local function isChosen(value) return chosen == value end
+	local dropdown = CreateFrame("DropdownButton", nil, UIParent, "WowStyle1DropdownTemplate")
+	dropdown:SetPoint("CENTER")
+	dropdown:SetupMenu(function(_, root)
+		root:CreateRadio("One", isChosen, choose, 1)
+		root:CreateRadio("|cffff0000Two|r", isChosen, choose, 2)
+		root:CreateButton("More"):CreateButton("Three", choose, 3)
+	end)
+	C.raises(function() Mecha.ChooseFromMenu("Two") end, "without an open menu")
+	Mecha.Click(dropdown)
+	C.eq(dropdown:IsMenuOpen(), true, "open after a click")
+	Mecha.ChooseFromMenu("Two")
+	C.eq(chosen, 2, "an entry")
+	Mecha.Click(dropdown)
+	local message = C.raises(function() Mecha.ChooseFromMenu("Four") end, "an unknown entry")
+	C.eq(message:find("the menu has One, Two, More", 1, true) ~= nil, true, message)
+	Mecha.ChooseFromMenu("More", "Three")
+	C.eq(chosen, 3, "an entry of a submenu")
+	C.eq(dropdown:IsMenuOpen(), false, "open afterwards")
+end)
+
 C.documented("mecha.run-tainted-owner", "wiki:API issecurevariable", function()
 	Mecha.RunTainted("OtherAddon", function() MechaConfOther = 1 end)
 	assertTainted("MechaConfOther", "OtherAddon")
