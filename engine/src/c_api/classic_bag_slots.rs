@@ -22,7 +22,7 @@ use sim_inventory::BagItem;
 const KEY_ITEM_CLASS: u8 = 13;
 
 /// Slot count and family of a bag item.
-fn bag_capacity(item_id: u32) -> Option<(i32, i32)> {
+pub(crate) fn bag_capacity(item_id: u32) -> Option<(i32, i32)> {
     let index = BAG_CAPACITIES
         .binary_search_by_key(&item_id, |bag| bag.0)
         .ok()?;
@@ -60,7 +60,7 @@ pub(crate) fn bag_of_slot(sim: &SimState, inventory_slot: i32) -> Option<i32> {
 
 /// The bag item that sits in the bag slot of a container. An equipped item of
 /// that slot wins, as in `GetInventoryItemID`.
-fn slot_bag_item(sim: &SimState, bag: i32) -> Option<BagItem> {
+pub(crate) fn slot_bag_item(sim: &SimState, bag: i32) -> Option<BagItem> {
     let info = sim.bag_info.get(&bag)?;
     let equipped = info
         .inventory_slot
@@ -161,14 +161,18 @@ pub(crate) fn publish_slot_change(state: &mut LuaState, bag: i32, slot: i32) -> 
 
 /// What a change of a bag slot did: a bag left it, a bag entered it, or both.
 #[derive(Clone, Copy)]
-struct BagChange {
-    removed: bool,
-    added: bool,
+pub(crate) struct BagChange {
+    pub(crate) removed: bool,
+    pub(crate) added: bool,
 }
 
 /// Announce a new bag, or none, in the bag slot of a container. The bag events
 /// follow the Mists order; the slot event's place before them is INFERRED.
-fn publish_bag_change(state: &mut LuaState, bag: i32, change: BagChange) -> LuaResult<()> {
+pub(crate) fn publish_bag_change(
+    state: &mut LuaState,
+    bag: i32,
+    change: BagChange,
+) -> LuaResult<()> {
     let bank_slot = layout().and_then(|layout| {
         let index = layout.bank_bag_index(bag)?;
         Some(layout.first_bag_slot_index + index)
@@ -240,6 +244,11 @@ pub(crate) fn put_in_bag_slot(state: &mut LuaState, inventory_slot: i32) -> LuaR
         && checkout_held_offer(state, Destination::Bag(bag))?
     {
         return Ok(true);
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(had_item) = crate::c_api::held_item::drops::put_in_bag_slot(state, inventory_slot)?
+    {
+        return Ok(had_item);
     }
     let (held, unbought) = {
         let sim = borrow_state(state)?;

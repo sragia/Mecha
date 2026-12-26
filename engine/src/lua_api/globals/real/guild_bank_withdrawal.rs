@@ -100,11 +100,15 @@ fn split_stack(
 pub(crate) fn deposit_cursor_item(state: &mut LuaState) -> LuaResult<()> {
     let tab = i32::from_stack(state, 1)?;
     let slot = i32::from_stack(state, 2)?;
-    if deposit_stack(&mut *borrow_state_mut(state)?, (tab, slot)) {
-        super::cursor_model::clear(state)?;
-        use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
-        dispatch_event_now(state, "GUILDBANKBAGSLOTS_CHANGED", &[])?;
-    }
+    use crate::c_api::held_item::{Announce, with_item_taken};
+    with_item_taken(state, Announce::Here, |state| {
+        if deposit_stack(&mut *borrow_state_mut(state)?, (tab, slot)) {
+            super::cursor_model::clear(state)?;
+            use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
+            dispatch_event_now(state, "GUILDBANKBAGSLOTS_CHANGED", &[])?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 

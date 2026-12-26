@@ -5,7 +5,10 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 use wow_ui_sim::lua_api::state::{CursorInfo, CursorItemOrigin};
 
 /// Copper Bars in the bag and the bank, a Worn Shortsword in the bag, another worn item.
+/// `ItemLocation` is for the question whether to bind the sword.
 const SETUP: &str = r#"
+    local function location() return {} end
+    ItemLocation = { CreateFromBagAndSlot = location, CreateFromEquipmentSlot = location }
     container = C_Container or _G
     pickupSpell = (C_Spell and C_Spell.PickupSpell) or PickupSpell
     bank = (Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1) or -1
@@ -17,6 +20,9 @@ const SETUP: &str = r#"
     A_Admin.AddBagItem(0, 2, 25, 1)
     A_Admin.AddBagItem(bank, 1, 2840, 5)
 "#;
+
+/// On 12.2 a held item stays in its slot (`docs/specs/held-item.md`).
+const KEEPS_ITS_SLOT: bool = cfg!(feature = "retail-12-2-0");
 
 const HELD: [&str; 5] = [
     "container.PickupContainerItem(0, 1)",
@@ -61,7 +67,7 @@ fn property(env: &WowLuaEnv) -> (BTreeMap<u32, i32>, i64) {
             stack_count,
             origin: CursorItemOrigin::Bag { .. } | CursorItemOrigin::Equipped { .. },
             ..
-        }) => *items.entry(*item_id).or_default() += stack_count,
+        }) if !KEEPS_ITS_SLOT => *items.entry(*item_id).or_default() += stack_count,
         Some(CursorInfo::Money { copper: held }) => copper += *held as i64,
         _ => {}
     }
@@ -90,7 +96,8 @@ fn clear_cursor_returns_each_kind_of_payload_to_its_place() {
         let before = places(&env);
         env.exec(held).unwrap();
         assert!(holds_something(&env), "{held}");
-        assert_ne!(places(&env), before, "{held}");
+        let moved = !KEEPS_ITS_SLOT || held.starts_with("PickupPlayerMoney");
+        assert_eq!(places(&env) != before, moved, "{held}");
         env.exec("ClearCursor()").unwrap();
         assert!(!holds_something(&env), "{held}");
         assert_eq!(places(&env), before, "{held}");
@@ -104,7 +111,8 @@ fn a_new_pickup_with_a_full_cursor_loses_and_doubles_nothing() {
             let env = supplied_env();
             let before = property(&env);
             for step in [held, next, "ClearCursor()"] {
-                env.exec(step).unwrap();
+                env.exec(step)
+                    .unwrap_or_else(|error| panic!("{held}; {next}: {step}: {error}"));
                 assert_eq!(property(&env), before, "{held}; {next}: after {step}");
             }
         }
@@ -124,6 +132,7 @@ fn a_displaced_item_returns_to_the_slot_of_the_dropped_item() {
     assert_eq!(bags[&(0, 2)], (2840, 8));
 }
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn a_held_item_without_a_free_place_stays_on_the_cursor() {
     let env = supplied_env();
@@ -171,7 +180,8 @@ fn delete_cursor_item_keeps_held_copper() {
     assert_eq!(property(&env), before);
 }
 
-/// A slot gets only the ID of a held item. The item goes back, and its bag hears of it.
+/// A slot gets only the ID of a held item. The item goes back, and its bag hears of it if the
+/// item had left it.
 #[cfg(any(
     feature = "client-retail",
     feature = "client-ptr",
@@ -184,6 +194,7 @@ fn an_item_on_an_action_slot_is_still_in_its_place() {
         ("container.SplitContainerItem(0, 3, 2)", 4540, true),
         ("PickupInventoryItem(16)", 2092, false),
     ] {
+        let bag = bag && !KEEPS_ITS_SLOT;
         let env = supplied_env();
         env.exec("A_Admin.AddBagItem(0, 3, 4540, 5)").unwrap();
         let before = places(&env);

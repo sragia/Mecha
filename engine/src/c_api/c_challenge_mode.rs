@@ -2,6 +2,7 @@
 
 use crate::c_api::ensure_namespace;
 use crate::c_api::item_location::ItemSlot;
+use crate::c_api::item_spell::item_equip::{dispatch_lock_transition, is_locked_at};
 use crate::c_api::item_spell::{item_guid_for_bag_slot, item_id_is_keystone};
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::globals::real::cursor_model::BagCursorDetails;
@@ -432,15 +433,27 @@ fn clear_and_validate_cursor_keystone(
     // VERIFIED (clean room 125): a slotted keystone stays in its bag slot and is locked there.
     // A removed keystone that is slotted again keeps its lock.
     borrow_state_mut(state)?.keystone.cursor_location = None;
+    let held = super::held_item::held_slot(&*borrow_state(state)?);
     if !return_held_item(state)? {
         return Ok(false);
     }
     let valid = is_usable_keystone(&*borrow_state(state)?, location, item_id);
     if valid {
+        if held.is_some() {
+            // INFERRED: the slot stays locked, so there is no event for the new reason.
+            let keystone = &mut borrow_state_mut(state)?.keystone;
+            keystone.reason_one_locks.insert(location);
+        }
         return Ok(true);
     }
 
     clear_candidate_selection_lock(state, location)?;
+    if let Some(slot) = held {
+        let locked = is_locked_at(&*borrow_state(state)?, slot);
+        if !locked {
+            dispatch_lock_transition(state, slot, false)?;
+        }
+    }
     // SIMULATOR GAP (R88o.2 q2): code 1013 is verified, but its native
     // publication route and exact text are unknown; do not emit guessed text.
     Ok(false)
@@ -711,6 +724,11 @@ fn bag_item_at(
     };
     let item = sim.bag_items.get(&(bag, slot))?;
     (item.item_id == item_id).then(|| (CursorItemOrigin::Bag { bag, slot }, item.clone()))
+}
+
+/// The slot of a removed keystone, which the cursor holds while it stays there.
+pub(crate) fn held_keystone_slot(sim: &crate::lua_api::SimState) -> Option<ItemSlot> {
+    sim.keystone.cursor_location.map(item_slot)
 }
 
 /// The cursor no longer holds a removed keystone. Returns the slot that this unlocks.

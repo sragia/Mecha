@@ -215,6 +215,12 @@ fn eligible_cursor(state: &LuaState, index: u32) -> LuaResult<Option<(i32, i32, 
 
 fn drop_cursor(state: &mut LuaState) -> LuaResult<u32> {
     let index = u32::from_stack(state, 1)?;
+    use super::held_item::{Announce, with_item_taken};
+    let dropped = with_item_taken(state, Announce::Here, |state| drop_taken_item(state, index))?;
+    Ok(dropped.unwrap_or(0))
+}
+
+fn drop_taken_item(state: &mut LuaState, index: u32) -> LuaResult<u32> {
     let Some((bag, slot, id)) = eligible_cursor(state, index)? else {
         return Ok(0);
     };

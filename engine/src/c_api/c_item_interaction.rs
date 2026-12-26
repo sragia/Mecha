@@ -315,8 +315,12 @@ fn ensure_item_identity(
     })
 }
 
+/// Whether the item left this slot for the cursor.
 fn cursor_origin_matches(state: &LuaState, slot: ItemSlot) -> LuaResult<bool> {
     let sim = borrow_state(state)?;
+    if crate::c_api::held_item::held_slot(&sim).is_some() {
+        return Ok(false);
+    }
     let Some(CursorInfo::Item { origin, .. }) = sim.cursor_item.as_ref() else {
         return Ok(false);
     };

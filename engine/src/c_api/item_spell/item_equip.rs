@@ -1,7 +1,12 @@
 //! Owned-item state for Retail equip requests (WM44-B, WM57).
 
+mod by_hand;
 pub(crate) mod dialogs;
 mod settle;
+
+pub(crate) use by_hand::announce_worn_change;
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) use by_hand::{equip_from, refuses_change, unequip};
 
 use std::collections::HashMap;
 
@@ -347,8 +352,13 @@ pub(crate) fn restore_staged_lock(sim: &mut SimState) -> Option<ItemSlot> {
     (was_locked && !is_locked_at(sim, slot)).then_some(slot)
 }
 
-/// Effective item lock from identity-owned reasons and the keystone model.
+/// Whether the item of the slot is locked: the cursor holds it, or it is reserved.
 pub(crate) fn is_locked_at(sim: &SimState, slot: ItemSlot) -> bool {
+    crate::c_api::held_item::held_slot(sim) == Some(slot) || is_reserved_at(sim, slot)
+}
+
+/// Item lock from identity-owned reasons and the keystone model, without the one of the cursor.
+fn is_reserved_at(sim: &SimState, slot: ItemSlot) -> bool {
     if slot.item_id(sim).is_none() {
         return false;
     }

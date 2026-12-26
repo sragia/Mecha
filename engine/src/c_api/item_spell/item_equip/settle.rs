@@ -1,10 +1,12 @@
 //! The server side of an accepted equip request: the slot, the refusals and the move.
 //! The move itself is the equipment-set one. See `docs/specs/item-equip-by-name.md`.
 
+use super::by_hand::is_held_at;
 use super::{
-    EQUIP_REQUEST_REASON, EquipRequest, StagedEquip, find_identity_slot, is_locked_at,
-    lock_event_args, lock_request_item,
+    EQUIP_REQUEST_REASON, EquipRequest, StagedEquip, dispatch_lock_transition, find_identity_slot,
+    is_locked_at, lock_event_args, lock_request_item,
 };
+use crate::c_api::container_inventory::publish_inventory_alerts;
 use crate::c_api::item_location::ItemSlot;
 use crate::c_api::item_spell::c_equipment_set::{
     ChangedSlots, equip_from_source, publish_changes, recompute_equipment_stats, stow_equipped_item,
@@ -191,8 +193,13 @@ fn holds_two_hander(sim: &SimState, primaries: Primaries) -> bool {
     main.is_some_and(|item| takes_both_hands(sim, item.item_id, primaries))
 }
 
+/// Only the weapons can change in combat.
+pub(super) fn is_fixed_in_combat(sim: &SimState, slot: i32) -> bool {
+    sim.in_combat_lockdown() && !COMBAT_SLOTS.contains(&slot)
+}
+
 fn check_limits(sim: &SimState, item_id: u32, target: i32) -> Result<(), Refusal> {
-    if sim.in_combat_lockdown() && !COMBAT_SLOTS.contains(&target) {
+    if is_fixed_in_combat(sim, target) {
         return Err(Refusal::InCombat);
     }
     let required = sim.item_info(item_id).map(|item| item.required_level);
@@ -292,6 +299,7 @@ fn move_item(
     destination: Option<i32>,
     plan: &EquipPlan,
 ) -> LuaResult<()> {
+    let was_held = is_held_at(state, plan.source)?;
     let changes = {
         let mut sim = borrow_state_mut(state)?;
         record(&mut sim, staged, plan.source, destination);
@@ -302,10 +310,18 @@ fn move_item(
     if holds_identity(state, staged.identity)? {
         cursor_model::clear_retaining_equip_lock(state)?;
     }
-    dispatch_event_now(state, "ITEM_LOCK_CHANGED", &lock_event_args(plan.source))?;
+    if was_held {
+        dispatch_lock_transition(state, plan.source, false)?;
+    } else {
+        dispatch_event_now(state, "ITEM_LOCK_CHANGED", &lock_event_args(plan.source))?;
+    }
     publish_changes(state, changes)?;
     let unit = create_string(state, "player");
-    dispatch_event_now(state, "UNIT_INVENTORY_CHANGED", &[unit])
+    dispatch_event_now(state, "UNIT_INVENTORY_CHANGED", &[unit])?;
+    if was_held {
+        publish_inventory_alerts(state)?;
+    }
+    Ok(())
 }
 
 fn record(sim: &mut SimState, staged: StagedEquip, source: ItemSlot, destination: Option<i32>) {

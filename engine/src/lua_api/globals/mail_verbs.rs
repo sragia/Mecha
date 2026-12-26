@@ -734,10 +734,11 @@ fn draft_slot(sim: &SimState, index: Option<usize>) -> Option<usize> {
         .filter(|slot| *slot < drafts.len())
 }
 
-// The simulator cursor lifts an item out of its bag. Attaching puts it back into that slot under
-// the same identity and locks it, so a cancel needs no free slot.
+// The shared cursor lifts an item out of its bag. Attaching puts it back into that slot under
+// the same identity and locks it, so a cancel needs no free slot. An item of `held_item` never
+// left its slot; then the second result is `None`.
 // INFERRED (clean room 122): the letter ignores a split amount and takes the whole source stack.
-fn reserve_cursor_item(sim: &mut SimState) -> Option<(MailDraftAttachment, ItemSlot)> {
+fn reserve_cursor_item(sim: &mut SimState) -> Option<(MailDraftAttachment, Option<ItemSlot>)> {
     let Some(CursorInfo::Item {
         origin: origin @ CursorItemOrigin::Bag { bag, slot },
         ..
@@ -749,16 +750,22 @@ fn reserve_cursor_item(sim: &mut SimState) -> Option<(MailDraftAttachment, ItemS
     if !(1..=sim.inventory().bag_num_slots(bag)).contains(&slot) {
         return None;
     }
-    let held = crate::c_api::container_inventory::read_cursor_bag_item(sim)?;
     let location = ItemSlot::Bag(bag, slot);
-    let stack = match sim.bag_items.get(&(bag, slot)) {
-        Some(rest) => super::trade_verbs::rejoin_split_stack(sim, rest, &held)?,
-        None => {
-            crate::c_api::item_upgrade_eligibility::swap_with_cursor(sim, location);
-            held
-        }
-    };
-    sim.bag_items.insert((bag, slot), stack);
+    let in_slot = crate::c_api::held_item::held_slot(sim) == Some(location);
+    if in_slot {
+        // The letter's lock follows the one of the cursor.
+        sim.cursor_storage.held_slot = None;
+    } else {
+        let held = crate::c_api::container_inventory::read_cursor_bag_item(sim)?;
+        let stack = match sim.bag_items.get(&(bag, slot)) {
+            Some(rest) => super::trade_verbs::rejoin_split_stack(sim, rest, &held)?,
+            None => {
+                crate::c_api::item_upgrade_eligibility::swap_with_cursor(sim, location);
+                held
+            }
+        };
+        sim.bag_items.insert((bag, slot), stack);
+    }
     let id = ensure_identity(sim, location)?;
     set_lock_reason(sim, location, id, MAIL_SELECTION_LOCK, true);
     let item = sim.bag_items.get(&(bag, slot))?.clone();
@@ -771,7 +778,7 @@ fn reserve_cursor_item(sim: &mut SimState) -> Option<(MailDraftAttachment, ItemS
             origin,
             quality,
         },
-        location,
+        (!in_slot).then_some(location),
     ))
 }
 
@@ -780,7 +787,7 @@ fn reserve_cursor_item(sim: &mut SimState) -> Option<(MailDraftAttachment, ItemS
 /// `MAIL_LOCK_SEND_ITEMS` precedes the first one, and the events of a replacement.
 fn publish_attachment_change(
     state: &mut LuaState,
-    selected: ItemSlot,
+    returned: Option<ItemSlot>,
     displaced: Option<(i32, MailDraftAttachment)>,
 ) -> LuaResult<()> {
     let mut bags = BTreeSet::new();
@@ -791,8 +798,8 @@ fn publish_attachment_change(
         push_event(state, "MAIL_SEND_INFO_UPDATE")?;
         super::inventory_verbs::cancel_cursor_payload(state)?;
     }
-    if let ItemSlot::Bag(bag, _) = selected {
-        dispatch_lock_transition(state, selected, true)?;
+    if let Some(slot @ ItemSlot::Bag(bag, _)) = returned {
+        dispatch_lock_transition(state, slot, true)?;
         bags.insert(bag);
     }
     for bag in bags {

@@ -1168,6 +1168,12 @@ fn is_crafting_reagent(item: &ItemInfo) -> bool {
     ACTIVE.uses_retail_model() && item.flags_1.is_some_and(|flags| flags & 0x8000_0000 != 0)
 }
 
+/// Whether the reagent bag takes the item.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn is_reagent(sim: &crate::lua_api::SimState, item_id: u32) -> bool {
+    sim.item_info(item_id).is_some_and(is_crafting_reagent)
+}
+
 fn push_item_info(state: &mut LuaState, item_id: u32) -> LuaResult<u32> {
     let rows = {
         let sim = borrow_state(state)?;

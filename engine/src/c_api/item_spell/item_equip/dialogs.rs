@@ -1,7 +1,7 @@
 //! Local responses to the original equip and account-conversion popups.
 
 use super::settle::{holds_identity, submit_request};
-use super::{PendingEquip, StagedEquip, find_identity_slot, is_locked_at};
+use super::{PendingEquip, StagedEquip, find_identity_slot, is_reserved_at};
 use crate::c_api::helpers::read_untainted_signed32_argument;
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
@@ -33,7 +33,7 @@ pub(crate) fn equip_pending(state: &mut LuaState) -> LuaResult<u32> {
         let sim = borrow_state(state)?;
         find_identity_slot(&sim, pending.identity)
             .filter(|slot| {
-                slot.item_id(&sim) == Some(pending.item_id) && !is_locked_at(&sim, *slot)
+                slot.item_id(&sim) == Some(pending.item_id) && !is_reserved_at(&sim, *slot)
             })
             .map(|source| StagedEquip {
                 identity: pending.identity,

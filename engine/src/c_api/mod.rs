@@ -862,6 +862,7 @@ pub(crate) mod gamepad_runtime;
 mod voice_provider_enum;
 
 pub(crate) mod c_tts_settings;
+pub(crate) mod held_item;
 pub(crate) mod helpers;
 mod secure_publication;
 mod secure_publication_data;

@@ -49,6 +49,10 @@ pub(crate) fn split_container_item(state: &mut LuaState) -> LuaResult<u32> {
     ) else {
         return Ok(0);
     };
+    #[cfg(feature = "retail-12-2-0")]
+    if super::held_item::drops::split(state, (bag, slot), amount)? {
+        return Ok(0);
+    }
     let item = split_bag_stack(&mut *borrow_state_mut(state)?, (bag, slot), amount);
     if let Some(item) = item {
         cursor_model::place_bag_item(state, item, bag, slot)?;
@@ -99,8 +103,7 @@ pub(crate) fn use_container_item(state: &mut LuaState) -> LuaResult<u32> {
     let (Some(bag), Some(slot)) = (read_use_argument(state, 1), read_use_argument(state, 2)) else {
         return Ok(0);
     };
-    // INFERRED: an item in the outgoing letter cannot be used, sold or banked.
-    if is_selected_for_mail(&*borrow_state(state)?, ItemSlot::Bag(bag, slot)) {
+    if refuses_use(&*borrow_state(state)?, ItemSlot::Bag(bag, slot)) {
         return Ok(0);
     }
     if classic_bag_slots::transfer_at_bank(state, bag, slot)? {
@@ -124,6 +127,11 @@ pub(crate) fn use_container_item(state: &mut LuaState) -> LuaResult<u32> {
     }
     submit_container_use(&mut *borrow_state_mut(state)?, bag, slot);
     Ok(0)
+}
+
+/// INFERRED: an item on the cursor or in the outgoing letter cannot be used, sold or banked.
+fn refuses_use(sim: &SimState, slot: ItemSlot) -> bool {
+    is_selected_for_mail(sim, slot) || super::held_item::held_slot(sim) == Some(slot)
 }
 
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
@@ -200,8 +208,9 @@ pub(crate) fn pickup_container_item(state: &mut LuaState) -> LuaResult<u32> {
     if is_selected_for_mail(&*borrow_state(state)?, ItemSlot::Bag(bag, slot)) {
         return Ok(0);
     }
+    #[cfg(not(feature = "retail-12-2-0"))]
     super::c_challenge_mode::lift_cursor_keystone(state)?;
-    #[cfg(feature = "retail-12-1-5")]
+    #[cfg(all(feature = "retail-12-1-5", not(feature = "retail-12-2-0")))]
     if super::scenario_observations::mount_equipment::locked_at_source(
         &*borrow_state(state)?,
         (bag, slot),
@@ -224,6 +233,10 @@ pub(crate) fn pickup_container_item(state: &mut LuaState) -> LuaResult<u32> {
 
 fn transfer_bag_slot(state: &mut LuaState, bag: i32, slot: i32) -> LuaResult<()> {
     if checkout_held_offer(state, Destination::BagSlot(bag, slot))? {
+        return Ok(());
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if super::held_item::drops::click_bag_slot(state, (bag, slot))? {
         return Ok(());
     }
     let refused = refuses_held_item(&*borrow_state(state)?, bag);
@@ -366,10 +379,10 @@ pub(crate) fn bag_item_on_cursor_at(sim: &SimState, bag: i32, slot: i32) -> Opti
 }
 
 /// The held item that a drop may store. A merchant offer still belongs to the
-/// merchant, and a staged item or a removed keystone is still in its slot, so a drop
-/// would double them.
+/// merchant, and a staged item, a removed keystone or an item of `held_item` is still in its slot,
+/// so a drop would double them.
 pub(crate) fn read_cursor_bag_item(sim: &SimState) -> Option<BagItem> {
-    if sim.item_equip.staged.is_some() {
+    if sim.item_equip.staged.is_some() || sim.cursor_storage.held_slot.is_some() {
         return None;
     }
     let CursorInfo::Item {
@@ -415,9 +428,14 @@ pub(crate) fn pickup_inventory_item(state: &mut LuaState) -> LuaResult<u32> {
     if super::merchant_repair::repair_equipped_click(state, slot)? {
         return Ok(0);
     }
-    if checkout_held_offer(state, Destination::Equipment(slot))?
-        || container_inventory_pickup(state, slot)?
-    {
+    if checkout_held_offer(state, Destination::Equipment(slot))? {
+        return Ok(0);
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if super::held_item::drops::click_equipment_slot(state, slot)? {
+        return Ok(0);
+    }
+    if container_inventory_pickup(state, slot)? {
         return Ok(0);
     }
     let next = swap_equipped_item_from_cursor(&mut *borrow_state_mut(state)?, slot, true);
@@ -452,6 +470,10 @@ pub(crate) fn equip_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
     let Some(slot) = read_slot_argument(state, 1) else {
         return Ok(0);
     };
+    #[cfg(feature = "retail-12-2-0")]
+    if super::held_item::drops::equip_held(state, Some(slot))? {
+        return Ok(0);
+    }
     if read_cursor_bag_item(&*borrow_state(state)?).is_none() {
         return Ok(0);
     }
@@ -466,6 +488,10 @@ pub(crate) fn equip_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(crate) fn auto_equip_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
+    #[cfg(feature = "retail-12-2-0")]
+    if super::held_item::drops::equip_held(state, None)? {
+        return Ok(0);
+    }
     let Some(slot) = crate::c_api::item_spell::cursor_slot_compatibility::auto_equip_slot(state)?
     else {
         return Ok(0);

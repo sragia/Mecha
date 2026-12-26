@@ -9,6 +9,7 @@ fn env() -> WowLuaEnv {
 
 // ── PickupContainerItem ───────────────────────────────────────────────────────
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn pickup_container_item_moves_bag_item_to_cursor() {
     let env = env();
@@ -54,6 +55,7 @@ fn pickup_container_item_empty_slot_is_noop() {
 
 // ── PickupInventoryItem ───────────────────────────────────────────────────────
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn pickup_inventory_item_moves_equipped_slot_to_cursor() {
     let env = env();
@@ -78,6 +80,13 @@ fn pickup_inventory_item_moves_equipped_slot_to_cursor() {
     ));
 }
 
+/// A fishing pole. On 12.2 it is a profession tool, so a mace takes its part.
+const WEAPON: u32 = if cfg!(feature = "retail-12-2-0") {
+    17182
+} else {
+    6256
+};
+
 // Cached EasyFishing 1.7.6 EquipBagPole uses these three calls, with no
 // EquipCursorItem call between them. Exercise the legacy entry point too.
 #[test]
@@ -92,7 +101,7 @@ fn fishing_cursor_transfer_preserves_both_items() {
         let st = env.state().borrow();
         assert_eq!(
             st.player.equipped_items.get(&16).map(|item| item.item_id),
-            Some(6256),
+            Some(WEAPON),
             "{pickup}"
         );
         let bag_item = st
@@ -120,7 +129,7 @@ fn fishing_cursor_transfer_equips_empty_destination() {
         let st = env.state().borrow();
         assert_eq!(
             st.player.equipped_items.get(&16).map(|item| item.item_id),
-            Some(6256),
+            Some(WEAPON),
             "{pickup}"
         );
         assert!(st.bag_items.is_empty());
@@ -128,6 +137,7 @@ fn fishing_cursor_transfer_equips_empty_destination() {
     }
 }
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn fishing_cursor_transfer_swaps_and_drops_bag_stacks() {
     for pickup in ["C_Container.PickupContainerItem", "PickupContainerItem"] {
@@ -176,6 +186,7 @@ fn fishing_cursor_transfer_swaps_and_drops_bag_stacks() {
     }
 }
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn fishing_cursor_transfer_namespace_preserves_pickup_and_empty_slot_behavior() {
     let env = fishing_inventory(false);
@@ -204,7 +215,7 @@ fn fishing_inventory(equipped: bool) -> WowLuaEnv {
         st.bag_items.insert(
             (0, 5),
             BagItem {
-                item_id: 6256,
+                item_id: WEAPON,
                 stack_count: 1,
                 hyperlink: None,
                 durability: None,

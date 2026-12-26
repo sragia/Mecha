@@ -5,6 +5,7 @@
 
 use crate::c_api::cursor_return;
 use crate::c_api::item_location::ItemSlot;
+use crate::c_api::item_spell::item_equip::{dispatch_lock_transition, is_locked_at};
 use crate::client_profile::{ACTIVE, ClientProfile, has_ptr_api};
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
@@ -65,6 +66,10 @@ pub struct CursorStorage {
     /// Grid flag: set by grid-showing pickups, cleared by the shared clear.
     pub grid_shown: bool,
     pub(crate) bag_details: Option<BagCursorDetails>,
+    /// The slot that the held item is still in and locks (`held_item`).
+    pub(crate) held_slot: Option<ItemSlot>,
+    /// Counts what has been put on the cursor.
+    pub(crate) placements: u64,
     /// Current item location reported by an inventory tooltip's mouse-enter handler.
     pub hovered_item: Option<crate::lua_api::state::ItemLocationData>,
     /// Whether the pointer is over the other participant's trade item.
@@ -87,6 +92,8 @@ impl Default for CursorStorage {
             stored_item_id: 0,
             grid_shown: false,
             bag_details: None,
+            held_slot: None,
+            placements: 0,
             hovered_item: None,
             hovering_trade_item: false,
             over_world: false,
@@ -210,13 +217,17 @@ pub(crate) fn clear_retaining_equip_lock(state: &mut LuaState) -> LuaResult<()> 
 /// End the lock of a held item that is still in its slot. Without `restore`, an equip
 /// request keeps its lock. Returns the slot that this unlocks.
 fn settle_cursor_lock(sim: &mut SimState, restore: bool) -> Option<ItemSlot> {
+    if let Some(slot) = sim.cursor_storage.held_slot.take() {
+        sim.item_equip.staged = None;
+        return (restore && !is_locked_at(sim, slot)).then_some(slot);
+    }
     let equip = if restore {
         crate::c_api::item_spell::item_equip::restore_staged_lock(sim)
     } else {
         sim.item_equip.staged = None;
         None
     };
-    // One cursor holds a staged item or a removed keystone, never both.
+    // One cursor holds an item in its slot, a staged item or a removed keystone.
     equip.or_else(|| crate::c_api::c_challenge_mode::release_cursor_keystone(sim))
 }
 
@@ -246,7 +257,7 @@ fn clear_with_restoration(
         )
     };
     if let Some(slot) = unlocked {
-        crate::c_api::item_spell::item_equip::dispatch_lock_transition(state, slot, false)?;
+        dispatch_lock_transition(state, slot, false)?;
     }
     if grid_shown {
         dispatch_event_now(state, "ACTIONBAR_HIDEGRID", &[])?;
@@ -270,7 +281,7 @@ fn clear_legacy_cursor(state: &mut LuaState, restore: bool) -> LuaResult<()> {
         settle_cursor_lock(&mut sim, restore)
     };
     if let Some(slot) = unlocked {
-        crate::c_api::item_spell::item_equip::dispatch_lock_transition(state, slot, false)?;
+        dispatch_lock_transition(state, slot, false)?;
     }
     Ok(())
 }
@@ -308,6 +319,10 @@ pub(crate) fn place_owned_item(
     item: BagItem,
     origin: CursorItemOrigin,
 ) -> LuaResult<()> {
+    #[cfg(feature = "retail-12-2-0")]
+    let Some(item) = crate::c_api::held_item::hold_at_source(state, item, origin)? else {
+        return Ok(());
+    };
     let cursor = CursorInfo::Item {
         owned_identity: item.owned_identity,
         item_id: item.item_id,
@@ -328,6 +343,19 @@ pub(crate) fn place_action_bar(state: &mut LuaState, cursor: CursorInfo) -> LuaR
         place_with_staged(state, cursor, None, native_model, None)
     })?;
     Ok(())
+}
+
+/// Take up an item that stays in its slot and locks it. The caller has returned what the cursor
+/// held before.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn place_held(
+    state: &mut LuaState,
+    cursor: CursorInfo,
+    slot: ItemSlot,
+) -> LuaResult<()> {
+    clear(state)?;
+    borrow_state_mut(state)?.cursor_storage.held_slot = Some(slot);
+    place_after_clear(state, cursor, None)
 }
 
 /// Install an owned item that is still in its slot, after the caller cleared the cursor.
@@ -371,6 +399,10 @@ fn install_cursor(
     let mode = native_mode(&cursor);
     let grid = mode.is_some_and(|mode| shows_grid(&cursor, mode));
     let post_clear_id = store_cursor(state, cursor, staged, details, true)?;
+    let locked = borrow_state(state)?.cursor_storage.held_slot;
+    if let Some(slot) = locked {
+        dispatch_lock_transition(state, slot, true)?;
+    }
     let Some(mode) = mode else {
         return Ok(());
     };
@@ -402,6 +434,7 @@ fn store_cursor(
         sim.cursor_storage.stored_item_id = id;
     }
     sim.cursor_storage.bag_details = details;
+    sim.cursor_storage.placements += 1;
     sim.cursor_item = Some(cursor);
     if store_native_id {
         sim.item_equip.staged = staged;
@@ -417,12 +450,18 @@ pub(crate) fn replace_action_bar_cursor(state: &mut LuaState, cursor: CursorInfo
     let mode = native_mode(&cursor);
     let grid = mode.is_some_and(|mode| shows_grid(&cursor, mode));
     let new_stored_id = stored_item_id(&cursor);
-    {
+    let unlocked = {
         let mut sim = borrow_state_mut(state)?;
         if let Some(item_id) = new_stored_id {
             sim.cursor_storage.stored_item_id = item_id;
         }
+        let unlocked = settle_cursor_lock(&mut sim, true);
+        sim.cursor_storage.placements += 1;
         sim.cursor_item = Some(cursor);
+        unlocked
+    };
+    if let Some(slot) = unlocked {
+        dispatch_lock_transition(state, slot, false)?;
     }
     if grid {
         dispatch_event_now(state, "ACTIONBAR_SHOWGRID", &[])?;

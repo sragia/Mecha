@@ -15,6 +15,7 @@ mod carried_relocation;
 mod retail_relocation;
 
 pub(super) use carried_relocation::stow_equipped_item;
+pub(crate) use retail_relocation::dispatch_equipment_changed;
 pub(super) use retail_relocation::{ChangedSlots, equip_from_source, publish_changes};
 
 use crate::c_api::item_location::ItemSlot;

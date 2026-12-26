@@ -74,11 +74,9 @@ fn publish_settlement(state: &mut LuaState, location: ItemSlot) -> LuaResult<()>
             dispatch_event_now(state, "BAG_UPDATE", &[Val::Num(f64::from(bag))])?;
             dispatch_event_now(state, "BAG_UPDATE_DELAYED", &[])?;
         }
-        ItemSlot::Equipment(slot) => dispatch_event_now(
-            state,
-            "PLAYER_EQUIPMENT_CHANGED",
-            &[Val::Num(f64::from(slot)), Val::Bool(false)],
-        )?,
+        ItemSlot::Equipment(slot) => {
+            crate::c_api::item_spell::dispatch_equipment_changed(state, slot, false)?;
+        }
     }
     dispatch_event_now(state, "MERCHANT_UPDATE", &[])
 }

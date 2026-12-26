@@ -286,11 +286,9 @@ fn fire_purchase(state: &mut LuaState, changed: Changed, currency: bool) -> LuaR
         Changed::Bag(bag) => {
             dispatch_event_now(state, "BAG_UPDATE", &[Val::Num(f64::from(bag))])?;
         }
-        Changed::Equipment { slot, occupied } => dispatch_event_now(
-            state,
-            "PLAYER_EQUIPMENT_CHANGED",
-            &[Val::Num(f64::from(slot)), Val::Bool(occupied)],
-        )?,
+        Changed::Equipment { slot, occupied } => {
+            crate::c_api::item_spell::dispatch_equipment_changed(state, slot, occupied)?;
+        }
     }
     dispatch_event_now(state, "MERCHANT_UPDATE", &[])
 }
@@ -473,11 +471,15 @@ fn record_sale(sim: &mut SimState, item: BagItem, quantity: u32, price: u64, bal
 /// Retail and Forever `GameCursorDocumentation.lua:102`, and `PickupMerchantItem`. An item
 /// that cannot be sold stays on the cursor.
 pub(crate) fn sell_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
-    let sold = sell_held_stack(&mut *borrow_state_mut(state)?);
-    if let Some(changed) = sold {
-        crate::lua_api::globals::inventory_verbs::clear_cursor_payload(state)?;
-        fire_purchase(state, changed, false)?;
-    }
+    use crate::c_api::held_item::{Announce, with_item_taken};
+    with_item_taken(state, Announce::Verb, |state| {
+        let sold = sell_held_stack(&mut *borrow_state_mut(state)?);
+        if let Some(changed) = sold {
+            crate::lua_api::globals::inventory_verbs::clear_cursor_payload(state)?;
+            fire_purchase(state, changed, false)?;
+        }
+        Ok(())
+    })?;
     Ok(0)
 }
 

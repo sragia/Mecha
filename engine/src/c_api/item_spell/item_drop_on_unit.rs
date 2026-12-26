@@ -4,6 +4,7 @@
 //! UNKNOWN conditions; only a drop on the current trade target is modeled.
 
 use super::cursor_slot_compatibility::cursor_owned_item;
+use crate::c_api::held_item::{Announce, with_item_taken};
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::globals::unit_misc::existing_guid_for_unit;
@@ -18,12 +19,14 @@ const ORDINARY_TRADE_SLOTS: usize = 6;
 
 pub(super) fn drop_item_on_unit(state: &mut LuaState) -> LuaResult<u32> {
     let unit = String::from_stack(state, 1)?;
-    let placed = place_in_trade_slot(&mut *borrow_state_mut(state)?, &unit);
-    let Some(slot) = placed else {
-        return Ok(0);
-    };
-    dispatch_event_now(state, "TRADE_PLAYER_ITEM_CHANGED", &[Val::Num(slot as f64)])?;
-    cursor_model::clear(state)?;
+    with_item_taken(state, Announce::Here, |state| {
+        let placed = place_in_trade_slot(&mut *borrow_state_mut(state)?, &unit);
+        if let Some(slot) = placed {
+            dispatch_event_now(state, "TRADE_PLAYER_ITEM_CHANGED", &[Val::Num(slot as f64)])?;
+            cursor_model::clear(state)?;
+        }
+        Ok(())
+    })?;
     Ok(0)
 }
 

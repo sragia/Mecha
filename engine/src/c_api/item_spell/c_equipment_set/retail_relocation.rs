@@ -40,16 +40,27 @@ pub(in crate::c_api::item_spell) fn publish_changes(
             .player
             .equipped_items
             .contains_key(&slot);
-        dispatch_event_now(
-            state,
-            "PLAYER_EQUIPMENT_CHANGED",
-            &[Val::Num(f64::from(slot)), Val::Bool(equipped)],
-        )?;
+        dispatch_equipment_changed(state, slot, equipped)?;
     }
     if changes.bags.is_empty() {
         return Ok(());
     }
     new_items::publish_bag_receipts(state, changes.bags)
+}
+
+/// `PLAYER_EQUIPMENT_CHANGED(slot, hasCurrent)`. On 12.2 the second value is true for a slot that
+/// is empty now, whatever its name says: https://warcraft.wiki.gg/wiki/PLAYER_EQUIPMENT_CHANGED.
+pub(crate) fn dispatch_equipment_changed(
+    state: &mut LuaState,
+    slot: i32,
+    has_item: bool,
+) -> LuaResult<()> {
+    let has_current = has_item != cfg!(feature = "retail-12-2-0");
+    dispatch_event_now(
+        state,
+        "PLAYER_EQUIPMENT_CHANGED",
+        &[Val::Num(f64::from(slot)), Val::Bool(has_current)],
+    )
 }
 
 // VERIFIED (R88h237): saved equipment slots refer to instances. INFERRED:

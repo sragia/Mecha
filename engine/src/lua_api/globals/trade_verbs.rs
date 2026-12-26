@@ -501,11 +501,14 @@ fn move_cursor_item_to_trade_slot(state: &mut LuaState, slot: i32) -> LuaResult<
     let Some(index) = slot_index(slot) else {
         return Ok(0);
     };
-    if !stage_cursor_offer(&mut *borrow_state_mut(state)?, index) {
-        return Ok(0);
-    }
-    super::real::cursor_model::clear(state)?;
-    publish_player_trade_slot(state, slot)?;
+    use crate::c_api::held_item::{Announce, with_item_taken};
+    with_item_taken(state, Announce::Here, |state| {
+        if stage_cursor_offer(&mut *borrow_state_mut(state)?, index) {
+            super::real::cursor_model::clear(state)?;
+            publish_player_trade_slot(state, slot)?;
+        }
+        Ok(())
+    })?;
     Ok(0)
 }
 

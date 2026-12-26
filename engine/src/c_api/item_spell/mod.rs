@@ -9,7 +9,7 @@ pub(crate) use c_currency::{build_currency_link, coin_icon_for_amount};
 pub(crate) use c_currency::{read_backpack_currency_entry, read_currency_list_entry};
 mod c_equipment_set;
 pub(crate) use c_equipment_set::{
-    SetAvailability, owned_set_availability, use_equipment_set_by_id,
+    SetAvailability, dispatch_equipment_changed, owned_set_availability, use_equipment_set_by_id,
 };
 mod c_item;
 pub(crate) mod cursor_slot_compatibility;
@@ -73,6 +73,8 @@ pub(crate) use c_container::{has_modern_container_queries, is_filtered_by_search
 pub(crate) use c_item::c_item_is_equipped_item;
 #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
 pub(crate) use c_item::format_spell_link;
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) use c_item::is_reagent;
 pub(crate) use c_item::location_item;
 pub(crate) use c_item::resolve_equipped_location_item;
 pub(crate) use c_item::{

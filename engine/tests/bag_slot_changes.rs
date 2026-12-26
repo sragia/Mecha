@@ -54,6 +54,7 @@ fn env_with_pouch() -> WowLuaEnv {
     env
 }
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn a_bag_taken_off_leaves_an_empty_slot() {
     let env = env_with_pouch();
@@ -81,6 +82,7 @@ fn a_bag_taken_off_leaves_an_empty_slot() {
     .unwrap();
 }
 
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn two_bags_change_places() {
     let env = env_with_pouch();
@@ -125,6 +127,7 @@ fn a_destroyed_bag_is_gone() {
 }
 
 /// INFERRED: the slot keeps a bag with contents, and `ClearCursor` returns a held bag.
+#[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn no_bag_and_no_contents_get_lost() {
     let env = env_with_pouch();
@@ -197,7 +200,8 @@ fn a_bank_bag_taken_off_leaves_an_empty_slot() {
     .unwrap();
 }
 
-/// 176398 is a reagent bag, the pouch an ordinary bag.
+/// 176398 is a reagent bag, the pouch an ordinary bag. On 12.2 a refused drop clears the cursor.
+#[cfg(not(feature = "retail-12-2-0"))]
 #[cfg(any(
     feature = "client-retail",
     feature = "client-ptr",

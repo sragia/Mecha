@@ -44,6 +44,12 @@ fn register_modern_item_upgrade(state: &mut LuaState, ns: GcRef<Table>) -> LuaRe
 }
 
 fn select_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
+    use crate::c_api::held_item::{Announce, with_item_taken};
+    let selected = with_item_taken(state, Announce::Here, select_taken_item)?;
+    Ok(selected.unwrap_or(0))
+}
+
+fn select_taken_item(state: &mut LuaState) -> LuaResult<u32> {
     use crate::c_api::{c_cursor, item_location::ItemSlot, item_upgrade_eligibility};
     let slot = item_upgrade_eligibility::eligible_cursor_slot(&*borrow_state(state)?);
     let Some(slot @ ItemSlot::Bag(bag, index)) = slot else {

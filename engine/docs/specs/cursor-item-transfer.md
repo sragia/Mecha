@@ -81,4 +81,4 @@ The rules hold on all clients.
 - [ ] `PutItemInBackpack()` keeps the link and the durability of the held item.
 - [ ] INFERRED: the repair cursor, `C_ItemInteraction.SetPendingItem` and the Retail keystone slot return the held item before they clear the cursor. If another item has the source slot, they refuse and the cursor keeps its item.
 
-Difference from the client: the simulator takes the item out of its slot at pickup. So a return changes the slot again and sends the bag events of that change. The native lock events of a drag (`ITEM_LOCK_CHANGED`, `ITEM_UNLOCKED`) are not modeled for ordinary pickups. A worn item returns without its enchant and gems, as in each transfer of this model.
+Difference from the client, except on 12.2 (see [held item](held-item.md)): the simulator takes the item out of its slot at pickup. So a return changes the slot again and sends the bag events of that change. The native lock events of a drag (`ITEM_LOCK_CHANGED`, `ITEM_UNLOCKED`) are not modeled for ordinary pickups. A worn item returns without its enchant and gems, as in each transfer of this model.

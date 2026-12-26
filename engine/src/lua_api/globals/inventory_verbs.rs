@@ -24,6 +24,7 @@ use crate::c_api::container_inventory::{
     use_container_item,
 };
 use crate::c_api::cursor_return;
+use crate::c_api::held_item::{Announce, with_item_taken};
 use crate::client_profile::{ACTIVE, ClientProfile, has_ptr_api};
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::globals::real::merchant_pickup::pickup_merchant_item;
@@ -109,6 +110,11 @@ fn action_outfit_id(state: &mut LuaState, slot: u32) -> Option<i64> {
 fn place_cursor_item_in_backpack(state: &mut LuaState) -> LuaResult<u32> {
     if checkout_held_offer(state, Destination::Bag(0))? {
         state.push(Val::Bool(true));
+        return Ok(1);
+    }
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(had_item) = crate::c_api::held_item::drops::store_held(state, 0)? {
+        state.push(Val::Bool(had_item));
         return Ok(1);
     }
     crate::c_api::c_challenge_mode::lift_cursor_keystone(state)?;
@@ -331,8 +337,15 @@ fn delete_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
     ) {
         return Ok(0);
     }
-    crate::c_api::c_challenge_mode::lift_cursor_keystone(state)?;
-    clear_cursor_payload(state)
+    let deleted = with_item_taken(state, Announce::Here, clear_cursor_payload)?;
+    if deleted.is_none() {
+        super::state_backed_queries::dispatch_named_game_error(
+            state,
+            "LE_GAME_ERR_DESTROY_NONEMPTY_BAG",
+            "ERR_DESTROY_NONEMPTY_BAG",
+        )?;
+    }
+    Ok(0)
 }
 
 /// `ClearCursor()` — return the held item or copper, then clear the cursor. The

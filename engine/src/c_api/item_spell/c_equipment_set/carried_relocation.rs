@@ -271,17 +271,18 @@ pub(in crate::c_api::item_spell) fn stow_equipped_item(
     slot: i32,
     destination: (i32, i32),
 ) {
+    // First, because it asks which items are in both slots.
+    item_upgrade_eligibility::swap_locations(
+        sim,
+        ItemSlot::Equipment(slot),
+        ItemSlot::Bag(destination.0, destination.1),
+    );
     let item = sim
         .player
         .equipped_items
         .remove(&slot)
         .expect("a planned slot holds an item");
     let durability = sim.equipped_item_durability.remove(&slot);
-    item_upgrade_eligibility::swap_locations(
-        sim,
-        ItemSlot::Equipment(slot),
-        ItemSlot::Bag(destination.0, destination.1),
-    );
     sim.inventory_mut()
         .insert_new_bag_item(destination, equipped_cursor_payload(item, durability));
 }

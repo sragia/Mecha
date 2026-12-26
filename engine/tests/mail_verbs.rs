@@ -440,6 +440,9 @@ fn close_mail_ends_an_open_mailbox_once_and_keeps_the_inbox() {
 /// Full bags, and a stack of two items attached from slot 1 to the letter.
 /// Wrath MailFrame.lua:822 reads `name, texture, count, quality`; the other clients have the
 /// item ID after the name.
+/// On 12.2 a held item stays in its slot, locked (`docs/specs/held-item.md`).
+const KEEPS_ITS_SLOT: bool = cfg!(feature = "retail-12-2-0");
+
 const LETTER_ITEM: &str = if cfg!(feature = "client-wrath") {
     "function letterName() return (GetSendMailItem(1)) end
      function letterCount() return (select(3, GetSendMailItem(1))) end"
@@ -559,13 +562,15 @@ fn a_replaced_attachment_goes_to_the_cursor() {
     let env = env();
     env.exec(LETTER_ITEM).unwrap();
     env.exec(LETTER_WITH_ITEMS).unwrap();
+    env.exec(&format!("keepsItsSlot = {KEEPS_ITS_SLOT}"))
+        .unwrap();
     env.exec(
         r#"
         C_Container.PickupContainerItem(0, 2)
         ClickSendMailItemButton(1)
         assert(letterName() == 'Hearthstone', letterName())
         assert(select(2, GetCursorInfo()) == 117)
-        assert(C_Container.GetContainerItemInfo(0, 1) == nil, 'the item is on the cursor only')
+        assert((C_Container.GetContainerItemInfo(0, 1) ~= nil) == keepsItsSlot)
         assertStack(2, 6948, 1, true)
         C_Container.PickupContainerItem(0, 1)
         assert(not GetCursorInfo())
@@ -710,7 +715,8 @@ fn a_cursor_change_during_the_attach_does_not_double_the_item() {
         let in_bags = count(&env);
         env.exec("ClickSendMailItemButton(2); assert(not GetCursorInfo())")
             .unwrap();
-        assert_eq!(count(&env), in_bags + 1, "{change}");
+        let returned = usize::from(!KEEPS_ITS_SLOT);
+        assert_eq!(count(&env), in_bags + returned, "{change}");
         env.exec("assertStack(2, 6948, 1, true); assertStack(3, 6948, 1, false)")
             .unwrap();
     }
