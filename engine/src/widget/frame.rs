@@ -427,8 +427,10 @@ pub struct FrameCold {
     pub mouse_motion_enabled: bool,
     /// User-set frame ID (from XML `id` attribute or SetID()).
     pub user_id: i32,
-    /// Button state: 0=NORMAL, 1=PUSHED (set by SetButtonState from Lua).
+    /// Button state: 0=NORMAL, 1=PUSHED, by `SetButtonState`, a held mouse button or a key.
     pub button_state: u8,
+    /// The mouse and keys leave the state as it is: the second argument of `SetButtonState`.
+    pub button_state_locked: bool,
     /// Text offset applied while a button is visually pressed.
     pub pushed_text_offset: (f32, f32),
     // --- Slider fields ---

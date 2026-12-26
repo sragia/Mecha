@@ -143,6 +143,7 @@ impl App {
         match message {
             Message::FireEvent(event) => self.handle_fire_event(&event),
             Message::Scroll(dx, dy) => self.handle_scroll(dx, dy),
+            Message::PixelScroll(dy) => self.handle_pixel_scroll(dy),
             Message::ReloadUI => self.handle_reload_ui(),
             Message::CommandInputChanged(input) => self.command_input = input,
             Message::ExecuteCommand => self.handle_execute_command(),
@@ -322,10 +323,13 @@ impl App {
             CanvasMessage::MouseDown(pos) => self.handle_mouse_down(pos),
             CanvasMessage::MouseUp(pos) => self.handle_mouse_up(pos),
             CanvasMessage::MouseUpOutside => self.handle_mouse_up_outside(),
-            CanvasMessage::RightMouseDown(pos) => self.handle_right_mouse_down(pos),
-            CanvasMessage::RightMouseUp(pos) => self.handle_right_mouse_up(pos),
-            CanvasMessage::RightMouseUpOutside => self.handle_right_mouse_up_outside(),
-            CanvasMessage::MiddleClick(pos) => self.handle_middle_click(pos),
+            CanvasMessage::OtherButtonDown(pos, button) => {
+                self.handle_other_button_down(pos, button);
+            }
+            CanvasMessage::OtherButtonUp(pos, button) => self.handle_other_button_up(pos, button),
+            CanvasMessage::OtherButtonUpOutside(button) => {
+                self.handle_other_button_up_outside(button);
+            }
         }
         if self.canvas_event_needs_redraw(is_mouse_move) {
             request_redraw_task()

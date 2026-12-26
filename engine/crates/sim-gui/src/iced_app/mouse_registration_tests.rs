@@ -388,7 +388,7 @@ fn mouse_up_returns_to_each_press_target_without_clicking_outside() {
             "MouseReleaseSecond:RightButton:false;",
             "MouseReleaseFirst:LeftButton:false;",
             "MouseReleaseFirst:LeftButton:true;MouseReleaseFirst:click;",
-            "MouseReleaseSecond:click;MouseReleaseSecond:RightButton:true"
+            "MouseReleaseSecond:RightButton:true;MouseReleaseSecond:click"
         ),
     );
 }

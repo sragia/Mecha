@@ -4,6 +4,7 @@
 //! - `shared`      — opt_f32, opt_string, resolve_anchor_target_id, frame_global_or_ref, etc.
 //! - `anchors`     — SetPoint, GetPoint, ClearAllPoints, line endpoints, etc.
 //! - `buttons`     — button state, enable/disable, click, font objects, pushed text offset
+//! - `pushed`      — whether a button is pushed in, by the mouse, a key or a script
 //! - `textures`    — button texture setters/getters, atlas setters, clear methods
 //! - `font_strings`— GetFontString, SetFontString, CreateFontString
 //! - `animations`  — animation group/animation creation and control
@@ -15,17 +16,21 @@ mod buttons;
 mod font_strings;
 mod hierarchy;
 mod line_xml;
+mod pushed;
 mod shared;
 mod textures;
 
 pub(crate) use anchors::{set_all_points_for_xml, set_point_for_xml};
+pub(crate) use buttons::button_enabled;
 pub use buttons::refresh_button_font;
-pub(crate) use buttons::{button_enabled, set_button_pushed};
 pub(crate) use hierarchy::{
     apply_parent_change, create_line, create_mask_texture, create_texture, create_vector_graphics,
     find_live_parent_key, warn_unresolved_mask_for_xml,
 };
 pub(crate) use line_xml::finish_line_end_for_xml;
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) use pushed::{click_edges_from_lua, push_from_lua};
+pub(crate) use pushed::{release_hidden as release_hidden_buttons, set_button_pushed};
 pub(crate) use shared::{bind_named_region_global, publish_region_for_xml};
 
 pub(crate) use animations::{

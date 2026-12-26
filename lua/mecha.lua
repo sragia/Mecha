@@ -473,12 +473,12 @@ end
 -- A mouse click tells SecureActionButton_OnClick that it is a mouse press, which makes the button act
 -- on release whatever ActionButtonUseKeyDown says. Frame:Click cannot pass that, so the check is
 -- answered here instead.
-local function mouseClick(frame, button)
+local function mouseClick(frame, button, down)
 	local original = SecureActionButton_ShouldUseOnKeyDown
 	SecureActionButton_ShouldUseOnKeyDown = function()
 		return false
 	end
-	local ok, err = pcall(frame.Click, frame, button)
+	local ok, err = pcall(frame.Click, frame, button, down)
 	SecureActionButton_ShouldUseOnKeyDown = original
 	if not ok then
 		error(err, 0)
@@ -504,6 +504,29 @@ local function released(button)
 	I.fire("GLOBAL_MOUSE_UP", button)
 end
 
+-- Whether the press and the release of a mouse button click a frame: `RegisterForClicks`.
+local function clickEdges(frame, button)
+	if not frame.Click then
+		return false, false
+	elseif not A_Admin.GetClickEdges then
+		return false, true
+	end
+	local onDown, onUp = A_Admin.GetClickEdges(frame, button)
+	local hears = onDown or onUp or frame:GetScript("OnMouseDown") or frame:GetScript("OnMouseUp")
+	if not hears and frame:GetScript("OnClick") then
+		local reason = ("cannot click %s with %s: RegisterForClicks(\"%sUp\") is missing")
+		error(reason:format(nameOf(frame), button, button), 0)
+	end
+	return onDown, onUp
+end
+
+-- A button is pushed in while the mouse holds it, unless SetButtonState locked it.
+local function push(frame, pushed)
+	if A_Admin.PushButton then
+		A_Admin.PushButton(frame, pushed)
+	end
+end
+
 -- The mouse goes to the frame first. A click on a nameplate targets its unit.
 Mecha.Click = I.entry(function(frame, button)
 	button = button or "LeftButton"
@@ -520,16 +543,23 @@ Mecha.Click = I.entry(function(frame, button)
 		Mecha.Hover(frame)
 	end
 	local enabled = isEnabled(frame)
+	local onDown, onUp
 	if enabled then
+		onDown, onUp = clickEdges(frame, button)
 		runScript(frame, "OnMouseDown", button)
+		if onDown then
+			mouseClick(frame, button, true)
+		end
+		push(frame, frame:IsVisible())
 	end
 	pressed(button)
 	-- A frame that was hidden meanwhile hears nothing of the release.
 	if enabled and frame:IsVisible() then
 		runScript(frame, "OnMouseUp", button, true)
-		if frame.Click then
-			mouseClick(frame, button)
+		if onUp then
+			mouseClick(frame, button, false)
 		end
+		push(frame, false)
 	end
 	released(button)
 	return enabled
@@ -560,6 +590,7 @@ Mecha.Drag = I.entry(function(frame, target, y)
 		Mecha.Hover(frame)
 	end
 	runScript(frame, "OnMouseDown", button)
+	push(frame, frame:IsVisible())
 	pressed(button)
 	local dragged = startDrag(frame, button)
 	-- A window can also follow the mouse from its OnMouseDown on.
@@ -583,6 +614,7 @@ Mecha.Drag = I.entry(function(frame, target, y)
 	elseif frame:IsVisible() then
 		runScript(frame, "OnMouseUp", button, moved == true)
 	end
+	push(frame, false)
 	released(button)
 	if not (dragged or moved) then
 		local reason = [[: it has no OnDragStart script, or RegisterForDrag("LeftButton") is missing]]
@@ -591,10 +623,40 @@ Mecha.Drag = I.entry(function(frame, target, y)
 end)
 
 -- Mecha.PressKey(key): presses and releases a key like a player, such as "F5" or "SHIFT-T". A frame
--- that listens to the keyboard gets it, or else its key binding runs.
+-- that listens to the keyboard gets it, or else its key binding runs. "BUTTON4" or "MOUSEWHEELUP" is
+-- the mouse where no frame takes it: only the binding runs.
 Mecha.PressKey = I.entry(function(key)
 	I.need("PressKey")(key)
 	I.need("ReleaseKey")(key)
+end)
+
+local function takesWheel(frame)
+	return frame:IsMouseWheelEnabled() and frame:HasScript("OnMouseWheel") and frame:GetScript("OnMouseWheel")
+end
+
+-- Mecha.Scroll(frame, steps): turns the wheel over a frame, up by one step, or by `steps`, which are
+-- negative for down. The frame gets it, or the nearest parent that listens to the wheel. If there is
+-- none, the key binding of the wheel runs.
+Mecha.Scroll = I.entry(function(frame, steps)
+	steps = steps == nil and 1 or steps
+	if type(steps) ~= "number" then
+		error("Mecha.Scroll(frame, steps): expected a number of steps", 0)
+	end
+	interactive(frame, "scroll")
+	if frame ~= I.hovered and frame:IsMouseMotionEnabled() then
+		Mecha.Hover(frame)
+	end
+	for _ = 1, math.abs(steps) do
+		local target = frame
+		while target and not takesWheel(target) do
+			target = target:GetParent()
+		end
+		if target then
+			runScript(target, "OnMouseWheel", steps > 0 and 1 or -1)
+		else
+			Mecha.PressKey(steps > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")
+		end
+	end
 end)
 
 Mecha.Hover = I.entry(function(frame)

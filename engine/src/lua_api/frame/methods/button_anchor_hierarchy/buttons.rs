@@ -1,5 +1,6 @@
 //! Button state, enable/disable, click, and related methods.
 
+use super::pushed::{self, Look};
 use crate::lua_api::frame::methods::forbidden_aspects::ensure_forbidden_aspect_absent;
 use crate::lua_api::frame::methods::methods_helpers::{
     can_change_protected_state_for, emit_addon_action_blocked,
@@ -66,11 +67,8 @@ pub(super) fn set_button_enabled_value(
                 "__enabled".to_string(),
                 crate::widget::AttributeValue::Boolean(enabled),
             );
-            if !enabled {
-                frame.button_state = 0;
-            }
         }
-        sync_button_slot_visibility(&mut sim, id);
+        pushed::write(&mut sim, id, Look::default());
     }
     drop(sim);
     if changed {
@@ -234,33 +232,6 @@ fn parse_button_state_token(name: &str) -> LuaResult<(bool, bool)> {
     }
 }
 
-fn write_button_state_fields(
-    state: &mut LuaState,
-    id: u64,
-    pushed: bool,
-    secret: bool,
-) -> LuaResult<()> {
-    let mut sim = borrow_state_mut(state)?;
-    if let Some(frame) = sim.widgets.get_mut_visual(id) {
-        frame.button_state = if pushed { 1 } else { 0 };
-        if cfg!(feature = "retail-12-0-7") {
-            // INFERRED: public overwrite clears only this input's origin.
-            frame.secret_button_state = secret;
-        }
-    }
-    sync_button_slot_visibility(&mut sim, id);
-    Ok(())
-}
-
-/// Show an enabled button as pushed, or as normal again.
-pub(crate) fn set_button_pushed(state: &mut LuaState, id: u64, pushed: bool) -> LuaResult<()> {
-    let enabled = (borrow_state(state)?.widgets.get(id)).is_some_and(button_enabled);
-    if enabled {
-        write_button_state_fields(state, id, pushed, false)?;
-    }
-    Ok(())
-}
-
 pub(super) fn set_button_state(state: &mut LuaState) -> LuaResult<u32> {
     let secret = super::super::secret_origin::authenticate_retail_arguments(state)?;
     let id = frame_id_from_stack(state, 1)?;
@@ -272,7 +243,12 @@ pub(super) fn set_button_state(state: &mut LuaState) -> LuaResult<u32> {
         .map(button_enabled)
         .unwrap_or(true);
     set_button_enabled_value(state, id, enabled)?;
-    write_button_state_fields(state, id, pushed, secret)?;
+    let look = Look {
+        pushed,
+        locked: bool::from_stack(state, 3)?,
+        secret,
+    };
+    pushed::write(&mut *borrow_state_mut(state)?, id, look);
     refresh_button_font(state, id)?;
     if was_enabled != enabled {
         fire_enable_disable_script(state, id, enabled)?;

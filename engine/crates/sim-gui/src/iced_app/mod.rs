@@ -70,6 +70,8 @@ mod message_frame_render;
 #[cfg(feature = "gui")]
 mod mouse;
 #[cfg(feature = "gui")]
+mod mouse_buttons;
+#[cfg(feature = "gui")]
 mod mouse_drag;
 mod mouse_links;
 #[cfg(feature = "gui")]
@@ -189,7 +191,10 @@ pub enum Message {
     WindowFocusChanged(bool),
     CloseRequested,
     FireEvent(String),
+    /// Lines of a mouse wheel.
     Scroll(f32, f32),
+    /// Pixels of a trackpad, upwards.
+    PixelScroll(f32),
     ReloadUI,
     CommandInputChanged(String),
     ExecuteCommand,

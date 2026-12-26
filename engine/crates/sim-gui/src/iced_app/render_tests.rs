@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::iced_app::mouse_buttons::OtherButton;
     use crate::iced_app::{build_hittable_rects, frame_collect::collect_hittable_frames};
     use iced::Point;
     use rustc_hash::FxHashSet;
@@ -93,7 +94,9 @@ mod tests {
                             Some(Message::CanvasEvent(CanvasMessage::MouseUpOutside))
                         ) | (
                             mouse::Button::Right,
-                            Some(Message::CanvasEvent(CanvasMessage::RightMouseUpOutside))
+                            Some(Message::CanvasEvent(CanvasMessage::OtherButtonUpOutside(
+                                OtherButton::Right
+                            )))
                         )
                     ));
                 }

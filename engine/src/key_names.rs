@@ -90,6 +90,13 @@ impl KeyChord {
         name.push_str(&self.key);
         name
     }
+
+    /// A button or the wheel of the mouse: `BUTTON4`, `MOUSEWHEELUP`.
+    pub fn is_mouse(&self) -> bool {
+        let button = self.key.strip_prefix("BUTTON");
+        button.is_some_and(|number| number.parse::<u8>().is_ok())
+            || matches!(self.key.as_str(), "MOUSEWHEELUP" | "MOUSEWHEELDOWN")
+    }
 }
 
 /// The key may be `-` itself: `CTRL--` is Ctrl with the minus key.

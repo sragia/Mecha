@@ -136,8 +136,11 @@ pub fn register_all(lua: &mut rilua::Lua) -> LuaResult<()> {
         )?;
     #[cfg(feature = "retail-12-2-0")]
     let builder = {
+        use crate::lua_api::frame::methods::button_anchor_hierarchy as buttons;
         use crate::lua_api::mouse_drag;
         builder
+            .set_function("GetClickEdges", buttons::click_edges_from_lua)?
+            .set_function("PushButton", buttons::push_from_lua)?
             .set_function("ClickNamePlate", crate::lua_api::mouseover::click_from_lua)?
             .set_function("StartDrag", mouse_drag::start_from_lua)?
             .set_function("FinishDrag", mouse_drag::finish_from_lua)?

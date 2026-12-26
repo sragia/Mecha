@@ -127,7 +127,10 @@ fn send_down(
     if keybindings::press_simulator_key(state, chord)? {
         return Ok(());
     }
-    held.receiver = offer(state, chord, text)?;
+    // Who listens to the keyboard hears nothing of the mouse.
+    if !chord.is_mouse() {
+        held.receiver = offer(state, chord, text)?;
+    }
     if held.receiver.is_none() {
         held.binding = keybindings::press_chord(state, chord)?;
     }

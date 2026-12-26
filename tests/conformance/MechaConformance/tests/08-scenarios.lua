@@ -268,6 +268,7 @@ C.documented("mecha.click-and-hover", "doc:SimpleButtonAPIDocumentation.lua OnCl
 	button:SetSize(20, 20)
 	button:SetPoint("CENTER")
 	button:EnableMouse(true)
+	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	button:SetScript("OnClick", function(_, which) log[#log + 1] = which .. tostring(issecure()) end)
 	button:SetScript("OnEnter", function() log[#log + 1] = "enter" end)
 	button:SetScript("OnLeave", function() log[#log + 1] = "leave" end)
@@ -277,6 +278,7 @@ C.documented("mecha.click-and-hover", "doc:SimpleButtonAPIDocumentation.lua OnCl
 	Mecha.Unhover()
 	C.eq(log[1], "enter", "first script")
 	C.eq(log[2], "LeftButtonfalse", "click, run as addon code")
+	C.eq(log[3], "RightButtonfalse", "right click")
 	C.eq(log[#log], "leave", "last script")
 end)
 

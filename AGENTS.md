@@ -68,7 +68,9 @@ Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the e
   `Mecha.Drag(frame, 100, -50)` moves the mouse by that much instead, to the right and up, for a window that is moved or resized.
 - `Mecha.ClickLink(frame, "item:6948", "LeftButton")` clicks a link in a text of the frame or its children, given by its data, the start
   of it or the text it shows; without it, the first link. `Mecha.HoverLink(frame, link)` puts the mouse on it, `Mecha.Unhover()` takes it away.
+- `Mecha.Scroll(frame, -2)` turns the mouse wheel over a frame two steps down; without a number, one step up.
 - `Mecha.PressKey("SHIFT-T")` presses a key like a player: the binding of your addon runs, or an action button casts its spell.
+  `"BUTTON4"` and `"MOUSEWHEELUP"` run the binding of a mouse button and of the wheel.
   `Mecha.Cast(spell)` casts a spell of the player by ID or name, with the events, cast bar, cooldown, charges and cost of the game (it
   gives the player the power for it first, a key press does not), and
   `Mecha.SetCooldown(spellID, seconds)` starts a cooldown without a cast; 0 ends it.

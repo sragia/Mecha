@@ -2,6 +2,8 @@
 
 use iced::{Point, mouse};
 
+use super::mouse_buttons::OtherButton;
+
 /// Inspector panel state for editing frame properties.
 #[derive(Default, Clone)]
 pub struct InspectorState {
@@ -21,18 +23,16 @@ pub enum CanvasMessage {
     MouseDown(Point),
     MouseUp(Point),
     MouseUpOutside,
-    RightMouseDown(Point),
-    RightMouseUp(Point),
-    RightMouseUpOutside,
-    MiddleClick(Point),
+    OtherButtonDown(Point, OtherButton),
+    OtherButtonUp(Point, OtherButton),
+    OtherButtonUpOutside(OtherButton),
 }
 
 impl CanvasMessage {
     pub(super) fn mouse_up_outside(button: mouse::Button) -> Option<Self> {
         match button {
             mouse::Button::Left => Some(Self::MouseUpOutside),
-            mouse::Button::Right => Some(Self::RightMouseUpOutside),
-            _ => None,
+            _ => OtherButton::from_iced(button).map(Self::OtherButtonUpOutside),
         }
     }
 }

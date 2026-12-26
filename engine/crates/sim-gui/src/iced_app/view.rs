@@ -905,6 +905,7 @@ fn truncate_sidebar_label(display: String) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::mouse_buttons::OtherButton;
     use super::{CanvasMessage, Message, console_text_from_log_messages, message_from_input_event};
 
     #[test]
@@ -922,7 +923,9 @@ mod tests {
                         Some(Message::CanvasEvent(CanvasMessage::MouseUpOutside))
                     ) | (
                         mouse::Button::Right,
-                        Some(Message::CanvasEvent(CanvasMessage::RightMouseUpOutside))
+                        Some(Message::CanvasEvent(CanvasMessage::OtherButtonUpOutside(
+                            OtherButton::Right
+                        )))
                     )
                 ));
                 assert!(message_from_input_event(&event, Status::Ignored, fixed_display).is_none());

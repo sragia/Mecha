@@ -971,6 +971,8 @@ pub struct SimState {
     pub active_drag_frame: Option<u64>,
     /// The frame that follows the pointer after `StartMoving` or `StartSizing`.
     pub moving_frame: Option<u64>,
+    /// The buttons that are pushed in and not locked.
+    pub(crate) pushed_buttons: Vec<u64>,
     pub active_slider_thumb_drag_frame: Option<u64>,
     pub next_report_token: i64,
     pub party_members: Vec<PartyMember>,

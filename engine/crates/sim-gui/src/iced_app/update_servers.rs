@@ -13,6 +13,7 @@ use wow_ui_sim::lua_server::{LuaCommand, Response as LuaResponse};
 
 use super::Message;
 use super::app::App;
+use super::mouse_buttons::OtherButton;
 use super::state::InspectorState;
 
 /// Restore the game window if it is minimised, and bring it to the front.
@@ -206,16 +207,18 @@ impl App {
         button: &str,
         down: bool,
     ) -> Result<String, String> {
-        let edge = match (button, down) {
-            ("LeftButton", true) => Self::handle_mouse_down,
-            ("LeftButton", false) => Self::handle_mouse_up,
-            ("RightButton", true) => Self::handle_right_mouse_down,
-            ("RightButton", false) => Self::handle_right_mouse_up,
-            _ => return Err(format!("no mouse button '{button}'")),
-        };
+        let other = OtherButton::from_name(button);
+        if other.is_none() && button != "LeftButton" {
+            return Err(format!("no mouse button '{button}'"));
+        }
         self.move_mouse_by_request(point);
         if !self.exit_requested() {
-            edge(self, point);
+            match (other, down) {
+                (None, true) => self.handle_mouse_down(point),
+                (None, false) => self.handle_mouse_up(point),
+                (Some(other), true) => self.handle_other_button_down(point, other),
+                (Some(other), false) => self.handle_other_button_up(point, other),
+            }
         }
         Ok(self.hovered_frame_name())
     }

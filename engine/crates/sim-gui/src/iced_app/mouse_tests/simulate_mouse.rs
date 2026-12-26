@@ -73,7 +73,7 @@ fn secure_simulated_click_wheel_and_right_button_dispatch_on_next_tick() {
     app.dispatch_simulated_mouse_inputs();
     assert_eq!(
         sim_log(&app),
-        "wheel:2,down:RightButton,click:RightButton,up:RightButton"
+        "wheel:2,down:RightButton,up:RightButton,click:RightButton"
     );
 }
 

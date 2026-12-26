@@ -793,6 +793,7 @@ macro_rules! build_empty_sim_state {
             pointer_focus_stale: false,
             active_drag_frame: $runtime.active_drag_frame,
             moving_frame: None,
+            pushed_buttons: Vec::new(),
             active_slider_thumb_drag_frame: $runtime.active_slider_thumb_drag_frame,
             mouse_buttons: $runtime.mouse_buttons,
             #[cfg(feature = "simulated-mouse-input")]

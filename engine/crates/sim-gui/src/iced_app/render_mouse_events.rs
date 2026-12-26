@@ -2,6 +2,7 @@ use iced::widget::shader;
 use iced::{Point, Rectangle, Size, mouse};
 
 use super::super::Message;
+use super::super::mouse_buttons::OtherButton;
 use super::super::state::CanvasMessage;
 
 /// Map a mouse event to a canvas message action.
@@ -46,14 +47,12 @@ fn handle_button_pressed(
     button: mouse::Button,
     position: Option<Point>,
 ) -> Option<shader::Action<Message>> {
-    let to_message = match button {
-        mouse::Button::Left => CanvasMessage::MouseDown,
-        mouse::Button::Right => CanvasMessage::RightMouseDown,
-        mouse::Button::Middle => CanvasMessage::MiddleClick,
-        _ => return None,
+    let position = position?;
+    let message = match button {
+        mouse::Button::Left => CanvasMessage::MouseDown(position),
+        _ => CanvasMessage::OtherButtonDown(position, OtherButton::from_iced(button)?),
     };
-
-    publish_cursor_event(position, to_message)
+    publish_canvas_event(message)
 }
 
 fn handle_button_released(
@@ -62,26 +61,31 @@ fn handle_button_released(
 ) -> Option<shader::Action<Message>> {
     let message = match (button, position) {
         (mouse::Button::Left, Some(position)) => CanvasMessage::MouseUp(position),
-        (mouse::Button::Right, Some(position)) => CanvasMessage::RightMouseUp(position),
+        (button, Some(position)) => {
+            CanvasMessage::OtherButtonUp(position, OtherButton::from_iced(button)?)
+        }
         (button, None) => CanvasMessage::mouse_up_outside(button)?,
-        _ => return None,
     };
     publish_canvas_event(message)
 }
 
-fn publish_cursor_event(
-    position: Option<Point>,
-    to_message: impl Fn(Point) -> CanvasMessage,
-) -> Option<shader::Action<Message>> {
-    position.and_then(|point| publish_canvas_event(to_message(point)))
+fn publish_scroll_event(delta: &mouse::ScrollDelta) -> Option<shader::Action<Message>> {
+    let message = match *delta {
+        mouse::ScrollDelta::Lines { y, .. } => Message::Scroll(0.0, wheel_lines(y)),
+        mouse::ScrollDelta::Pixels { y, .. } => Message::PixelScroll(y),
+    };
+    Some(shader::Action::publish(message))
 }
 
-fn publish_scroll_event(delta: &mouse::ScrollDelta) -> Option<shader::Action<Message>> {
-    let dy = match delta {
-        mouse::ScrollDelta::Lines { y, .. } => *y,
-        mouse::ScrollDelta::Pixels { y, .. } => *y / 30.0,
-    };
-    Some(shader::Action::publish(Message::Scroll(0.0, dy)))
+/// macOS sends one event for each notch of a wheel and accelerates its lines: 0.1 for a slow
+/// one, 5 and more for a quick one. The other systems send whole lines, or parts of one for a
+/// wheel without notches.
+fn wheel_lines(y: f32) -> f32 {
+    if cfg!(target_os = "macos") && y != 0.0 {
+        y.signum()
+    } else {
+        y
+    }
 }
 
 fn publish_canvas_event(message: CanvasMessage) -> Option<shader::Action<Message>> {

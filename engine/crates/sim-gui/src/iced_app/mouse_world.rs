@@ -7,31 +7,25 @@ use super::app::App;
 
 /// The mouse buttons that went down on the world and are still down.
 #[derive(Default)]
-pub(crate) struct WorldPress {
-    left: bool,
-    right: bool,
-}
+pub(crate) struct WorldPress(Vec<&'static str>);
 
 impl WorldPress {
     pub(super) fn left(&self) -> bool {
-        self.left
+        self.0.contains(&"LeftButton")
     }
 
-    fn button(&mut self, name: &str) -> &mut bool {
-        if name == "RightButton" {
-            &mut self.right
-        } else {
-            &mut self.left
-        }
+    fn take(&mut self, button: &str) -> bool {
+        let pressed = self.0.iter().position(|pressed| *pressed == button);
+        pressed.map(|index| self.0.swap_remove(index)).is_some()
     }
 }
 
 impl App {
     /// A button went down where no frame wants it.
-    pub(super) fn press_world(&mut self, pos: Point, button: &str) {
-        let on_world = self.world_at(pos);
-        *self.world_press.button(button) = on_world;
-        if on_world {
+    pub(super) fn press_world(&mut self, pos: Point, button: &'static str) {
+        self.world_press.take(button);
+        if self.world_at(pos) {
+            self.world_press.0.push(button);
             self.fire_world_script("OnMouseDown", button, &[]);
             self.flush_post_script_updates();
         }
@@ -39,7 +33,7 @@ impl App {
 
     /// Whether the button had gone down on the world, which then hears of the release.
     pub(super) fn release_world(&mut self, pos: Option<Point>, button: &str) -> bool {
-        let pressed = std::mem::take(self.world_press.button(button));
+        let pressed = self.world_press.take(button);
         if pressed {
             let inside = pos.is_some_and(|pos| self.world_at(pos));
             self.fire_world_script("OnMouseUp", button, &[Val::Bool(inside)]);
