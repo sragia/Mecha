@@ -47,12 +47,21 @@ end
 
 local function texts()
 	-- The areas are as the client gives them, behind the place of the text. The characters are asked for relative to its corner.
-	local SAMPLES = { plain = { "Hello World" }, wrapped = { "Hello World and more", 90 }, colour = { "a|cffff0000bcd|re" }, icon = { "a|T136235:16|tb" }, link = { "a|Hitem:6948|h[Stone]|hb" }, umlaut = { "\195\164bc" } }
+	-- The spans are bytes: the first one and the one behind the last, at most #text + 1, as Blizzard's chat asks (ScrollingMessageFrame.lua).
+	-- NEVER one that begins or ends inside an escape sequence or a character: the client then stops with a fatal error, which pcall does not catch.
+	local SAMPLES = {
+		plain = { "Hello World", spans = { { 1, 1 }, { 1, 5 }, { 2, 3 }, { 3, 12 }, { 1, 12 } } },
+		wrapped = { "Hello World and more", 90, spans = { { 1, 1 }, { 1, 5 }, { 3, 15 }, { 1, 21 } } },
+		colour = { "a|cffff0000bcd|re", spans = { { 1, 2 }, { 1, 18 } } },
+		icon = { "a|T136235:16|tb", spans = { { 1, 2 }, { 1, 15 }, { 1, 16 } } },
+		link = { "a|Hitem:6948|h[Stone]|hb", spans = { { 1, 2 }, { 1, 25 } } },
+		umlaut = { "\195\164bc", spans = { { 1, 3 }, { 3, 4 }, { 1, 5 } } },
+	}
 	for name, sample in pairs(SAMPLES) do
 		ask("span.areas." .. name, function()
 			local it, out = line(unpack(sample)), {}
 			out[1] = ("text at %.1f %.1f"):format(it:GetLeft(), it:GetBottom())
-			for _, pair in ipairs({ { 1, 1 }, { 1, 5 }, { 2, 3 }, { 3, 15 }, { 5, 2 }, { 1, 99 } }) do
+			for _, pair in ipairs(sample.spans) do
 				local areas, list = it:CalculateScreenAreaFromCharacterSpan(unpack(pair)), {}
 				for i, area in ipairs(areas or {}) do list[i] = ("%.1f %.1f %.1f %.1f"):format(area.left, area.bottom, area.width, area.height) end
 				out[#out + 1] = pair[1] .. "-" .. pair[2] .. ": " .. (areas and table.concat(list, ", ") or "nil")
@@ -105,7 +114,7 @@ local function texts()
 		box:SetAutoFocus(false); box:SetFont(FRIZ, 16, ""); box:SetSize(400, 20); box:SetPoint("BOTTOMLEFT", 100, 100); box:EnableMouse(false)
 		box:SetScript("OnCursorChanged", function(_, x, y, width, height) seen[#seen + 1] = text(x, y, width, height) end)
 		box:SetText(content)
-		box:SetCursorPosition(#content)
+		box:SetCursorPosition(#box:GetText())
 		C_Timer.After(0.2, function()
 			resume()
 			ask("edit.cursor." .. name, function() return table.concat(seen, "; "), box:GetText(), box:GetNumLetters(), box:GetCursorPosition(), box:GetDisplayText() end)
@@ -137,13 +146,13 @@ local function ranges()
 	for kind, methods in pairs(subjects) do
 		for _, method in ipairs(methods) do
 			if not methods.make then ask("range." .. kind .. "." .. method, function() return "cannot be made" end) end
-			for _, value in ipairs(methods.make and { -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 99, 0.5 } or {}) do
+			for _, value in ipairs(methods.make and { 0, 1, 2, 3, 4, 5, 6, 7, 8, 0.5 } or {}) do
 				ask(("range.%s.%s.%s"):format(kind, method, value), function() return set(methods.make(), method, value) end)
 			end
 			if methods.make then ask(("range.%s.%s.string"):format(kind, method), function() return set(methods.make(), method, "NOPE") end) end
 		end
 	end
-	for _, value in ipairs({ -1, 0, 1, 2, 99 }) do
+	for _, value in ipairs({ 0, 1, 2 }) do
 		ask("range.StatusBar.interpolation." .. value, function() local b = probe.bar(); b:SetMinMaxValues(0, 10, value); b:SetValue(5, value); return "taken" end)
 	end
 end
@@ -169,7 +178,7 @@ local function defaults()
 		return sorted(out)
 	end)
 	ask("default.GetPetActionsUsable", function() return GetPetActionsUsable() end)
-	for _, id in ipairs({ 0, 1, 82, 238, 99999999 }) do ask("default.GetUICameraInfo." .. id, GetUICameraInfo, id) end
+	for _, id in ipairs({ 0, 1, 82, 238 }) do ask("default.GetUICameraInfo." .. id, GetUICameraInfo, id) end
 	ask("default.quests-on-map", function()
 		local map = C_Map.GetBestMapForUnit("player")
 		local list = map and C_TaskQuest.GetQuestsOnMap(map)
@@ -229,7 +238,7 @@ local function speech()
 	local resume, listener, start, list = remember(), CreateFrame("Frame"), GetTime(), {}
 	for _, event in ipairs({ "VOICE_CHAT_TTS_PLAYBACK_STARTED", "VOICE_CHAT_TTS_PLAYBACK_FINISHED", "VOICE_CHAT_TTS_PLAYBACK_FAILED" }) do pcall(listener.RegisterEvent, listener, event) end
 	listener:SetScript("OnEvent", function(_, event, ...) list[#list + 1] = ("%.2f %s %s"):format(GetTime() - start, event:match("_([A-Z]+)$"), text(...)) end)
-	for index, content in ipairs({ "one two three four five", "a second text", "" }) do ask("pace.speech.answer." .. index, C_VoiceChat.SpeakText, voice.voiceID, content, 0, 0, false) end
+	for index, content in ipairs({ "one two three four five", "a second text" }) do ask("pace.speech.answer." .. index, C_VoiceChat.SpeakText, voice.voiceID, content, 0, 0, false) end
 	C_Timer.After(9, function()
 		listener:UnregisterAllEvents()
 		resume()
