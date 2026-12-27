@@ -28,7 +28,8 @@ local function build()
 	-- Settings of an animation: { kind, method = { values }, ... }. Order 1, no delay and a thousand seconds unless it says something else.
 	local function animate(group, target, settings)
 		local a = group:CreateAnimation(settings[1]); a:SetTarget(target); a:SetOrder(1); a:SetDuration(1000)
-		for method, values in pairs(settings) do if type(method) == "string" then a[method](a, unpack(values)) end end
+		-- The client makes some kinds without their methods (anim.kinds.* of the probe). Their cells stay as they are, and the others are drawn.
+		for method, values in pairs(settings) do if type(method) == "string" and a[method] then a[method](a, unpack(values)) end end
 		return a
 	end
 	local function play(owner, target, ...)
@@ -126,7 +127,7 @@ local function build()
 		for i, at in ipairs({ 100, 250, 400, 600, 750, 900 }) do
 			local dot = f:CreateTexture(nil, "ARTWORK"); dot:SetColorTexture(1, 1 - i / 7, 0); dot:SetSize(5, 5); dot:SetPoint("BOTTOMLEFT")
 			local group = f:CreateAnimationGroup(); local a = animate(group, dot, { "Path", SetCurveType = { curve } })
-			for order, point in ipairs({ { 10, 40 }, { 40, 40 }, { 50, 0 } }) do local p = a:CreateControlPoint(nil, nil, order); p:SetOffset(unpack(point)) end
+			for order, point in ipairs(a.CreateControlPoint and { { 10, 40 }, { 40, 40 }, { 50, 0 } } or {}) do local p = a:CreateControlPoint(nil, nil, order); p:SetOffset(unpack(point)) end
 			group:Play(false, at)
 		end
 	end

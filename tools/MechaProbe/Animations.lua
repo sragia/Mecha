@@ -23,7 +23,8 @@ local function animations()
 		local a = group:CreateAnimation(kind)
 		if target then a:SetTarget(target) end
 		a:SetOrder(order); a:SetStartDelay(delay); a:SetDuration(duration)
-		for method, values in pairs(settings or {}) do a[method](a, unpack(values)) end
+		-- The client makes some kinds without their methods, see anim.kinds.*. The others go on.
+		for method, values in pairs(settings or {}) do if a[method] then a[method](a, unpack(values)) end end
 		return a
 	end
 	local function alpha(from, to) return { SetFromAlpha = { from }, SetToAlpha = { to } } end
@@ -33,6 +34,18 @@ local function animations()
 		ask("anim." .. name, look)
 		later[1]["anim." .. name .. ".next"] = look
 		later[3]["anim." .. name .. ".later"] = look
+	end
+
+	-- Which kinds the client makes by name, and which methods they have.
+	for _, kind in ipairs({ "Animation", "Alpha", "Scale", "Translation", "Rotation", "Path", "FlipBook", "VertexColor", "LineScale", "LineTranslation", "RadialProgress",
+		"TextureCoordTranslation", "TexCoordTranslation", "NoSuchKind" }) do
+		ask("anim.kinds." .. kind, function()
+			local a, has = corner:CreateAnimationGroup():CreateAnimation(kind), {}
+			for _, method in ipairs({ "SetFromAlpha", "SetScaleFrom", "SetScale", "SetOffset", "SetDegrees", "SetOrigin", "SetCurveType", "CreateControlPoint", "SetFlipBookRows", "SetStartColor", "SetFromPercent" }) do
+				if a[method] then has[#has + 1] = method end
+			end
+			return a:GetObjectType(), table.concat(has, " ")
+		end)
 	end
 
 	-- How far an animation is, with each smoothing.
