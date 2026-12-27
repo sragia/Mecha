@@ -447,7 +447,7 @@ end
 
 local function database()
 	local version, build, _, interface = GetBuildInfo()
-	if not MechaProbeDB or MechaProbeDB.version ~= 3 then MechaProbeDB = { version = 3, runs = {}, moments = {} } end
+	if not MechaProbeDB or MechaProbeDB.version ~= 4 then MechaProbeDB = { version = 4, runs = {}, moments = {} } end
 	MechaProbeDB.client = ("%s.%s (%s)"):format(version, build, interface)
 	return MechaProbeDB
 end
@@ -459,6 +459,16 @@ local function attempt(name, part)
 	if not ok then results["FAILED." .. name] = describe(message) end
 end
 
+-- Answers that come later hold back the last message: call the function that this returns when they are there.
+local pending = 0
+function probe.wait()
+	pending = pending + 1
+	return function()
+		pending = pending - 1
+		if pending == 0 then print("Mecha Probe: finished. /reload saves the answers.") end
+	end
+end
+
 local function run(force)
 	local runs, key = database().runs, situation()
 	if runs[key] and not force then return end
@@ -466,11 +476,13 @@ local function run(force)
 	runs[key] = results
 	for name, part in pairs(probe.parts) do attempt(name, part) end
 	-- One after another, so that no frame takes long.
+	local done = force and probe.wait()
 	local resume, delay = remember(), 0
 	for name, part in pairs(force and probe.once or {}) do
 		delay = delay + 0.1
 		C_Timer.After(delay, function() resume(); attempt(name, part) end)
 	end
+	if done then C_Timer.After(delay + 0.1, done) end
 	local count = 0
 	for _ in pairs(results) do count = count + 1 end
 	print(("Mecha Probe: %d answers for \"%s\". %s"):format(count, key, force and "Please wait, more follow." or "Saved at the next /reload or logout."))
@@ -523,9 +535,6 @@ events:SetScript("OnEvent", function(_, event, ...)
 	if event ~= "PLAYER_TARGET_CHANGED" then moment(event, ...) end
 	if not event:find("^UNIT_") then check(2) end
 end)
-
--- The last question to finish calls this.
-function probe.finished() print("Mecha Probe: finished. /reload saves the answers.") end
 
 SLASH_MECHAPROBE1 = "/mechaprobe"
 SlashCmdList.MECHAPROBE = function(words)

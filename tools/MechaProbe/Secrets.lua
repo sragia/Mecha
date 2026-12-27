@@ -151,6 +151,7 @@ end
 -- Once, from the slash command: the spells whose secrecy does not depend on the situation (0 never, 1 always, 2 depends). It reads
 -- a part of the ids in each frame, for about ten seconds, and keeps at most 3000 ids of a kind.
 local function spellFlags()
+	local done = probe.wait()
 	local resume, id, found = probe.remember(), 0, { GetSpellAuraSecrecy = {}, GetSpellCooldownSecrecy = {}, GetSpellCastSecrecy = {} }
 	local function scan()
 		for _ = 1, 4000 do
@@ -170,9 +171,10 @@ local function spellFlags()
 		for name, kinds in pairs(found) do
 			for kind, list in pairs(kinds) do ask(("spell-flags.%s.%s"):format(name, kind), function() return list.count, kind ~= 2 and table.concat(list, " ") or "" end) end
 		end
-		probe.finished()
+		done()
 	end
-	scan()
+	-- After the ten seconds in which others measure times, because this makes frames slow.
+	C_Timer.After(14, scan)
 end
 
 -- Also from the slash command: Blizzard's chat box calls the addon's function and then assigns this variable (ChatFrameEditBox.lua:271).

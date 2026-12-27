@@ -4,7 +4,7 @@
 //   MECHA_ENGINE=/path/to/wow-sim node tests/conformance/run-client-probe.mjs [--json] [--only secrets,font,...] [client.json ...]
 //
 // Without a file it uses all of them.
-// To add a client file: run MechaProbe in the game, log out, and convert MechaProbeDB of its SavedVariables to JSON.
+// To add a client file: run MechaProbe in the game, /reload or log out, and run import-client-probe.mjs.
 // Answers that belong to the character (names, amounts, the aura that was active) are compared by kind: secret or not, type,
 // error text. They are counted as agreeing. Exit code: 0 all answers agree, 1 some differ, 2 the comparison could not run.
 import { spawn } from "node:child_process";
@@ -46,12 +46,16 @@ const GROUPS = {
 	group: ["group", "unit-secrets", "timeline", "event"],
 	clock: ["clock"],
 	moments: ["moment"],
+	macros: ["macro"],
+	remaining: ["span", "range", "default", "pace", "click"],
 };
 const groupOf = (question) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(question.split(".")[0])) ?? "other";
-/** The amounts and names of these depend on the character, the target and the settings of the player. */
-const PERSONAL = /^(unit|aura|cooldown|power|cvar|moment)\./;
-/** Not comparable: another addon had moved the minimap, the client names its own render target, the time of a frame is not exact, and only the client has a mouse. */
-const NOT_COMPARABLE = /^(layers\.minimap|portrait\.texture|alpha\.during|points\.parent-without-points\.mouse)$/;
+/** The amounts and names of these depend on the character, the target and the settings of the player. Of the macro conditions, those about the
+ * situation itself have to be right. */
+const PERSONAL = /^(unit|aura|cooldown|power|cvar|moment|default|macro(?!\.(line\.(?!target$).*|(no)?combat|exists|group|group:party|@player,(?!raid$).*|@target,exists|@none,exists)$))\./;
+/** Not comparable: another addon had moved the minimap, the client names its own render target, the time of a frame is not exact, only the client has a mouse, and how
+ * fast power and speech go depends on the character and the computer. */
+const NOT_COMPARABLE = /^(layers\.minimap|portrait\.texture|alpha\.during|points\.parent-without-points\.mouse|pace\..*|click\..*)$/;
 /** The first version of the probe asked these without a second unit. */
 const CHANGED_SINCE_FIRST = /^unit\..*\.(UnitCanAttack|UnitReaction|UnitThreatSituation)$/;
 

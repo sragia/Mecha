@@ -80,7 +80,8 @@ function probe.once.tooltips()
 			end
 		end
 	end
-	for index = 1, 8 do
+	-- Where auras are secret, such as in combat, there is nothing to read.
+	for index = 1, C_Secrets.ShouldAurasBeSecret() and 0 or 8 do
 		local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
 		if not aura then break end
 		ask("tooltip.aura." .. index, function() return aura.spellId, aura.duration, aura.expirationTime - GetTime(), aura.dispelName, lines(C_TooltipInfo.GetUnitAura("player", index, "HELPFUL")) end)
