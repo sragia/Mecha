@@ -39,7 +39,7 @@ pub(super) use ownership::resolve_animation_group_id;
 pub(super) use parent::reparent_animation;
 pub(super) use play::{animation_group_play, animation_group_restart};
 
-pub(crate) use creation::register_type_methods;
+pub(crate) use creation::{XML_TEXTURE_COORD_TRANSLATION, register_type_methods};
 pub(super) use creation::{
     animation_config_noop, create_animation, create_animation_group, set_scale_dispatch,
 };

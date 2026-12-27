@@ -87,6 +87,10 @@ fn start_group(
     Ok(notification)
 }
 
+/// MEASURED (12.2.0.71601, `anim.alpha.*`): a group of a thousand seconds that is played or repeated
+/// from 100, 250 or 900 seconds starts at exactly 60. INFERRED for `Restart` and the other clients.
+const LATEST_START: f64 = 60.0;
+
 fn update_group_playback(
     group: &mut crate::lua_api::animation::AnimGroupState,
     requested_reverse: Option<bool>,
@@ -97,7 +101,8 @@ fn update_group_playback(
     let reverse = requested_reverse.unwrap_or(resuming && group.reverse);
     if started && !resuming {
         // INFERRED (R88g7): offset is elapsed timeline time; reverse mirrors it.
-        group.elapsed = animation_group_start_elapsed(group, offset, reverse);
+        group.elapsed =
+            animation_group_start_elapsed(group, offset.min(LATEST_START), reverse);
         // VERIFIED (clean-room 136): reverse play starts with every animation at
         // progress 1.
         sync_animation_elapsed(group);

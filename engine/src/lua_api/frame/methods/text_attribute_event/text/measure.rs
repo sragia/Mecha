@@ -181,6 +181,13 @@ pub(crate) fn get_num_lines(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// MEASURED (12.2.0.71601, `text.field-size`): the same number for a short, a long and an empty text,
+/// and with or without a width.
+pub(crate) fn get_field_size(state: &mut LuaState) -> LuaResult<u32> {
+    state.push(Val::Num(8191.0));
+    Ok(1)
+}
+
 /// Whether the text is drawn with "..." in the rectangle that the FontString has now.
 pub(crate) fn is_truncated(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;

@@ -3,7 +3,10 @@
 #[path = "common/lua_error_output.rs"]
 mod lua_error_output;
 
+#[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
+#[cfg(windows)]
+use std::os::windows::process::ExitStatusExt;
 use std::process::{ExitStatus, Output};
 
 use lua_error_output::{MISTS_STANCE_WARNING, assert_no_lua_errors, assert_no_lua_sink_errors};
@@ -28,7 +31,7 @@ Unattributed Lua errors: 0 occurrence(s)
 
 fn output(code: i32, stdout: &str, stderr: &str) -> Output {
     Output {
-        status: ExitStatus::from_raw(code << 8),
+        status: exit_status(code),
         stdout: stdout.into(),
         stderr: stderr.into(),
     }
@@ -130,4 +133,14 @@ fn sink_rejects_exec_lua_error_text() {
         result.is_err(),
         "sink helper accepted an exec-lua error line"
     );
+}
+
+#[cfg(unix)]
+fn exit_status(code: i32) -> ExitStatus {
+    ExitStatus::from_raw(code << 8)
+}
+
+#[cfg(windows)]
+fn exit_status(code: i32) -> ExitStatus {
+    ExitStatus::from_raw(code as u32)
 }

@@ -72,3 +72,30 @@ fn cached_vendor_target_marker_handler_uses_selected_unit_and_default_target() {
     .unwrap();
     assert!(env.state().borrow().lua_errors.is_empty());
 }
+
+/// Answers of the client (tests/conformance/client/12.2.0.71601-probe9.json, `macro.line.*`).
+#[cfg(feature = "retail-12-2-0")]
+#[test]
+fn an_unknown_condition_holds_and_is_told_in_the_chat() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        ERR_UNKNOWN_MACRO_OPTION_S = ERR_UNKNOWN_MACRO_OPTION_S or 'Unknown macro option: %s'
+        local seen, listener = {}, CreateFrame('Frame')
+        listener:RegisterEvent('CHAT_MSG_SYSTEM')
+        listener:SetScript('OnEvent', function(_, _, message) seen[#seen + 1] = message end)
+        assert(SecureCmdOptionParse('[COMBAT] a; [NOCOMBAT] b') == 'a')
+        assert(select('#', SecureCmdOptionParse('[nocombat a')) == 0)
+        assert(SecureCmdOptionParse('[nonosuchcondition] a; b') == 'b')
+        assert(SecureCmdOptionParse('[nosuchcondition] a; b') == 'b')
+        assert(SecureCmdOptionParse('[house] a; b') == 'b')
+        assert(SecureCmdOptionParse('[nomounted,nopetbattle] a; b') == 'a')
+        for index, name in ipairs({ 'COMBAT', 'combat a', 'nosuchcondition', 'suchcondition' }) do
+            local wanted = 'Unknown macro option: ' .. name
+            assert(seen[index] == wanted, tostring(seen[index]) .. ' instead of ' .. wanted)
+        end
+        assert(#seen == 4)
+        "#,
+    )
+    .unwrap();
+}

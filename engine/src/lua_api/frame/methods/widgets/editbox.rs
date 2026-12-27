@@ -812,8 +812,13 @@ pub(super) fn get_spacing(state: &mut LuaState) -> LuaResult<u32> {
     (spacing as f64).into_stack(state)
 }
 
+/// MEASURED (12.2.0.71601, `edit.cursor.*`): empty for six texts in a plain edit box, with and without
+/// markup. INFERRED: for every other edit box too.
 pub(super) fn get_display_text(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+    if crate::client_profile::is_active_retail_12_2_0() {
+        return create_string(state, "").into_stack(state);
+    }
     let text = {
         let sim = borrow_state(state)?;
         sim.widgets

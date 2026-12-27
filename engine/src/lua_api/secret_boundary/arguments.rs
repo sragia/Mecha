@@ -93,6 +93,10 @@ enum Accepts {
     Any,
     /// Numbers and text that is a number, as Lua's own library does.
     Number(Reader),
+    /// A member of an enumeration. MEASURED on 17 setters (12.2.0.71601, `range.*`): text that is no
+    /// number counts as 0, 0.5 as 0, and the error for another number does not name the range.
+    /// INFERRED: other values than text and numbers are refused.
+    Member(f64, f64),
     /// VERIFIED for `math.clamp` (12.1.5.70688): it takes no numeric text.
     OnlyNumber,
     /// Text and numbers: also file IDs beside file paths, and IDs beside names and links.
@@ -197,6 +201,15 @@ impl Accepts {
             Self::Number(reader) => {
                 rilua::stdlib::to_number(state, value).is_some_and(|number| reader.takes(number))
             }
+            Self::Member(low, high) => {
+                let number = match value {
+                    Val::Num(number) => number,
+                    Val::Str(_) => rilua::stdlib::to_number(state, value).unwrap_or(0.0),
+                    _ => return None,
+                };
+                let member = number.trunc() + 0.0;
+                return (low..=high).contains(&member).then_some(Val::Num(member));
+            }
             Self::OnlyNumber => matches!(value, Val::Num(_)),
             Self::Text => matches!(value, Val::Str(_) | Val::Num(_)),
             Self::OneOf(words) => {
@@ -244,8 +257,7 @@ impl Reader {
     /// VERIFIED: a table for a whole number (error report of 5 March 2026), a wrong value for the
     /// alpha of `GameTooltip:SetText` (28 January 2026, 12.0.0.65560), values that are not
     /// finite (docs/specs/glue-state-r88ad.md), an index of another type
-    /// (docs/specs/tooltip-totem.md), one enumeration (`AzeriteEssenceSlot`). INFERRED: the
-    /// numbers of the other enumerations.
+    /// (docs/specs/tooltip-totem.md), one enumeration (`AzeriteEssenceSlot`).
     fn refusal(self, value: Val) -> String {
         let not_finite = matches!(value, Val::Num(number) if !number.is_finite());
         let range = match self {
@@ -342,7 +354,9 @@ fn type_rule(manifest: &ApiManifest, value: &ValueDoc, optional: bool) -> TypeRu
     let accepts = accepts(manifest, &value.kind);
     let reads = match accepts {
         Accepts::Number(_) => Reads::Number,
-        Accepts::OneOf(_) | Accepts::Object(_) | Accepts::Font => Reads::Found,
+        Accepts::OneOf(_) | Accepts::Object(_) | Accepts::Font | Accepts::Member(..) => {
+            Reads::Found
+        }
         _ if value.kind == "bool" => Reads::Truth,
         _ if value.kind.starts_with("UnitToken") => Reads::Text,
         _ => Reads::AsGiven,
@@ -385,7 +399,12 @@ fn accepts(manifest: &ApiManifest, kind: &str) -> Accepts {
         _ if !table_fields(kind).is_empty() || manifest.structures.contains_key(kind) => {
             Accepts::Table
         }
-        _ if manifest.enums.contains_key(kind) => Accepts::Number(enum_reader(manifest, kind)),
+        _ if manifest.enums.contains_key(kind) => match enum_reader(manifest, kind) {
+            // VERIFIED (docs/specs/tooltip-totem.md): the error of this one names its range.
+            reader @ Reader::Enum(..) if kind == "AzeriteEssenceSlot" => Accepts::Number(reader),
+            Reader::Enum(low, high) => Accepts::Member(low, high),
+            reader => Accepts::Number(reader),
+        },
         _ => Accepts::Any,
     }
 }

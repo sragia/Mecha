@@ -306,8 +306,10 @@ fn editbox_stub_family_methods_persist_runtime_state() {
                 return "utf8_cursor_position_should_track_character_offset_after_emoji"
             end
             eb:SetText("Visible text")
-            if eb:GetDisplayText() ~= "Visible text" then
-                return "display_text_should_reflect_current_text"
+            -- MEASURED (12.2.0.71601, edit.cursor.*): empty in a plain edit box.
+            local shown = select(4, GetBuildInfo()) >= 120200 and "" or "Visible text"
+            if eb:GetDisplayText() ~= shown then
+                return "display_text_should_follow_the_client"
             end
             local hr, hg, hb, ha = eb:GetHighlightColor()
             local function approx_eq(a, b)

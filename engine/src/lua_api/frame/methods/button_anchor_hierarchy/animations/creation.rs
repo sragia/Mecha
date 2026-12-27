@@ -79,7 +79,7 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn create_animat
     let template_name = Option::<String>::from_stack(state, 4)?;
     let group_id = lookup_anim_group_id(state, group_frame_id)?;
     let template = super::templates::find_factory_template(state, group_id, template_name)?;
-    let anim_type = AnimationType::from_str(anim_type_str.as_deref().unwrap_or("Animation"));
+    let anim_type = requested_type(anim_type_str.as_deref().unwrap_or("Animation"));
     let name = resolve_child_name(state, anim_name_raw, group_frame_id);
     let (child_id, anim) = build_animation_child(state, group_frame_id, name.clone(), anim_type)?;
     register_animation(state, group_frame_id, group_id, child_id, anim)?;
@@ -94,6 +94,26 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn create_animat
     }
     state.push(val);
     Ok(1)
+}
+
+/// How the XML loader asks for its `<TextureCoordTranslation>`.
+pub(crate) const XML_TEXTURE_COORD_TRANSLATION: &str = "<TextureCoordTranslation>";
+
+/// MEASURED (12.2.0.71601, `anim.kinds.*`): `CreateAnimation("TextureCoordTranslation")` gives a plain
+/// Animation without `SetOffset`, as for a name that the client does not know. The kind only comes
+/// from XML, where Blizzard uses it.
+fn requested_type(name: &str) -> AnimationType {
+    if name == XML_TEXTURE_COORD_TRANSLATION {
+        return AnimationType::TextureCoordTranslation;
+    }
+    match AnimationType::from_str(name) {
+        AnimationType::TextureCoordTranslation
+            if crate::client_profile::is_active_retail_12_2_0() =>
+        {
+            AnimationType::Animation
+        }
+        kind => kind,
+    }
 }
 
 fn attach_animation_specific_methods(

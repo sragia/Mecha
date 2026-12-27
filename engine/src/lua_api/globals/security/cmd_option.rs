@@ -1,6 +1,8 @@
 //! `SecureCmdOptionParse(options)` returns the first option with a matching
 //! condition group and the explicit unit selector from that group.
 
+use std::cell::RefCell;
+
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
 
@@ -24,13 +26,26 @@ pub(super) fn secure_cmd_option_parse(state: &mut LuaState) -> LuaResult<u32> {
             .map_err(|_| runtime_error("SecureCmdOptionParse: non-UTF8 string"))?
             .to_owned()
     };
+    let unknown = Unknown::default();
     let selected = {
         let sim = borrow_state(state)?;
-        resolve_cmd_option_with_explicit_unit(&text, &sim)
+        select_option(&text, &sim, &unknown)
             .map(|(value, unit)| (value.to_owned(), unit.map(str::to_owned)))
     };
+    // MEASURED (12.2.0.71601): one yellow line in the chat for each unknown condition that is read.
+    // INFERRED: that it is a system message.
+    for name in unknown.take() {
+        crate::lua_api::globals::channel_verbs::publish_system_line(
+            state,
+            "ERR_UNKNOWN_MACRO_OPTION_S",
+            Some(&name),
+        )?;
+    }
     Ok(push_cmd_option_results(state, selected))
 }
+
+/// The conditions that the client does not know, as its message names them.
+type Unknown = RefCell<Vec<String>>;
 
 fn push_cmd_option_results(
     state: &mut LuaState,
@@ -69,22 +84,34 @@ fn resolve_cmd_option_with_explicit_unit<'a>(
     text: &'a str,
     sim: &crate::lua_api::SimState,
 ) -> Option<(&'a str, Option<&'a str>)> {
+    select_option(text, sim, &Unknown::default())
+}
+
+fn select_option<'a>(
+    text: &'a str,
+    sim: &crate::lua_api::SimState,
+    unknown: &Unknown,
+) -> Option<(&'a str, Option<&'a str>)> {
     text.split(';')
-        .find_map(|clause| match_cmd_option_clause(clause, sim))
+        .find_map(|clause| match_cmd_option_clause(clause, sim, unknown))
 }
 
 fn match_cmd_option_clause<'a>(
     clause: &'a str,
     sim: &crate::lua_api::SimState,
+    unknown: &Unknown,
 ) -> Option<(&'a str, Option<&'a str>)> {
     let clause = clause.trim();
     let mut value = clause;
     let mut matched_group = None;
-    while let Some((conditions, rest)) = value
-        .strip_prefix('[')
-        .and_then(|group| group.split_once(']'))
-    {
-        if matched_group.is_none() && condition_list_matches(conditions, sim) {
+    while let Some(group) = value.strip_prefix('[') {
+        let (conditions, rest) = match group.split_once(']') {
+            Some(parts) => parts,
+            // MEASURED (12.2.0.71601): "[nocombat a" is a condition "combat a" up to the end.
+            None if crate::client_profile::is_active_retail_12_2_0() => (group, ""),
+            None => break,
+        };
+        if matched_group.is_none() && condition_list_matches(conditions, sim, unknown) {
             matched_group = Some(conditions);
         }
         value = rest.trim_start();
@@ -96,12 +123,16 @@ fn match_cmd_option_clause<'a>(
     matched_group.map(|conditions| (value, explicit_condition_unit(conditions)))
 }
 
-fn condition_list_matches(conditions: &str, sim: &crate::lua_api::SimState) -> bool {
+fn condition_list_matches(
+    conditions: &str,
+    sim: &crate::lua_api::SimState,
+    unknown: &Unknown,
+) -> bool {
     let unit = canonical_unit(sim, condition_unit(conditions));
     conditions
         .split(',')
         .map(str::trim)
-        .all(|condition| condition_matches(condition, unit, sim))
+        .all(|condition| condition_matches(condition, unit, sim, unknown))
 }
 
 fn condition_unit(conditions: &str) -> &str {
@@ -124,53 +155,107 @@ fn parse_unit_override(condition: &str) -> Option<&str> {
         .filter(|unit| !unit.is_empty())
 }
 
-fn condition_matches(condition: &str, unit: &str, sim: &crate::lua_api::SimState) -> bool {
+/// MEASURED (12.2.0.71601, `macro.*`): names are in lower case, "no" in front turns any condition
+/// around, and one that the client does not know counts as true: `[COMBAT]` holds outside combat,
+/// `[nosuchcondition]` is "no" and an unknown "suchcondition", which does not hold.
+fn condition_matches(
+    condition: &str,
+    unit: &str,
+    sim: &crate::lua_api::SimState,
+    unknown: &Unknown,
+) -> bool {
     if condition.is_empty() || parse_unit_override(condition).is_some() {
         return true;
     }
-    let condition = condition.to_ascii_lowercase();
-    let (name, argument) = condition
-        .split_once(':')
-        .map_or((condition.as_str(), ""), |(name, argument)| {
-            (name, argument)
-        });
-    match name {
+    let is_measured_client = crate::client_profile::is_active_retail_12_2_0();
+    let lower = condition.to_ascii_lowercase();
+    let spelled = if is_measured_client { condition } else { lower.as_str() };
+    let (name, argument) = spelled.split_once(':').unwrap_or((spelled, ""));
+    let argument = argument.to_ascii_lowercase();
+    let (name, expected) = match name.strip_prefix("no") {
+        Some(name) => (name, false),
+        None => (name, true),
+    };
+    match known_condition(name, &argument, unit, sim) {
+        Some(holds) => holds == expected,
+        None if is_measured_client => {
+            unknown.borrow_mut().push(name.to_owned());
+            expected
+        }
+        None => false,
+    }
+}
+
+/// Whether a condition holds without its "no", or nothing for one that the client does not know.
+fn known_condition(
+    name: &str,
+    argument: &str,
+    unit: &str,
+    sim: &crate::lua_api::SimState,
+) -> Option<bool> {
+    let movement = &sim.player.movement;
+    Some(match name {
         "combat" => sim.player.in_combat,
-        "nocombat" => !sim.player.in_combat,
         "vehicleui" => sim.player.has_vehicle_ui,
         "unithasvehicleui" => match unit {
             "player" => sim.player.has_vehicle_ui,
             _ => unit_target_info(unit, sim).is_some_and(|target| target.has_vehicle_ui),
         },
-        "mod" => modifier_condition_matches(argument, sim, true),
-        "nomod" => modifier_condition_matches(argument, sim, false),
+        "mod" | "modifier" => modifier_condition_matches(argument, sim),
         "button" | "btn" => button_condition_matches(argument, sim),
-        "nobutton" | "nobtn" => !button_condition_matches(argument, sim),
         "harm" => unit_is_harmful(unit, sim),
-        "noharm" => !unit_is_harmful(unit, sim),
         "help" => unit_is_helpful(unit, sim),
-        "nohelp" => !unit_is_helpful(unit, sim),
         "exists" => unit_exists_in_state(sim, unit),
-        "noexists" => !unit_exists_in_state(sim, unit),
         "dead" => unit_is_dead(unit, sim),
-        "nodead" => !unit_is_dead(unit, sim),
         "group" => group_condition_matches(argument, sim),
-        "nogroup" => !group_condition_matches(argument, sim),
-        _ => false,
+        "mounted" => movement.mounted,
+        "flying" => movement.flying,
+        "swimming" => movement.swimming,
+        "flyable" | "advflyable" => sim.world.flyable_area,
+        "resting" => sim.player.is_resting,
+        // As `IsOutdoors()`: the simulator's world has no buildings.
+        "outdoors" => true,
+        "spec" => any_number(argument, sim.player.active_spec_index.max(1)),
+        "bar" | "actionbar" => any_number(argument, sim.action_bar_page as i32),
+        "stance" | "form" => form_condition_matches(argument, sim),
+        "known" => argument
+            .split('/')
+            .filter_map(|spell| spell.trim().parse().ok())
+            .any(|spell| crate::lua_api::globals::spell_state_probes::is_known_spell(sim, spell)),
+        "pet" if argument.is_empty() => sim.pet.is_present(),
+        // Known to the client (`macro.*` brought no message), but without a model: they never hold.
+        "party" | "raid" | "stealth" | "indoors" | "pet" | "petbattle" | "channeling"
+        | "equipped" | "worn" | "talent" | "bonusbar" | "extrabar" | "possessbar"
+        | "overridebar" | "canexitvehicle" | "cursor" | "house" | "pvpcombat"
+        | "pvptalent" => false,
+        _ => return None,
+    })
+}
+
+fn any_number(argument: &str, actual: i32) -> bool {
+    argument
+        .split('/')
+        .any(|wanted| wanted.trim().parse() == Ok(actual))
+}
+
+/// Without a number: any form (warcraft.wiki.gg, "Macro conditionals").
+fn form_condition_matches(argument: &str, sim: &crate::lua_api::SimState) -> bool {
+    let forms = &sim.shapeshift_forms;
+    let active = forms.iter().position(|form| form.is_active);
+    let active = active.map_or(0, |index| index as i32 + 1);
+    if argument.is_empty() {
+        active > 0
+    } else {
+        any_number(argument, active)
     }
 }
 
-fn modifier_condition_matches(
-    argument: &str,
-    sim: &crate::lua_api::SimState,
-    expected: bool,
-) -> bool {
-    let actual = if argument.is_empty() {
+fn modifier_condition_matches(argument: &str, sim: &crate::lua_api::SimState) -> bool {
+    if argument.is_empty() {
         sim.modifier_keys.any_modifier()
     } else {
         argument.split('/').any(|key| modifier_key_down(key, sim))
-    };
-    actual == expected
+    }
 }
 
 /// VERIFIED on Mists and Retail (clean room answer 113): the click button or the button of the

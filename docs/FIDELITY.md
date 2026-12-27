@@ -36,7 +36,7 @@ error reports of 2024 to 2026, public wikis and the tests that wowless ran on th
 | Mistake | What happens |
 | --- | --- |
 | No value, or one of the wrong kind | `bad argument #1 to 'SetText' (Usage: self:SetText(text [, color, alpha, wrap]))` |
-| A number out of range | `... (outside of expected range 0 to 3 - Usage: ...)` |
+| A number out of range | `... (outside of expected range 0 to 65535 - Usage: ...)`; for a member of an `Enum` only the usage. Text counts as 0 there |
 | An unknown option such as `"MIDLE"` | the usage of the function; `SetPoint` says which point it does not know |
 | A template, frame type, event or font file that does not exist | `CreateFrame(): Couldn't find inherited node 'X'` and the like, without file and line, as in the game |
 | A frame anchored to itself or to one that depends on it, a secure frame anchored to a text or texture | `Action[SetPoint] failed because[...]` |

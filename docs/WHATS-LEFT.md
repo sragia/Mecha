@@ -1,28 +1,17 @@
 # What is left
 
-State of 26 December 2026. Mecha is ready for everyday addon work. This page lists what is missing, assumed or was never tried.
+State of 27 December 2026. Mecha is ready for everyday addon work. This page lists what is missing, assumed or was never tried.
 [FIDELITY.md](FIDELITY.md) says what was compared with the game.
-
-## The last change is not in the installed engine yet
-
-The sizes of texts follow the rules of the game now: `GetStringWidth`, `GetWrappedWidth`, `IsTruncated`, the "..." at the end, and
-texts with icons ([spec](../engine/docs/specs/fontstring-text-size.md)). To use it, close Mecha and build the engine:
-
-    cd engine && cargo build --release --bin wow-sim --features retail-12-2-0,tools && cd ..
-
-A development build with this change passed all client rules except the known gap (702 of 703) and all 174 picture comparisons.
-ExalityUI loaded in four scenarios without errors, and so did the five other addons that were tried. Not repeated with this change:
-the click through Blizzard's 62 windows and the check of 21 public addons. After the build, run at least
-
-    node tests/run-windows.mjs
 
 ## Only the game can answer
 
 Until then Mecha assumes an answer. All of this works on the PTR.
 
-- `/mechaprobe` next to enemies with nameplates, with a buff on you, then `/reload`. It has new questions about texts, HTML pages,
-  buttons, edit boxes and scroll frames.
-- Screenshots of `/cooldowncard` and `/animationcard` from `tools/RenderCard`.
+- About 1,000 answers of the open world differ from Mecha's or have no function in Mecha yet. Many depend on the character, others are
+  real gaps: `node tests/conformance/run-client-probe.mjs tests/conformance/client/12.2.0.71601-probe9.json` lists them. The largest
+  groups are nameplates, moving status bars, text tooltips and errors without file and line.
+- Screenshots of `/cooldowncard` and `/animationcard` were taken on 27 December and not compared yet.
+- When a text to speech begins and ends. The voice of the measured computer answered with an internal error.
 - The restrictions in raids, arenas and battlegrounds. A raid encounter counts as the Mythic+ boss that was measured, arenas and
   battlegrounds follow Blizzard's documentation.
 - What happens to the old texture of a button when `SetNormalTexture` gets another one.
@@ -36,8 +25,9 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 - The second line of a chat message starts at the left edge. The game indents it by 15 pixels.
 - Edit boxes do not show `|T...|t` pictures and do not apply `SetNonSpaceWrap(false)`.
-- `FontString:ScaleTextToFit` does nothing. `CalculateScreenAreaFromCharacterSpan`, `FindCharacterIndexAtCoordinate` and
-  `GetFieldSize` are not simulated.
+- `CalculateScreenAreaFromCharacterSpan` and `FindCharacterIndexAtCoordinate` are not simulated. Measured (`span.*`): positions are
+  bytes from 1, the end is the one behind the last, at most `#text + 1`, and an empty span is 4.4 wide at a size of 16. A span that ends
+  inside an escape sequence stops the game with a fatal error, so Mecha should report one.
 - The speed with very long texts was not measured.
 
 **Windows and mouse**
@@ -47,8 +37,8 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 **Macros and fights**
 
-- Macros and state drivers know the conditions `combat`, `mod`, `button`, `harm`, `help`, `exists`, `dead`, `group`, `vehicleui` and
-  `unithasvehicleui`. All others are false, also `stance`, `form`, `bonusbar`, `mounted`, `pet`, `spec`, `known` and `channeling`.
+- These conditions of macros and state drivers never hold: `stealth`, `channeling`, `equipped`, `worn`, `talent`, `bonusbar`, `extrabar`,
+  `possessbar`, `overridebar`, `petbattle`, `pvpcombat`, `cursor`, `indoors`, `party`, `raid` and `pet` with a name.
 - Auto attacks give no rage, a channel costs its price only once, empowered casts show "Channeled", and some descriptions of spells
   have wrong numbers.
 

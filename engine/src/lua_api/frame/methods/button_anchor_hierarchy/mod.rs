@@ -23,6 +23,7 @@ mod state_textures;
 mod textures;
 
 pub(crate) use anchors::{set_all_points_for_xml, set_point_for_xml};
+pub(crate) use animations::XML_TEXTURE_COORD_TRANSLATION;
 pub(crate) use buttons::button_enabled;
 pub use buttons::refresh_button_font;
 pub(crate) use hierarchy::{

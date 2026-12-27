@@ -1,6 +1,7 @@
 //! Animation group code generation helpers.
 
 use super::helpers::{apply_script_handlers, escape_lua_string};
+use crate::lua_api::frame::methods::button_anchor_hierarchy::XML_TEXTURE_COORD_TRANSLATION;
 
 /// Generate Lua code for creating an animation group and its child animations from XML.
 pub fn generate_animation_group_code(
@@ -308,8 +309,12 @@ const ANIMATION_ON_LOAD: &str =
     "\n do local onLoad = __anim:GetScript(\"OnLoad\"); if onLoad then onLoad(__anim) end end\n";
 
 fn emit_animation_header(code: &mut String, anim: &crate::xml::AnimationXml, anim_type: &str) {
+    let requested = match anim_type {
+        "TextureCoordTranslation" => XML_TEXTURE_COORD_TRANSLATION,
+        other => other,
+    };
     code.push_str(&format!(
-        "\n        local __anim = __ag:CreateAnimation(\"{anim_type}\", {})\n        ",
+        "\n        local __anim = __ag:CreateAnimation(\"{requested}\", {})\n        ",
         lua_opt_str(anim.name.as_deref()),
     ));
 
