@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Packs Mecha and a built engine into one folder that runs without Rust and without this repository. It needs Node.js 22 or newer.
 //
-//   node tools/package.mjs <wow-sim binary> <new folder>
+//   node tools/package.mjs <wow-sim binary> <new folder> [Mecha.exe]
 import { chmodSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,8 +13,8 @@ const FILES = ['AGENTS.md', 'README.md', 'package.json'];
 /** Addons of the engine itself. It looks for them next to its binary. */
 const ENGINE_ADDONS = ['Admin', 'SimCommands', 'TestFramework'];
 
-/** Puts everything into `target`, which must not exist yet, and returns it. */
-export function pack(engine, target, platform = process.platform) {
+/** Puts everything into `target`, which must not exist yet, and returns it. `app` is the Windows app, built from windows/. */
+export function pack(engine, target, platform = process.platform, app = null) {
   if (!existsSync(engine)) throw new Error(`no engine at ${engine}`);
   if (existsSync(target)) throw new Error(`${target} exists already`);
   const copy = (from, to = from) => cpSync(path.join(ROOT, from), path.join(target, to), { recursive: true });
@@ -27,6 +27,7 @@ export function pack(engine, target, platform = process.platform) {
   const binary = path.join(target, 'bin', engineBinary(platform));
   cpSync(engine, binary);
   if (platform === 'win32') {
+    if (app) cpSync(app, path.join(target, 'bin', 'Mecha.exe'));
     writeFileSync(path.join(target, 'mecha.cmd'), '@node "%~dp0cli\\mecha.mjs" %*\r\n');
   } else {
     const script = path.join(target, 'mecha');
@@ -38,10 +39,10 @@ export function pack(engine, target, platform = process.platform) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [engine, target] = process.argv.slice(2);
+  const [engine, target, app] = process.argv.slice(2);
   if (!target) {
-    console.error('usage: node tools/package.mjs <wow-sim binary> <new folder>');
+    console.error('usage: node tools/package.mjs <wow-sim binary> <new folder> [Mecha.exe]');
     process.exit(2);
   }
-  console.log(pack(path.resolve(engine), path.resolve(target)));
+  console.log(pack(path.resolve(engine), path.resolve(target), process.platform, app && path.resolve(app)));
 }

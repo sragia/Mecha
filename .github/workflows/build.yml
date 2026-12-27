@@ -102,16 +102,23 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: engine
+          workspaces: |
+            engine
+            windows
           cache-on-failure: true
 
       - name: Build the engine
         working-directory: engine
         run: cargo build --locked --release --features tools,retail-12-2-0 --bin wow-sim -j 2
 
+      - name: Build the Windows app
+        if: runner.os == 'Windows'
+        working-directory: windows
+        run: cargo build --locked --release
+
       - name: Pack
         run: |
-          node tools/package.mjs "engine/target/release/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}" dist/mecha
+          node tools/package.mjs "engine/target/release/wow-sim${{ runner.os == 'Windows' && '.exe' || '' }}" dist/mecha ${{ runner.os == 'Windows' && 'windows/target/release/Mecha.exe' || '' }}
           case "$RUNNER_OS" in
             Linux)
               mkdir dist/mecha/bin/lib

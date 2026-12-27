@@ -6,7 +6,7 @@ import path from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import { CACHE, PANEL_APP, ROOT } from './paths.mjs';
 
-// The control window where there is no app for it: the page in panel/, served to this computer only,
+// The control window where its app is not built: the page in panel/, served to this computer only,
 // in a window of Edge without browser controls. Commands can run Lua and open files, so every
 // request needs the token from the address, and pages of other sites are turned away.
 

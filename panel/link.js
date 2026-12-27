@@ -1,5 +1,5 @@
 // The connection to the backend: lines of JSON, as in docs/CONTROL-PROTOCOL.md.
-// Inside the macOS app they go through the app; everywhere else through the local web server.
+// Inside the apps for macOS and Windows they go through the app; everywhere else through the local web server.
 
 export const isNative = Boolean(window.webkit?.messageHandlers?.mecha);
 let next = 1;
@@ -45,7 +45,7 @@ export function ask(command, args = {}) {
   });
 }
 
-/** Things only the macOS app can do itself. Returns false elsewhere. */
+/** Things only the apps can do themselves. Returns false elsewhere. */
 export function native(name, value) {
   const handler = window.webkit?.messageHandlers?.mecha;
   handler?.postMessage({ native: name, value });

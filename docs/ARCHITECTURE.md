@@ -13,6 +13,7 @@ Target client: **12.2.0** (interface 120200, build 71601, product `wowxptr`).
 | `cli/` | `mecha` command (Node 22, no dependencies): run, watch, test, screenshot, inspect. |
 | `panel/` | The control window: one page for macOS and Windows. Shows what the backend in `cli/` says: [CONTROL-PROTOCOL.md](CONTROL-PROTOCOL.md). |
 | `mac/` | The macOS app that shows `panel/`. |
+| `windows/` | The Windows app that shows `panel/`, with WebView2. |
 | `lua/` | Scenario library and test helpers that run inside the simulated client. |
 | `tests/` | Mecha's own tests: `run-conformance.mjs` checks the client's rules, `run-render.mjs` what it draws, `run-windows.mjs` opens and clicks through Blizzard's windows. |
 

@@ -30,13 +30,26 @@ export function openArguments(app, folders, env = process.env) {
   return ['-a', app, ...own, ...folders];
 }
 
+/** Starts the Windows app, which gives the folders to the one that already runs. */
+async function startApp(program, folders) {
+  const child = spawn(program, folders, { stdio: 'ignore', detached: true, env: { ...process.env, MECHA_NODE: process.execPath } });
+  await new Promise((resolve, reject) => {
+    child.once('spawn', resolve);
+    child.once('error', (error) => reject(new CliError(`Cannot open ${program}: ${error.message}`, EXIT.failed)));
+  });
+  child.unref();
+  return EXIT.ok;
+}
+
 /**
- * Plain `mecha`, with or without a folder: the app on macOS, which leaves the terminal free, and
- * the same window from this terminal on Windows. Elsewhere a question in the terminal, then the game.
+ * Plain `mecha`, with or without a folder: the app on macOS and Windows, which leaves the terminal
+ * free. Where it is not built, the same window from this terminal on Windows. Elsewhere a question in the terminal, then the game.
  */
 export async function launch(paths) {
   let folders = foldersToOpen(paths);
-  if (findPanel()) {
+  const program = findPanel();
+  if (program && process.platform === 'win32') return startApp(program, folders);
+  if (program) {
     const child = spawn('/usr/bin/open', openArguments(PANEL_APP, folders), { stdio: ['ignore', 'ignore', 'pipe'] });
     let problem = '';
     child.stderr.on('data', (chunk) => (problem += chunk));

@@ -1,6 +1,6 @@
 import { Backend } from '../backend.mjs';
 import { EXIT } from '../errors.mjs';
-import { findPanel, startPanel, wrapEngine } from '../panel.mjs';
+import { findPanel, frontByMessage, startPanel, wrapEngine } from '../panel.mjs';
 import { dim, print, red, yellow } from '../report.mjs';
 import { openWebPanel } from '../webpanel.mjs';
 
@@ -14,7 +14,7 @@ const PANEL_EXIT_MS = 2000;
 export async function dev(options) {
   const program = options['no-panel'] ? null : findPanel();
   const web = !options['no-panel'] && !program && usesWebPanel();
-  const backend = new Backend({ say: print, program: program ? () => wrapEngine() : undefined, bare: Boolean(program || web) });
+  const backend = new Backend({ say: print, program: program ? () => wrapEngine() : undefined, bare: Boolean(program || web), ...(program && frontByMessage()) });
   const stopped = new Promise((resolve) => {
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => resolve(EXIT.ok));
   });
@@ -45,7 +45,7 @@ export async function dev(options) {
   }
 }
 
-/** Windows has no app of its own for the window. `MECHA_PANEL=web` chooses the same elsewhere. */
+/** Windows without the app from windows/ shows the window in Edge. `MECHA_PANEL=web` chooses the same everywhere. */
 export const usesWebPanel = (platform = process.platform, env = process.env) => env.MECHA_PANEL === 'web' || platform === 'win32';
 
 /** The control window first, with the addons to open, if any, and a list to choose from otherwise. */

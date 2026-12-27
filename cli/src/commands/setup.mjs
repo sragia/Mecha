@@ -76,6 +76,10 @@ export async function setup(options) {
     const panel = findPanel();
     items.push({ name: 'mac app', required: false, ok: Boolean(panel), detail: panel ? PANEL_APP : `not built, so \`mecha\` works in the terminal. Run: ${path.join(ROOT, 'mac/build.sh')} (needs Xcode 26)` });
   }
+  if (process.platform === 'win32') {
+    const panel = findPanel();
+    items.push({ name: 'windows app', required: false, ok: Boolean(panel), detail: panel ?? `not built, so \`mecha\` shows its window with Edge. In ${path.join(ROOT, 'windows')} run: cargo build --release` });
+  }
   if (options.json) json(items);
   else print(items.map(({ name, ok, required, detail }) => `${ok ? green('ok     ') : required ? red('missing') : yellow('missing')} ${name.padEnd(13)}${detail}`));
   return items.every(({ ok, required }) => ok || !required) ? EXIT.ok : EXIT.failed;

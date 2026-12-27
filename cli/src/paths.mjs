@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cacheRoot, dataRoot, enginePath, wowInstallCandidates } from './platform.mjs';
+import { cacheRoot, dataRoot, enginePath, panelPath, wowInstallCandidates } from './platform.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const TARGET = { version: '12.2.0', build: '71601', interface: 120200 };
@@ -30,8 +30,8 @@ export const DEFAULT_BACKGROUND = path.join(ROOT, 'assets/backgrounds/default.jp
 export const CLI_LUA = path.join(ROOT, 'cli/lua');
 export const ENGINE = enginePath(process.platform, process.env, ROOT, existsSync);
 
-/** The macOS control window, built by mac/build.sh. */
-export const PANEL_APP = process.env.MECHA_PANEL || path.join(ROOT, 'mac/build/Mecha.app');
+/** The app of the control window, built by mac/build.sh or from windows/. */
+export const PANEL_APP = panelPath(process.platform, process.env, ROOT, existsSync);
 
 /** The WoW install that supplies the art, or null. */
 export const findWowInstall = () =>

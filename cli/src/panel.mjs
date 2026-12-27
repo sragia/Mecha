@@ -6,12 +6,16 @@ import { GAME_APP, PANEL_APP, ROOT } from './paths.mjs';
 
 /** The program of the control window on this platform, or null when there is none. */
 export function findPanel(platform = process.platform, app = PANEL_APP) {
+  if (platform === 'win32') return statSync(app, { throwIfNoEntry: false })?.isFile() ? app : null;
   const program = path.join(app, 'Contents/MacOS/Mecha');
   return platform === 'darwin' && existsSync(program) ? program : null;
 }
 
 /** Starts the control window with its protocol on stdin and stdout. */
 export const startPanel = (program) => spawn(program, ['--attached'], { stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+
+/** Asks the app of the control window to come to the front. On macOS `open` does that, see optionsCommand(). */
+export const frontByMessage = (platform = process.platform) => (platform === 'win32' ? { showOptions: (_, backend) => backend.send({ type: 'front' }) } : {});
 
 const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -474,7 +474,7 @@ function syncConsole() {
 // Opening addons ---------------------------------------------------------------------------------------
 
 let opening = null; // the list, while it is shown
-/** The macOS app calls these too, for folders chosen in its own dialog or dropped on it. */
+/** The apps call these too, for folders chosen in its own dialog or dropped on it. */
 window.mechaOpen = (paths) => (opening && document.querySelector('dialog[open]') ? opening.add(paths) : run('open', { paths }));
 window.mechaAdd = (paths) => (opening ? opening.add(paths) : run('open', { paths }));
 window.mechaBackground = ([file]) => run('setBackground', { kind: 'image', file });

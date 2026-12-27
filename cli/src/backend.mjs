@@ -421,7 +421,7 @@ const COMMANDS = {
     await backend.current().restart();
   },
   showGame: (backend) => backend.current().showWindow(),
-  showOptions: (backend) => backend.showOptions(backend.title()),
+  showOptions: (backend) => backend.showOptions(backend.title(), backend),
   closeGame: (backend) => backend.current().closeWindow(),
   setAutoReload(backend, { on }) {
     backend.current().setAutoReload(need(on, 'boolean', 'on'));

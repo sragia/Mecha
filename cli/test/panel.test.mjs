@@ -111,10 +111,13 @@ test('saved variables: imports one character and leaves the WTF folder alone', (
   assert.equal(readFileSync(path.join(wtf, 'Account/ACC#1/SavedVariables/My.lua'), 'utf8'), 'MyDB = { "real" }');
 });
 
-test('panel: only on macOS, and only when it is built', (t) => {
+test('panel: only when it is built', (t) => {
   const app = path.join(folder(t, { 'Mecha.app/Contents/MacOS/Mecha': '' }), 'Mecha.app');
   assert.ok(findPanel('darwin', app));
-  assert.equal(findPanel('win32', app), null);
+  assert.equal(findPanel('win32', app), null, 'a folder');
+  const program = path.join(app, 'Contents/MacOS/Mecha');
+  assert.equal(findPanel('win32', program), program);
+  assert.equal(findPanel('linux', program), null);
   assert.equal(findPanel('darwin', path.join(app, 'none')), null);
 });
 

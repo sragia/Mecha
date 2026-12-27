@@ -2,8 +2,7 @@
 
 The control window has no logic of its own. A backend written in Node owns the addon session, the game window and the files; a
 front end shows what the backend says and asks it for things. The front end is the page in `panel/`: plain HTML, CSS and
-JavaScript without a build step. `mac/` is a small app around it. On Windows the backend serves the page and Edge shows it as a
-window of its own. Open `panel/index.html?demo` through any local web server to work on it with made-up content.
+JavaScript without a build step. `mac/` and `windows/` are small apps around it. Where they are not built, the backend serves the page to a browser. Open `panel/index.html?demo` through any local web server to work on it with made-up content.
 
 ## Transport
 
@@ -13,7 +12,7 @@ One JSON object per line, UTF-8, over the backend's stdin and stdout. There are 
   written to stdout.
 - `mecha dev` starts the front end with the argument `--attached`. Then the front end's own stdin and stdout are the connection:
   it reads messages from stdin and writes commands to stdout, and must print nothing else.
-- Without an app (`cli/src/webpanel.mjs`; on Windows, or with `MECHA_PANEL=web`), the backend listens on a free port of 127.0.0.1.
+- Without an app (`cli/src/webpanel.mjs`; on Windows when `windows/` is not built, or with `MECHA_PANEL=web`), the backend listens on a free port of 127.0.0.1.
   `GET /events` is an event stream with one message per event, `POST /command` takes one command. Both need the token from the
   address that the window was opened with, and requests from other sites are refused.
 
@@ -42,8 +41,8 @@ Commands for the game run one after another, so they may be sent without waiting
 | `deleteWorkspace` | `id` | Deletes it with the settings that it keeps for itself, not the addons. |
 | `close` | | Ends the session and saves. |
 | `quit` | | Ends everything. `bye` follows when it is done. |
-| `chooseFolder` | | `{path}`, or null in it when nothing was chosen. Shows the system's folder dialog; the macOS app shows its own. |
-| `chooseBackground` | | Shows the system's dialog for a picture and puts it behind the UI. The macOS app shows its own dialog and then uses `setBackground`. |
+| `chooseFolder` | | `{path}`, or null in it when nothing was chosen. Shows the system's folder dialog; the apps show their own. |
+| `chooseBackground` | | Shows the system's dialog for a picture and puts it behind the UI. The apps show their own dialog and then uses `setBackground`. |
 | `findAddons` | `folders?` | `{addons: [{name, paths, parts, clients, download}]}`: what is in the AddOns folders of the installed game, what was opened before, what was downloaded, and what is in `folders`. An addon with several folders is one entry, as in the game's own list: `paths` has all of them, `parts` the names of those besides the addon itself. Links are followed. `download` is null, or `{id, link, from, version, isFixed, fetchedAt}`; with `isFixed` there is never a newer version. |
 | `download` | `link` | Fetches the addons that a link to GitHub, a link to a .zip file or the path of one means, or their newest version, and opens nothing: `{id, version, was, paths, missing, edited}`. `was` is the version from before or null, `missing` lists libraries as `{path, why}`, and `edited` names files that somebody changed: then nothing was updated. |
 | `removeDownload` | `id` | Deletes the downloaded copy. Refused while one of its addons is loaded. |
@@ -51,7 +50,7 @@ Commands for the game run one after another, so they may be sent without waiting
 | `reload` | | Loads changed files and rebuilds the UI. Fails, and changes nothing, when a file does not compile. |
 | `restart` | | Starts the game again, or opens it when it is closed. |
 | `showOptions` | | Brings the options window to the front, as the gear in the game window does. |
-| `showGame` | | Brings the game window to the front, also a minimised one. The Mac app first gives the game its place at the front, because macOS only allows that to the app in front. |
+| `showGame` | | Brings the game window to the front, also a minimised one. The apps first give the game its place at the front, because the system only allows that to the app in front. |
 | `closeGame` | | Closes the game window and keeps the session. |
 | `setAutoReload` | `on` | |
 | `setScenario` | `name` or null | |
@@ -90,6 +89,7 @@ A front end must ignore fields and message types that it does not know.
 - `problems`, in full: `problems` and `dropped`, the number of further ones that were not kept.
 - `console`: one `entry` for the transcript, with `at`, `source` (`input`, `output`, `result`, `error`, `print`), `text` and `as`.
 - `download`: how far a download is, with its `link`, a `text` for the user and `share`, 0 to 1 or null. The reply says when it is done.
+- `front`, only on Windows: the front end should bring its window to the front. The page ignores it, the app does it.
 - `reply`, see above, and `bye`: the front end should close.
 
 Times are milliseconds since 1970. `cli/test/fixtures/protocol.ndjson` has one of each; the Node tests compare it with what the

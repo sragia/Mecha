@@ -65,8 +65,8 @@ windows and public addons came across these: `IsWargame`, `InCinematic`, `UnitBa
 
 ## Never tried by a person
 
-- The window on a real Windows PC. GitHub builds Mecha for Windows and runs its checks there, last for commit 73fbf602. The last
-  build for Linux was 630cbd10.
+- `Mecha.exe` in everyday use. It was opened on one Windows 11 PC; its dialogs, dropped folders and Windows 10 were not tried. The last
+  build of Mecha for Linux was 630cbd10.
 - Copy and paste with the real clipboard, the voice of text to speech, and links in the window.
 - Dropping a `.zip` on the window, and an addon from GitHub that gets an update while it runs.
 - A changed layout of Edit Mode after a restart.

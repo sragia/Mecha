@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { copyFixture, folder, fixture, zip } from './helpers.mjs';
+import { frontByMessage } from '../src/panel.mjs';
 
 process.env.MECHA_CACHE_DIR = folder({ after: (work) => process.on('exit', work) });
 delete process.env.WOW_SIM_NO_SOUND;
@@ -75,6 +76,13 @@ test('protocol: refuses what it does not know, and keeps going', async (t) => {
   assert.match((await call('open', { paths: 'x' })).error, /list of folders/);
   assert.match((await call('open', { paths: [folder(t, { 'A/A.toc': '', 'B/B.toc': '' })] })).error, /several addons in it.*A, B/);
   assert.equal(last('state').session, null);
+});
+
+test('protocol: the gear brings the window to the front, on Windows by a message to its app', async (t) => {
+  const { call, until, last } = connect(t, folder(t), frontByMessage('win32'));
+  assert.equal((await call('showOptions')).ok, true);
+  await until(() => last('front'));
+  assert.deepEqual(frontByMessage('darwin'), {});
 });
 
 test('protocol: every command is documented', () => {

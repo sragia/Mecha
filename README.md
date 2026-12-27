@@ -40,6 +40,13 @@ On macOS 26, build the app with Xcode 26 or newer:
 
 It becomes `mac/build/Mecha.app`. Run the script again after you move this folder.
 
+On Windows, build the app too:
+
+    cd windows && cargo build --release && cd ..
+
+It becomes `windows\target\release\Mecha.exe`. Pin it, or make a shortcut to it; it has to stay in this folder. The engine needs
+ICU from vcpkg there, see "ICU for Windows" in [build.yml](.github/workflows/build.yml).
+
 Without Rust: on GitHub, open **Actions**, **Build**, choose the system under **Run workflow**, and download the result from the page
 of that run. It is a folder with everything in it except Node.js; start `mecha` there. The Linux version needs a system as new as
 Ubuntu 24.04 or Debian 13.
@@ -70,7 +77,8 @@ folder of its own and never changes your AddOns folder. **Update** there fetches
 What an addon saves follows it, as in the game: its settings are the same whatever is loaded with it. A workspace with *separate
 saved settings* keeps a copy of its own, for example for a clean start or for the settings of somebody who reported a bug.
 
-On Windows the second window is the same one, shown by Edge, and the terminal stays in use while Mecha is open. On a Mac without
+On Windows `Mecha.exe` is the same app; drop folders on its window or its icon. Without it Edge shows the window, and the terminal
+stays in use while Mecha is open. On a Mac without
 the app, `mecha` asks in the terminal which addon to open, and then shows the game window with a few controls of its own.
 
 These forms need a terminal. Started by a script, they open nothing, print the help and exit with 2. A folder that is named like a
@@ -107,14 +115,13 @@ Point the agent at [AGENTS.md](AGENTS.md), for example with a line in your addon
 
 ## Windows
 
-The commands work on Windows: GitHub runs Mecha's tests, checks and screenshots there. The two windows **have not been opened on
-Windows yet**. What differs there:
+GitHub runs Mecha's tests, checks and screenshots on Windows too. What differs there:
 
 - The engine is `engine\target\release\wow-sim.exe`.
 - Blizzard's code, saved state, workspaces and addons from links go to `%LOCALAPPDATA%\mecha` (macOS: `~/Library/Caches/mecha`, and
   workspaces and addons to `~/Library/Application Support/mecha`; Linux: `~/.cache/mecha` and `~/.local/share/mecha`).
 - WoW is looked for in the usual folders of each drive. Set `WOW_INSTALL_PATH` if it is elsewhere.
-- `mecha` opens the same control window as on macOS, in Edge without browser controls. Nothing has to be built for it.
+- `Mecha.exe` shows the control window with WebView2, which is part of Windows 11. Its log is `backend.log` in the folder above.
 - Mecha talks to its window over a local port with a token instead of a socket file. It needs no admin rights.
 
 ## Settings

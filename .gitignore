@@ -1,4 +1,4 @@
-# engine/, vendor/rilua/ and mac/ ignore their own build output.
+# engine/, vendor/rilua/, mac/ and windows/ ignore their own build output.
 node_modules/
 __pycache__/
 .DS_Store

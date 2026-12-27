@@ -32,6 +32,15 @@ export function enginePath(platform, env, root, exists) {
   return exists(packed) ? packed : join(root, 'engine', 'target', 'release', engineBinary(platform));
 }
 
+/** The app of the control window: the one asked for, the one that came with a packed Mecha, or the one built here. Linux has none. */
+export function panelPath(platform, env, root, exists) {
+  if (env.MECHA_PANEL) return env.MECHA_PANEL;
+  const { join } = pathFor(platform);
+  if (platform !== 'win32') return join(root, 'mac/build/Mecha.app');
+  const packed = join(root, 'bin', 'Mecha.exe');
+  return exists(packed) ? packed : join(root, 'windows', 'target', 'release', 'Mecha.exe');
+}
+
 /** Folder for private AddOns copies. On unix a short path keeps file names in Lua errors whole. */
 export const stageParent = (platform, tmpdir) => (platform === 'win32' ? tmpdir : '/tmp');
 
