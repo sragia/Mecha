@@ -48,7 +48,7 @@ class Window {
     const { stage, options } = session;
     const args = ['--session-wtf-path', session.wtf, ...engineFlags(options)];
     if (options.size) args.push('--window-size', `${options.size.width}x${options.size.height}`);
-    const env = engineEnv(stage, { ...options, sound: !session.sound.muted, background: session.background, bare: Boolean(options.program) });
+    const env = engineEnv(stage, { ...options, sound: !session.sound.muted, background: session.background, bare: options.bare });
     // Its own process group: Ctrl+C in a terminal goes to the whole group and would end the engine unsaved.
     const detached = process.platform !== 'win32';
     this.child = trackChild(spawn(session.program(), args, { env, stdio: ['ignore', 'pipe', 'pipe'], detached }));

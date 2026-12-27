@@ -47,11 +47,11 @@ export class Backend {
    * and `openFile` are replaced by tests.
    */
   constructor({
-    say = () => {}, program, recents = new Recents(RECENTS_FILE), workspaces = new Workspaces(WORKSPACES_DIR), downloads = new Downloads(DOWNLOADS_DIR),
+    say = () => {}, program, bare = Boolean(program), recents = new Recents(RECENTS_FILE), workspaces = new Workspaces(WORKSPACES_DIR), downloads = new Downloads(DOWNLOADS_DIR),
     settingsFile = SETTINGS_FILE,
     createSession = (...args) => new DevSession(...args), openFile = openInEditor, showOptions = showOptionsWindow,
   } = {}) {
-    Object.assign(this, { say, program, recents, workspaces, downloads, settingsFile, createSession, openFile, showOptions });
+    Object.assign(this, { say, program, bare, recents, workspaces, downloads, settingsFile, createSession, openFile, showOptions });
     this.console = [];
     this.session = null;
     this.workspace = null; // the id of the one that is open
@@ -71,7 +71,7 @@ export class Backend {
     this.console = [];
     this.lastProblems = null;
     const sound = this.savedSound();
-    this.session = this.createSession({ ...options, 'no-sound': options['no-sound'] || sound.muted, volume: sound.volume, background: this.backgroundFile(), program: this.program }, addons, dependencies, {
+    this.session = this.createSession({ ...options, 'no-sound': options['no-sound'] || sound.muted, volume: sound.volume, background: this.backgroundFile(), program: this.program, bare: this.bare }, addons, dependencies, {
       say: this.say,
       changed: () => this.changed(),
       log: (entry) => this.log(entry),

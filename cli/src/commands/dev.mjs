@@ -14,7 +14,7 @@ const PANEL_EXIT_MS = 2000;
 export async function dev(options) {
   const program = options['no-panel'] ? null : findPanel();
   const web = !options['no-panel'] && !program && usesWebPanel();
-  const backend = new Backend({ say: print, program: program ? () => wrapEngine() : undefined });
+  const backend = new Backend({ say: print, program: program ? () => wrapEngine() : undefined, bare: Boolean(program || web) });
   const stopped = new Promise((resolve) => {
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => resolve(EXIT.ok));
   });
@@ -50,7 +50,7 @@ export const usesWebPanel = (platform = process.platform, env = process.env) => 
 
 /** The control window first, with the addons to open, if any, and a list to choose from otherwise. */
 export async function webWindow(folders) {
-  const backend = new Backend({ say: print });
+  const backend = new Backend({ say: print, bare: true });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => backend.quit());
   const panel = await openWebPanel(backend);
   print(dim('Mecha is open. Closing its window, or Ctrl+C here, ends it.'));
