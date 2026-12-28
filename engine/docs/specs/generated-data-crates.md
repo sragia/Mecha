@@ -22,12 +22,13 @@ Generated Rust catalogs live under `crates/sim-data` and `crates/sim-data-profil
 
 - `crates/sim-data/`: common catalogs and profession item overrides.
 - `crates/sim-data-profile/`: profile-selected catalogs.
+- `crates/sim-data-profile/src/native_widget.rs`: native methods and parents of each widget type, from `tools/gen_widget_methods.py`. The Wrath list is empty. No runtime code reads it yet.
 - `src/lib.rs`, `src/c_api/c_secrets.rs`: compatibility re-exports.
 - `Cargo.toml`, `Dockerfile`: dependency and build context wiring.
 - `tools/gen*.py`: Python generator paths, including `tools/gen_mythic_plus_season_maps.py` for the pinned Retail 12.1.5.70391 `MythicPlusSeasonTrackedMap` export.
 - `crates/sim-data/data/traits.rs`: generated trait catalog and Paladin tree regression; the pinned input hashes are in `data/spell-catalog/70391-refresh-source.json`.
-- `crates/sim-data/data/gen_spell_names.rs`, `crates/sim-data-profile/data/gen_area_table.rs`: Rust name-index generators.
-- `crates/sim-data/data/spells.rs`, `crates/sim-data/data/spell_descriptions.rs`: generated spell metadata and description rows. The [Retail mount tooltip spec](tooltip-spell-mount-identifiers.md#retail-ui74-mount-regression) defines the consumer checks for `23227` and `171850`.
+- `crates/sim-data-profile/data/gen_area_table.rs`: Rust name-index generator. `tools/gen_spell_table.py`: names, icons and attributes of all spells of each client ([client spell table](client-spell-table.md)).
+- `crates/sim-data/data/spell_descriptions.rs`: generated description rows. The [Retail mount tooltip spec](tooltip-spell-mount-identifiers.md#retail-ui74-mount-regression) defines the consumer checks for `23227` and `171850`.
 - `src/bin/wow_cli/main.rs`: path-based generator module registration.
 - `src/bin/wow_cli/gen_items.rs`, `crates/sim-data/data/items.rs`: include default heirloom IDs and their pinned DB2 rows.
 - `src/c_api/c_spell.rs`, `src/c_api/c_map.rs`: Retail public name lookups.
@@ -51,7 +52,7 @@ Generated Rust catalogs live under `crates/sim-data` and `crates/sim-data-profil
 |---|---|---|
 | Linux Cargo resolution | [`tools/test_client_selection.py`](../../tools/test_client_selection.py) | Locked, offline root metadata for `x86_64-unknown-linux-gnu`, with default features off and `sound,gui,casc` plus one of Retail, PTR, Forever, Mists, or Wrath. Asserts an empty feature set on `sim-data` and the exact forwarded feature set on `sim-data-profile` for each client. This checks resolution, not standalone compilation of `sim-data`. |
 | Isolated root selector compile | `tools/test_client_selection.py` | Compiles the actual `src/client_profile.rs` from a harness with `rustc --emit=metadata`. Asserts the expected `ACTIVE` and empty stderr for each of the five Cargo-resolved root feature sets. Asserts the exactly-one-profile diagnostic for an empty feature set and all ten pairwise unions of those sets. The invalid cases are direct `rustc` probes, not Cargo resolutions or simulator builds. |
-| Catalog behavior | [`crates/sim-data-profile/tests/catalog_selection.rs`](../../crates/sim-data-profile/tests/catalog_selection.rs) | Asserts shared atlas element and geometry lookups and a Forever-only entry that is absent on the other four clients. Asserts distinct `WORLD_MAP` and `WOWHACK_STAT_LINE_MANA` result pairs for all five clients. With `aura-containers`, asserts raw aura flags for both bits, each bit alone, and neither bit. |
+| Catalog behavior | [`crates/sim-data-profile/tests/catalog_selection.rs`](../../crates/sim-data-profile/tests/catalog_selection.rs) | Asserts shared atlas element and geometry lookups and a Forever-only entry that is absent on the other clients, and the rows of the Mists and Era atlas exports. Asserts distinct `WORLD_MAP` and `WOWHACK_STAT_LINE_MANA` result pairs for all five clients. With `aura-containers`, asserts raw aura flags for both bits, each bit alone, and neither bit. |
 
 **VERIFIED (`1cfe2e162a`):** `catalog_selection` passed three exact tests each on Retail, PTR and Forever and two on Mists, which has no aura table. Wrath compiled without warnings; its lookups were not executed.
 

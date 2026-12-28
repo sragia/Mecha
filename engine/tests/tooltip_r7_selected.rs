@@ -1758,7 +1758,7 @@ fn a_removed_keystone_moves_once() {
         ("C_Container.PickupContainerItem(0, 5)", 1),
         ("PutItemInBackpack()", 1),
         ("PickupInventoryItem(16); ClearCursor()", 1),
-        ("PickupSpell(6603); ClearCursor()", 1),
+        ("C_Spell.PickupSpell(6603); ClearCursor()", 1),
         ("DeleteCursorItem()", 0),
     ] {
         let env = tooltip_full_env_helpers::load_full_env_without_post_load();
@@ -1793,9 +1793,9 @@ fn remove_keystone_returns_the_held_item_to_its_slot() {
     .unwrap();
 }
 
-/// INFERRED: a keystone whose place is taken stays on the cursor and is not slotted.
+/// INFERRED: the cursor only refers to the keystone, so one that left its slot is not slotted.
 #[test]
-fn slot_keystone_without_a_free_source_keeps_the_cursor() {
+fn slot_keystone_refuses_an_item_that_left_its_slot() {
     let env = tooltip_full_env_helpers::load_full_env_without_post_load();
     add_bag_item(&env, 0, 3, 158_923);
     env.exec("C_Container.PickupContainerItem(0, 3); A_Admin.AddBagItem(0, 3, 6948, 1)")

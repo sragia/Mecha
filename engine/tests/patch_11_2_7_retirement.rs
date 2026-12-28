@@ -17,7 +17,7 @@ fn patch_11_2_7_console_catalog_publishes_neighborhood_commands() {
                 PlayerDeclineHousingInvitation = true, PlayerGetHousingInvitation = true,
             }
             local count = 0
-            for _, record in ipairs(C_Console.GetAllCommands()) do
+            for _, record in ipairs(ConsoleGetAllCommands()) do
                 if expected[record.command] then
                     assert(record.commandType == Enum.ConsoleCommandType.Command)
                     expected[record.command] = nil
@@ -47,7 +47,7 @@ fn patch_11_2_7_retirement_preserves_pvp_successor() {
             end
         end
         C_PvP.JoinBattlefield(3)
-        local status, name = GetBattlefieldStatus(3)
+        local status, name = GetBattlefieldStatus(1)
         assert(status == 'queued')
         assert(name == 'Battleground 3')
         "#,

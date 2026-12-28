@@ -61,7 +61,7 @@ local allArrowTemplates = {
 }
 
 local function showCallout(expectation)
-    return C_ArrowCalloutManager.ShowCallout({
+    A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
         calloutID = expectation.id,
         calloutFrame = "DirectionCalloutAnchor",
         calloutDirection = expectation.direction,
@@ -95,7 +95,7 @@ local function expectArrowTemplate(callout, expectation)
 end
 
 for _, expectation in ipairs(expectations) do
-    expect(showCallout(expectation), expectation.name .. " ShowCallout should accept payload")
+    showCallout(expectation)
 
     local callout = ArrowCalloutFrameManager.currentCallouts[expectation.id]
     expect(type(callout) == "table", expectation.name .. " callout should allocate a frame")
@@ -110,7 +110,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn anchor_directions_use_documented_anchor_points_and_arrow_templates() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

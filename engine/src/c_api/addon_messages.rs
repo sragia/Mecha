@@ -3,6 +3,8 @@
 
 #[cfg(any(feature = "client-wowforever", feature = "retail-12-0-0"))]
 use super::ensure_namespace;
+#[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
+use crate::c_api::c_battle_net::outgoing::BNET_BYTE_LIMIT;
 use crate::lua_api::SimState;
 use crate::lua_api::globals::message_verbs::queue_returned_addon_message;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut};
@@ -38,8 +40,6 @@ const PREFIX_BYTE_LIMIT: usize = 16;
 const COMMENTATOR_PREFIX_BYTE_LIMIT: usize = 15;
 #[cfg(any(feature = "client-wowforever", feature = "retail-12-0-0"))]
 const CHAT_BYTE_LIMIT: usize = 255;
-#[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
-const BNET_BYTE_LIMIT: usize = 4078;
 
 #[cfg(feature = "client-wowforever")]
 pub(super) fn register_chat(state: &mut LuaState) -> LuaResult<()> {
@@ -58,6 +58,7 @@ pub(super) fn register_chat_logged(state: &mut LuaState) -> LuaResult<()> {
     )
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 #[cfg(feature = "bnet-chat")]
 pub(super) fn register_bnet_chat(
     state: &mut LuaState,
@@ -126,6 +127,8 @@ fn set_custom_message(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 #[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
 pub(super) fn send_game_data(state: &mut LuaState) -> LuaResult<u32> {
     // The VM authenticates secret access without clearing caller taint.

@@ -126,13 +126,19 @@ fn original_item_util_tracks_supplied_eligibility_movement_removal_and_isolation
             -- Swap two different items through the real cursor path.
             C_Container.PickupContainerItem(0, 1)
             C_Container.PickupContainerItem(0, 2)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             if CursorHasItem() then C_Container.PickupContainerItem(0, 1) end
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             CheckUpgrade(firstLocation, true)
             CheckUpgrade(secondLocation, false)
             -- Bag -> equipment -> bag retains the observation, not slot policy.
             C_Container.PickupContainerItem(0, 1)
             PickupInventoryItem(16)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             if CursorHasItem() then C_Container.PickupContainerItem(0, 1) end
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             CheckUpgrade(equipmentLocation, true)
             PickupInventoryItem(16)
             C_Container.PickupContainerItem(0, 3)

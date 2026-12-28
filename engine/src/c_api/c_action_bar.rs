@@ -1,6 +1,11 @@
 //! State-backed action cooldown and texture queries.
 
+use super::action_slot::{self, ACTION_SLOT_COUNT, read_action_slot};
 use super::cooldown_duration::{read_untainted_ignore_gcd, select_cooldown_duration_times};
+use crate::c_api::action_macros::{MacroTarget, action_target, resolve_slot_macro};
+use crate::c_api::item_spell::helpers::item_cooldown_pair;
+use crate::c_api::mount_summon::RANDOM_FAVORITE_MOUNT;
+use crate::client_profile::ACTIVE;
 use crate::lua_api::globals::lua_duration_object::push_timed_duration_object;
 use crate::lua_api::methods::{borrow_state, create_string, create_table_with_capacity, table_set};
 use crate::lua_bridge::stack_val;
@@ -20,6 +25,10 @@ const SPELL_RESTRICTION_FUNCTION: &str = "SpellMatchesActionSpellTypeRestriction
 const SPELL_RESTRICTION_USAGE: &str = "Usage: local actionMatchesSpellTypeRestriction = C_ActionBar.SpellMatchesActionSpellTypeRestriction(spellID, actionID)";
 
 pub(crate) fn register_profile_methods(state: &mut LuaState) -> LuaResult<()> {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+    use crate::client_profile::ClientProfile;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     if crate::client_profile::is_active_retail_12_1_5() {
         register_interrupt_query(state)?;
     }
@@ -41,7 +50,7 @@ fn register_extended_action_query(
     state: &mut LuaState,
     namespace: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> LuaResult<()> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
+    use crate::client_profile::ClientProfile;
     use crate::lua_bridge::table_set_rust_fn_static;
     if ACTIVE == ClientProfile::WowForever {
         // ActionBarFrameDocumentation.lua:814. INFERRED shared spell label model.
@@ -125,7 +134,7 @@ fn spell_matches_action_spell_type_restriction(state: &mut LuaState) -> LuaResul
         SPELL_RESTRICTION_USAGE,
     )?;
     let action_id = read_untainted_u32_argument(state, 2)?;
-    if !(1..=408).contains(&action_id) {
+    if !(1..=ACTION_SLOT_COUNT).contains(&action_id) {
         return Ok(0);
     }
     let matches = {
@@ -160,7 +169,46 @@ pub(crate) fn unregister_action_ui_button(state: &mut LuaState) -> LuaResult<u32
     Ok(0)
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn action_texture_path(sim: &crate::lua_api::SimState, slot: u32) -> Option<String> {
+=======
+/// The texture of `GetActionTexture`. A macro with the question mark icon takes the icon of
+/// its result, with or without a directive.
+pub(crate) fn action_texture_path(state: &mut LuaState, slot: u32) -> LuaResult<Option<String>> {
+    let stored = stored_action_texture(&*borrow_state(state)?, slot);
+    if !stored.as_deref().is_some_and(is_question_mark) {
+        return Ok(stored);
+    }
+    let resolved = resolve_slot_macro(state, slot)?;
+    let Some(target) = resolved.and_then(|(_, resolved)| resolved.target()) else {
+        return Ok(stored);
+    };
+    // An icon that the data does not have leaves the question mark.
+    Ok(target_texture(&*borrow_state(state)?, target).or(stored))
+}
+
+fn is_question_mark(icon: &str) -> bool {
+    let file = icon.rsplit(['/', '\\']).next().unwrap_or(icon);
+    file == "134400" || file.eq_ignore_ascii_case("INV_Misc_QuestionMark")
+}
+
+fn target_texture(sim: &crate::lua_api::SimState, target: MacroTarget) -> Option<String> {
+    use crate::lua_api::state_types::CollectionAction;
+    let action = match target {
+        MacroTarget::Spell(id) => return action_spell_texture(sim, id),
+        MacroTarget::Item(id) => CollectionAction::Item(id),
+        MacroTarget::EquipmentSet(id) => CollectionAction::EquipmentSet(id),
+    };
+    collection_action_texture(sim, &action)
+}
+
+fn spell_texture(spell_id: u32) -> Option<String> {
+    let icon = crate::spell_lookup::get_spell_icon(spell_id)?;
+    crate::manifest_interface_data::get_texture_path(icon).map(str::to_string)
+}
+
+fn stored_action_texture(sim: &crate::lua_api::SimState, slot: u32) -> Option<String> {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     if let Some(macro_id) = sim.action_macros.get(&slot) {
         let index = macro_id.checked_sub(1)? as usize;
         return sim
@@ -173,22 +221,26 @@ fn action_texture_path(sim: &crate::lua_api::SimState, slot: u32) -> Option<Stri
     if let Some(action) = sim.action_collections.get(&slot) {
         return collection_action_texture(sim, action);
     }
-    let spell_id = sim.action_bars.get(&slot)?;
+    action_spell_texture(sim, *sim.action_bars.get(&slot)?)
+}
+
+fn action_spell_texture(sim: &crate::lua_api::SimState, spell_id: u32) -> Option<String> {
+    #[cfg(not(feature = "client-wowforever"))]
+    let _ = sim;
     #[cfg(feature = "client-wowforever")]
     if let Some(mount) = sim
         .world
         .mounts
         .iter()
-        .find(|mount| mount.spell_id == *spell_id)
+        .find(|mount| mount.spell_id == spell_id)
     {
         return crate::manifest_interface_data::get_texture_path(mount.icon).map(str::to_string);
     }
     #[cfg(feature = "client-wowforever")]
-    if let Some((_, _, icon)) = crate::lua_api::globals::spellbook_data::spell_metadata(*spell_id) {
+    if let Some((_, _, icon)) = crate::lua_api::globals::spellbook_data::spell_metadata(spell_id) {
         return crate::manifest_interface_data::get_texture_path(icon).map(str::to_string);
     }
-    let spell = crate::spells::get_spell(*spell_id)?;
-    crate::manifest_interface_data::get_texture_path(spell.icon_file_data_id).map(str::to_string)
+    spell_texture(spell_id)
 }
 
 /// The result of `GetActionTexture`: a path, or the file ID of a spell icon that is newer than
@@ -226,6 +278,10 @@ fn collection_action_texture(
         }
         CollectionAction::Item(id) => sim.item_icon(*id)?,
         CollectionAction::Toy(id) => sim.world.toys.iter().find(|toy| toy.item_id == *id)?.icon,
+        CollectionAction::Mount {
+            mount_id: RANDOM_FAVORITE_MOUNT,
+            spell_id,
+        } => return spell_texture(*spell_id),
         CollectionAction::Mount { mount_id, .. } => {
             sim.world
                 .mounts
@@ -241,7 +297,10 @@ fn collection_action_texture(
 }
 
 pub(crate) fn get_action_cooldown(state: &mut LuaState) -> LuaResult<u32> {
-    let (start, duration) = read_action_cooldown(state)?;
+    let Some(slot) = read_action_slot(state, &action_slot::COOLDOWN)? else {
+        return Ok(0);
+    };
+    let (start, duration) = read_action_cooldown(state, slot)?;
     let restricted = {
         let sim = borrow_state(state)?;
         super::charge_state::cooldowns_are_restricted(&sim)
@@ -270,78 +329,41 @@ pub(crate) fn get_action_cooldown(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-pub(crate) fn read_action_cooldown(state: &LuaState) -> LuaResult<(f64, f64)> {
-    if let Some(interval) = simple_macro_action_cooldown(state)? {
-        return Ok(interval);
-    }
-    use crate::client_profile::ACTIVE;
-    let include_item_interval = ACTIVE.shares_retail_12_api();
-    read_action_cooldown_with_gcd(state, false, include_item_interval)
-}
-
-fn simple_macro_action_cooldown(state: &LuaState) -> LuaResult<Option<(f64, f64)>> {
-    use crate::client_profile::ACTIVE;
-    if !ACTIVE.uses_retail_model() {
-        return Ok(None);
-    }
-    let Val::Num(slot) = stack_val(state, 1) else {
-        return Ok(None);
-    };
-    let sim = borrow_state(state)?;
-    let Some(entry) = super::action_macros::macro_at_action_slot(&sim, slot as u32) else {
-        return Ok(None);
-    };
-    let spell = super::action_macros::simple_explicit_macro_spell(state, &entry.body);
-    let now = sim.clock_elapsed().as_secs_f64();
-    Ok(spell.map(|id| select_cooldown_duration_times(&sim, id, now, false)))
+fn read_action_cooldown(state: &mut LuaState, slot: u32) -> LuaResult<(f64, f64)> {
+    read_action_cooldown_with_gcd(state, slot, false, true)
 }
 
 fn read_action_cooldown_with_gcd(
-    state: &LuaState,
+    state: &mut LuaState,
+    slot: u32,
     ignore_gcd: bool,
     include_item_interval: bool,
 ) -> LuaResult<(f64, f64)> {
-    let slot = match stack_val(state, 1) {
-        Val::Num(number) if number >= 0.0 => Some(number as u32),
-        _ => None,
-    };
-    let Some(slot) = slot else {
-        return Ok((0.0, 0.0));
-    };
+    let target = action_target(state, slot)?;
     let sim = borrow_state(state)?;
     let now = sim.clock_elapsed().as_secs_f64();
-    if include_item_interval {
-        if let Some(pair) = item_action_cooldown(&sim, slot, now) {
-            return Ok(pair);
+    Ok(match target {
+        Some(MacroTarget::Spell(spell)) => {
+            select_cooldown_duration_times(&sim, spell, now, ignore_gcd)
         }
-    }
-    Ok(sim.action_bars.get(&slot).map_or((0.0, 0.0), |&spell_id| {
-        select_cooldown_duration_times(&sim, spell_id, now, ignore_gcd)
-    }))
-}
-
-fn item_action_cooldown(sim: &crate::lua_api::SimState, slot: u32, now: f64) -> Option<(f64, f64)> {
-    use crate::lua_api::state_types::CollectionAction;
-    let Some(CollectionAction::Item(id)) = sim.action_collections.get(&slot) else {
-        return None;
-    };
-    // INFERRED (R88h209 Forever, R88h262 Retail): a placed item uses its
-    // supplied item-ID interval. Native equality with bag timing is UNKNOWN.
-    let (start, duration) = super::item_spell::helpers::item_cooldown_pair(sim, Some(*id));
-    let active = duration > 0.0 && now < start + duration;
-    Some(if active {
-        (start, duration)
-    } else {
-        (0.0, 0.0)
+        Some(MacroTarget::Item(item)) if include_item_interval => {
+            item_cooldown_pair(&sim, Some(item))
+        }
+        _ => (0.0, 0.0),
     })
 }
 
 pub(crate) fn get_action_cooldown_duration(state: &mut LuaState) -> LuaResult<u32> {
     let ignore_gcd = read_untainted_ignore_gcd(state, 2)?;
-    use crate::client_profile::{ACTIVE, ClientProfile};
+    use crate::client_profile::ClientProfile;
     // Retail item duration-object parity remains UNKNOWN (R88h262).
     let include_item_interval = ACTIVE == ClientProfile::WowForever;
-    let (start, seconds) = read_action_cooldown_with_gcd(state, ignore_gcd, include_item_interval)?;
+    let (start, seconds) = match stack_val(state, 1) {
+        Val::Num(slot) if slot >= 0.0 => {
+            read_action_cooldown_with_gcd(state, slot as u32, ignore_gcd, include_item_interval)?
+        }
+        _ => (0.0, 0.0),
+    };
     push_timed_duration_object(state, start, seconds)
 }
 

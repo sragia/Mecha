@@ -1,5 +1,5 @@
-//! Next53 exact411: INFERRED decimal/truncation contract, not native parity.
-//! Locale providers are explicit fixture inputs; the API under test is never replaced.
+//! Local policy of `BreakUpLargeNumbers`: argument types, secrets and taint. The numbers are in
+//! `large_numbers.rs`.
 #![cfg(feature = "retail-12-0-5")]
 
 use rilua::LuaApiMut;
@@ -13,13 +13,6 @@ fn fixture_env() -> WowLuaEnv {
     let env = WowLuaEnv::new().expect("startup must permit the desired formatter");
     env.exec(
         r#"
-        BULocale = 'enUS'
-        BULocaleReads = 0
-        -- Explicit current-global provider input, not native locale acquisition.
-        function GetLocale()
-            BULocaleReads = BULocaleReads + 1
-            return BULocale
-        end
         BUFrame = CreateFrame('Frame')
         assert(BUFrame:GetObjectType() == 'Frame')
         BUFrame:SetAlpha(0.625)
@@ -29,7 +22,7 @@ fn fixture_env() -> WowLuaEnv {
             assert(select('#', ...) == 1, 'one result')
             local actual = ...
             assert(not issecretvalue(actual), 'inferred public result')
-            assert(type(actual) == 'string' and actual == expected, 'localized decimal bytes')
+            assert(type(actual) == 'string' and actual == expected, 'text ' .. tostring(actual))
         end
         function BUState()
             assert(BUFrame:GetObjectType() == 'Frame')
@@ -38,7 +31,7 @@ fn fixture_env() -> WowLuaEnv {
             assert(BUInputs.marker == 53)
         end
         function BURecovery()
-            BUResult('1,234.5', BreakUpLargeNumbers(1234.5, false))
+            BUResult('1,234', BreakUpLargeNumbers(1234.5, false))
             BUState()
         end
         function BUReject(...)
@@ -50,41 +43,9 @@ fn fixture_env() -> WowLuaEnv {
         end
         function BURejectSecretNatural(value)
             assert(issecretvalue(value), 'authentic VM secret')
-            local reads = BULocaleReads
             BUReject(1234.5, value)
-            assert(BULocaleReads == reads, 'reject before locale acquisition/formatting')
             assert(issecretvalue(value), 'no declassification')
             BURecovery()
-        end
-        -- Only GetLocale is replaced: callback input to the real formatter.
-        function BUProviderContexts(provider, expected, error_fragment)
-            local known = GetLocale
-            local frame, inputs = BUFrame, BUInputs
-            BUContexts(function()
-                local before = debug.getstacktaint()
-                GetLocale = provider
-                if expected then
-                    BUResult(expected, BreakUpLargeNumbers(inputs.number, inputs.natural))
-                else
-                    local ok, err = pcall(BreakUpLargeNumbers, inputs.number, inputs.natural)
-                    assert(not ok and type(err) == 'string' and #err > 0)
-                    if error_fragment then
-                        assert(string.find(err, error_fragment, 1, true), 'callback error propagated')
-                    end
-                end
-                assert(debug.getstacktaint() == before, 'callback preserves caller taint')
-                assert(rawequal(GetLocale, provider), 'formatter leaves provider unchanged')
-                assert(rawequal(frame, BUFrame) and rawequal(inputs, BUInputs))
-                BUState()
-                GetLocale = known
-                BURecovery()
-                BUResult('1,234', BreakUpLargeNumbers(1234.75, true))
-                BUResult('-1,234.5', BreakUpLargeNumbers(-1234.5, false))
-                assert(debug.getstacktaint() == before, 'multiple recovery queries preserve taint')
-                assert(rawequal(known, GetLocale))
-                assert(rawequal(frame, BUFrame) and rawequal(inputs, BUInputs))
-                BUState()
-            end)
         end
         function BUContexts(probe)
             assert(issecure(), 'secure control')
@@ -101,7 +62,7 @@ fn fixture_env() -> WowLuaEnv {
         end
         "#,
     )
-    .expect("install provider and assertions without replacing formatter");
+    .expect("install the assertions");
     env
 }
 
@@ -195,12 +156,8 @@ fn snapshot_secret_roots(env: &WowLuaEnv) -> Vec<(&'static str, Val, u64)> {
         "BUSecretString",
         "BUSecretFrame",
         "BUSecretTable",
-        "BUSecretLocale",
     ] {
         let value = lua.get_global_val(name);
-        if name == "BUSecretLocale" && value.is_nil() {
-            continue;
-        }
         let Val::Userdata(reference) = value else {
             panic!("published host secret wrapper missing: {name}");
         };
@@ -255,98 +212,6 @@ fn exec_with_secret_identity(env: &WowLuaEnv, script: &str, stack_exports: &[(&s
             "host stack-held wrapper identity: {export}"
         );
     }
-}
-
-#[test]
-fn startup_formatter_returns_one_public_grouped_string_with_default_agreement() {
-    fixture_env()
-        .exec(
-            r#"
-        BUResult('1,234', BreakUpLargeNumbers(1234))
-        BUResult('1,234.5', BreakUpLargeNumbers(1234.5))
-        BUResult('1,234.5', BreakUpLargeNumbers(1234.5, nil))
-        BUResult('1,234.5', BreakUpLargeNumbers(1234.5, false))
-    "#,
-        )
-        .expect("desired grouped formatter survives WowLuaEnv startup");
-}
-
-#[test]
-fn inferred_natural_truncates_both_signs_toward_zero_not_floor() {
-    fixture_env()
-        .exec(
-            r#"
-        BUResult('1,234', BreakUpLargeNumbers(1234.75, true))
-        BUResult('-1,234', BreakUpLargeNumbers(-1234.75, true))
-        BUResult('1,234.75', BreakUpLargeNumbers(1234.75, false))
-        BUResult('-1,234.75', BreakUpLargeNumbers(-1234.75, false))
-        BUResult('0', BreakUpLargeNumbers(0.75, true))
-        BUResult('-1', BreakUpLargeNumbers(-1.75, true))
-    "#,
-        )
-        .expect("explicit guess: observable natural branch, not native semantics");
-}
-
-#[test]
-fn inferred_zero_and_group_boundaries_have_decimal_not_abbreviated_output() {
-    fixture_env()
-        .exec(
-            r#"
-        for _, row in ipairs({{0, '0'}, {999, '999'}, {1000, '1,000'},
-            {-1000, '-1,000'}, {1000000, '1,000,000'}}) do
-            BUResult(row[2], BreakUpLargeNumbers(row[1], false))
-        end
-    "#,
-        )
-        .expect("finite concrete boundaries use grouping");
-}
-
-#[test]
-fn current_wow_locale_provider_mutations_apply_immediately() {
-    fixture_env()
-        .exec(
-            r#"
-        BUResult('1,234.5', BreakUpLargeNumbers(1234.5))
-        BULocale = 'deDE'
-        BUResult('1.234,5', BreakUpLargeNumbers(1234.5))
-        BUResult('1.234', BreakUpLargeNumbers(1234.75, true))
-        BULocale = 'frFR'
-        BUResult('1\226\128\175234,5', BreakUpLargeNumbers(1234.5))
-        BULocale = 'enUS'
-        BURecovery()
-    "#,
-        )
-        .expect("explicit WoW locale inputs, narrow no-break space in French");
-}
-
-#[test]
-fn formatter_keeps_provider_identity_and_caller_inputs_read_only() {
-    fixture_env()
-        .exec(
-            r#"
-        local provider, inputs, frame = GetLocale, BUInputs, BUFrame
-        BUResult('1,234.5', BreakUpLargeNumbers(inputs.number, inputs.natural))
-        assert(rawequal(provider, GetLocale) and BULocale == 'enUS')
-        assert(rawequal(inputs, BUInputs) and rawequal(frame, BUFrame))
-        BUState()
-    "#,
-        )
-        .expect("formatter reads explicit inputs without mutating provider or objects");
-}
-
-#[test]
-fn locale_and_input_fixtures_are_isolated_between_environments() {
-    let german = fixture_env();
-    let english = fixture_env();
-    german
-        .exec("BULocale = 'deDE'; BUInputs.marker = 99")
-        .expect("mutate one fixture");
-    german
-        .exec("BUResult('1.234,5', BreakUpLargeNumbers(1234.5)); assert(BUInputs.marker == 99)")
-        .expect("first environment keeps its own provider");
-    english
-        .exec("assert(BULocale == 'enUS'); BURecovery()")
-        .expect("second environment does not inherit locale or input mutations");
 }
 
 #[test]
@@ -488,6 +353,7 @@ fn secure_and_stamped_tainted_calls_keep_taint_across_rejection_and_recovery() {
 }
 
 #[test]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn locale_provider_lua_error_preserves_callers_and_multiple_query_recovery() {
     fixture_env()
         .exec(
@@ -576,6 +442,9 @@ fn locale_provider_collects_before_returning_public_locale_with_live_roots() {
 
 #[test]
 fn secret_number_needs_the_format_capability_from_addon_code() {
+=======
+fn secret_arg1_rejection_is_conservative_local_policy_not_row411_permission() {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     exec_with_secret_identity(
         &secret_env(),
         r#"

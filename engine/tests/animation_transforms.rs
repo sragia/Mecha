@@ -794,6 +794,7 @@ fn flipbook_cells_come_from_the_whole_file_and_stay() {
         .unwrap();
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// `$parent` in a `targetKey` is the animation group, `$parent.$parent` its owner.
 #[test]
 fn xml_targets_and_the_final_alpha_of_a_template_reach_the_group() {
@@ -822,6 +823,36 @@ fn xml_targets_and_the_final_alpha_of_a_template_reach_the_group() {
     env.exec(
         "assert(A1Toast:GetAlpha() == 1)
         assert(A1ToastText:GetAlpha() == 0 and A1ToastGlow:GetAlpha() == 0)",
+=======
+/// wowless `uiobjects.yaml` lists these methods on the type, for every client product.
+#[test]
+fn transform_methods_are_on_the_type_and_not_on_the_object() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        local group = CreateFrame('Frame'):CreateAnimationGroup()
+        local path = group:CreateAnimation('Path')
+        local function check(object, names)
+            local index = getmetatable(object).__index
+            for _, name in ipairs(names) do
+                local label = object:GetObjectType() .. ':' .. name
+                assert(type(index[name]) == 'function', label .. ' is not on the type')
+                assert(rawget(object, name) == nil, label .. ' is on the object')
+            end
+        end
+        for _, kind in ipairs({ 'Translation', 'LineTranslation', 'TextureCoordTranslation' }) do
+            check(group:CreateAnimation(kind), { 'SetOffset', 'GetOffset' })
+        end
+        for _, kind in ipairs({ 'Scale', 'LineScale' }) do
+            check(group:CreateAnimation(kind), { 'GetScale', 'GetScaleFrom', 'GetScaleTo', 'GetOrigin' })
+        end
+        check(group:CreateAnimation('Rotation'), { 'GetDegrees', 'GetRadians', 'GetOrigin' })
+        check(path, { 'CreateControlPoint', 'GetControlPoints', 'GetMaxControlPointOrder', 'GetCurveType' })
+        check(path:CreateControlPoint(), { 'GetOffset', 'GetOrder' })
+        assert(getmetatable(group:CreateAnimation('Alpha')).__index.GetOffset == nil)
+        assert(getmetatable(CreateFrame('Frame')).__index.GetControlPoints == nil)
+        "#,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     )
     .unwrap();
 }

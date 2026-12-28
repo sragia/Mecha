@@ -110,10 +110,13 @@ fn test_parent_sub_skip_anon_find_named() {
     assert_eq!(name, "MooIgnoreAnonSub");
 }
 
-/// Anonymous chain rooted at UIParent: all intermediate frames are anon, but UIParent
-/// is named, so it is found and used (not "Top").
+/// UIParent has a name like any other ancestor (clean-room 184), so it is not "Top".
 #[test]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn test_parent_sub_anon_chain_under_uiparent() {
+=======
+fn test_parent_sub_anon_chain_uses_ui_parent() {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let env = WowLuaEnv::new().unwrap();
     let name: String = env
         .eval(
@@ -128,14 +131,25 @@ fn test_parent_sub_anon_chain_under_uiparent() {
     assert_eq!(name, "UIParentIgnoreAnonTop");
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 #[test]
 fn test_parent_sub_anon_chain_fallback_top() {
+=======
+/// The wowless case `ignoresanontop`: the anonymous parent has no parent itself.
+#[test]
+fn test_parent_sub_parentless_anon_falls_back_to_top() {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let env = WowLuaEnv::new().unwrap();
     let name: String = env
         .eval(
             r#"
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             local nameless = CreateFrame("Frame", nil, CreateFrame("Frame"))
             return CreateFrame("Frame", "$parentIgnoreAnonTop", nameless):GetName()
+=======
+            local child = CreateFrame("Frame", "$parentIgnoreAnonTop", CreateFrame("Frame"))
+            return child:GetName()
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             "#,
         )
         .unwrap();

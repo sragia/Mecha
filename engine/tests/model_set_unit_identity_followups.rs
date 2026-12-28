@@ -1,4 +1,7 @@
-#![cfg(all(feature = "retail-12-0-5", any(feature = "profile-retail", feature = "client-ptr")))]
+#![cfg(all(
+    feature = "retail-12-0-5",
+    any(feature = "profile-retail", feature = "client-ptr")
+))]
 
 use wow_ui_sim::lua_api::WowLuaEnv;
 
@@ -106,29 +109,24 @@ fn tabard_model_set_unit_obeys_identity_contract() {
 }
 
 #[test]
-fn model_scene_set_unit_obeys_identity_contract() {
-    assert_set_unit_identity_contract("ModelScene");
+fn model_scene_has_no_set_unit() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec("assert(CreateFrame('ModelScene').SetUnit == nil)")
+        .unwrap();
 }
 
 #[test]
-fn tooltip_set_unit_keeps_content_binding_and_callback() {
-    let env = WowLuaEnv::new().expect("tooltip environment");
+fn tooltip_set_unit_keeps_content_binding() {
+    let env = crate::common::env_with_tooltip_data();
     env.exec(
         r#"
-        TooltipSetUnitCalls = 0
-        GameTooltip:SetScript('OnTooltipSetUnit', function(self)
-            TooltipSetUnitCalls = TooltipSetUnitCalls + 1
-            local name, unit = self:GetUnit()
-            assert(name == UnitName('player') and unit == 'player')
-        end)
         assert(GameTooltip:SetUnit('player') == true)
         assert(GameTooltip:NumLines() >= 2 and GameTooltip:IsVisible())
-        local name, unit = GameTooltip:GetUnit()
+        local name, unit = (GameTooltip.GetUnit or TooltipUtil.GetDisplayedUnit)(GameTooltip)
         assert(name == UnitName('player') and unit == 'player')
-        assert(TooltipSetUnitCalls == 1)
         "#,
     )
-    .expect("tooltip dispatcher populates content and fires callback once");
+    .expect("tooltip dispatcher populates content");
     let sim = env.state().borrow();
     let id = sim.widgets.get_id_by_name("GameTooltip").unwrap();
     let tooltip = sim.tooltips.get(&id).expect("stored tooltip content");

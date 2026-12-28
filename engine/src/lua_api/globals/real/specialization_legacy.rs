@@ -293,12 +293,12 @@ fn set_specialization(state: &mut LuaState) -> LuaResult<u32> {
 fn activate_specialization_now(state: &mut LuaState, target_index: i32) -> LuaResult<()> {
     {
         let mut sim = borrow_state_mut(state)?;
-        sim.player.active_spec_index = target_index;
         sim.player.pending_spec_change = None;
         sim.casting = None;
         #[cfg(feature = "client-retail")]
         sim.sync_talents();
     }
+    crate::lua_api::globals::admin::change_specialization(state, target_index)?;
 
     let player = create_string(state, "player");
     fire_named_event_state(state, "PLAYER_SPECIALIZATION_CHANGED", &[player]);

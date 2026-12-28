@@ -1,6 +1,10 @@
 local projectForbiddenDelegateArguments, retiredPortraitGlobal,
   callPrivateProjectionFactory, retireGlueOwnerDefaults, retireGlueStateDefaults,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
   retireCreateAndInitFromMixinFallback, retireGenericFrameHelpers, newSecureHook = ...
+=======
+  retireCreateAndInitFromMixinFallback = ...
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
 local function __wow_public_global_path(path)
   local first, rest = string.match(path, "^([^.]+)%.?(.*)$")
@@ -994,10 +998,6 @@ if unpack == nil then
   end
 end
 
-if table.unpack == nil then
-  table.unpack = unpack
-end
-
 format = format or string.format
 
 SlashCmdList = SlashCmdList or {}
@@ -1014,11 +1014,42 @@ if table.wipe == nil then
   end
 end
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 tWipe = tWipe or table.wipe
 
 local function installSecureHook(object, key, original, hook)
   local hooked = newSecureHook(original, hook)
   hookedFunctions[hooked] = true
+=======
+__wow_hooksecurefunc_registry = __wow_hooksecurefunc_registry or {}
+__wow_hooksecurefunc_wrapper_ids = __wow_hooksecurefunc_wrapper_ids or {}
+
+-- Retail securecallfunction preserves caller taint for secret-value flows.
+local callSecureHookFactory = securecall
+local function installSecureHookWrapper(object, key, hookId)
+  local function wrapper(...)
+    local entry = __wow_hooksecurefunc_registry[hookId]
+    local function packResults(...)
+      return { n = select("#", ...), ... }
+    end
+    local function unpackResults(list, first, last)
+      first = first or 1
+      last = last or list.n or #list
+      if first > last then
+        return
+      end
+      return list[first], unpackResults(list, first + 1, last)
+    end
+    local results = packResults(entry.original(...))
+    for _, registeredCallback in ipairs(entry.callbacks) do
+      if type(registeredCallback) == "function" then
+        pcall(registeredCallback, ...)
+      end
+    end
+    return unpackResults(results, 1, results.n)
+  end
+  __wow_hooksecurefunc_wrapper_ids[wrapper] = hookId
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
   -- A hook keeps the tag of the key that it replaces; this store is secure and
   -- would clear it. A named view stores into its frame, which holds the tags.
   local target = __wow_named_forbidden_views[object] or object
@@ -1281,66 +1312,6 @@ if CopyTable == nil then
       return __wow_shallow_copy_table(source)
     end
     return __wow_deep_copy_table(source)
-  end
-end
-
--- INFERRED: retain this generic provider bridge for other profiles only.
-if not retireGenericFrameHelpers then
-  local frameMeta = GetFrameMetatable and GetFrameMetatable()
-  local frameIndex = frameMeta and frameMeta.__index
-  if type(frameIndex) == "table" then
-    if frameIndex.AddDataProvider == nil then
-      -- Keep in sync with the AddDataProvider fallback in
-      -- workarounds/temporary/frame_helper_defaults.rs: whichever installs
-      -- first wins the == nil guard.
-      function frameIndex:AddDataProvider(provider)
-        local fields = debug.getfenv(self)
-        if type(fields) ~= "table" then
-          return
-        end
-        local store = fields[1]
-        if type(store) ~= "table" then
-          store = {}
-          fields[1] = store
-        end
-        local providers = store.dataProviders
-        if type(providers) ~= "table" then
-          providers = {}
-          store.dataProviders = providers
-        end
-        for i = 1, #providers do
-          if providers[i] == provider then
-            return
-          end
-        end
-        providers[#providers + 1] = provider
-        if type(provider) == "table" and type(provider.OnAdded) == "function" then
-          pcall(provider.OnAdded, provider, self)
-        end
-        if type(provider) == "table" and provider.pin ~= nil then
-          provider.pin.dataProvider = provider
-        end
-        if type(provider) == "table" and provider.pin == nil then
-          provider.pin = { dataProvider = provider }
-        end
-      end
-    end
-
-    if frameIndex.RemoveDataProvider == nil then
-      function frameIndex:RemoveDataProvider(provider)
-        local fields = debug.getfenv(self)
-        local providers = fields and fields[1] and fields[1].dataProviders
-        if type(providers) ~= "table" then
-          return
-        end
-        for i = #providers, 1, -1 do
-          if providers[i] == provider then
-            table.remove(providers, i)
-          end
-        end
-      end
-    end
-
   end
 end
 

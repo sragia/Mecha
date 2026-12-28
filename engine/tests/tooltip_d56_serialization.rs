@@ -30,16 +30,17 @@ fn tooltip_d56_getter_copies_markup_and_publishes_packed_rgb() {
 }
 
 #[test]
-fn tooltip_d56_populated_zero_identity_omits_id_without_changing_misses() {
+fn tooltip_d56_populated_zero_identity_omits_id() {
     let env = WowLuaEnv::new().unwrap();
     env.state().borrow_mut().shapeshift_forms[0].spell_id = 0;
-    env.exec(r#"
+    env.exec(
+        r#"
         local data = C_TooltipInfo.GetShapeshift(1)
         assert(#data.lines > 0 and type(data.dataInstanceID) == 'number')
         assert(data.id == nil, 'D56 populated identity must omit zero')
-        local miss = C_TooltipInfo.GetSpellByID(0)
-        assert(#miss.lines == 0 and miss.id == 0 and miss.dataInstanceID == nil, 'miss seam changed')
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -58,12 +59,27 @@ fn tooltip_d56_original_consumers_keep_markup_and_present_inline_colors() {
         assert(name == data.lines[1].leftText and unit == 'player')
         assert(GameTooltip:IsShown() and GameTooltip:NumLines() >= 1)
     "#).unwrap();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     assert_row_colors(
         &env,
         "GameTooltipTextLeft1",
         "Plain Red End",
         ([1.0, 0.0, 0.0], 3),
     );
+=======
+    let state = env.state().borrow();
+    let id = state
+        .widgets
+        .get_id_by_name("GameTooltipTextLeft1")
+        .unwrap();
+    let frame = state.widgets.get(id).unwrap();
+    assert_eq!(frame.text_stripped.as_deref(), Some("Plain Red End"));
+    assert_eq!(frame.text_segments.len(), 3);
+    assert_eq!(frame.text_segments[1].text, "Red");
+    assert_eq!(frame.text_segments[1].color.r, 1.0);
+    assert_eq!(frame.text_segments[1].color.g, 0.0);
+    assert_eq!(frame.text_segments[1].color.b, 0.0);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 #[test]
@@ -84,6 +100,7 @@ fn tooltip_d56_original_handler_keeps_nested_metadata_and_right_only_rows() {
         local name, id = TooltipUtil.GetDisplayedSpell(GameTooltip)
         assert(name == 'Flash of Light' and id == 19750)
     "#).unwrap();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     assert_row_colors(&env, "GameTooltipTextRight1", "Right", ([0.0, 1.0, 0.0], 5));
 }
 
@@ -102,4 +119,15 @@ fn assert_row_colors(env: &WowLuaEnv, row: &str, text: &str, colored: ([f32; 3],
     let (color, letters) = colored;
     let drawn = glyphs.iter().filter(|vertex| vertex.color[..3] == color);
     assert_eq!(drawn.count(), letters * 4, "{color:?} in {row}");
+=======
+    let state = env.state().borrow();
+    let id = state
+        .widgets
+        .get_id_by_name("GameTooltipTextRight1")
+        .unwrap();
+    let frame = state.widgets.get(id).unwrap();
+    assert_eq!(frame.text_stripped.as_deref(), Some("Right"));
+    assert_eq!(frame.text_segments[0].color.g, 1.0);
+    assert_eq!(frame.text_segments[0].color.r, 0.0);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }

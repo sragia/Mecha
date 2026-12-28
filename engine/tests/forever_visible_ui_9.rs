@@ -353,7 +353,7 @@ const TOOLTIP_WIDTH: &str = r#"
     for _, id in ipairs({133,19750}) do
         hover(id)
         local width = GameTooltip:GetWidth()
-        local line = GameTooltipTextLeft3 -- after the name and the cast time
+        local line = GameTooltipTextLeft4 -- after the name, the cost and the cast time
         assert(width > GameTooltipTextLeft1:GetUnboundedStringWidth()*1.5 and width < 400, 'wrong tooltip width: '..width)
         assert(line:GetStringHeight() > 0 and GameTooltip:GetHeight() < 150, 'description wrap is not readable')
     end
@@ -374,11 +374,12 @@ const FIREBALL_EFFECTS: &str = r#"
     local _, fireball = hover(133)
     local _, power = UnitStat('player',4)
     local direct = tonumber(fireball:match('([%d.]+) Fire damage and an additional 2 Fire damage over 4 sec'))
-    assert(direct and math.abs(direct - (18 + power*0.429)) <= .5,fireball)
+    -- The client cuts an amount to a whole number.
+    assert(direct == math.floor(18 + power*0.429),fireball)
     assert(not fireball:find('critical strike chance',1,true),fireball)
     local _, smite = hover(585)
     local holy = tonumber(smite:match('([%d.]+) Holy damage'))
-    assert(holy and math.abs(holy - (15 + power*0.429)) <= .5 and holy < direct,smite)
+    assert(holy == math.floor(15 + power*0.429) and holy < direct,smite)
 "#;
 
 #[test]
@@ -406,7 +407,8 @@ const FRIEND_HOVER: &str = r#"
     ToggleFriendsFrame(); tick()
     local f = EnumerateFrames()
     while f and not (f:IsVisible() and f.buttonType == FRIENDS_BUTTON_TYPE_BNET
-        and f.id == 1 and f:GetScript('OnEnter')) do f = EnumerateFrames(f) end
+        and C_BattleNet.GetFriendAccountInfo(f.id).bnetAccountID == 100001
+        and f:GetScript('OnEnter')) do f = EnumerateFrames(f) end
     assert(f, 'missing BNet friend row')
     A_Admin.SetMouseOverFrame(f)
     f:GetScript('OnEnter')(f); tick()
@@ -437,6 +439,11 @@ const ACTION_HOVER_SETUP: &str = r#"
         b:GetScript('OnEnter')(b, true); tick()
         assert(GameTooltip:IsVisible(), 'missing tooltip for '..title)
         assert(GameTooltip:GetLeftLine(1):GetText() == title, 'wrong tooltip for '..title)
+        -- The empty nested line of a macro spell gives no row (clean room answer 245).
+        if kind == 'macro' and subtype == 'spell' then
+            local lines = GameTooltip:GetTooltipData().lines
+            assert(lines[1].lineIndex == 0 and lines[2].lineIndex == 1, title)
+        end
         b:GetScript('OnLeave')(b); tick()
     end
 "#;
@@ -444,12 +451,13 @@ const ACTION_HOVER_SETUP: &str = r#"
 const MACRO_HOVER: &str = r#"
     -- R88h271 VERIFIED (70707): a macro resolving to a spell returns
     -- ("macro", spellID, "spell"); only an unresolved macro returns its index.
-    for _, row in ipairs({{'Heal Audit','#showtooltip Flash of Light\n/cast Flash of Light','Flash of Light',19750},
-        {'Judge Audit','#showtooltip Judgment\n/cast Judgment','Judgment',275779},
+    -- The name selects the highest known rank: Flash of Light Rank 6 at level 60.
+    for _, row in ipairs({{'Heal Audit','#showtooltip Flash of Light\n/cast Flash of Light','Flash of Light',19943},
+        {'Judge Audit','#showtooltip Judgement\n/cast Judgement','Judgement',20271},
         {'Hello Audit','/say Hello','Hello Audit'}}) do
         local id = CreateMacro(row[1],134400,row[2],false)
         PickupMacro(id)
-        receive('macro', row[4] or id, row[3], row[4] and 'spell' or nil)
+        receive('macro', row[4] or id, row[3], row[4] and 'spell' or '')
     end
 "#;
 

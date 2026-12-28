@@ -3,6 +3,7 @@
 use super::{EquipmentSet, finish_set, saved_location};
 use crate::c_api::container_inventory::equipped_cursor_payload;
 use crate::c_api::item_location::ItemSlot;
+use crate::c_api::owned_stock::refresh_changed_slots;
 use crate::c_api::{item_upgrade_eligibility, new_items};
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::borrow_state_mut;
@@ -13,9 +14,20 @@ use sim_inventory::BagItem;
 use std::collections::BTreeSet;
 
 #[derive(Default)]
-pub(in crate::c_api::item_spell) struct ChangedSlots {
-    pub(in crate::c_api::item_spell) bags: BTreeSet<i32>,
-    pub(in crate::c_api::item_spell) equipment: BTreeSet<i32>,
+pub(crate) struct ChangedSlots {
+    pub(crate) bags: BTreeSet<i32>,
+    pub(crate) equipment: BTreeSet<i32>,
+}
+
+impl From<ItemSlot> for ChangedSlots {
+    fn from(slot: ItemSlot) -> Self {
+        let mut changes = Self::default();
+        match slot {
+            ItemSlot::Bag(bag, _) => changes.bags.insert(bag),
+            ItemSlot::Equipment(slot) => changes.equipment.insert(slot),
+        };
+        changes
+    }
 }
 
 pub(super) fn equip_owned_set(state: &mut LuaState, set: &EquipmentSet) -> LuaResult<bool> {
@@ -31,19 +43,23 @@ pub(super) fn equip_owned_set(state: &mut LuaState, set: &EquipmentSet) -> LuaRe
     Ok(true)
 }
 
-pub(in crate::c_api::item_spell) fn publish_changes(
-    state: &mut LuaState,
-    changes: ChangedSlots,
-) -> LuaResult<()> {
+pub(crate) fn publish_changes(state: &mut LuaState, changes: ChangedSlots) -> LuaResult<()> {
+    refresh_changed_slots(state)?;
     for slot in changes.equipment {
-        let equipped = crate::lua_api::methods::borrow_state(state)?
+        // VERIFIED (clean room 172, Retail and Mists): the boolean says that the slot is empty.
+        let is_empty = !crate::lua_api::methods::borrow_state(state)?
             .player
             .equipped_items
             .contains_key(&slot);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         dispatch_equipment_changed(state, slot, equipped)?;
-    }
-    if changes.bags.is_empty() {
-        return Ok(());
+=======
+        dispatch_event_now(
+            state,
+            "PLAYER_EQUIPMENT_CHANGED",
+            &[Val::Num(f64::from(slot)), Val::Bool(is_empty)],
+        )?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     new_items::publish_bag_receipts(state, changes.bags)
 }

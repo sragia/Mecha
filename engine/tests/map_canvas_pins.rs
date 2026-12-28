@@ -33,7 +33,9 @@ fn env() -> WowLuaEnv {
 #[test]
 fn test_default_map_is_isle_of_dorn() {
     let env = env();
-    let map_id: i32 = env.eval(r#"return C_Map.GetCurrentMapID()"#).unwrap();
+    let map_id: i32 = env
+        .eval(r#"return C_Map.GetBestMapForUnit('player')"#)
+        .unwrap();
     assert_eq!(map_id, crate::quest_scenario::HOME_MAP);
 }
 
@@ -53,7 +55,7 @@ fn test_default_map_has_world_quests() {
     let env = env();
     if !wow_ui_sim::client_profile::ACTIVE.ships_world_quests() {
         let empty: i32 = env
-            .eval("return #C_TaskQuest.GetQuestsOnMap(C_Map.GetCurrentMapID())")
+            .eval("return #C_TaskQuest.GetQuestsOnMap(C_Map.GetBestMapForUnit('player'))")
             .unwrap();
         assert_eq!(empty, 0, "a client without world quests has no world tasks");
         crate::quest_scenario::supply(&env);
@@ -61,7 +63,7 @@ fn test_default_map_has_world_quests() {
     let count: i32 = env
         .eval(
             r#"
-            local mapID = C_Map.GetCurrentMapID()
+            local mapID = C_Map.GetBestMapForUnit('player')
             return #C_TaskQuest.GetQuestsOnMap(mapID)
         "#,
         )
@@ -87,7 +89,9 @@ fn world_map_fog_pin_refreshes_for_two_maps_and_hides_stale_assets() {
 }
 
 // The Wrath cache has no Blizzard_MapCanvas; its WorldMapFrame.lua has no pin pools.
-#[cfg(not(feature = "client-wrath"))]
+// The Era and Anniversary world maps add no quest provider
+// (`Blizzard_WorldMap/Vanilla/Blizzard_WorldMap.lua:182`, `TBC/Blizzard_WorldMap.lua:184`).
+#[cfg(not(any(feature = "client-wrath", vanilla_client_api)))]
 #[test]
 fn world_map_zone_map_shows_seeded_quest_pins() {
     let env = env_with_isolated_world_map();

@@ -18,7 +18,7 @@ local anchor = CreateFrame("Frame", "DuplicateCalloutAnchor", UIParent)
 anchor:SetSize(100, 40)
 anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 200, -200)
 
-local firstShown = C_ArrowCalloutManager.ShowCallout({
+A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
     calloutID = 3,
     calloutFrame = "DuplicateCalloutAnchor",
     calloutDirection = Enum.ArrowCalloutDirection.Up,
@@ -27,14 +27,13 @@ local firstShown = C_ArrowCalloutManager.ShowCallout({
     offsetX = 0,
     offsetY = 0,
 })
-expect(firstShown == true, "first ShowCallout should accept the payload")
 
 local manager = ArrowCalloutFrameManager
 local firstCallout = manager.currentCallouts[3]
 expect(type(firstCallout) == "table", "first call should allocate a callout frame")
 expect(manager.calloutPool:GetNumActive() == 1, "first call should allocate one container")
 
-local secondShown = C_ArrowCalloutManager.ShowCallout({
+A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
     calloutID = 3,
     calloutFrame = "DuplicateCalloutAnchor",
     calloutDirection = Enum.ArrowCalloutDirection.Down,
@@ -43,7 +42,6 @@ local secondShown = C_ArrowCalloutManager.ShowCallout({
     offsetX = 10,
     offsetY = 10,
 })
-expect(secondShown == true, "second ShowCallout should still accept the state-backed payload")
 
 local secondCallout = manager.currentCallouts[3]
 expect(secondCallout == firstCallout, "duplicate callout ID should keep the original frame")
@@ -56,7 +54,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn show_callout_with_duplicate_id_keeps_single_container() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

@@ -12,11 +12,8 @@ const HELPERS: &str = r#"
     watcher:RegisterEvent("UNIT_SPELLCAST_FAILED")
     watcher:SetScript("OnEvent", function() failed = failed + 1 end)
     function cooldownOf(spell)
-        if C_Spell and C_Spell.GetSpellCooldown then
-            local info = C_Spell.GetSpellCooldown(spell)
-            return info.startTime, info.duration
-        end
-        return GetSpellCooldown(spell)
+        local info = C_Spell.GetSpellCooldown(spell)
+        return info.startTime, info.duration
     end
     function near(value, expected)
         assert(math.abs(value - expected) < 0.001, value .. " is not " .. expected)
@@ -206,20 +203,160 @@ fn a_rage_cost_is_in_displayed_points() {
     );
 }
 
-/// Heart Strike costs 10 percent of the maximum health with one aura, 3 percent with another.
-#[cfg(any(feature = "client-retail", feature = "client-ptr"))]
+/// Fireball at a base mana of 20000 and of 30000. Era, Anniversary and Forever have a flat cost.
+fn fireball_costs() -> (i32, i32) {
+    if cfg!(any(feature = "client-retail", feature = "client-ptr")) {
+        (200, 300)
+    } else if cfg!(feature = "client-mists") {
+        (800, 1200)
+    } else if cfg!(feature = "client-wrath") {
+        (1600, 2400)
+    } else {
+        (30, 30)
+    }
+}
+
+/// Fireball. VERIFIED on Retail, Mists and Forever (clean room answer 323): the percentage is of the
+/// base mana.
 #[test]
-fn a_health_cost_is_a_percentage_of_the_maximum_health() {
-    let env = caster(0);
-    env.state().borrow_mut().player.health_max = 1000;
+fn a_cost_in_percent_is_a_part_of_the_base_mana() {
+    let (of_20000, of_30000) = fireball_costs();
     run(
-        &env,
+        &caster(0),
+        &format!(
+            r#"
+            local function cost() return C_Spell.GetSpellPowerCost(133)[1].cost end
+            local ofTheClass = cost()
+            A_Admin.SetBaseMana(20000)
+            assert(cost() == {of_20000}, cost())
+            A_Admin.SetPlayerPower({of_20000} - 1, 50000, 0)
+            assert(cost() == {of_20000}, "the maximum does not change the cost")
+            assert(select(2, C_Spell.IsSpellUsable(133)) == true)
+            A_Admin.SetPlayerPower({of_20000}, 50000, 0)
+            assert(select(2, C_Spell.IsSpellUsable(133)) == false)
+            A_Admin.SetBaseMana(30000)
+            assert(cost() == {of_30000}, cost())
+            assert(not pcall(A_Admin.SetBaseMana, -1))
+            A_Admin.SetPlayerPower(100000, 100000, 0)
+            A_Admin.SetBaseMana()
+            assert(cost() == ofTheClass, cost())
+            "#
+        ),
+    );
+}
+
+/// The scenario of the app gives its level 90 character full mana. A warrior has no base mana, so
+/// his unused mana pool does not change.
+#[cfg(feature = "client-retail")]
+#[test]
+fn the_shipped_character_has_his_base_mana() {
+    let env = WowLuaEnv::new().expect("create env");
+    env.state().borrow_mut().populate_shipped_scenario();
+    {
+        let sim = env.state().borrow();
+        assert_eq!((sim.player.power, sim.player.power_max), (250_000, 250_000));
+    }
+
+    let env = WowLuaEnv::new().expect("create env");
+    let mana_before = (
+        env.state().borrow().player.power,
+        env.state().borrow().player.power_max,
+    );
+    run(&env, "A_Admin.SetPlayerClass(1)");
+    env.state().borrow_mut().populate_shipped_scenario();
+    let sim = env.state().borrow();
+    let mana = &sim.player.secondary_powers[&0];
+    assert_eq!((mana.current, mana.max), mana_before);
+    assert_eq!((sim.player.power_type, sim.player.power_max), (1, 100));
+}
+
+/// VERIFIED on Retail and Forever (clean room answer 326, C): the list has no health cost.
+/// Heart Strike costs a rune, gives runic power and costs health with an aura.
+#[test]
+fn the_costs_of_a_spell_leave_out_health_on_the_clients_of_retail() {
+    let shared = cfg!(modern_retail_api);
+    if cfg!(any(feature = "client-retail", feature = "client-ptr")) {
+        run(
+            &caster(0),
+            r#"
+            local costs = C_Spell.GetSpellPowerCost(206930)
+            assert(#costs == 2 and costs[1].type == 5 and costs[2].type == 6)
+            "#,
+        );
+    }
+    // Life Tap has a health cost only.
+    let life_tap = format!(
         r#"
-        local costs = {}
-        for _, cost in ipairs(C_Spell.GetSpellPowerCost(206930)) do
-            if cost.type == -2 then costs[#costs + 1] = cost.cost end
+        local costs = C_Spell.GetSpellPowerCost(1454)
+        if {shared} then
+            assert(costs == nil)
+        else
+            assert(#costs == 1 and costs[1].type == -2)
         end
-        assert(#costs == 2 and costs[1] == 100 and costs[2] == 30, table.concat(costs, ","))
+        "#
+    );
+    run(&caster(0), &life_tap);
+}
+
+/// Word of Mass Recall (OLD) is a spell of each client. It has no row in the cooldown tables, which
+/// have each spell with a cooldown.
+#[test]
+fn a_spell_without_a_cooldown_row_has_no_global_cooldown() {
+    assert_eq!(wow_ui_sim::spell_recovery::global_cooldown_ms(3), None);
+    assert_eq!(
+        wow_ui_sim::spell_recovery::global_cooldown_ms(642),
+        Some(1500)
+    );
+}
+
+/// VERIFIED on Retail and Mists (clean room answer 299): these queries ask whether the client has
+/// the spell, not whether the player knows it. Fireball (133) is a mage spell.
+#[test]
+fn a_spell_that_the_player_does_not_know_has_a_cooldown_and_a_usability() {
+    run(
+        &caster(0),
+        r#"
+        local function expect(usable, short, duration)
+            local u, s = C_Spell.IsSpellUsable(133)
+            assert(u == usable and s == short, tostring(u) .. ", " .. tostring(s))
+            local info = C_Spell.GetSpellCooldown(133)
+            near(info.duration, duration)
+            assert(info.isEnabled and info.modRate == 1 and info.isActive == (duration > 0))
+        end
+        expect(true, false, 0)
+        A_Admin.SetPlayerPower(0, 100000, 0)
+        expect(false, true, 0)
+        A_Admin.SetGCD(1.5)
+        expect(false, true, 1.5)
+        A_Admin.SetPlayerPower(100000, 100000, 0)
+        expect(true, false, 1.5)
+        -- Word of Mass Recall (OLD) does not wait for the global cooldown.
+        assert(C_Spell.GetSpellCooldown(3).duration == 0)
+        -- A spell that the client does not have.
+        assert(select('#', C_Spell.GetSpellCooldown(999999999)) == 0)
+        local usable, short = C_Spell.IsSpellUsable(999999999)
+        assert(usable == false and short == false)
+    "#,
+    );
+}
+
+#[cfg(spell_display_api)]
+#[test]
+fn a_spell_that_the_player_does_not_know_has_a_cooldown_duration() {
+    run(
+        &caster(0),
+        r#"
+        local function total(spell)
+            return C_Spell.GetSpellCooldownDuration(spell):GetTotalDuration()
+        end
+        assert(total(133) == 0, "an empty object, not nil")
+        A_Admin.SetGCD(1.5)
+        near(total(133), 1.5)
+        assert(total(3) == 0)
+        assert(select('#', C_Spell.GetSpellCooldownDuration(999999999)) == 0)
+        -- No charges, and no such spell.
+        assert(select('#', C_Spell.GetSpellChargeDuration(133)) == 0)
+        assert(select('#', C_Spell.GetSpellChargeDuration(999999999)) == 0)
     "#,
     );
 }
@@ -235,7 +372,40 @@ fn the_base_cooldown_has_no_haste() {
         local cooldown, global = GetSpellBaseCooldown(642)
         assert(cooldown == 300000 and global == 1500, tostring(cooldown))
         assert(select('#', GetSpellBaseCooldown(999999999)) == 0)
+        -- Portal: Stormwind.
+        cooldown, global = GetSpellBaseCooldown(10059)
+        assert(cooldown == 60000 and global == 1500, tostring(cooldown))
+        -- Word of Mass Recall (OLD) exists without a cooldown.
+        cooldown, global = GetSpellBaseCooldown(3)
+        assert(cooldown == 0 and global == 0, tostring(cooldown))
     "#,
+    );
+}
+
+/// Healing Potion has the category cooldown, and Word of Mass Recall (OLD) has none. These
+/// clients do not have Ebon Might.
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+#[test]
+fn the_base_cooldown_is_that_of_the_spells_of_the_client() {
+    let potion = if cfg!(feature = "client-mists") {
+        60_000
+    } else {
+        10_000
+    };
+    run(
+        &caster(0),
+        &format!(
+            r#"
+            local function values(spell) return ("%d,%d"):format(GetSpellBaseCooldown(spell)) end
+            assert(values(439) == "{potion},0", values(439))
+            assert(values(3) == "0,0", values(3))
+            assert(select('#', GetSpellBaseCooldown(395296)) == 0)
+        "#
+        ),
     );
 }
 
@@ -289,6 +459,7 @@ fn caster_with_two_charges() -> WowLuaEnv {
     let (spell, seconds) = TWO_CHARGES;
     env.state().borrow_mut().action_bars.insert(17, spell);
     run(&env, &format!("SPELL, SECONDS = {spell}, {seconds}"));
+    run(&env, "A_Admin.LearnSpell(SPELL)");
     run(&env, CHARGE_HELPERS);
     env
 }
@@ -388,6 +559,7 @@ fn the_spells_of_a_charge_category_share_the_charges() {
         &env,
         r#"
         TargetUnit("enemy1")
+        A_Admin.LearnSpell(17962)
         CastSpellByID(17962)
         assert(C_Spell.GetSpellCharges(108685).currentCharges == 1)
         local current, maximum, start, duration, rate = GetSpellCharges(108685)
@@ -435,27 +607,33 @@ fn an_action_without_a_charge_category_has_a_table_of_zeros() {
     );
 }
 
-/// Slots 1 to 228 always give one table. VERIFIED on Retail (clean room answer 159).
+/// Each slot of the bars gives one table. VERIFIED on Retail (clean room answer 159).
 #[cfg(not(feature = "client-wrath"))]
 #[test]
 fn action_charges_have_a_table_for_each_slot_and_no_value_outside_the_bars() {
+    let last = if cfg!(any(feature = "client-ptr", feature = "client-wowforever")) {
+        408
+    } else {
+        228
+    };
     let env = caster(0);
+    run(&env, &format!("LAST = {last}"));
     {
         let mut sim = env.state().borrow_mut();
-        sim.action_bars.remove(&228);
+        sim.action_bars.remove(&last);
         sim.action_bars.remove(&1);
     }
     run(
         &env,
         r#"
-        for _, slot in ipairs({1, 228}) do
+        for _, slot in ipairs({1, LAST}) do
             assert(select('#', C_ActionBar.GetActionCharges(slot)) == 1)
             local info = C_ActionBar.GetActionCharges(slot)
             assert(info.maxCharges == 0 and info.currentCharges == 0)
             assert(info.chargeModRate == 1 and info.isActive == false)
         end
         assert(select('#', C_ActionBar.GetActionCharges(0)) == 0)
-        assert(select('#', C_ActionBar.GetActionCharges(229)) == 0)
+        assert(select('#', C_ActionBar.GetActionCharges(LAST + 1)) == 0)
     "#,
     );
 }
@@ -468,8 +646,14 @@ fn known_spell(env: &WowLuaEnv) -> (u32, String) {
         feature = "client-era",
         feature = "client-anniversary"
     )) {
-        run(env, "A_Admin.LearnSpell(19750)");
-        return (19750, "Flash of Light".into());
+        // The highest known rank; Mists has no ranks and does not know the spell at the start.
+        let spell = if cfg!(feature = "client-mists") {
+            19750
+        } else {
+            19943
+        };
+        run(env, &format!("A_Admin.LearnSpell({spell})"));
+        return (spell, "Flash of Light".into());
     }
     env.eval(
         r#"
@@ -543,6 +727,36 @@ fn action_charges_of_items_and_macros_use_their_spell() {
             local info = C_ActionBar.GetActionCharges(slot)
             assert(info.maxCharges == maximum, slot .. ": " .. info.maxCharges)
         end
+    "#,
+    );
+}
+
+/// The macro slot has the charges of the spell that its macro casts, before and after a use.
+#[cfg(any(
+    feature = "client-retail",
+    feature = "client-ptr",
+    feature = "client-mists"
+))]
+#[test]
+fn a_macro_slot_has_the_charges_of_its_spell() {
+    let env = caster_with_two_charges();
+    let name: String = env
+        .eval("A_Admin.LearnSpell(SPELL); return C_Spell.GetSpellName(SPELL)")
+        .expect("the spell of the macro");
+    place_macros(&env, 202, &[&format!("/cast {name}")]);
+    run(
+        &env,
+        r#"
+        TargetUnit("enemy1")
+        local function expectMacroCharges(count, start)
+            local info = C_ActionBar.GetActionCharges(202)
+            assert(info.currentCharges == count and info.maxCharges == 2, info.currentCharges)
+            near(info.cooldownStartTime, start)
+            near(info.cooldownDuration, SECONDS)
+        end
+        expectMacroCharges(2, 0)
+        UseAction(202)
+        expectMacroCharges(1, 1000)
     "#,
     );
 }

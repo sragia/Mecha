@@ -1,6 +1,6 @@
-//! Temporary color utilities and non-Retail UI color defaults.
+//! Temporary color utilities and color override defaults.
 //!
-//! Retail `C_UIColor.GetColors` is implemented in `c_api` from GlobalColor DB2.
+//! `C_UIColor.GetColors` is implemented in `c_api` from GlobalColor DB2.
 
 // VERIFIED (clean-room Q5): no native `CreateColor` global exists; the
 // factory is pure Lua in `Blizzard_SharedXMLBase/Color.lua` (Retail, PTR,
@@ -73,14 +73,10 @@ function CreateColor(r, g, b, a)
 end
 "#;
 
-// The Lua conversions/predicates below remain for PTR (its ConvertHSVToRGB
-// head diverges, Q4/Q7) and Era/Anniversary (declared Generate/Wrap live in
-// `c_api::color_conversions`; conversions keep their Lua payload). Retail,
-// Forever and Mists use the Rust conversions; Wrath has no declared surface.
-const COLOR_DEFAULTS_LUA: &str = r#"
-local function __wow_color_merge_namespace(existing, defaults)
+const PVP_PREDICATE_DEFAULTS_LUA: &str = r#"
+local function __wow_merge_namespace(existing, defaults)
   local namespace = type(existing) == "table" and existing or {}
-  for key, value in pairs(defaults or {}) do
+  for key, value in pairs(defaults) do
     if rawget(namespace, key) == nil then
       rawset(namespace, key, value)
     end
@@ -88,81 +84,7 @@ local function __wow_color_merge_namespace(existing, defaults)
   return namespace
 end
 
-
-local function __wow_clamp_normalized(value)
-  local number = tonumber(value) or 0
-  return math.min(math.max(number, 0), 1)
-end
-
-local function __wow_normalize_hue(value)
-  local hue = tonumber(value) or 0
-  return (hue % 1 + 1) % 1
-end
-
--- These are C_ColorUtil fields; cached Color.lua exposes same-spelled globals.
-C_ColorUtil = __wow_color_merge_namespace(C_ColorUtil, {
-  ConvertHSLToHSV = function(h, s, l)
-    local hue = __wow_normalize_hue(h)
-    local saturation = __wow_clamp_normalized(s)
-    local lightness = __wow_clamp_normalized(l)
-    local value = lightness + saturation * math.min(lightness, 1 - lightness)
-    local valueSaturation = value == 0 and 0 or 2 * (1 - lightness / value)
-    return hue, valueSaturation, value
-  end,
-  ConvertHSVToHSL = function(h, s, v)
-    local hue = __wow_normalize_hue(h)
-    local saturation = __wow_clamp_normalized(s)
-    local value = __wow_clamp_normalized(v)
-    local lightness = value * (1 - saturation / 2)
-    local lightnessSaturation = (lightness == 0 or lightness == 1)
-      and 0
-      or (value - lightness) / math.min(lightness, 1 - lightness)
-    return hue, lightnessSaturation, lightness
-  end,
-  ConvertHSVToRGB = function(h, s, v)
-    local hue = __wow_normalize_hue(h)
-    local saturation = __wow_clamp_normalized(s)
-    local value = __wow_clamp_normalized(v)
-    if saturation == 0 then
-      return value, value, value
-    end
-
-    local sector = math.floor(hue * 6)
-    local fraction = hue * 6 - sector
-    local p = value * (1 - saturation)
-    local q = value * (1 - saturation * fraction)
-    local t = value * (1 - saturation * (1 - fraction))
-    if sector % 6 == 0 then return value, t, p end
-    if sector % 6 == 1 then return q, value, p end
-    if sector % 6 == 2 then return p, value, t end
-    if sector % 6 == 3 then return p, q, value end
-    if sector % 6 == 4 then return t, p, value end
-    return value, p, q
-  end,
-  ConvertRGBToHSV = function(r, g, b)
-    local red = __wow_clamp_normalized(r)
-    local green = __wow_clamp_normalized(g)
-    local blue = __wow_clamp_normalized(b)
-    local maximum = math.max(red, green, blue)
-    local minimum = math.min(red, green, blue)
-    local delta = maximum - minimum
-    if delta == 0 then
-      return -1, 0, maximum
-    end
-
-    local hue
-    if maximum == red then
-      hue = ((green - blue) / delta) % 6
-    elseif maximum == green then
-      hue = (blue - red) / delta + 2
-    else
-      hue = (red - green) / delta + 4
-    end
-    return (hue / 6) % 1, delta / maximum, maximum
-  end,
-})
-
-C_PvP = __wow_color_merge_namespace(C_PvP, {
+C_PvP = __wow_merge_namespace(C_PvP, {
   IsInBrawl = function()
     return false
   end,
@@ -172,12 +94,11 @@ C_PvP = __wow_color_merge_namespace(C_PvP, {
 })
 "#;
 
-/// Retail 12.0.5+ and Forever publish the modeled
+/// Every client except Wrath publishes the modeled
 /// `c_api::c_pvp_crowd_control::GetArenaCrowdControlInfo`.
 /// VERIFIED (clean-room Q3): with no crowd control the native function
 /// returns zero values; `nil` and `(nil, 0, 0)` are refuted. The bare
-/// return below matches that arity on every profile lacking the model
-/// (Mists has no itemID input model, so its active-CC arity stays base).
+/// return below matches that arity on Wrath, which has no declaration.
 const ARENA_CROWD_CONTROL_DEFAULT_LUA: &str = r#"
 if C_PvP ~= nil and rawget(C_PvP, "GetArenaCrowdControlInfo") == nil then
   C_PvP.GetArenaCrowdControlInfo = function(_unit)
@@ -187,33 +108,8 @@ end
 "#;
 
 fn has_modeled_arena_crowd_control() -> bool {
-    cfg!(any(
-        feature = "retail-12-0-5",
-        feature = "client-wowforever"
-    ))
+    !cfg!(feature = "client-wrath")
 }
-
-// VERIFIED (clean-room Q6): QuestDifficultyColors/HighlightColors are
-// pure-Lua globals from each profile's own Blizzard Lua; the simulator
-// must not define them. Wrath's cache Constants.lua defines the colors
-// table (no highlight table) — nothing is installed here.
-const NON_RETAIL_COLOR_DEFAULTS_LUA: &str = r#"
-local namespace = type(C_UIColor) == "table" and C_UIColor or {}
-if rawget(namespace, "GetColors") == nil then
-  namespace.GetColors = function()
-    return {
-      { baseTag = "HIGHLIGHT_FONT_COLOR", color = { r = 1, g = 1, b = 1, a = 1 } },
-      { baseTag = "PLAYER_FACTION_COLOR_HORDE", color = { r = 1, g = 0.1, b = 0.1, a = 1 } },
-      { baseTag = "PLAYER_FACTION_COLOR_ALLIANCE", color = { r = 0.2, g = 0.4, b = 1, a = 1 } },
-      { baseTag = "NORMAL_FONT_COLOR", color = { r = 1, g = 0.82, b = 0, a = 1 } },
-      -- Blizzard_Professions panels look up the tradeskill experience bar
-      -- fill color by baseTag in the C_UIColor.GetColors() return value.
-      { baseTag = "TRADESKILL_EXPERIENCE_COLOR", color = { r = 0.25, g = 0.25, b = 0.75, a = 1 } },
-    }
-  end
-end
-C_UIColor = namespace
-"#;
 
 const NON_RETAIL_COLOR_OVERRIDE_DEFAULTS_LUA: &str = r#"
 local colorOverrides = type(C_ColorOverrides) == "table" and C_ColorOverrides or {}
@@ -230,11 +126,8 @@ end
 C_ColorOverrides = colorOverrides
 "#;
 
-fn lua_color_fallback_profiles() -> bool {
-    // Modeled conversions + predicates: Retail, Forever, Mists. PTR and
-    // Era/Anniversary keep base Lua payloads (UNKNOWN per Q1-Q7). Wrath has
-    // no C_ColorUtil/C_PvP declaration or consumer, so no fallback payload
-    // is installed there (no fallbacks).
+fn needs_lua_pvp_predicates() -> bool {
+    // Retail, Forever and Mists have modeled predicates. Wrath declares no C_PvP.
     matches!(
         crate::client_profile::ACTIVE,
         crate::client_profile::ClientProfile::Ptr
@@ -260,22 +153,9 @@ fn apply_color_override_stub(lua: &mut rilua::Lua) -> crate::Result<()> {
     Ok(())
 }
 
-fn apply_nonretail_color_defaults(lua: &mut rilua::Lua) -> crate::Result<()> {
-    if matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::Ptr
-            | crate::client_profile::ClientProfile::WowForever
-    ) {
-        return Ok(());
-    }
-    lua.exec(NON_RETAIL_COLOR_DEFAULTS_LUA)?;
-    Ok(())
-}
-
 pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
-    if lua_color_fallback_profiles() {
-        lua.exec(COLOR_DEFAULTS_LUA)?;
+    if needs_lua_pvp_predicates() {
+        lua.exec(PVP_PREDICATE_DEFAULTS_LUA)?;
     }
     crate::c_api::color_conversions::register_preload_formatter(lua)?;
     let equality = !cfg!(feature = "client-wrath");
@@ -285,30 +165,21 @@ pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
     if !has_modeled_arena_crowd_control() {
         lua.exec(ARENA_CROWD_CONTROL_DEFAULT_LUA)?;
     }
-    apply_color_override_stub(lua)?;
-    apply_nonretail_color_defaults(lua)
+    apply_color_override_stub(lua)
 }
 
 #[cfg(test)]
 mod tests {
     use crate::lua_api::WowLuaEnv;
 
-    const NONRETAIL_PROBE: &str = r#"
-                local colors = C_UIColor.GetColors()
-                local found = {}
-                for _, entry in ipairs(colors) do found[entry.baseTag] = true end
-                local overrides_ok = true
-                if rawget(_G, "C_ColorOverrides") ~= nil then
-                    overrides_ok = type(rawget(C_ColorOverrides, "GetColorOverrideInfo")) == "function"
-                        and type(rawget(C_ColorOverrides, "GetColorForQuality")) == "function"
-                end
-                return #colors == 5
-                    and found.HIGHLIGHT_FONT_COLOR
-                    and found.PLAYER_FACTION_COLOR_HORDE
-                    and found.PLAYER_FACTION_COLOR_ALLIANCE
-                    and found.NORMAL_FONT_COLOR
-                    and found.TRADESKILL_EXPERIENCE_COLOR
-                    and overrides_ok
+    #[cfg(any(
+        feature = "client-wrath",
+        feature = "client-era",
+        feature = "client-anniversary"
+    ))]
+    const COLOR_OVERRIDE_PROBE: &str = r#"
+                return type(rawget(C_ColorOverrides, "GetColorOverrideInfo")) == "function"
+                    and type(rawget(C_ColorOverrides, "GetColorForQuality")) == "function"
                 "#;
 
     const INSTALLS_COLOR_DEFAULTS_PROBE: &str = r#"
@@ -333,6 +204,9 @@ mod tests {
                 if C_ColorUtil.GenerateTextColorCode({ r = 1, g = 0.5, b = 0 }) ~= "ffff7f00" then return "text_code" end
                 if C_ColorUtil.GenerateTextColorCode({ r = 0.25, g = 0.5, b = 0.75 }) ~= "ff3f7fbf" then return "text_code_second" end
                 if C_ColorUtil.WrapTextInColorCode("Ready", "ff112233") ~= "|cff112233Ready|r" then return "wrap" end
+                local orange = { r = 1, g = 0.5, b = 0 }
+                if C_ColorUtil.WrapTextInColor("Ready", orange) ~= "|cffff7f00Ready|r" then return "wrap_color" end
+                if C_ColorUtil.WrapTextInColor("", orange) ~= "|cffff7f00|r" then return "wrap_empty" end
                 return "ok"
                 "#;
 
@@ -352,102 +226,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn nonretail_color_defaults_keep_their_existing_rows() {
-        // Kept item: classic-family GetColors rows stay base (no Mists
-        // GlobalColor data in repo, Q1). The C_ColorOverrides stub remains
-        // only where its native shape is UNKNOWN (Era/Anniversary/Wrath).
-        if matches!(
-            crate::client_profile::ACTIVE,
-            crate::client_profile::ClientProfile::Retail
-                | crate::client_profile::ClientProfile::Ptr
-                | crate::client_profile::ClientProfile::WowForever
-        ) {
-            return;
-        }
-
-        let env = WowLuaEnv::new().expect("lua env should initialize");
-        let preserves_fallback: bool = env
-            .eval(NONRETAIL_PROBE)
-            .expect("non-Retail color fallback probe should run");
-        assert!(preserves_fallback);
-    }
-
+    // The stub remains only where the native shape is UNKNOWN.
     #[cfg(any(
-        feature = "client-ptr",
+        feature = "client-wrath",
         feature = "client-era",
         feature = "client-anniversary"
     ))]
     #[test]
-    fn patch_12_0_0_color_util_conversions_and_wrapping() {
+    fn color_override_stub_is_installed() {
         let env = WowLuaEnv::new().expect("lua env should initialize");
-
-        let result: String = env
-            .eval(
-                r#"
-                local function assert_close(actual, expected, label)
-                  if math.abs(actual - expected) > 0.000001 then return label end
-                end
-
-                local h, s, v = C_ColorUtil.ConvertRGBToHSV(1, 0, 0)
-                if assert_close(h, 0, "rgb_h") or assert_close(s, 1, "rgb_s") or assert_close(v, 1, "rgb_v") then
-                  return assert_close(h, 0, "rgb_h") or assert_close(s, 1, "rgb_s") or assert_close(v, 1, "rgb_v")
-                end
-                h, s, v = C_ColorUtil.ConvertRGBToHSV(0.25, 0.5, 0.75)
-                if assert_close(h, 0.5833333333333334, "fractional_h")
-                    or assert_close(s, 0.6666666666666666, "fractional_s")
-                    or assert_close(v, 0.75, "fractional_v") then
-                  return assert_close(h, 0.5833333333333334, "fractional_h")
-                    or assert_close(s, 0.6666666666666666, "fractional_s")
-                    or assert_close(v, 0.75, "fractional_v")
-                end
-                h, s, v = C_ColorUtil.ConvertRGBToHSV(0, 0, 0)
-                if h ~= -1 or s ~= 0 or v ~= 0 then return "black" end
-                h, s, v = C_ColorUtil.ConvertRGBToHSV(1, 1, 1)
-                if h ~= -1 or s ~= 0 or v ~= 1 then return "white" end
-
-                local r, g, b = C_ColorUtil.ConvertHSVToRGB(0, 1, 1)
-                if r ~= 1 or g ~= 0 or b ~= 0 then return "hsv_red" end
-                r, g, b = C_ColorUtil.ConvertHSVToRGB(1 / 3, 1, 1)
-                if assert_close(r, 0, "hsv_green_r") or assert_close(g, 1, "hsv_green_g") or assert_close(b, 0, "hsv_green_b") then
-                  return "hsv_green"
-                end
-                r, g, b = C_ColorUtil.ConvertHSVToRGB(1, 0, 0.5)
-                if r ~= 0.5 or g ~= 0.5 or b ~= 0.5 then return "hsv_hue_boundary" end
-
-                h, s, v = C_ColorUtil.ConvertHSVToHSL(0, 1, 1)
-                if h ~= 0 or s ~= 1 or v ~= 0.5 then return "hsv_hsl_red" end
-                h, s, v = C_ColorUtil.ConvertHSVToHSL(0, 0, 0.5)
-                if h ~= 0 or s ~= 0 or v ~= 0.5 then return "hsv_hsl_gray" end
-                h, s, v = C_ColorUtil.ConvertHSLToHSV(0, 1, 0.5)
-                if h ~= 0 or s ~= 1 or v ~= 1 then return "hsl_hsv_red" end
-                h, s, v = C_ColorUtil.ConvertHSLToHSV(0, 0, 0.5)
-                if h ~= 0 or s ~= 0 or v ~= 0.5 then return "hsl_hsv_gray" end
-
-                h, s, v = C_ColorUtil.ConvertRGBToHSV(nil, nil, nil)
-                if h ~= -1 or s ~= 0 or v ~= 0 then return "nil_rgb" end
-                r, g, b = C_ColorUtil.ConvertHSVToRGB(nil, nil, nil)
-                if r ~= 0 or g ~= 0 or b ~= 0 then return "nil_hsv" end
-                h, s, v = C_ColorUtil.ConvertHSVToHSL(nil, nil, nil)
-                if h ~= 0 or s ~= 0 or v ~= 0 then return "nil_hsl" end
-                h, s, v = C_ColorUtil.ConvertHSLToHSV(nil, nil, nil)
-                if h ~= 0 or s ~= 0 or v ~= 0 then return "nil_hsv_from_hsl" end
-
-                if C_ColorUtil.WrapTextInColor("Ready", { r = 1, g = 0.5, b = 0 }) ~= "|cffff7f00Ready|r" then
-                  return "wrap_text"
-                end
-                if C_ColorUtil.WrapTextInColor("", { r = 1, g = 0.5, b = 0 }) ~= "|cffff7f00|r" then
-                  return "wrap_empty"
-                end
-                return "ok"
-                "#,
-            )
-            .expect("ColorUtil probe should run");
-
-        assert_eq!(result, "ok");
+        assert!(
+            env.eval::<bool>(COLOR_OVERRIDE_PROBE)
+                .expect("override probe")
+        );
     }
-
-    const PRELOAD_ORANGE_PROBE: &str = r#"return ("label"):SetColorOrange()"#;
 
     const PRELOAD_FORMATTER_GLOBAL_PROBE: &str = r#"
                 local function absent(scope)
@@ -515,7 +307,7 @@ mod tests {
 
     const PRELOAD_HSL_PROBE: &str = r#"
                 local color = CreateColor(1, 0, 0)
-                local named = NORMAL_FONT_COLOR
+                local named = ITEM_QUALITY_COLORS[4].color
                 if rawget(color, "GetHSL") == nil then
                   if rawget(named, "GetHSL") ~= nil then return "named_present" end
                   return "absent"
@@ -527,7 +319,7 @@ mod tests {
                 "#;
 
     const RUST_GETTER_FALSE_PROBE: &str = r#"
-                local color = NORMAL_FONT_COLOR
+                local color = ITEM_QUALITY_COLORS[4].color
                 color.a = false
                 local _, _, _, a = color:GetRGBA()
                 if a == false then return "ok" end
@@ -535,7 +327,7 @@ mod tests {
                 "#;
 
     const RUST_SETTER_FALSE_PROBE: &str = r#"
-                local color = NORMAL_FONT_COLOR
+                local color = ITEM_QUALITY_COLORS[4].color
                 color.r, color.g, color.b, color.a = 0.2, 0.4, 0.6, 0.8
                 color:SetRGBA(0.8, 0.6, 0.4, false)
                 local r, g, b, a = color:GetRGBA()
@@ -571,6 +363,7 @@ mod tests {
                 return "ok"
                 "#;
 
+    #[cfg(not(modern_retail_api))]
     const LOCKLIST_PROBE: &str = r#"
                 C_PvP.SetLocklistMap(566)
                 if C_PvP.GetLocklistMap(1) ~= 566 then return "state" end
@@ -601,13 +394,6 @@ mod tests {
             .eval(PRELOAD_FORMATTER_GLOBAL_PROBE)
             .expect("formatter global probe should run");
         assert_eq!(result, "ok");
-    }
-
-    #[test]
-    fn retire98c_preload_set_color_orange_formats_early_text() {
-        let env = WowLuaEnv::new().expect("lua env should initialize");
-        let result: String = env.eval(PRELOAD_ORANGE_PROBE).expect("orange probe");
-        assert_eq!(result, "|cffff7f3flabel|r");
     }
 
     #[test]
@@ -694,6 +480,7 @@ mod tests {
         assert_eq!(result, "ok");
     }
 
+    #[cfg(not(modern_retail_api))]
     #[test]
     fn retire98c_locklist_default_roundtrips_state() {
         let env = WowLuaEnv::new().expect("lua env should initialize");

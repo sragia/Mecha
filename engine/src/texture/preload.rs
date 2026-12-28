@@ -212,27 +212,42 @@ fn talent_entry_icon_file_data_id(entry_id: u32) -> Option<u32> {
     let icon_id = if def.override_icon != 0 {
         def.override_icon
     } else {
-        crate::spells::get_spell(def.spell_id)?.icon_file_data_id
+        crate::spell_lookup::get_spell_icon(def.spell_id)?
     };
     (icon_id != 0).then_some(icon_id)
 }
 
 fn spellbook_icon_file_data_ids(skill_lines: &[SkillLineData]) -> HashSet<u32> {
     let mut file_data_ids = HashSet::new();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     for skill_line in skill_lines {
         file_data_ids.insert(skill_line.icon_id);
         for entry in skill_line.spells {
             if let Some(icon_id) = spellbook_entry_icon_file_data_id(entry.spell_id) {
                 file_data_ids.insert(icon_id);
             }
-        }
+=======
+    for skill_line_index in 1..=spellbook_data::num_skill_lines() {
+        collect_spellbook_skill_line_icons(&mut file_data_ids, skill_line_index);
     }
     file_data_ids
 }
 
-fn spellbook_entry_icon_file_data_id(spell_id: u32) -> Option<u32> {
-    let spell = crate::spells::get_spell(spell_id)?;
-    (spell.icon_file_data_id != 0).then_some(spell.icon_file_data_id)
+fn collect_spellbook_skill_line_icons(file_data_ids: &mut HashSet<u32>, skill_line_index: i32) {
+    use crate::lua_api::globals::spellbook_data;
+
+    let Some(skill_line) = spellbook_data::get_skill_line(skill_line_index) else {
+        return;
+    };
+
+    file_data_ids.insert(skill_line.icon_id);
+    for entry in skill_line.spells {
+        if let Some(icon_id) = crate::spell_lookup::get_spell_icon(entry.spell_id) {
+            file_data_ids.insert(icon_id);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
+        }
+    }
+    file_data_ids
 }
 
 pub(super) fn normalize_talent_class_key(class_name: &str) -> Option<String> {

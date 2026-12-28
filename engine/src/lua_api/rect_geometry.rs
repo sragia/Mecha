@@ -82,7 +82,7 @@ fn resolve_frame_rect_if_dirty(state: &mut LuaState, id: u64, force: bool) -> Lu
     Ok(needs_resolve || force)
 }
 
-fn anchor_targets(state: &LuaState, id: u64) -> LuaResult<(Vec<(u64, bool)>, bool, bool)> {
+fn anchor_targets(state: &LuaState, id: u64) -> LuaResult<(Vec<(u64, bool)>, bool)> {
     let sim = borrow_state(state)?;
     Ok(sim.widgets.anchor_geometry_targets(id))
 }
@@ -154,9 +154,9 @@ fn resolve_anchor_targets(
     }
     note_resolver_visit(state)?;
     visited.insert(id, None);
-    let (targets, unresolved_name, has_layout_path) = anchor_targets(state, id)?;
+    let (targets, has_layout_path) = anchor_targets(state, id)?;
     // A point without a valid relative is skipped; one usable target keeps the rect.
-    let mut target_usable = targets.is_empty() && !unresolved_name;
+    let mut target_usable = targets.is_empty();
     let mut target_changed = false;
     for (target_id, was_dirty) in targets {
         let chain_changed = resolve_anchor_targets(state, target_id, visited)?;
@@ -225,7 +225,8 @@ pub(crate) fn refresh_cached_rect(
     Ok(None)
 }
 
-fn resolve_queryable_targets(state: &mut LuaState, id: u64) -> LuaResult<()> {
+/// Make the stored rect of a frame current, as each geometry query does.
+pub(crate) fn resolve_queryable_targets(state: &mut LuaState, id: u64) -> LuaResult<()> {
     if has_pending_geometry_work(state, id)? {
         resolve_anchor_targets(state, id, &mut FxHashMap::default())?;
     }

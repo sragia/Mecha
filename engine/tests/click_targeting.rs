@@ -10,6 +10,9 @@
 mod click_targeting_forever_regressions;
 #[path = "click_targeting/full_ui.rs"]
 mod click_targeting_full_ui;
+#[cfg(any(feature = "client-retail", feature = "client-mists"))]
+#[path = "click_targeting/handler_key_argument.rs"]
+mod click_targeting_handler_key_argument;
 use crate::common;
 
 #[cfg(not(feature = "client-retail"))]
@@ -126,14 +129,15 @@ fn cast_spell_book_item_instant_spell() {
         let env = env();
         env.exec("TargetUnit('party1')").expect("target party1");
 
-        // Crusader Strike (35395) is instant — find its slot
+        // Hammer of Justice is instant and on each client.
+        env.exec("A_Admin.LearnSpell(853)").expect("learn Hammer of Justice");
         let slot: i32 = env
             .eval(r#"
-            local slot = C_SpellBook.FindSpellBookSlotForSpell(35395)
+            local slot = C_SpellBook.FindSpellBookSlotForSpell(853)
             return slot or 0
         "#)
             .unwrap();
-        assert!(slot > 0, "Crusader Strike should be in the spellbook");
+        assert!(slot > 0, "Hammer of Justice should be in the spellbook");
 
         env.exec(&format!("C_SpellBook.CastSpellBookItem({slot}, 0)"))
             .expect("CastSpellBookItem instant");
@@ -360,7 +364,7 @@ fn use_action_casts_from_action_bar() {
         let env = env();
         env.exec("TargetUnit('party1')").expect("target");
 
-        // Slot 1 = Flash of Light (setup by default in SimState)
+        env.exec("A_Admin.SetActionSlot(1, 19750)").expect("place Flash of Light");
         env.exec("UseAction(1)").expect("UseAction(1)");
 
         let casting: bool = env.eval("return UnitCastingInfo('player') ~= nil").unwrap();
@@ -379,7 +383,9 @@ fn use_action_instant_spell_succeeds() {
         let env = env();
         env.exec("TargetUnit('party1')").expect("target");
 
-        // Slot 2 = Avenger's Shield (instant)
+        // Judgement
+        env.exec("A_Admin.LearnSpell(20271) A_Admin.SetActionSlot(2, 20271)")
+            .expect("place the instant spell");
         env.exec("UseAction(2)").expect("UseAction(2)");
 
         let casting: bool = env.eval("return UnitCastingInfo('player') ~= nil").unwrap();
@@ -779,6 +785,8 @@ fn assert_blizzard_action_button_click_casts_via_use_action(env: &WowLuaEnv) {
     let exists: bool = env.eval("return ActionButton1 ~= nil").unwrap();
     assert!(exists, "ActionButton1 should exist");
 
+    env.exec("A_Admin.SetActionSlot(1, 19750)")
+        .expect("place Flash of Light");
     click_action_button1(env);
     assert_no_action_button_click_errors(env);
 

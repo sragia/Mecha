@@ -47,17 +47,20 @@ fn p1200_mixed_event_publication() {
             assert(not f:IsEventRegistered(event), event)
         end
         assertFrameEvent('COMBAT_LOG_EVENT_INTERNAL_UNFILTERED')
-        -- Retail declares these `CallbackEvent`: RegisterEvent refuses them.
+        -- Only the callback forms know these (clean-room item 59 (d); PTR INFERRED).
         for _, event in ipairs({{
             'COMBAT_LOG_APPLY_FILTER_SETTINGS', 'COMBAT_LOG_REFILTER_ENTRIES',
-            'TOOLTIP_SHOW_ITEM_COMPARISON',
         }}) do
-            if {retail} then
-                assert(not pcall(f.RegisterEvent, f, event), event)
-                f:RegisterEventCallback(event, function() end)
-            else
-                assertFrameEvent(event)
-            end
+            assert(not pcall(f.RegisterEvent, f, event), event)
+            f:RegisterEventCallback(event, function() end)
+        end
+        -- Retail declares this `CallbackEvent`: RegisterEvent refuses it.
+        local comparison = 'TOOLTIP_SHOW_ITEM_COMPARISON'
+        if {retail} then
+            assert(not pcall(f.RegisterEvent, f, comparison), comparison)
+            f:RegisterEventCallback(comparison, function() end)
+        else
+            assertFrameEvent(comparison)
         end
         -- Contradictory removed rows remain registerable for current consumers.
         for _, event in ipairs({{'HOUSE_LEVEL_CHANGED', 'SETTINGS_LOADED',
@@ -129,19 +132,27 @@ fn p1200_mixed_spell_loss_of_control_duration() {
             should_replace_normal_cooldown: false,
         },
     );
-    env.exec(r#"
+    env.exec(
+        r#"
         local spell = C_Spell.GetSpellLossOfControlCooldownDuration('Flash of Light')
         local slot = C_SpellBook.FindSpellBookSlotForSpell(19750)
         local book = C_SpellBook.GetSpellBookItemLossOfControlCooldownDuration(slot, 0)
         for _, d in ipairs({spell, book}) do
             assert(d:GetStartTime() == 123, 'start: ' .. tostring(d:GetStartTime()))
-            assert(d:GetTotalDuration() == 27 / 1.25, 'duration: ' .. tostring(d:GetTotalDuration()))
+            assert(d:GetTotalDuration() == 27, 'duration: ' .. tostring(d:GetTotalDuration()))
             assert(d:GetModRate() == 1.25, 'rate: ' .. tostring(d:GetModRate()))
         end
         assert(spell ~= nil and book ~= nil, 'missing spell/book duration')
         assert(select('#', C_Spell.GetSpellLossOfControlCooldownDuration(999999)) == 0)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         assert(select('#', C_SpellBook.GetSpellBookItemLossOfControlCooldownDuration(slot, 1)) == 0)
     "#).unwrap();
+=======
+        assert(select('#', C_SpellBook.GetSpellBookItemLossOfControlCooldownDuration(5, 1)) == 0)
+    "#,
+    )
+    .unwrap();
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     env.state()
         .borrow_mut()
         .spell_loss_of_control

@@ -80,7 +80,6 @@ fn reset_font_style(state: &mut LuaState, font: Val) {
         "__b",
         "__spacing",
         "__indentedWordWrap",
-        "__maxLines",
     ] {
         table_set_static(state, font, key, Val::Nil);
     }
@@ -416,6 +415,7 @@ pub(crate) fn font_get_indented_word_wrap(state: &mut LuaState) -> LuaResult<u32
 }
 
 fn add_font_wrap_methods(state: &mut LuaState, font_ref: FontTableRef) -> LuaResult<()> {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     table_set_rust_fn_static(
         state,
         font_ref,
@@ -445,6 +445,22 @@ fn register_legacy_font_max_lines(state: &mut LuaState, font_ref: FontTableRef) 
         let font = stack_val(state, 1);
         let lines = font_f64_static(state, font, "__maxLines") as i32;
         lines.into_stack(state)
+=======
+    table_set_rust_fn_static(state, font_ref, "SetIndentedWordWrap", |state| {
+        let font = stack_val(state, 1);
+        let v = bool::from_stack(state, 2)?;
+        table_set_static(state, font, "__indentedWordWrap", Val::Bool(v));
+        update_font_dependents(state, font, FontProperties::INDENTED_WORD_WRAP)?;
+        Ok(0)
+    })?;
+    table_set_rust_fn_static(state, font_ref, "GetIndentedWordWrap", |state| {
+        let font = stack_val(state, 1);
+        let v = matches!(
+            table_get_static(state, font, "__indentedWordWrap"),
+            Val::Bool(true)
+        );
+        v.into_stack(state)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     })?;
     Ok(())
 }
@@ -468,9 +484,25 @@ fn font_copy_font_object(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     };
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     copy_font_properties(state, dest, src, FontProperties::ALL);
     copy_font_number(state, dest, src, "__maxLines");
     font_properties_set(state, dest, FontProperties::ALL)?;
+=======
+    copy_font_string_alias(state, dest, src, "__fontPath", "__font");
+    copy_font_number_alias(state, dest, src, "__fontHeight", "__height");
+    copy_font_string_alias(state, dest, src, "__fontFlags", "__outline");
+    copy_color_components(state, dest, src, "__textColor");
+    copy_xml_text_color_components(state, dest, src);
+    copy_color_components(state, dest, src, "__shadowColor");
+    copy_font_number(state, dest, src, "__shadowOffsetX");
+    copy_font_number(state, dest, src, "__shadowOffsetY");
+    copy_font_string(state, dest, src, "__justifyH");
+    copy_font_string(state, dest, src, "__justifyV");
+    copy_font_number(state, dest, src, "__spacing");
+    copy_font_bool(state, dest, src, "__indentedWordWrap");
+    update_font_dependents(state, dest, FontProperties::ALL)?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     Ok(0)
 }
 

@@ -4,7 +4,12 @@
 //! UNKNOWN conditions; only a drop on the current trade target is modeled.
 
 use super::cursor_slot_compatibility::cursor_owned_item;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use crate::c_api::held_item::{Announce, with_item_taken};
+=======
+use crate::c_api::cursor_hold;
+use crate::c_api::item_location::ItemSlot;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::globals::unit_misc::existing_guid_for_unit;
@@ -19,6 +24,7 @@ const ORDINARY_TRADE_SLOTS: usize = 6;
 
 pub(super) fn drop_item_on_unit(state: &mut LuaState) -> LuaResult<u32> {
     let unit = String::from_stack(state, 1)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     with_item_taken(state, Announce::Here, |state| {
         let placed = place_in_trade_slot(&mut *borrow_state_mut(state)?, &unit);
         if let Some(slot) = placed {
@@ -27,12 +33,22 @@ pub(super) fn drop_item_on_unit(state: &mut LuaState) -> LuaResult<u32> {
         }
         Ok(())
     })?;
+=======
+    let placed = place_in_trade_slot(&mut *borrow_state_mut(state)?, &unit);
+    let Some((slot, source)) = placed else {
+        return Ok(0);
+    };
+    dispatch_event_now(state, "TRADE_PLAYER_ITEM_CHANGED", &[Val::Num(slot as f64)])?;
+    cursor_model::clear_and_announce(state)?;
+    cursor_hold::publish_source(state, source)?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     Ok(0)
 }
 
 /// Store the owned cursor item in the first free ordinary slot (INFERRED order)
-/// and return its one-based slot. A full trade retains the cursor.
-fn place_in_trade_slot(sim: &mut SimState, unit: &str) -> Option<usize> {
+/// and return its one-based slot and the inventory slot that it left. A full trade
+/// retains the cursor.
+fn place_in_trade_slot(sim: &mut SimState, unit: &str) -> Option<(usize, Option<ItemSlot>)> {
     cursor_owned_item(sim)?;
     let unit_guid = existing_guid_for_unit(sim, unit)?;
     let trade = sim.active_trade.as_ref()?;
@@ -43,5 +59,6 @@ fn place_in_trade_slot(sim: &mut SimState, unit: &str) -> Option<usize> {
     let index = slots[..ORDINARY_TRADE_SLOTS]
         .iter()
         .position(|&slot_item| slot_item == 0)?;
-    crate::lua_api::globals::trade_verbs::stage_cursor_offer(sim, index).then_some(index + 1)
+    let source = crate::lua_api::globals::trade_verbs::stage_cursor_offer(sim, index)?;
+    Some((index + 1, source))
 }

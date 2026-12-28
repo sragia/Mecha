@@ -292,8 +292,19 @@ fn reanchor_resolved_movement(
         let (point, x, y) = nearest_screen_point(layout.rect, screen);
         frame.clear_all_points();
         frame.set_size(layout.rect.width / scale, layout.rect.height / scale);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         frame.set_point(point, Some(COORDINATE_ROOT), point, x / scale, -y / scale);
         sim.widgets.resolve_named_anchor_targets_for_frame(id);
+=======
+        frame.set_point(
+            AnchorPoint::TopLeft,
+            Some(COORDINATE_ROOT),
+            AnchorPoint::TopLeft,
+            layout.rect.x / scale,
+            -layout.rect.y / scale,
+        );
+        sim.widgets.reindex_anchor_dependents_for_frame(id);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         sim.widgets.mark_anchor_rect_dirty(id);
     }
 }

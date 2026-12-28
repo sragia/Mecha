@@ -1,5 +1,7 @@
 //! INFERRED: Retail right-click guild-bank withdrawal stores an owned item in a
 //! general-purpose player bag and consumes one permitted withdrawal.
+use crate::c_api::cursor_hold;
+use crate::c_api::item_location::ItemSlot;
 use crate::lua_api::methods::borrow_state_mut;
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::FromStack;
@@ -55,7 +57,7 @@ pub(crate) fn split_guild_bank_item(state: &mut LuaState) -> LuaResult<u32> {
     let count = i32::from_stack(state, 3)?;
     let item = split_stack(&mut *borrow_state_mut(state)?, (tab, slot), count);
     if let Some(item) = item {
-        super::cursor_model::place_owned_item(
+        super::cursor_model::place_detached_item(
             state,
             item,
             CursorItemOrigin::GuildBank { tab, slot },
@@ -100,6 +102,7 @@ fn split_stack(
 pub(crate) fn deposit_cursor_item(state: &mut LuaState) -> LuaResult<()> {
     let tab = i32::from_stack(state, 1)?;
     let slot = i32::from_stack(state, 2)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     use crate::c_api::held_item::{Announce, with_item_taken};
     with_item_taken(state, Announce::Here, |state| {
         if deposit_stack(&mut *borrow_state_mut(state)?, (tab, slot)) {
@@ -109,13 +112,23 @@ pub(crate) fn deposit_cursor_item(state: &mut LuaState) -> LuaResult<()> {
         }
         Ok(())
     })?;
+=======
+    let deposited = deposit_stack(&mut *borrow_state_mut(state)?, (tab, slot));
+    if let Some(source) = deposited {
+        use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
+        super::cursor_model::clear_and_announce(state)?;
+        cursor_hold::publish_source(state, source)?;
+        dispatch_event_now(state, "GUILDBANKBAGSLOTS_CHANGED", &[])?;
+    }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     Ok(())
 }
 
-fn deposit_stack(sim: &mut SimState, destination: (i32, i32)) -> bool {
+/// Returns the inventory slot that the item left, if any.
+fn deposit_stack(sim: &mut SimState, destination: (i32, i32)) -> Option<Option<ItemSlot>> {
     use crate::lua_api::state::{CursorInfo, CursorItemOrigin};
     if !can_deposit_at(sim, destination) {
-        return false;
+        return None;
     }
     let from_bags = matches!(
         sim.cursor_item,
@@ -125,13 +138,11 @@ fn deposit_stack(sim: &mut SimState, destination: (i32, i32)) -> bool {
         })
     );
     if !from_bags {
-        return false;
+        return None;
     }
-    let Some(item) = crate::c_api::container_inventory::read_cursor_bag_item(sim) else {
-        return false;
-    };
+    let (item, source) = cursor_hold::hand_over_held_item(sim)?;
     sim.guild_bank_items.insert(destination, item);
-    true
+    Some(source)
 }
 
 fn can_deposit_at(sim: &SimState, destination: (i32, i32)) -> bool {

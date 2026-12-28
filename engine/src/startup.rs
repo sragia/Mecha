@@ -308,14 +308,20 @@ pub fn fire_startup_events_for_screen(env: &WowLuaEnv, screen: ScreenKind) {
     }
 }
 
-/// Run startup events, workarounds, timers, and a few extra update ticks so
-/// headless commands see the same settled UI state.
-pub fn settle_headless_startup(env: &WowLuaEnv) {
+/// Run the startup events of the asked screen and close the warning that covers it.
+fn show_startup_screen(env: &WowLuaEnv) -> ScreenKind {
     let screen = env.state().borrow().screen_kind;
     fire_startup_events_for_screen(env, screen);
     env.apply_post_event_workarounds();
     settle_startup_animation_groups(env);
     dismiss_headless_glue_overlays(env);
+    screen
+}
+
+/// Run startup events, workarounds, timers, and a few extra update ticks so
+/// headless commands see the same settled UI state.
+pub fn settle_headless_startup(env: &WowLuaEnv) {
+    let screen = show_startup_screen(env);
     {
         let mut state = env.state().borrow_mut();
         state.widgets.rebuild_anchor_index();
@@ -335,11 +341,10 @@ pub fn settle_headless_startup(env: &WowLuaEnv) {
     settle_session(env);
 }
 
-/// Fire startup events needed for `lua-errors` without doing render/layout
+/// Show the asked screen for `lua-errors` without doing render/layout
 /// settling that only dump and screenshot commands need.
 pub fn collect_lua_error_startup(env: &WowLuaEnv) {
-    let screen = env.state().borrow().screen_kind;
-    fire_startup_events_for_screen(env, screen);
+    show_startup_screen(env);
     run_lua_error_update_ticks(env);
     settle_session(env);
 }
@@ -406,6 +411,7 @@ fn fire_login_sequence(env: &WowLuaEnv, skip_is_logged_in: bool) {
     // this is the second, after variables load and the UI scale applies.
     fire("DISPLAY_SIZE_CHANGED");
     fire("UI_SCALE_CHANGED");
+    send_login_form(env);
     enter_world_with_edit_mode_layouts(env);
 
     #[cfg(feature = "client-retail")]
@@ -628,6 +634,7 @@ fn fire_post_login_events(env: &WowLuaEnv) {
     fire_unit_aura(env);
 
     fire("PET_UI_UPDATE");
+    crate::c_api::owned_stock::accept_stock(&mut env.state().borrow_mut());
     fire("BAG_UPDATE_DELAYED");
     fire("QUEST_LOG_UPDATE");
     if !env.state().borrow().ui_reloaded {
@@ -636,7 +643,9 @@ fn fire_post_login_events(env: &WowLuaEnv) {
     refresh_party_frames(env);
     fire("ACTIONBAR_UPDATE_STATE");
     fire("ACTIONBAR_UPDATE_COOLDOWN");
-    fire("UPDATE_BONUS_ACTIONBAR");
+    if std::mem::take(&mut env.state().borrow_mut().bonus_bar_changed) {
+        fire("UPDATE_BONUS_ACTIONBAR");
+    }
     send_login_shapeshift_forms(env);
     fire("PLAYER_CAN_GLIDE_CHANGED");
     fire("PLAYER_IS_GLIDING_CHANGED");
@@ -645,6 +654,19 @@ fn fire_post_login_events(env: &WowLuaEnv) {
         fire_chat_settings(env);
     }
     finish_post_login_events(env);
+}
+
+/// The player setup sends this event before PLAYER_LOGIN, only for a character that is already
+/// in a form. VERIFIED on Mists and Retail (clean room 107), INFERRED on the other clients. A
+/// UI reload has no player setup.
+fn send_login_form(env: &WowLuaEnv) {
+    let is_in_form = {
+        let state = env.state().borrow();
+        !state.ui_reloaded && state.shapeshift_forms.iter().any(|form| form.is_active)
+    };
+    if is_in_form {
+        fire_simple_event(env, "UPDATE_SHAPESHIFT_FORM");
+    }
 }
 
 /// The login fills the form list, so the event follows world entry; a UI reload keeps

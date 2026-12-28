@@ -10,10 +10,12 @@ Anniversary and Wrath. The profession trainer is in
   headers, lowest level first.
 - A service is `used` when the spell or a higher rank is known, `available`
   when the level and the previous rank are met, otherwise `unavailable`.
-- Buying an available service takes the price, adds the spell to the known
-  spells and sends `PLAYER_MONEY`, `LEARNED_SPELL_IN_SKILL_LINE`,
-  `SPELLS_CHANGED` and `TRAINER_UPDATE`.
-- Era and Anniversary: the spellbook class tab lists the known spells; casting
+- Buying an available service takes the price and learns the spell as
+  `A_Admin.LearnSpell` does (`docs/specs/spell-usability.md`): `PLAYER_MONEY`,
+  the learned event with the spellbook tab of the spell
+  (`LEARNED_SPELL_IN_SKILL_LINE`, on Wrath `LEARNED_SPELL_IN_TAB`),
+  `SPELLS_CHANGED` and `TRAINER_UPDATE`. INFERRED: the order.
+- Era and Anniversary: the spellbook tab of the skill line lists the known spell; casting
   and the tooltip of a slot use that list.
 - Wrath: the known spells are the spellbook membership. The names in the Wrath
   spellbook frame come from the Wrath spellbook work, not from the trainer.
@@ -23,7 +25,8 @@ Mists has no class trainer list: its characters learn class spells by level.
 ## Sources
 
 - VERIFIED, client tables (`tools/gen_classic_class_trainers.py`): spell, class,
-  level, rank, skill line, icon and text. Trainer spells are the rows with
+  level, skill line and text. Name, icon and rank come from the
+  [client spell table](client-spell-table.md). Trainer spells are the rows with
   `AcquireMethod` 0 of the class skill lines, up to the level cap of the client
   (`DEFAULT_MAX_PLAYER_LEVEL`: Era and Anniversary 60, Wrath 80). Anniversary
   reads the Era file.

@@ -362,18 +362,61 @@ impl App {
         pending_texture_queue_step(scan_elapsed, load_elapsed, false, false)
     }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     /// The picture of what the cursor holds, with its corner at the tip of the pointer.
+=======
+    /// Append hover highlight quads for the currently hovered button.
+    fn append_hover_highlight(&self, quads: &mut QuadBatch) {
+        let Some(hovered_id) = self.hovered_frame else {
+            return;
+        };
+        let env = self.env.borrow();
+        let state = env.state().borrow();
+        let registry = &state.widgets;
+        let Some(f) = registry.get(hovered_id) else {
+            return;
+        };
+        if !super::super::button_vis::should_append_hover_highlight(registry, f) {
+            return;
+        }
+
+        let Some(bounds) = hovered_button_bounds(f) else {
+            return;
+        };
+
+        let has_highlight_child = f.children_keys.contains_key("HighlightTexture");
+        if !has_highlight_child {
+            let before = quads.vertices.len();
+            emit_button_highlight(quads, bounds, f, f.alpha);
+            animate_region_quads(quads, registry, hovered_id, bounds, before);
+        }
+
+        append_hover_child_highlight(quads, registry, f);
+    }
+
+    /// Render the spell icon attached to the cursor when dragging.
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     fn append_cursor_item_icon(&self, overlay: &mut QuadBatch, pos: Point) {
         let env = self.env.borrow();
         let state = env.state().borrow();
         let Some(path) = wow_ui_sim::c_api::cursor_world::held_icon(&state) else {
             return;
         };
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         let path = path.replace('/', "\\");
         let tex_path = match path.get(..10) {
             Some(root) if root.eq_ignore_ascii_case("Interface\\") => path,
             _ => format!("Interface\\{path}"),
         };
+=======
+        let Some(icon) = wow_ui_sim::spell_lookup::get_spell_icon(spell_id) else {
+            return;
+        };
+        let Some(path) = wow_ui_sim::manifest_interface_data::get_texture_path(icon) else {
+            return;
+        };
+        let tex_path = format!("Interface\\{}", path.replace('/', "\\"));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
         const ICON_SIZE: f32 = 32.0;
         let icon_bounds = Rectangle::new(Point::new(pos.x, pos.y), Size::new(ICON_SIZE, ICON_SIZE));
@@ -420,6 +463,48 @@ fn debug_overlay_frame(
     Some((frame, rect, bounds))
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn hovered_button_bounds(frame: &Frame) -> Option<Rectangle> {
+    if !matches!(
+        frame.widget_type,
+        WidgetType::Button | WidgetType::CheckButton
+    ) {
+        return None;
+    }
+
+    frame.layout_rect.and_then(layout_rect_bounds)
+}
+
+fn layout_rect_bounds(rect: wow_ui_sim::LayoutRect) -> Option<Rectangle> {
+    if rect.width <= 0.0 || rect.height <= 0.0 {
+        return None;
+    }
+
+    Some(Rectangle::new(
+        Point::new(rect.x * UI_SCALE, rect.y * UI_SCALE),
+        Size::new(rect.width * UI_SCALE, rect.height * UI_SCALE),
+    ))
+}
+
+fn append_hover_child_highlight(quads: &mut QuadBatch, registry: &WidgetRegistry, frame: &Frame) {
+    let Some(&highlight_id) = frame.children_keys.get("HighlightTexture") else {
+        return;
+    };
+    let Some(highlight) = registry.get(highlight_id).filter(|region| region.visible) else {
+        return;
+    };
+    let Some(bounds) = highlight.layout_rect.and_then(layout_rect_bounds) else {
+        return;
+    };
+
+    let alpha = texture_render_alpha(highlight, registry, highlight.alpha);
+    let before = quads.vertices.len();
+    build_texture_quads(quads, bounds, highlight, None, alpha);
+    animate_region_quads(quads, registry, highlight_id, bounds, before);
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn append_anchor_markers(overlay: &mut QuadBatch, frame: &Frame, rect: wow_ui_sim::LayoutRect) {
     const ANCHOR_MARKER_SIZE: f32 = 5.0;
     const ANCHOR_MARKER_OFFSET: f32 = ANCHOR_MARKER_SIZE * 0.5;

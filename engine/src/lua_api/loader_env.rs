@@ -5,6 +5,12 @@ use super::globals::security::mark_secure_replay_state;
 use super::methods::create_string;
 use crate::Result;
 use crate::lua_api::methods::{call_function_state_multi, create_table};
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+use crate::lua_api::script_helpers::{
+    call_error_handler_state, call_frame_handler_state, for_each_dispatch_script, run_script_entry,
+};
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::lua_bridge::table_set_rust_fn_static;
 use rilua::Val;
 use rilua::vm::closure::RustFn;
@@ -182,39 +188,35 @@ impl<'a> LoaderEnv<'a> {
         args: &[GeneratedChunkArg],
     ) -> Result<Vec<Val>> {
         self.with_state(|state| {
-            let evaluate = crate::loader::helpers::uses_native_xml_wrapper_text();
             // Generated code reads its arguments through the `__args` local, so no
             // statement starts with `(`, which Lua 5.1 can reject as ambiguous.
-            let locals = if evaluate {
-                "local __args, __wow_evaluate_xml_wrapper = ...\n"
+            let separator = if crate::loader::helpers::uses_native_xml_wrapper_text() {
+                '\n'
             } else {
-                "local __args = ... "
+                ' '
             };
-            let source = format!("{locals}{code}");
+            let source = format!(
+                "local __args, {} = ...{separator}{code}",
+                crate::loader::helpers::XML_HELPER_LOCALS
+            );
             let func = Self::load_dynamic_chunk_without_slots(state, &source, "loader-exec")?;
             self.apply_generated_chunk_environment(state, &func)?;
             stamp_load_source(state, &func)?;
-            let values = Self::generated_values(state, args, evaluate)?;
+            let values = Self::generated_values(state, args)?;
             call_function_state_multi(state, Val::Function(func.gc_ref()), &values)
                 .map_err(|error| crate::Error::Other(error.to_string()))
         })
     }
 
-    fn generated_values(
-        state: &mut LuaState,
-        args: &[GeneratedChunkArg],
-        evaluate: bool,
-    ) -> Result<Vec<Val>> {
-        let mut values = Vec::new();
-        if !args.is_empty() {
-            values.push(create_generated_args_table(state, args)?);
-        } else if evaluate {
-            values.push(Val::Nil);
-        }
-        if evaluate {
-            values.push(super::globals::loader_script_bindings::evaluate_xml_wrapper_value(state));
-        }
-        Ok(values)
+    fn generated_values(state: &mut LuaState, args: &[GeneratedChunkArg]) -> Result<[Val; 4]> {
+        let args = if args.is_empty() {
+            Val::Nil
+        } else {
+            create_generated_args_table(state, args)?
+        };
+        let [evaluate, accept, set_binding] =
+            super::globals::loader_script_bindings::xml_helper_values(state);
+        Ok([args, evaluate, accept, set_binding])
     }
 
     pub fn exec_with_varargs(
@@ -245,6 +247,63 @@ impl<'a> LoaderEnv<'a> {
         })
     }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+    fn fire_rooted_event(&self, event: &str, args: &[Val]) -> Result<()> {
+        let listeners = self.with_state(|state| {
+            crate::c_api::restricted_actions::apply_host_event(state, event)?;
+            #[cfg(feature = "retail-12-0-5")]
+            crate::c_api::aura_entry::apply_entry_event(state, event)?;
+            Ok::<Vec<u64>, crate::Error>(crate::lua_api::script_helpers::get_event_listeners(
+                state, event,
+            ))
+        })?;
+        for widget_id in listeners {
+            let result: std::result::Result<(), crate::Error> = self.with_state(|state| {
+                let handlers = crate::lua_api::script_helpers::get_scripts_for_dispatch(
+                    state, widget_id, "OnEvent",
+                );
+                if handlers.is_empty() {
+                    return Ok(());
+                }
+                let frame = crate::lua_api::methods::frame_ref(state, widget_id)?;
+                let event_name = crate::lua_api::methods::create_string(state, event);
+                let mut call_args = Vec::with_capacity(args.len() + 2);
+                call_args.push(frame);
+                call_args.push(event_name);
+                call_args.extend_from_slice(args);
+                for_each_dispatch_script(state, &handlers, &call_args, |state, handler| {
+                    let previous_addon = {
+                        let mut sim = self.state.borrow_mut();
+                        let owner = sim
+                            .widgets
+                            .get(widget_id)
+                            .and_then(|frame| frame.owner_addon);
+                        std::mem::replace(&mut sim.executing_addon_index, owner)
+                    };
+                    let result =
+                        run_script_entry(state, handler, &call_args, |state, handler, args| {
+                            call_frame_handler_state(state, widget_id, handler, args, Some(event))
+                        });
+                    if let Err(error) = result {
+                        call_error_handler_state(state, &error);
+                    }
+                    self.state.borrow_mut().executing_addon_index = previous_addon;
+                    Ok(())
+                })?;
+                Ok(())
+            });
+            if let Err(error) = result {
+                self.with_state(|state| {
+                    call_error_handler_state(state, &error.to_string());
+                    Ok::<(), crate::Error>(())
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     pub fn restore_post_cleanup_globals(&self) -> crate::Result<()> {
         let mut lua = self.lua.borrow_mut();
         super::workarounds::restore_post_cleanup_globals(&mut lua, Rc::clone(&self.state))

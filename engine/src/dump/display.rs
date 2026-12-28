@@ -163,8 +163,10 @@ fn find_parent_key(widgets: &WidgetRegistry, w: &Frame, id: u64) -> Option<Strin
         .map(|(k, _)| k.clone())
 }
 
-/// Strip WoW escape sequences (|T...|t texture, |c...|r color) for cleaner display.
+/// [`sim_render::strip_wow_markup`] without the surrounding space, for cleaner
+/// display.
 pub fn strip_wow_escapes(s: &str) -> String {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let mut result = String::new();
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
@@ -233,6 +235,9 @@ fn skip_wow_escape(chars: &mut std::iter::Peekable<std::str::Chars>) {
         }
         _ => {}
     }
+=======
+    sim_render::strip_wow_markup(s).trim().to_string()
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// The path that a button keeps for its texture.

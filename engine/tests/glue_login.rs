@@ -9,8 +9,6 @@ use iced::Point;
 use sim_gui::iced_app::{build_hittable_rects, frame_collect::collect_hittable_frames};
 use wow_ui_sim::loader::{discover_blizzard_addons_for_screen, load_addon};
 use wow_ui_sim::lua_api::WowLuaEnv;
-#[cfg(feature = "client-wowforever")]
-use wow_ui_sim::lua_api::globals::real::glue_state::GlueAudioRequest;
 use wow_ui_sim::screen::ScreenKind;
 use wow_ui_sim::startup::settle_headless_startup;
 
@@ -164,6 +162,16 @@ const FOREVER_LOGIN_BACKGROUND: &str = r#"
     return file
 "#;
 
+// The simulator records no login sound requests on Forever, so the test watches the calls of the stock code.
+#[cfg(feature = "client-wowforever")]
+const FOREVER_LOGIN_SOUND: &str = r#"
+    local music, ambience
+    hooksecurefunc("PlayGlueMusic", function(kit) music = kit end)
+    hooksecurefunc("PlayGlueAmbience", function(kit) ambience = kit end)
+    GlueParent_SetScreen("login")
+    return music, ambience
+"#;
+
 // Forever 1.60.1.70707 UIExpansionDisplayInfo, level 0: what the login screen uses.
 #[cfg(feature = "client-wowforever")]
 #[test]
@@ -174,24 +182,8 @@ fn forever_login_screen_uses_the_display_record_assets() {
         assert_eq!(logo, 8205333);
         let background: i32 = env.eval(FOREVER_LOGIN_BACKGROUND).unwrap();
         assert_eq!(background, 7955575);
-        // The full-screen photosensitivity warning holds back the login screen and its sound.
-        env.exec(
-            r#"
-            assert(GlueParent_GetSecondaryScreen() == "photosensitivity")
-            GlueParent_CloseSecondaryScreen()
-            assert(GlueParent_GetCurrentScreen() == "login")
-            "#,
-        )
-        .unwrap();
-        let requests = env.state().borrow().glue_state.audio.requests.clone();
-        assert!(
-            requests.iter().any(|request| matches!(request, GlueAudioRequest::StartMusic { kit: 47598, .. })),
-            "{requests:?}"
-        );
-        assert!(
-            requests.iter().any(|request| matches!(request, GlueAudioRequest::StartAmbience { kit: 9902, .. })),
-            "{requests:?}"
-        );
+        let sound: (i32, i32) = env.eval(FOREVER_LOGIN_SOUND).unwrap();
+        assert_eq!(sound, (47598, 9902));
     }
 }
 
@@ -215,8 +207,8 @@ fn login_boot_hides_non_login_frontend_frames() {
 
         assert_account_login_visible(&env);
 
-        #[cfg(feature = "client-mists")]
-        assert_mists_glue_chat_frame_absent(&env);
+        #[cfg(classic_client_api)]
+        assert_classic_glue_chat_frame_absent(&env);
 
         // R62: Retail AccountLogin chat visibility is UNKNOWN. Its unconditional
         // shared definition must not be replaced or forced hidden. Other profiles
@@ -284,14 +276,14 @@ fn assert_account_login_visible(env: &WowLuaEnv) {
     );
 }
 
-#[cfg(feature = "client-mists")]
-fn assert_mists_glue_chat_frame_absent(env: &WowLuaEnv) {
+#[cfg(classic_client_api)]
+fn assert_classic_glue_chat_frame_absent(env: &WowLuaEnv) {
     let chat_frame_exists: bool = env
         .eval("return ChatFrame1 ~= nil")
         .expect("ChatFrame1 presence should be queryable");
     assert!(
         !chat_frame_exists,
-        "Mists Glue must not create a chat placeholder"
+        "the glue screens must not create a chat placeholder"
     );
     let chat_addons_loaded: (bool, bool) = env
         .eval(
@@ -300,7 +292,7 @@ fn assert_mists_glue_chat_frame_absent(env: &WowLuaEnv) {
                         C_AddOns.IsAddOnLoaded('Blizzard_ChatFrame')
                     "#,
         )
-        .expect("Mists chat addon load state should be queryable");
+        .expect("chat addon load state should be queryable");
     assert_eq!(chat_addons_loaded, (false, false));
 }
 
@@ -337,10 +329,12 @@ fn assert_character_customization_hidden(env: &WowLuaEnv) {
     );
 }
 
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn login_boot_skips_current_known_glue_errors() {
     test_timeout! {
         let env = load_blizzard_screen(ScreenKind::Login);
+        env.exec("assert(AccountLogin, 'no glue screen')").unwrap();
 
         let errors = env.state().borrow().lua_errors.clone();
         let unexpected: Vec<String> = errors
@@ -1892,6 +1886,86 @@ fn glue_character_timerunning_season_uses_requested_record_without_active_fallba
     "#).unwrap();
     env.set_screen_mode(ScreenKind::Game);
     assert!(env.state().borrow().lua_errors.is_empty());
+}
+
+/// A Login screen with the characters `plain` (no season), `season-3` and `future` (season 3,
+/// a timestamp of the year 2100).
+#[cfg(modern_retail_api)]
+fn env_with_timerunning_characters() -> common::LockedEnv {
+    use wow_ui_sim::c_api::c_login::character_roster::CharacterSlot;
+    let env = common::lock_env(|| WowLuaEnv::new().unwrap());
+    env.set_screen_mode(ScreenKind::Login);
+    let fixture = env.state().borrow().bnet_friends[0].game_accounts[0].clone();
+    let rows = [
+        ("plain", None, 0),
+        ("season-3", Some(3), 0),
+        ("future", Some(3), 4_102_444_800),
+    ];
+    let slots = rows.map(|(guid, season_id, timestamp)| {
+        let mut account = fixture.clone();
+        account.wow_account_guid = guid.into();
+        let mut slot = CharacterSlot::from(account);
+        let record = slot.record.as_mut().unwrap();
+        record.timerunning_season_id = season_id;
+        record.timerunning_timestamp = timestamp;
+        slot
+    });
+    env.state().borrow_mut().glue_login.characters = slots.into();
+    env
+}
+
+/// VERIFIED (Retail, PTR and Forever, answer 285 part 3): the five conditions.
+#[test]
+#[cfg(modern_retail_api)]
+fn timerunning_conversion_needs_the_settings_the_season_and_the_delay() {
+    use wow_ui_sim::lua_api::globals::real::glue_state::TimerunningConversionSettings;
+    let env = env_with_timerunning_characters();
+    let allowed = |guid: &str| -> bool {
+        env.eval(&format!(
+            "return IsCharacterTimerunningConversionAllowed('{guid}')"
+        ))
+        .unwrap()
+    };
+    assert!(!allowed("season-3"), "the setting is off at first");
+    let settings = |change: fn(&mut TimerunningConversionSettings)| {
+        change(&mut env.state().borrow_mut().glue_state.timerunning_conversion);
+    };
+    settings(|server| server.enabled = true);
+    assert!(allowed("season-3"));
+    assert!(!allowed("plain"), "no season");
+    assert!(!allowed("future"), "timestamp after the clock");
+    assert!(!allowed("unknown"), "not in the list");
+    settings(|server| server.max_season_id = 2);
+    assert!(!allowed("season-3"), "season above the maximum");
+    settings(|server| server.max_season_id = 3);
+    assert!(allowed("season-3"), "season at the maximum");
+    settings(|server| server.delay_seconds = 4_102_444_800);
+    assert!(!allowed("season-3"), "the delay is not over");
+}
+
+#[test]
+#[cfg(modern_retail_api)]
+fn timerunning_conversion_needs_a_guid_and_a_glue_screen() {
+    let env = env_with_timerunning_characters();
+    env.exec(
+        r#"
+        local usage = 'Usage: local characterTimerunningConversionAllowed = '
+            .. 'IsCharacterTimerunningConversionAllowed(guid)'
+        local function fails(...)
+            local ok, message = pcall(IsCharacterTimerunningConversionAllowed, ...)
+            assert(not ok and message:find(usage, 1, true), tostring(message))
+        end
+        fails()
+        fails(nil)
+        fails(true)
+        fails({})
+        assert(IsCharacterTimerunningConversionAllowed(12) == false)
+        "#,
+    )
+    .unwrap();
+    env.set_screen_mode(ScreenKind::Game);
+    env.exec("assert(IsCharacterTimerunningConversionAllowed == nil)")
+        .unwrap();
 }
 
 #[test]

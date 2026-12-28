@@ -8,6 +8,8 @@
 
 mod archaeology;
 mod arrow_callouts;
+mod binding_table;
+mod chords;
 mod gardenweald;
 mod keybindings;
 mod quest_log;
@@ -16,6 +18,8 @@ mod wow_labs;
 
 pub use archaeology::{ArchaeologyArtifact, ArchaeologyRace, ArchaeologyState, SelectedArtifact};
 pub use arrow_callouts::{ArrowCalloutInfo, ArrowCalloutState};
+pub(crate) use binding_table::{BindingTable, SavedSet};
+pub use chords::BindingChord;
 pub use gardenweald::GardenwealdState;
 pub use keybindings::{
     BINDING_CONTEXTS, BindingBody, BindingCommand, BindingRow, HeldBinding, HeldKey, KeyAssignment,
@@ -27,7 +31,7 @@ pub use quest_log::WrathQuestRow;
 pub(crate) use quest_log::WrathRow;
 pub use quest_log::{
     QuestBounty, QuestLogEntry, QuestLogState, QuestRewardCurrency, QuestRewardItem,
-    QuestRewardSpell,
+    QuestRewardSpell, QuestRewardValues,
 };
 pub use viewed_artifact::{
     ArtifactAppearanceInfo, ArtifactAppearanceSetInfo, ArtifactArtInfo, ArtifactPowerInfo,
@@ -661,6 +665,25 @@ pub struct GossipState {
     pub option_actions: crate::c_api::c_gossip_dialog::GossipOptionActions,
     #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub pois: HashMap<i32, GossipPoiInfo>,
+    /// The quest of a `DeclineQuest` request that waits for the server answer.
+    #[cfg(not(feature = "client-wrath"))]
+    pub pending_decline: Option<i32>,
+}
+
+impl GossipState {
+    /// Ends the NPC interaction: no `questnpc` and no gossip or quest rows.
+    pub(crate) fn end_npc(&mut self) {
+        self.active = false;
+        self.presentation = Default::default();
+        self.option_actions.reset_dialog();
+        self.text.clear();
+        self.options.clear();
+        self.active_quests.clear();
+        self.available_quests.clear();
+        self.num_options = 0;
+        self.num_active_quests = 0;
+        self.num_available_quests = 0;
+    }
 }
 
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
@@ -686,7 +709,7 @@ pub struct TorghastState {
     pub floor: i32,
 }
 
-/// Single reputation-tab row. Drives `GetFactionInfoByID(id)` and the
+/// Single reputation-tab row. Drives the classic `GetFactionInfoByID(id)` and the
 /// broader reputation window. `standing` is the 1-8 reputation tier
 /// (1 Hated .. 8 Exalted). `bottom` / `top` bracket the current
 /// standing's value range; `earned` is how far through that bracket
@@ -740,6 +763,8 @@ impl Default for LootMethodState {
             method: match crate::client_profile::ACTIVE {
                 crate::client_profile::ClientProfile::Wrath => "freeforall",
                 crate::client_profile::ClientProfile::WowForever => "group",
+                // INFERRED: the classic unit menus offer no personal loot.
+                client if client.is_classic() => "group",
                 _ => "personalloot",
             }
             .into(),
@@ -818,21 +843,13 @@ pub struct ChatWindow {
 impl ChatWindow {
     /// INFERRED R88g4 (native evidence pending): first-login General and Combat Log windows are shown and docked.
     pub fn for_index(index: i32) -> Self {
-        // The profiles that read `initial_windows` from this model.
-        let (alpha, r, g, b) = if crate::client_profile::ACTIVE.shares_retail_12_api()
-            || crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Mists
-        {
-            (0.25, 0.0, 0.0, 0.0)
-        } else {
-            (1.0, 1.0, 1.0, 1.0)
-        };
         Self {
             shown: (1..=2).contains(&index),
             docked_index: (1..=2).contains(&index).then_some(index),
-            alpha,
-            r,
-            g,
-            b,
+            alpha: 0.25,
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
             ..Self::default()
         }
     }
@@ -901,11 +918,50 @@ pub struct BattlefieldQueue {
     pub status: BattlefieldStatus,
     pub index: i32,
     pub name: String,
+    /// End of the offer to enter in state `Confirm`, end of the match in state `Active`.
     pub expiration_deadline: Option<std::time::Duration>,
     pub assigned_spec: Option<i32>,
     pub queued_at: Option<std::time::Duration>,
     pub estimated_wait_ms: u32,
     pub suspended: bool,
+    /// The battleground instance that the player selected; 0 is the first available one.
+    pub instance_id: i32,
+}
+
+impl BattlefieldQueue {
+    pub(crate) fn time_to_expiration(&self, now: std::time::Duration) -> std::time::Duration {
+        self.expiration_deadline
+            .map_or(std::time::Duration::ZERO, |deadline| {
+                deadline.saturating_sub(now)
+            })
+    }
+
+    pub(crate) fn port_has_expired(&self, now: std::time::Duration) -> bool {
+        self.expiration_deadline
+            .is_some_and(|deadline| deadline <= now)
+    }
+}
+
+/// The battleground that a battlemaster offers in the stock battleground window of
+/// Classic. The host supplies it; without it the window lists no instance. On Wrath,
+/// `RequestBattlegroundInstanceInfo` selects the battleground.
+#[derive(Debug, Default, Clone)]
+pub struct BattlemasterOffer {
+    /// Row of `PvpCatalog::battlegrounds`, from zero.
+    pub battleground_row: Option<usize>,
+    pub instance_ids: Vec<i32>,
+    pub can_join_as_group: bool,
+    /// Selected line of the window, from zero. Line 0 is "First Available".
+    pub selected_line: usize,
+}
+
+impl BattlemasterOffer {
+    /// Instance of a window line, from zero; 0 for "First Available".
+    pub(crate) fn instance_on_line(&self, line: usize) -> i32 {
+        line.checked_sub(1)
+            .and_then(|row| self.instance_ids.get(row).copied())
+            .unwrap_or(0)
+    }
 }
 
 /// Battlefield-queue status machine. Mirrors retail's
@@ -942,3 +998,148 @@ pub struct LfgListCounts {
     pub applicants_total: i32,
     pub applicants_viewed: i32,
 }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+
+/// A row of the binding list.
+#[derive(Debug, Clone)]
+pub struct BindingRow {
+    pub command: String,
+    pub category: String,
+}
+
+/// A binding body and its original XML source location.
+#[derive(Debug, Clone)]
+pub struct BindingBody {
+    pub function: rilua::Val,
+    pub run_on_up: bool,
+}
+
+/// The target of a `CLICK <button>:<mouseButton>` binding action.
+#[derive(Debug, Clone)]
+pub struct ClickBinding {
+    pub button_name: String,
+    pub mouse_button: String,
+}
+
+impl ClickBinding {
+    pub(crate) fn action_text(button_name: &str, mouse_button: &str) -> String {
+        format!("CLICK {button_name}:{mouse_button}")
+    }
+
+    /// Button names cannot contain `:` (`RestrictedFrames.lua:553`).
+    pub(crate) fn parse(action: &str) -> Option<Self> {
+        let (button_name, mouse_button) = action.strip_prefix("CLICK ")?.split_once(':')?;
+        Some(Self {
+            button_name: button_name.to_string(),
+            mouse_button: mouse_button.to_string(),
+        })
+    }
+}
+
+/// What the release of a held binding key still has to do.
+#[derive(Debug, Clone)]
+pub enum PendingRelease {
+    /// The binding handler took the press; the release looks the chord up again.
+    Binding(BindingChord),
+    /// The keyboard frame that took the key down: it gets `OnKeyUp` and no
+    /// binding runs.
+    Frame(u64),
+    /// As `Frame`, but `OnKeyUp` runs only while the EditBox is visible and
+    /// focused.
+    EditBox(u64),
+}
+
+/// One binding of `SetOverrideBinding`.
+#[derive(Debug, Clone)]
+pub struct OverrideBinding {
+    /// Frame that set it; `None` for a call without an owner frame.
+    pub owner: Option<u64>,
+    pub is_priority: bool,
+    pub key: String,
+    pub action: String,
+}
+
+/// Keybinding assignments and loaded XML binding bodies.
+#[derive(Debug, Default, Clone)]
+pub struct Keybindings {
+    pub bodies: std::collections::HashMap<String, BindingBody>,
+    /// Names of all declared commands, with or without a body or a row.
+    pub commands: std::collections::HashSet<String>,
+    /// Commands and headers of the loaded XML files, in XML order.
+    pub declared_rows: Vec<BindingRow>,
+    /// `(key, command)` of the XML `default` attributes that the default table has.
+    pub declared_defaults: Vec<(String, String)>,
+    pub pending_releases: std::collections::HashMap<String, PendingRelease>,
+    /// Explicit active context IDs; no binding priority or routing is inferred.
+    pub active_contexts: std::collections::HashSet<i32>,
+    /// The active normal bindings.
+    pub(crate) table: BindingTable,
+    /// The saved set of the account.
+    committed: SavedSet,
+    /// Saved set of the character. While it exists, it is the current set.
+    #[cfg(feature = "client-wrath")]
+    character: Option<SavedSet>,
+    /// Override bindings, oldest first; each owner has at most one per key.
+    pub overrides: Vec<OverrideBinding>,
+}
+
+impl Keybindings {
+    /// The first two keys of the normal bindings of `action`. No override key is
+    /// reported, and a key that an override masks stays (VERIFIED, request 185).
+    pub fn keys_for_action(&self, action: &str) -> (Option<String>, Option<String>) {
+        let mut found = self
+            .bindings()
+            .filter(|(_, bound)| *bound == action)
+            .map(|(key, _)| key.to_string());
+        (found.next(), found.next())
+    }
+
+    /// Return the action that `key` runs, preferring an override. Empty
+    /// string when unbound or when the command is not declared.
+    pub fn action_for_key(&self, key: &str) -> String {
+        match self.override_for_key(key) {
+            Some(entry) if !self.is_command(&entry.action) => String::new(),
+            Some(entry) => entry.action.clone(),
+            None => self.normal_action_for_key(key),
+        }
+    }
+
+    /// The binding of `key` without overrides. Empty string when unbound —
+    /// WoW returns `""` (not nil) for `GetBindingAction`.
+    pub fn normal_action_for_key(&self, key: &str) -> String {
+        self.bindings()
+            .find(|(k, _)| *k == key)
+            .filter(|(_, command)| self.is_command(command))
+            .map(|(_, a)| a.to_string())
+            .unwrap_or_default()
+    }
+
+    /// The override that wins for `key`: a priority override before a normal
+    /// one, then the last one set.
+    fn override_for_key(&self, key: &str) -> Option<&OverrideBinding> {
+        self.overrides
+            .iter()
+            .filter(|entry| entry.key == key)
+            .max_by_key(|entry| entry.is_priority)
+    }
+
+    pub fn shadows_default_key(&self, key: &str) -> bool {
+        self.table.unbound.contains(key) || self.table.base.iter().any(|(bound, _)| bound == key)
+    }
+
+    /// Replace the override of this owner and key; an empty action removes it.
+    pub fn set_override(&mut self, binding: OverrideBinding) {
+        self.overrides
+            .retain(|entry| entry.owner != binding.owner || entry.key != binding.key);
+        if !binding.action.is_empty() {
+            self.overrides.push(binding);
+        }
+    }
+
+    /// Drop the overrides of one owner.
+    pub fn clear_overrides(&mut self, owner: Option<u64>) {
+        self.overrides.retain(|entry| entry.owner != owner);
+    }
+}
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151

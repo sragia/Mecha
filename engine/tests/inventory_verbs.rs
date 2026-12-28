@@ -27,9 +27,12 @@ fn pickup_container_item_moves_bag_item_to_cursor() {
             },
         );
     }
-    env.exec("PickupContainerItem(0, 5)").unwrap();
+    env.exec("C_Container.PickupContainerItem(0, 5)").unwrap();
     let st = env.state().borrow();
-    assert!(!st.bag_items.contains_key(&(0, 5)), "item must leave bag");
+    assert!(
+        st.bag_items.contains_key(&(0, 5)),
+        "a held item stays in its bag slot (clean room 172)"
+    );
     match &st.cursor_item {
         Some(CursorInfo::Item {
             item_id,
@@ -49,7 +52,7 @@ fn pickup_container_item_moves_bag_item_to_cursor() {
 #[test]
 fn pickup_container_item_empty_slot_is_noop() {
     let env = env();
-    env.exec("PickupContainerItem(0, 5)").unwrap();
+    env.exec("C_Container.PickupContainerItem(0, 5)").unwrap();
     assert!(env.state().borrow().cursor_item.is_none());
 }
 
@@ -57,7 +60,7 @@ fn pickup_container_item_empty_slot_is_noop() {
 
 #[cfg(not(feature = "retail-12-2-0"))]
 #[test]
-fn pickup_inventory_item_moves_equipped_slot_to_cursor() {
+fn pickup_inventory_item_holds_the_worn_item() {
     let env = env();
     {
         let mut st = env.state().borrow_mut();
@@ -69,7 +72,10 @@ fn pickup_inventory_item_moves_equipped_slot_to_cursor() {
     }
     env.exec("PickupInventoryItem(16)").unwrap();
     let st = env.state().borrow();
-    assert!(!st.player.equipped_items.contains_key(&16));
+    assert!(
+        st.player.equipped_items.contains_key(&16),
+        "a held item stays worn (clean room 172)"
+    );
     assert!(matches!(
         st.cursor_item,
         Some(CursorInfo::Item {
@@ -80,18 +86,25 @@ fn pickup_inventory_item_moves_equipped_slot_to_cursor() {
     ));
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// A fishing pole. On 12.2 it is a profession tool, so a mace takes its part.
 const WEAPON: u32 = if cfg!(feature = "retail-12-2-0") {
     17182
 } else {
     6256
 };
+=======
+#[cfg(modern_retail_api)]
+const PICKUP_FUNCTIONS: &[&str] = &["C_Container.PickupContainerItem"];
+#[cfg(not(modern_retail_api))]
+const PICKUP_FUNCTIONS: &[&str] = &["C_Container.PickupContainerItem", "PickupContainerItem"];
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
 // Cached EasyFishing 1.7.6 EquipBagPole uses these three calls, with no
-// EquipCursorItem call between them. Exercise the legacy entry point too.
+// EquipCursorItem call between them.
 #[test]
 fn fishing_cursor_transfer_preserves_both_items() {
-    for pickup in ["C_Container.PickupContainerItem", "PickupContainerItem"] {
+    for pickup in PICKUP_FUNCTIONS {
         let env = fishing_inventory(true);
         env.exec(&format!(
             "{pickup}(0, 5); PickupInventoryItem(16); \
@@ -119,7 +132,7 @@ fn fishing_cursor_transfer_preserves_both_items() {
 
 #[test]
 fn fishing_cursor_transfer_equips_empty_destination() {
-    for pickup in ["C_Container.PickupContainerItem", "PickupContainerItem"] {
+    for pickup in PICKUP_FUNCTIONS {
         let env = fishing_inventory(false);
         env.exec(&format!(
             "{pickup}(0, 5); PickupInventoryItem(16); \
@@ -140,7 +153,7 @@ fn fishing_cursor_transfer_equips_empty_destination() {
 #[cfg(not(feature = "retail-12-2-0"))]
 #[test]
 fn fishing_cursor_transfer_swaps_and_drops_bag_stacks() {
-    for pickup in ["C_Container.PickupContainerItem", "PickupContainerItem"] {
+    for pickup in PICKUP_FUNCTIONS {
         let env = fishing_inventory(false);
         env.state().borrow_mut().bag_items.insert(
             (0, 6),
@@ -162,24 +175,14 @@ fn fishing_cursor_transfer_swaps_and_drops_bag_stacks() {
                 .get(&(0, 6))
                 .expect("pole replaces cloth stack");
             assert_eq!((placed.item_id, placed.stack_count), (6256, 1), "{pickup}");
-            assert!(matches!(
-                st.cursor_item,
-                Some(CursorInfo::Item {
-                    item_id: 2589,
-                    stack_count: 7,
-                    // The freed slot takes the stack back when the cursor is cleared.
-                    origin: CursorItemOrigin::Bag { bag: 0, slot: 5 },
-                    applied_transmog: None,
-                    ..
-                })
-            ));
+            // The displaced stack never goes on the cursor (clean room 172).
+            assert!(st.cursor_item.is_none(), "{pickup}");
         }
-        env.exec(&format!("{pickup}(0, 5)")).unwrap();
         let st = env.state().borrow();
         let cloth = st
             .bag_items
             .get(&(0, 5))
-            .expect("held stack drops into empty slot");
+            .expect("the displaced stack goes to the source slot");
         assert_eq!((cloth.item_id, cloth.stack_count), (2589, 7));
         assert_eq!(st.bag_items.len(), 2);
         assert!(st.cursor_item.is_none());
@@ -194,7 +197,7 @@ fn fishing_cursor_transfer_namespace_preserves_pickup_and_empty_slot_behavior() 
     assert!(env.state().borrow().cursor_item.is_none());
     env.exec("C_Container.PickupContainerItem(0, 5)").unwrap();
     let st = env.state().borrow();
-    assert!(st.bag_items.is_empty());
+    assert_eq!(st.bag_items.len(), 1);
     assert!(matches!(
         st.cursor_item,
         Some(CursorInfo::Item {
@@ -359,28 +362,15 @@ fn equip_cursor_item_writes_to_equipped_slot() {
 
 #[test]
 fn equip_cursor_item_swaps_with_existing_slot() {
-    let env = env();
-    {
-        let mut st = env.state().borrow_mut();
-        st.player.equipped_items.insert(16, EquippedItem::new(100));
-        st.cursor_item = Some(CursorInfo::Item {
-            owned_identity: None,
-            item_id: 200,
-            stack_count: 1,
-            origin: CursorItemOrigin::Unknown,
-            applied_transmog: None,
-        });
-    }
-    env.exec("EquipCursorItem(16)").unwrap();
+    let env = fishing_inventory(true);
+    env.exec("C_Container.PickupContainerItem(0, 5); EquipCursorItem(16)")
+        .unwrap();
     let st = env.state().borrow();
-    assert_eq!(
-        st.player.equipped_items.get(&16).map(|e| e.item_id),
-        Some(200)
-    );
-    assert!(matches!(
-        st.cursor_item,
-        Some(CursorInfo::Item { item_id: 100, .. })
-    ));
+    let worn = st.player.equipped_items.get(&16);
+    assert_eq!(worn.map(|item| item.item_id), Some(6256));
+    let bag_item = st.bag_items.get(&(0, 5));
+    assert_eq!(bag_item.map(|item| item.item_id), Some(19019));
+    assert!(st.cursor_item.is_none());
 }
 
 // ── DeleteCursorItem ──────────────────────────────────────────────────────────

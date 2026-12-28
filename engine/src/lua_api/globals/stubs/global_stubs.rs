@@ -25,7 +25,6 @@ static GLOBAL_NIL_STUBS: &[&str] = &[
     "CollapseSkillHeader",
     "ConfirmBossEmote",
     "DismissSummon",
-    "DoBattlefieldMaintenance",
     "DoEmote",
     "ExpandSkillHeader",
     "ForceTaint",
@@ -66,10 +65,10 @@ static GLOBAL_NIL_STUBS: &[&str] = &[
     "SetLootThreshold",
     "SetPartyLeader",
     "SetRaidSubgroup",
-    // SetSelectedFaction is SimState-backed in faction_probes.rs, not a stub.
+    // SetSelectedFaction (classic clients) is SimState-backed in faction_probes.rs, not a stub.
     "SetUnitCritterKillCount",
     "SetView",
-    // SetWatchedFaction is SimState-backed in faction_probes.rs, not a stub.
+    // SetWatchedFaction exists on Wrath only, SimState-backed in faction_probes.rs.
     "ShowingCinematic",
     "SortBags",
     "SortReagentBag",
@@ -103,6 +102,11 @@ static GLOBAL_FALSE_STUBS: &[&str] = &[
     "GetCVarBool",
     // GetLFGDungeonEncounterInfo is SimState-backed in
     // battlefield_lfg_probes.rs, not a stub.
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+    "HasLFGRestrictions",
+    #[cfg(not(modern_retail_api))]
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     "InActiveBattlefield",
     #[cfg(not(any(
         feature = "client-retail",
@@ -129,7 +133,12 @@ static GLOBAL_FALSE_STUBS: &[&str] = &[
     "UnitDistanceSquared",
     "UnitInAura",
     "UnitIsOtherPlayersBattlePet",
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     "UnitIsPVPSanctioned",
+=======
+    "UnitIsWildBattlePet",
+    "UnitIsBossMob",
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     "UnitIsQuestBoss",
     "UnitLeadsAnyGroup",
     "UnitPVPName",
@@ -158,7 +167,7 @@ static GLOBAL_ZERO_STUBS: &[&str] = &[
     // GetCursorPosition is SimState-backed in real/mouse_probes.rs, not a stub.
     // GetArenaOpponentSpec lives in workarounds::temporary, not a
     // generated zero stub.
-    // GetFactionInfoByID is SimState-backed in faction_probes.rs, not a stub.
+    // GetFactionInfoByID exists on the classic clients only, in faction_probes.rs.
     // GetGossipNumOptions / GetGossipNumAvailableQuests /
     // GetGossipNumActiveQuests are SimState-backed in real/gossip_probes.rs,
     // not stubs.
@@ -167,7 +176,7 @@ static GLOBAL_ZERO_STUBS: &[&str] = &[
     "GetGuildBankTabCost",
     "GetGuildBankTabInfo",
     "GetGuildBankText",
-    // GetGuildFactionInfo is SimState-backed in faction_probes.rs, not a stub.
+    // GetGuildFactionInfo (classic clients) is SimState-backed in faction_probes.rs, not a stub.
     // GetGuildRosterInfo / GetGuildRosterMOTD / GetGuildRosterSize are
     // SimState-backed in guild_probes.rs, not stubs.
     "GetGuildTabardInfo",
@@ -182,8 +191,6 @@ static GLOBAL_ZERO_STUBS: &[&str] = &[
     // GetMouseFocus is SimState-backed in mouse_probes.rs, not a stub.
     "GetNextInteractUnit",
     // GetNumAuctionItems is SimState-backed in inventory_counts.rs, not a stub.
-    // GetNumBattlegroundEntries is SimState-backed in
-    // battlefield_lfg_probes.rs, not a stub.
     // GetNumClasses is SimState-backed in social_probes.rs, not a stub.
     // GetNumGroupMembers / GetNumPartyMembers / GetNumRaidMembers /
     // GetNumSubgroupMembers are SimState-backed in group_queries.rs,
@@ -223,7 +230,7 @@ static GLOBAL_ZERO_STUBS: &[&str] = &[
     // GetXPExhaustion is SimState-backed in real/xp_honor_rest.rs, not a stub.
     // UnitArmor / UnitAttackBothHands / UnitAttackPower / UnitAttackSpeed /
     // UnitRangedAttack / UnitCriticalStrike / UnitDamage /
-    // UnitDefense / UnitDodge / UnitParry / UnitSpellHaste / UnitStat /
+    // UnitDefense / UnitDefenseSkill / UnitDodge / UnitParry / UnitSpellHaste / UnitStat /
     // UnitResistance / UnitRangedAttackPower / UnitRangedCriticalStrike /
     // UnitRangedDamage / UnitReaction / UnitHealthMax / UnitPowerMax /
     // UnitXP / UnitXPMax are SimState-backed in unit_stats.rs, not stubs.

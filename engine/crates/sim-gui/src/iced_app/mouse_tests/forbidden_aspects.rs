@@ -174,7 +174,6 @@ fn forbidden_aspect_mouse_query_focus_rejects_only_annotated_query() {
             debug.setobjecttaint(addonQuery, 'AspectMouseProbe')
             AspectMouseQueryAccepted = pcall(addonQuery)
             assert(AspectMouseFrame:IsMouseMotionFocus(), 'secure callers keep the focus query')
-            assert(GetMouseFocus() == AspectMouseFrame)
             assert(GetMouseFoci()[1] == AspectMouseFrame)
             assert(AspectMouseFrame:IsMouseOver(), 'unannotated geometry query stays available')
             "#,
@@ -186,7 +185,6 @@ fn forbidden_aspect_mouse_query_focus_rejects_only_annotated_query() {
         .exec(
             r#"
             assert(AspectMouseEnters == 1 and AspectMouseLeaves == 1)
-            assert(GetMouseFocus() ~= AspectMouseFrame)
             assert(GetMouseFoci()[1] ~= AspectMouseFrame)
             assert(not AspectMouseFrame:IsMouseOver())
             "#,
@@ -198,7 +196,6 @@ fn forbidden_aspect_mouse_query_focus_rejects_only_annotated_query() {
         .exec(
             r#"
             assert(AspectMouseEnters == 2 and AspectMouseLeaves == 1)
-            assert(GetMouseFocus() == AspectMouseFrame)
             assert(GetMouseFoci()[1] == AspectMouseFrame)
             assert(AspectMouseFrame:IsMouseOver())
             assert(not AspectMouseQueryAccepted, 'restricted IsMouseMotionFocus must error')

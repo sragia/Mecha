@@ -60,6 +60,8 @@ mod hit_area;
 #[cfg(feature = "gui")]
 mod hit_grid;
 #[cfg(feature = "gui")]
+mod hyperlink_input;
+#[cfg(feature = "gui")]
 mod keybinds;
 #[cfg(feature = "gui")]
 mod loading_overlay;
@@ -93,6 +95,11 @@ mod render;
 #[cfg(feature = "gui")]
 mod screenshot;
 #[cfg(feature = "gui")]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+mod simple_html_render;
+#[cfg(feature = "gui")]
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 mod slice_render;
 #[cfg(feature = "gui")]
 mod startup_shell;
@@ -198,6 +205,8 @@ pub enum Message {
     ProcessTimers(Instant),
     CanvasEvent(CanvasMessage),
     ScreenshotTaken(Screenshot),
+    /// The window frame for one `Screenshot()` call of the UI.
+    GameScreenshotCaptured(wow_ui_sim::lua_api::ScreenshotRequest, Screenshot),
     /// Tick for FPS display refresh.
     FpsTick,
     /// Close the inspector panel.

@@ -1,13 +1,18 @@
 //! Animation group and animation creation/control methods.
 
-use crate::lua_api::animation::AnimationTarget;
+use crate::lua_api::animation::{AnimationTarget, AnimationType};
 use crate::lua_api::globals::template::direct::starts_with_parent_key;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, extract_frame_id, extract_frame_slot_zero_id,
     frame_id_from_stack, frame_ref, table_get,
 };
 use crate::lua_api::script_helpers::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     get_scripts_for_dispatch, run_script_entry, run_script_state,
+=======
+    call_error_handler_state, for_each_dispatch_script, get_scripts_for_dispatch,
+    protected_lua_pcall_state, run_script_entry,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -29,11 +34,6 @@ mod templates;
 mod texture_shift;
 mod transforms;
 mod vertex_color;
-
-pub(super) use vertex_color::{
-    animation_get_end_color, animation_get_start_color, animation_set_end_color,
-    animation_set_start_color,
-};
 
 pub(super) use ownership::resolve_animation_group_id;
 pub(super) use parent::reparent_animation;
@@ -57,7 +57,12 @@ pub(crate) use runtime::{
     stop_animation_groups_for_hidden_subtree,
 };
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use alpha::release_group_alpha;
+=======
+pub(crate) use path::CONTROL_POINT_METHODS;
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use fields::{push_anim_field, with_animation_state_mut};
 use flipbook::apply_group_flipbook_state;
 use path_runtime::apply_group_motion_state;
@@ -65,6 +70,17 @@ use radial_progress::apply_group_radial_progress;
 use runtime::sync_action_bar_busy_for_group;
 use texture_shift::apply_group_texture_shift;
 use vertex_color::apply_group_vertex_color_state;
+
+/// The methods that only this animation type has.
+pub(crate) fn own_animation_methods(
+    anim_type: AnimationType,
+) -> &'static [(&'static str, rilua::RustFn)] {
+    match anim_type {
+        AnimationType::Path => path::PATH_METHODS,
+        AnimationType::VertexColor => vertex_color::VERTEX_COLOR_METHODS,
+        _ => transforms::transform_methods(anim_type),
+    }
+}
 
 // ── Resolve helpers ───────────────────────────────────────────────────────────
 
@@ -93,6 +109,45 @@ pub(super) fn resolve_anim_target_id(
             last_region_on_path(sim, *animation_id, key)
         }
         AnimationTarget::Name(name) => sim.widgets.get_id_by_name(name),
+    }
+}
+
+/// `Some` when a key path keeps the region of its last resolve.
+fn kept_path_target(animation: &crate::lua_api::animation::AnimState) -> Option<Option<u64>> {
+    animation.path_target.filter(|_| {
+        matches!(
+            animation.target,
+            AnimationTarget::ChildKey(_) | AnimationTarget::TargetKey { .. }
+        )
+    })
+}
+
+/// The region that playback changes.
+pub(super) fn sampled_target_id(
+    sim: &crate::lua_api::SimState,
+    owner_id: u64,
+    animation: &crate::lua_api::animation::AnimState,
+) -> Option<u64> {
+    match kept_path_target(animation) {
+        Some(kept) => kept.filter(|&id| sim.widgets.get(id).is_some()),
+        None => resolve_anim_target_id(sim, owner_id, &animation.target),
+    }
+}
+
+/// Keep the regions of the key paths of a group for its playback.
+fn cache_path_targets(sim: &mut crate::lua_api::SimState, group_id: u64) {
+    let Some(group) = sim.animation_groups.get(&group_id) else {
+        return;
+    };
+    let targets: Vec<Option<u64>> = group
+        .animations
+        .iter()
+        .map(|animation| resolve_anim_target_id(sim, group.owner_frame_id, &animation.target))
+        .collect();
+    if let Some(group) = sim.animation_groups.get_mut(&group_id) {
+        for (animation, target) in group.animations.iter_mut().zip(targets) {
+            animation.path_target = Some(target);
+        }
     }
 }
 
@@ -155,14 +210,16 @@ fn refresh_path_fields(state: &mut LuaState, start: u64, key: &str) -> LuaResult
     Ok(())
 }
 
+/// The frame in a field. A field that holds no frame any more drops its key.
 fn refresh_child_key(state: &mut LuaState, parent_id: u64, key: &str) -> LuaResult<Option<u64>> {
     let parent = frame_ref(state, parent_id)?;
     let field = table_get(state, parent, key);
     let child_id = extract_frame_id(state, field);
-    if let Some(child_id) = child_id
-        && let Some(parent) = borrow_state_mut(state)?.widgets.get_mut(parent_id)
-    {
-        parent.children_keys.insert(key.to_string(), child_id);
+    if let Some(parent) = borrow_state_mut(state)?.widgets.get_mut(parent_id) {
+        match child_id {
+            Some(child_id) => parent.children_keys.insert(key.to_string(), child_id),
+            None => parent.children_keys.remove(key),
+        };
     }
     Ok(child_id)
 }
@@ -348,12 +405,22 @@ pub(super) fn animation_group_stop(state: &mut LuaState) -> LuaResult<u32> {
 
 fn fire_group_stop_handlers(state: &mut LuaState, frame_id: u64) -> LuaResult<()> {
     let frame = frame_ref(state, frame_id)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     for handler in get_scripts_for_dispatch(state, frame_id, "OnStop") {
         run_script_entry(state, &handler, |state, handler| {
             run_script_state(state, handler, &[frame]);
         });
     }
     Ok(())
+=======
+    let handlers = get_scripts_for_dispatch(state, frame_id, "OnStop");
+    for_each_dispatch_script(state, &handlers, &[frame], |state, handler| {
+        if let Err(error) = run_script_entry(state, handler, &[frame], protected_lua_pcall_state) {
+            call_error_handler_state(state, &error);
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 pub(super) fn animation_group_is_playing(state: &mut LuaState) -> LuaResult<u32> {
@@ -401,7 +468,34 @@ pub(super) fn animation_group_set_playing(state: &mut LuaState) -> LuaResult<u32
     }
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Stops "once the current loop cycle is done" (warcraft.wiki.gg), and starts nothing.
+=======
+pub(super) fn animation_group_restart(state: &mut LuaState) -> LuaResult<u32> {
+    let frame_id = frame_id_from_stack(state, 1)?;
+    refresh_target_paths(state, frame_id)?;
+    let mut sim = borrow_state_mut(state)?;
+    if let Some(group_id) = resolve_animation_group_id(&sim, frame_id) {
+        if let Some(group) = sim.animation_groups.get_mut(&group_id) {
+            group.playing = true;
+            group.paused = false;
+            group.done = false;
+            group.pending_finish = false;
+            group.elapsed = 0.0;
+            for animation in &mut group.animations {
+                animation.elapsed = 0.0;
+            }
+        }
+        refresh_active_animation_group(&mut sim, group_id);
+        cache_path_targets(&mut sim, group_id);
+        apply_group_flipbook_state(&mut sim, group_id);
+        apply_group_vertex_color_state(&mut sim, group_id);
+        apply_group_motion_state(&mut sim, group_id);
+    }
+    Ok(0)
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 pub(super) fn animation_group_finish(state: &mut LuaState) -> LuaResult<u32> {
     let frame_id = frame_id_from_stack(state, 1)?;
     let mut sim = borrow_state_mut(state)?;

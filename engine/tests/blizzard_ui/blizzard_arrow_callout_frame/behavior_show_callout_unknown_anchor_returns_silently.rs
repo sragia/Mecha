@@ -16,7 +16,7 @@ local function expect(condition, message)
     end
 end
 
-local shown = C_ArrowCalloutManager.ShowCallout({
+A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
     calloutID = 2,
     calloutFrame = "DoesNotExist",
     calloutDirection = Enum.ArrowCalloutDirection.Down,
@@ -25,7 +25,6 @@ local shown = C_ArrowCalloutManager.ShowCallout({
     offsetX = 0,
     offsetY = 0,
 })
-expect(shown == true, "ShowCallout should accept the state-backed payload")
 
 local manager = ArrowCalloutFrameManager
 expect(manager.currentCallouts[2] == nil, "unknown anchor should not allocate a callout frame")
@@ -35,7 +34,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn show_callout_with_unknown_anchor_returns_without_lua_error() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

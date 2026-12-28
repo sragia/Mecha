@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use super::font::{WowFontSystem, spaced_text_height};
 use crate::widget::{TextJustify, TextOutline};
 
@@ -20,6 +21,25 @@ pub(crate) struct EditBoxTextRequest<'a> {
     pub justify_h: TextJustify,
     pub spacing: f32,
     pub smooth_scaling: bool,
+=======
+use super::font::{LineRule, WowFontSystem, line_height, spaced_text_height};
+use crate::widget::TextJustify;
+
+pub(crate) struct EditBoxLayoutRequest<'a> {
+    /// Raw logical text, before WoW markup processing.
+    pub(crate) text: &'a str,
+    pub(crate) font_path: Option<&'a str>,
+    /// Actual pixel size; no additional UI scale is applied here.
+    pub(crate) font_size: f32,
+    pub(crate) content_width: f32,
+    pub(crate) content_height: f32,
+    pub(crate) word_wrap: bool,
+    pub(crate) line_spacing: f32,
+    pub(crate) rule: LineRule,
+    pub(crate) justify_h: TextJustify,
+    pub(crate) justify_v: TextJustify,
+    pub(crate) cursor_scalar: usize,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// One line as it is drawn. Lengths are in units of the edit box.
@@ -174,6 +194,7 @@ pub(crate) fn editbox_lines(
     })
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn letter_edges(
     run: &cosmic_text::LayoutRun<'_>,
     paragraph_start: usize,
@@ -194,6 +215,81 @@ fn letter_edges(
         edges.push((paragraph_start + glyph.start, sides.0));
         if paragraph_start + glyph.end >= end.0 {
             end = (paragraph_start + glyph.end, sides.1);
+=======
+fn read_cursor_geometry(
+    buffer: &mut Buffer,
+    request: &EditBoxLayoutRequest<'_>,
+    visible: &str,
+    line_height: f32,
+) -> Option<(f32, f32, f32)> {
+    let prefix_bytes = visible_cursor_prefix_bytes(request, visible)?;
+    let cursor = cursor_at_visible_byte(buffer, prefix_bytes)?;
+    let mut editor = Editor::new(buffer);
+    editor.set_cursor(cursor);
+    let position = editor.cursor_position()?;
+    editor.with_buffer(|buffer| positioned_caret(buffer, request, cursor, position, line_height))
+}
+
+fn valid_line_height(fonts: &WowFontSystem, request: &EditBoxLayoutRequest<'_>) -> Option<f32> {
+    if fonts.font_system.db().faces().next().is_none() {
+        return None;
+    }
+    let line_height = line_height(request.font_size, request.rule)?;
+    let dimensions = [
+        line_height,
+        request.content_width,
+        request.content_height,
+        request.line_spacing,
+    ];
+    if line_height <= 0.0 || dimensions.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    Some(line_height)
+}
+
+fn visible_cursor_prefix_bytes(request: &EditBoxLayoutRequest<'_>, visible: &str) -> Option<usize> {
+    let raw_boundary = request
+        .text
+        .char_indices()
+        .nth(request.cursor_scalar)
+        .map_or(request.text.len(), |(byte, _)| byte);
+    let prefix = super::strip_wow_markup(&request.text[..raw_boundary]);
+    visible.starts_with(&prefix).then_some(prefix.len())
+}
+
+fn shape_content(
+    fonts: &mut WowFontSystem,
+    request: &EditBoxLayoutRequest<'_>,
+    visible: &str,
+    line_height: f32,
+) -> Buffer {
+    let width = if request.word_wrap && request.content_width > 0.0 {
+        request.content_width
+    } else {
+        10000.0 // Same shaping width as glyph.rs, including its default wrap mode.
+    };
+    let attrs = fonts.attrs_owned(request.font_path);
+    let metrics = Metrics::new(request.font_size, line_height);
+    let mut buffer = Buffer::new(&mut fonts.font_system, metrics);
+    buffer.set_size(&mut fonts.font_system, Some(width), None);
+    buffer.set_text(
+        &mut fonts.font_system,
+        visible,
+        &attrs.as_attrs(),
+        Shaping::Advanced,
+        None,
+    );
+    buffer.shape_until_scroll(&mut fonts.font_system, true);
+    buffer
+}
+
+fn cursor_at_visible_byte(buffer: &Buffer, mut byte: usize) -> Option<Cursor> {
+    for (line_index, line) in buffer.lines.iter().enumerate() {
+        let text_length = line.text().len();
+        let ending_length = line.ending().as_str().len();
+        if byte <= text_length {
+            return Some(Cursor::new(line_index, byte));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         }
     }
     edges.push(end);

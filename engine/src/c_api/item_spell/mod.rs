@@ -9,7 +9,11 @@ pub(crate) use c_currency::{build_currency_link, coin_icon_for_amount};
 pub(crate) use c_currency::{read_backpack_currency_entry, read_currency_list_entry};
 mod c_equipment_set;
 pub(crate) use c_equipment_set::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     SetAvailability, dispatch_equipment_changed, owned_set_availability, use_equipment_set_by_id,
+=======
+    ChangedSlots, SetAvailability, owned_set_availability, publish_changes, use_equipment_set_by_id,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 mod c_item;
 pub(crate) mod cursor_slot_compatibility;
@@ -17,6 +21,8 @@ pub(crate) mod dressable_item;
 mod gem_link_field;
 pub(crate) mod helpers;
 mod item_attachments;
+pub(crate) mod item_cast;
+pub(crate) mod item_charges;
 pub mod item_child;
 mod item_classifiers;
 pub mod item_confirmations;
@@ -39,13 +45,13 @@ mod item_set;
 pub mod item_spec;
 pub mod item_spec_derive;
 mod item_type;
-#[cfg(feature = "client-mists")]
 pub(crate) use item_type::equip_location_token;
 mod item_uniqueness;
 mod item_use;
 mod item_use_by_name;
-mod item_use_confirm;
+pub(crate) mod item_use_confirm;
 pub(crate) mod limited_currency;
+pub(crate) mod shown_effects;
 #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
 pub(crate) mod spell_item_condition;
 
@@ -83,19 +89,16 @@ pub(crate) use c_item::{
     item_link_with_fields, parse_item_guid, parse_item_id_key, parse_prefixed_id,
     spell_link_for_id,
 };
-#[cfg(feature = "client-wrath")]
-pub(crate) use gem_link_field::gem_enchantment;
+pub(crate) use gem_link_field::is_gem_item;
 pub(crate) use helpers::current_item_upgrade_location;
 pub(crate) use helpers::item_class_name;
-pub(crate) use item_attachments::equipped_from_bag_item;
-#[cfg(feature = "client-wrath")]
-pub(crate) use item_attachments::set_link_gem;
+pub(crate) use item_attachments::{equipped_from_bag_item, set_link_gem};
 pub(crate) use item_cursor_grid::owned_item_shows_grid;
-pub(crate) use item_effects::{get_item_spell, selected_use_spell};
+pub(crate) use item_effects::{get_item_spell, selected_use_spell, taught_spell};
 #[cfg(feature = "client-wrath")]
 pub(crate) use item_equip::equip_item_by_name;
-#[cfg(feature = "retail-12-1-5")]
 pub(crate) use item_name_lookup::owned_item_id_by_name;
+pub(crate) use item_use_by_name::use_item_by_id;
 #[cfg(feature = "client-wrath")]
 pub(crate) use item_use_by_name::use_item_by_name;
 

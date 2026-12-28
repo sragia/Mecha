@@ -5,14 +5,14 @@
 //! point in admin.rs imports these as pub(super) and weaves
 //! them into the A_Admin TableBuilder chain.
 
+use crate::c_api::new_items::{publish_bag_receipt, publish_bag_receipts};
 use crate::lua_api::methods::borrow_state_mut;
 use crate::lua_api::script_helpers::fire_named_event_state;
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
-use crate::lua_api::state::PossessActionSlot;
-use crate::lua_api::state::{GuildBankRankPermissions, PetActionSlot};
+use crate::lua_api::state::{GuildBankRankPermissions, PetActionSlot, PossessActionSlot};
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
+use std::collections::BTreeSet;
 
 // ── Action bars ───────────────────────────────────────────────────────────────
 
@@ -24,13 +24,27 @@ pub(super) fn set_possess_bar_visible(state: &mut LuaState) -> LuaResult<u32> {
         sim.action_bar_state.possess_bar_visible = visible;
         previous != visible
     };
-    // INFERRED (R88h264): refresh supplied visibility independently of slot identity.
-    if cfg!(feature = "client-wowforever") && changed {
-        super::state_backed_queries::dispatch_event_now(state, "UPDATE_POSSESS_BAR", &[])?;
+    if changed {
+        refresh_possess_bar(state)?;
     }
     Ok(0)
 }
 
+/// Sends the event on which the stock possess bar of the client reads the model again:
+/// `PossessBar_OnEvent` on Wrath, `ActionBarController_OnEvent` on the other clients.
+/// Retail and PTR send none. INFERRED (R88h264 for Forever).
+fn refresh_possess_bar(state: &mut LuaState) -> LuaResult<()> {
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    let event = match ACTIVE {
+        ClientProfile::Retail | ClientProfile::Ptr => return Ok(()),
+        ClientProfile::Wrath => "UPDATE_BONUS_ACTIONBAR",
+        _ => "UPDATE_POSSESS_BAR",
+    };
+    super::state_backed_queries::dispatch_event_now(state, event, &[])
+}
+
+/// `A_Admin.SetActionSlot(slot, spellID)`. The main bar shows the slots of the active form, for
+/// example 73 to 84 in Battle Stance, and slots 1 to 12 without a form page.
 pub(super) fn set_action_slot(state: &mut LuaState) -> LuaResult<u32> {
     let slot = u32::from_stack(state, 1)?;
     let spell_id = u32::from_stack(state, 2)?;
@@ -54,7 +68,6 @@ fn publish_supplied_action_slot(state: &mut LuaState, slot: u32) -> LuaResult<()
     Ok(())
 }
 
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(super) fn set_possess_action_slot(state: &mut LuaState) -> LuaResult<u32> {
     let slot = u32::from_stack(state, 1)?;
     let texture = String::from_stack(state, 2)?;
@@ -79,6 +92,9 @@ pub(super) fn set_possess_action_slot(state: &mut LuaState) -> LuaResult<u32> {
     #[cfg(feature = "retail-12-1-5")]
     if index == 0 {
         crate::c_api::c_tooltip_info_possession::write_possession_spell_id(state, spell_id)?;
+    }
+    if cfg!(not(modern_retail_api)) {
+        refresh_possess_bar(state)?;
     }
     Ok(0)
 }
@@ -139,6 +155,7 @@ pub(super) fn clear_action_bars(state: &mut LuaState) -> LuaResult<u32> {
     sim.action_collections.clear();
     sim.action_outfits.clear();
     sim.equipped_gear_outfit_action_slots.clear();
+    sim.usability_watch.mark_dirty();
     drop(sim);
     publish_supplied_action_slot(state, 0)?;
     Ok(0)
@@ -168,6 +185,8 @@ pub(super) fn add_bag_item(state: &mut LuaState) -> LuaResult<u32> {
             owned_identity: None,
         },
     );
+    drop(sim);
+    publish_bag_receipt(state, bag)?;
     Ok(0)
 }
 
@@ -207,14 +226,19 @@ pub(super) fn remove_bag_item(state: &mut LuaState) -> LuaResult<u32> {
         crate::c_api::item_location::ItemSlot::Bag(bag, slot),
     );
     sim.inventory_mut().remove_bag_item((bag, slot));
+    drop(sim);
+    publish_bag_receipt(state, bag)?;
     Ok(0)
 }
 
 pub(super) fn clear_bags(state: &mut LuaState) -> LuaResult<u32> {
     let mut sim = borrow_state_mut(state)?;
     crate::c_api::item_upgrade_eligibility::discard_bags(&mut sim);
+    let bags: BTreeSet<i32> = sim.bag_items.keys().map(|&(bag, _)| bag).collect();
     sim.bag_items.clear();
     sim.new_bag_items.clear();
+    drop(sim);
+    publish_bag_receipts(state, bags)?;
     Ok(0)
 }
 

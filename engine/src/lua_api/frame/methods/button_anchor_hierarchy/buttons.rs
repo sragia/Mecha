@@ -12,8 +12,13 @@ use crate::lua_api::methods::{
     val_to_string,
 };
 use crate::lua_api::script_helpers::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     ScriptSource, get_scripts_for_dispatch, run_script_entry, run_script_entry_from,
     run_script_state,
+=======
+    ScriptSource, call_error_handler_state, for_each_dispatch_script, get_scripts_for_dispatch,
+    run_script_entry, run_script_entry_from,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
@@ -98,12 +103,21 @@ fn fire_enable_disable_script(state: &mut LuaState, id: u64, enabled: bool) -> L
         return Ok(());
     }
     let frame = frame_ref(state, id)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     for handler in handlers {
         run_script_entry(state, &handler, |state, handler| {
             run_script_state(state, handler, &[frame]);
         });
     }
     Ok(())
+=======
+    for_each_dispatch_script(state, &handlers, &[frame], |state, handler| {
+        if let Err(error) = run_script_entry(state, handler, &[frame], call_function_state) {
+            call_error_handler_state(state, &error.to_string());
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 pub(super) fn set_enabled(state: &mut LuaState) -> LuaResult<u32> {
@@ -370,22 +384,39 @@ fn dispatch_click_scripts(
     } else {
         None
     };
-    dispatch_button_handlers(state, id, &args);
+    dispatch_button_handlers(state, id, &args)?;
     if let Some(previous) = previous {
         borrow_state_mut(state)?.mouse_buttons.script_button = previous;
     }
     Ok(())
 }
 
-fn dispatch_button_handlers(state: &mut LuaState, id: u64, args: &[Val]) {
+fn dispatch_button_handlers(state: &mut LuaState, id: u64, args: &[Val]) -> LuaResult<()> {
     for script in ["PreClick", "OnClick", "PostClick"] {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         for handler in get_scripts_for_dispatch(state, id, script) {
             let source = ScriptSource::CallerOrStored;
             run_script_entry_from(state, source, &handler, |state, handler| {
                 run_script_state(state, handler, args);
             });
         }
+=======
+        let handlers = get_scripts_for_dispatch(state, id, script);
+        for_each_dispatch_script(state, &handlers, args, |state, handler| {
+            if let Err(error) = run_script_entry_from(
+                state,
+                ScriptSource::CallerOrStored,
+                handler,
+                args,
+                call_function_state,
+            ) {
+                call_error_handler_state(state, &error.to_string());
+            }
+            Ok(())
+        })?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
+    Ok(())
 }
 
 fn begin_click(state: &mut LuaState, id: u64) -> LuaResult<bool> {
@@ -499,8 +530,17 @@ pub fn refresh_button_font(state: &mut LuaState, id: u64) -> LuaResult<()> {
     if !matches!(font_object, Val::Table(_)) {
         return Ok(());
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if let Some(text) = super::font_strings::button_text_region(state, id)? {
         super::font_strings::project_font_object_for_frame(state, text, font_object)?;
+=======
+    let new_child = super::font_strings::find_existing_text_child(state, id).is_none();
+    if let Some(child_id) = super::font_strings::ensure_button_text_child(state, id)? {
+        super::font_strings::project_font_object_for_frame(state, child_id, font_object)?;
+        if new_child {
+            super::font_strings::anchor_new_button_text(state, id, child_id)?;
+        }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     Ok(())
 }

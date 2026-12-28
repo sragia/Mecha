@@ -143,6 +143,7 @@ fn get_active_channel_id_returns_nil_when_none() {
 // ── GetChannels ───────────────────────────────────────────────────────────────
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_channels_returns_seeded_channel() {
     let env = env();
     let (count, channel_id): (i32, i32) = env
@@ -158,6 +159,7 @@ fn get_channels_returns_seeded_channel() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_channels_reflects_mutation() {
     let env = env();
     {
@@ -239,6 +241,7 @@ fn get_master_volume_scale_returns_one_by_default() {
 // ── GetMicrophoneVolume / GetOutputVolume ─────────────────────────────────────
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_microphone_volume_returns_seeded_value() {
     let env = env();
     let vol: f64 = env
@@ -286,6 +289,7 @@ fn transcription_defaults_to_unavailable_and_the_system_has_voices() {
 // ── GetNumActiveChannels / GetNumMembers ──────────────────────────────────────
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_num_active_channels_returns_one_by_default() {
     let env = env();
     let n: i32 = env
@@ -295,6 +299,7 @@ fn get_num_active_channels_returns_one_by_default() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_num_members_returns_two_for_seeded_channel() {
     let env = env();
     let n: i32 = env.eval("return C_VoiceChat.GetNumMembers(1)").unwrap();
@@ -302,6 +307,7 @@ fn get_num_members_returns_two_for_seeded_channel() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_num_members_returns_zero_for_unknown_channel() {
     let env = env();
     let n: i32 = env.eval("return C_VoiceChat.GetNumMembers(999)").unwrap();
@@ -339,6 +345,7 @@ fn is_parental_disabled_false_by_default() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn is_talking_false_by_default() {
     let env = env();
     let v: bool = env.eval("return C_VoiceChat.IsTalking()").unwrap();

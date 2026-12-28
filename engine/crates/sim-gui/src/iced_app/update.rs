@@ -150,6 +150,9 @@ impl App {
             Message::CommandInputChanged(input) => self.command_input = input,
             Message::ExecuteCommand => self.handle_execute_command(),
             Message::ScreenshotTaken(ss) => self.handle_screenshot_taken(ss),
+            Message::GameScreenshotCaptured(request, frame) => {
+                self.handle_game_screenshot(request, frame)
+            }
             Message::FpsTick => {}
             Message::InspectorClose
             | Message::InspectorWidthChanged(_)
@@ -437,7 +440,14 @@ impl App {
         self.selected_class = class_name.to_string();
         {
             let env = self.env.borrow();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             env.state().borrow_mut().select_player_class(index);
+=======
+            // The host verb sends the events that the action buttons read.
+            if let Err(error) = env.exec(&format!("A_Admin.SetPlayerClass({index})")) {
+                self.log_messages.push(format!("Class error: {error}"));
+            }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             self.fire_portrait_update(&env);
         }
         self.save_config();
@@ -453,7 +463,13 @@ impl App {
         self.selected_race = race_name.to_string();
         {
             let env = self.env.borrow();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             env.state().borrow_mut().select_player_race(index);
+=======
+            if let Err(error) = env.exec(&format!("A_Admin.SetPlayerRace({index})")) {
+                self.log_messages.push(format!("Race error: {error}"));
+            }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             self.fire_portrait_update(&env);
         }
         self.save_config();
@@ -487,10 +503,14 @@ impl App {
             _ => return,
         }
         let env = self.env.borrow();
+        if field == "mounted"
+            && let Err(error) = env.supply_mounted(val)
+        {
+            eprintln!("Mounted input error: {error}");
+        }
         let mut state = env.state().borrow_mut();
         match field {
             "moving" => state.player.movement.supply_moving(val),
-            "mounted" => state.player.movement.mounted = val,
             "flying" => state.player.movement.flying = val,
             "falling" => state.player.movement.falling = val,
             "swimming" => state.player.movement.swimming = val,
@@ -723,6 +743,29 @@ impl App {
             };
             let _ = respond.send(Ok(data));
         }
+    }
+
+    /// Take the pending `Screenshot()` call and capture the next window frame for it.
+    pub(super) fn capture_game_screenshot(&self) -> Option<Task<Message>> {
+        let request = self.env.borrow().take_screenshot_request()?;
+        Some(
+            iced::window::latest()
+                .and_then(iced::window::screenshot)
+                .map(move |frame| Message::GameScreenshotCaptured(request, frame)),
+        )
+    }
+
+    fn handle_game_screenshot(
+        &self,
+        request: wow_ui_sim::lua_api::ScreenshotRequest,
+        frame: iced::window::screenshot::Screenshot,
+    ) {
+        let size = frame.size;
+        let pixels = frame.rgba.to_vec();
+        let image = image::RgbaImage::from_raw(size.width, size.height, pixels)
+            .ok_or_else(|| "The window frame has the wrong size".to_string());
+        let picture = image.as_ref().map_err(Clone::clone);
+        self.env.borrow().complete_screenshot(request, picture);
     }
 
     fn handle_inspector_close(&mut self) {

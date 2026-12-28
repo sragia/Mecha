@@ -7,8 +7,8 @@
 //! (2026-12-12) VERIFIED Retail 70688 tooltip callers select the first
 //! nonzero SpellID with TriggerType 0, DB2 6948 -> 8690 with a literal
 //! `$z`, and a separate `QueryToyTooltip` path from the ordinary item
-//! request. Label/colour/placement and the `$z` destination are INFERRED
-//! (existing Forever composition), pending native evidence.
+//! request. Clean room answer 310 VERIFIED label, colour and place. The `$z`
+//! destination is INFERRED.
 //!
 //! Original consumer: `Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua`
 //! `SetBagItem = "GetBagItem"` / `SetItemByID = "GetItemByID"`, rendered by
@@ -155,7 +155,11 @@ fn retail_collected_toy_tooltip_keeps_its_distinct_toy_text() {
 }
 
 #[test]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn retail_item_without_a_use_publishes_no_use_line() {
+=======
+fn retail_nonuse_item_publishes_no_use_line() {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let env = setup_full_env();
     env.exec(HELPERS).unwrap();
     env.exec(
@@ -164,6 +168,7 @@ fn retail_item_without_a_use_publishes_no_use_line() {
         A_Admin.AddBagItem(0, 1, 7005, 1)
         GameTooltip:SetOwner(UIParent, 'ANCHOR_NONE')
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         for _, itemID in ipairs({7005}) do
             GameTooltip:SetItemByID(itemID)
             local data, texts = linesOf(GameTooltip)
@@ -172,7 +177,15 @@ fn retail_item_without_a_use_publishes_no_use_line() {
                     'item ' .. itemID .. ' must not publish a Use line: ' .. joined(texts))
             end
             assert(data.id == itemID, 'item identity ' .. itemID)
+=======
+        GameTooltip:SetItemByID(7005)
+        local data, texts = linesOf(GameTooltip)
+        for _, text in ipairs(texts) do
+            assert(not text:find('Use:', 1, true),
+                'item 7005 must not publish a Use line: ' .. joined(texts))
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         end
+        assert(data.id == 7005, 'item identity 7005')
 
         GameTooltip:SetBagItem(0, 1)
         local _, knifeTexts = linesOf(GameTooltip)

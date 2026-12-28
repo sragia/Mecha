@@ -852,6 +852,7 @@ mod tests {
                     type(rawget(_G, "newproxy")) == "function"
                         and rawget(__secureenv, "newproxy") == nil
                 "#;
+    #[cfg(feature = "client-retail")]
     const SCREEN_SWITCH_INITIAL_PROBE: &str = r#"
                 local ordinaryNamespace = rawget(_G, "C_CharacterCreation")
                 local secureNamespace = rawget(__secureenv, "C_CharacterCreation")
@@ -861,6 +862,7 @@ mod tests {
                     and rawget(secureNamespace, "GetTrialBoostStartingLevel")
                 return type(ordinary) == "function", type(secure) == "function"
                 "#;
+    #[cfg(feature = "client-retail")]
     const SCREEN_SWITCH_GLUE_PROBE: &str = r#"
                 local ordinaryNamespace = rawget(_G, "C_CharacterCreation")
                 local secureNamespace = rawget(__secureenv, "C_CharacterCreation")
@@ -877,6 +879,7 @@ mod tests {
                     type(secureLevel) == "number",
                     ordinaryLevel == secureLevel
                 "#;
+    #[cfg(feature = "client-retail")]
     const SCREEN_SWITCH_REPLACED_PROBE: &str = r#"
                 local ordinary = C_Ping.GetDefaultPingOptions
                 local secure = __secureenv.C_Ping.GetDefaultPingOptions
@@ -885,6 +888,7 @@ mod tests {
                     ordinary(),
                     secure()
                 "#;
+    #[cfg(feature = "client-retail")]
     const SCREEN_SWITCH_FLAG1_PROBE: &str = r#"
                 return type(rawget(_G, "newproxy")) == "function",
                     rawget(__secureenv, "newproxy") == nil
@@ -954,11 +958,9 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "client-retail")]
     #[test]
     fn screen_switch_publishes_late_flag3_and_keeps_flag1_ordinary_only() {
-        if !crate::client_profile::is_active_retail_12_1_5() {
-            return;
-        }
         let env = WowLuaEnv::new().expect("lua env");
         assert_pre_screen_flag3_absent(&env);
         assert_glue_screen_flag3_published(&env);
@@ -966,6 +968,7 @@ mod tests {
         assert_flag1_remains_ordinary_only(&env);
     }
 
+    #[cfg(feature = "client-retail")]
     fn assert_pre_screen_flag3_absent(env: &WowLuaEnv) {
         let before: (bool, bool) = env
             .eval(SCREEN_SWITCH_INITIAL_PROBE)
@@ -973,6 +976,7 @@ mod tests {
         assert_eq!(before, (false, false));
     }
 
+    #[cfg(feature = "client-retail")]
     fn assert_glue_screen_flag3_published(env: &WowLuaEnv) {
         env.set_screen_mode(ScreenKind::CharacterSelect);
         let late_flag3: (bool, bool, bool, bool, bool, bool) = env
@@ -981,6 +985,7 @@ mod tests {
         assert_eq!(late_flag3, (true, true, true, true, true, true));
     }
 
+    #[cfg(feature = "client-retail")]
     fn replace_flag3_and_assert_late_handler(env: &WowLuaEnv) {
         env.exec("rawset(C_Ping, 'GetDefaultPingOptions', function() return 'late' end)")
             .expect("replace ordinary flag-3 namespace member");
@@ -991,6 +996,7 @@ mod tests {
         assert_eq!(replaced_flag3, (true, true, "late".into(), "late".into()));
     }
 
+    #[cfg(feature = "client-retail")]
     fn assert_flag1_remains_ordinary_only(env: &WowLuaEnv) {
         env.exec("rawset(_G, 'newproxy', function() return 'late' end)")
             .expect("replace ordinary flag-1 global for route test");
@@ -1001,6 +1007,7 @@ mod tests {
         assert_eq!(flag1, (true, true));
     }
 
+    #[cfg(feature = "client-retail")]
     fn secure_screen_members(env: &WowLuaEnv) -> (bool, bool) {
         env.eval(
             r#"
@@ -1015,6 +1022,7 @@ mod tests {
         .expect("secure Game and Glue member availability should be observable")
     }
 
+    #[cfg(feature = "client-retail")]
     fn secure_store_presence(env: &WowLuaEnv) -> (bool, bool) {
         env.eval(
             r#"
@@ -1027,11 +1035,9 @@ mod tests {
         .expect("public cleanup and secure Store membership should be observable")
     }
 
+    #[cfg(feature = "client-retail")]
     #[test]
     fn verified_flag3_secure_members_follow_game_and_glue_contexts() {
-        if !crate::client_profile::is_active_retail_12_1_5() {
-            return;
-        }
         let env = WowLuaEnv::new().expect("lua env");
         assert_eq!(secure_screen_members(&env), (true, false));
 
@@ -1042,11 +1048,9 @@ mod tests {
         assert_eq!(secure_screen_members(&env), (true, false));
     }
 
+    #[cfg(feature = "client-retail")]
     #[test]
     fn public_store_cleanup_preserves_secure_registration_on_screen_change() {
-        if !crate::client_profile::is_active_retail_12_1_5() {
-            return;
-        }
         assert_eq!(
             verified_r88y_flag("C_StoreSecure", "GetProductGroups"),
             Some(3)

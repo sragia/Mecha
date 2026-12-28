@@ -1,8 +1,13 @@
 //! `LineScale` and `LineTranslation` change how a Line region is drawn.
 //! `Translation` and `Scale` use the region transforms of `path_runtime`.
 //! Labels of the rules are in `docs/specs/line-geometry.md`.
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use super::resolve_anim_target_id;
 use super::vertex_color::GroupTimeline;
+=======
+use super::sampled_target_id;
+use super::vertex_color::{GroupTimeline, animation_progress};
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::lua_api::SimState;
 use crate::lua_api::animation::{AnimGroupState, AnimState, AnimationType};
 use crate::widget::{Frame, LinePresentation, WidgetType};
@@ -72,7 +77,7 @@ fn target_line<'a>(
     group: &AnimGroupState,
     animation: &AnimState,
 ) -> Option<&'a Frame> {
-    let target = resolve_anim_target_id(sim, group.owner_frame_id, &animation.target)?;
+    let target = sampled_target_id(sim, group.owner_frame_id, animation)?;
     let line = sim.widgets.get(target)?;
     (line.widget_type == WidgetType::Line).then_some(line)
 }

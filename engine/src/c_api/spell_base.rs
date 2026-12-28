@@ -6,7 +6,11 @@
 
 use std::collections::HashMap;
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use crate::lua_api::globals::spellbook_data;
+=======
+use crate::lua_api::SimState;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::lua_api::methods::borrow_state;
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -55,7 +59,7 @@ fn read_spell_id(state: &LuaState) -> LuaResult<u32> {
         _ => false,
     };
     if valid_kind {
-        if let Some(id) = super::c_spell::numeric_spell_id(state, 1).filter(|id| *id != 0) {
+        if let Some(id) = super::c_spell::resolve_spell_argument(state, 1).filter(|id| *id != 0) {
             return Ok(id);
         }
     }
@@ -74,6 +78,20 @@ fn read_requested_spec(state: &LuaState) -> LuaResult<u32> {
     }
 }
 
+/// The base spell for the active specialization of the player, or the spell itself.
+pub(super) fn player_base_spell(sim: &SimState, spell_id: u32) -> u32 {
+    active_spec_id(sim).map_or(spell_id, |spec_id| {
+        sim.base_spell_relationships.resolve(spec_id, spell_id)
+    })
+}
+
+fn active_spec_id(sim: &SimState) -> Option<u32> {
+    let index = usize::try_from(sim.player.active_spec_index - 1).ok()?;
+    crate::specializations::specs_for_class(sim.player.class_index as u32)
+        .nth(index)
+        .map(|spec| spec.id)
+}
+
 pub(super) fn get_base_spell(state: &mut LuaState) -> LuaResult<u32> {
     #[cfg(feature = "retail-12-0-5")]
     if rilua::table_security::is_secret_value(state, stack_val(state, 2)) {
@@ -86,12 +104,8 @@ pub(super) fn get_base_spell(state: &mut LuaState) -> LuaResult<u32> {
     let base = {
         let sim = borrow_state(state)?;
         let spec_id = if requested_spec == 0 {
-            let index = usize::try_from(sim.player.active_spec_index - 1)
-                .map_err(|_| runtime_error("player has no active specialization"))?;
-            crate::specializations::specs_for_class(sim.player.class_index as u32)
-                .nth(index)
+            active_spec_id(&sim)
                 .ok_or_else(|| runtime_error("player has no active specialization"))?
-                .id
         } else {
             requested_spec
         };

@@ -36,6 +36,8 @@ pub(crate) struct LoadingAddonGuard {
     state: Rc<RefCell<SimState>>,
     addon_idx: u16,
     entered: bool,
+    /// This guard counts in `SimState::finished_addon_loads`.
+    finished: bool,
     secure_env: bool,
     previous_secure_env: Option<bool>,
 }
@@ -80,8 +82,13 @@ impl LoadingAddonGuard {
         self.addon_idx
     }
 
-    pub(crate) fn commit_loaded(&self) {
+    /// Mark the addon loaded. This ends the load depth of its entry: `ADDON_LOADED` comes after it.
+    pub(crate) fn commit_loaded(&mut self) {
         let mut state = self.state.borrow_mut();
+        if self.entered && !self.finished {
+            state.finished_addon_loads += 1;
+            self.finished = true;
+        }
         if let Some(addon) = state.addons.get_mut(self.addon_idx as usize) {
             if self.secure_env {
                 addon.secure_loaded = true;
@@ -116,6 +123,7 @@ impl Drop for LoadingAddonGuard {
             .rposition(|addon_idx| *addon_idx == self.addon_idx)
             .expect("active addon load must remain in the loading stack");
         state.loading_addon_stack.remove(position);
+        state.finished_addon_loads -= usize::from(self.finished);
         state.loading_addon_index = state.loading_addon_stack.last().copied();
     }
 }
@@ -402,17 +410,37 @@ fn apply_addon_post_load(
     if folder_name == "Blizzard_FrameXML" {
         load_modified_click_defaults(env, toc, result);
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     super::binding_file::load(env, toc, ctx, result);
     // Saved values replace what the files of the addon set.
     if !toc.loads_saved_variables_first() {
         maybe_init_saved_variables(env, toc, folder_name, saved_vars_mgr, result);
+=======
+    finish_bindings_and_saved_variables(env, toc, folder_name, ctx, saved_vars_mgr, result);
+    apply_blizzard_post_load_patches(env, folder_name, result);
+}
+
+fn finish_bindings_and_saved_variables(
+    env: &LoaderEnv<'_>,
+    toc: &TocFile,
+    folder_name: &str,
+    ctx: &AddonContext<'_>,
+    saved_vars_mgr: Option<&mut SavedVariablesManager>,
+    result: &mut LoadResult,
+) {
+    load_conventional_bindings(env, toc, ctx, result);
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+        maybe_init_saved_variables(env, toc, folder_name, saved_vars_mgr, result);
+    } else {
+        maybe_restore_clobbered_saved_variables(env, folder_name, saved_vars_mgr);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     apply_blizzard_post_load_patches(env, folder_name, result);
 }
 
 fn finish_addon_load(
     env: &LoaderEnv<'_>,
-    loading_guard: LoadingAddonGuard,
+    mut loading_guard: LoadingAddonGuard,
     addon_name: &str,
     nil_symbol_access_start: usize,
     result: &mut LoadResult,
@@ -833,6 +861,7 @@ fn begin_addon_load_in_environment(
         state: Rc::clone(env.state()),
         addon_idx,
         entered,
+        finished: false,
         secure_env,
         previous_secure_env,
     })
@@ -1158,6 +1187,41 @@ fn install_legacy_modified_click_defaults(
     Ok(())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn load_profile_game_bindings(
+    env: &LoaderEnv<'_>,
+    toc: &TocFile,
+    ctx: &AddonContext<'_>,
+    result: &mut LoadResult,
+) {
+    let Some(filename) = profile_binding_file() else {
+        return;
+    };
+    let path = toc.addon_dir.join(filename);
+    if let Err(error) = load_xml_file(env, &path, ctx, &mut result.timing, &mut result.warnings) {
+        result.warnings.push(format!("{}: {error}", path.display()));
+    }
+}
+
+/// The client loads the `Bindings.xml` of an addon directory with the addon. A TOC that lists it
+/// already loaded it.
+fn load_conventional_bindings(
+    env: &LoaderEnv<'_>,
+    toc: &TocFile,
+    ctx: &AddonContext<'_>,
+    result: &mut LoadResult,
+) {
+    let path = toc.addon_dir.join("Bindings.xml");
+    if !path.is_file() || toc.file_paths().contains(&path) {
+        return;
+    }
+    if let Err(error) = load_xml_file(env, &path, ctx, &mut result.timing, &mut result.warnings) {
+        result.warnings.push(format!("{}: {error}", path.display()));
+    }
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn loads_file_in_bootstrap_phase(
     pass: EnvironmentPass,
     is_bootstrap: bool,

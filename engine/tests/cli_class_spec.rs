@@ -15,16 +15,15 @@ fn isolated_data_dir(root: &Path) -> PathBuf {
     data
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn cli_class_and_spec_are_visible_to_exec_lua() {
-    if ACTIVE != ClientProfile::Retail {
-        return;
-    }
     for (class, spec, expected) in [
         ("dRuId", "restoration", "CLI_CONTEXT:Druid:4"),
         ("Mage", "FIRE", "CLI_CONTEXT:Mage:2"),
     ] {
         let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("wtf")).unwrap();
         let data = isolated_data_dir(root.path());
         let output = bounded_process::output(
             90,
@@ -39,7 +38,7 @@ fn cli_class_and_spec_are_visible_to_exec_lua() {
                     "--spec",
                     spec,
                     "--exec-lua",
-                    "print('CLI_CONTEXT:' .. UnitClass('player') .. ':' .. GetSpecialization())",
+                    "print('CLI_CONTEXT:' .. UnitClass('player') .. ':' .. C_SpecializationInfo.GetSpecialization())",
                     "dump-tree",
                     "--filter",
                     "__no_such_frame__",
@@ -61,6 +60,7 @@ fn assert_monk_specialization(spec: &str, expected: &str) {
         return;
     }
     let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("wtf")).unwrap();
     let data = isolated_data_dir(root.path());
     let output = bounded_process::output(90, &mut monk_command(root.path(), &data, spec)).unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -71,7 +71,7 @@ fn assert_monk_specialization(spec: &str, expected: &str) {
 
 const MONK_CONTEXT_LUA: &str = r#"
     assert(C_AddOns.LoadAddOn('Blizzard_PlayerSpells'))
-    local index = GetSpecialization()
+    local index = C_SpecializationInfo.GetSpecialization()
     local frame = CreateFrame('Frame', nil, UIParent, 'ClassSpecContentFrameTemplate')
     frame:Setup(index, UnitSex('player'), 200, 3)
     local id, name = C_SpecializationInfo.GetSpecializationInfo(index)
@@ -114,12 +114,11 @@ fn monk_windwalker_flag_matches_specialization_identity() {
     assert_monk_specialization("Windwalker", "MONK_CONTEXT:3:269:Windwalker:Windwalker");
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn spec_without_class_is_seeded_then_resolved_again_after_startup() {
-    if ACTIVE != ClientProfile::Retail {
-        return;
-    }
     let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("wtf")).unwrap();
     let addons = root.path().join("addons");
     let addon = addons.join("Issue5ContextProbe");
     std::fs::create_dir_all(&addon).unwrap();
@@ -129,7 +128,7 @@ fn spec_without_class_is_seeded_then_resolved_again_after_startup() {
     )
     .unwrap();
     std::fs::write(addon.join("Issue5ContextProbe.lua"), r#"
-        Issue5Initial = UnitClass('player') .. ':' .. GetSpecialization()
+        Issue5Initial = UnitClass('player') .. ':' .. C_SpecializationInfo.GetSpecialization()
         local frame = CreateFrame('Frame')
         frame:RegisterEvent('PLAYER_ENTERING_WORLD')
         frame:RegisterUnitEvent('PLAYER_SPECIALIZATION_CHANGED', 'player')
@@ -138,7 +137,7 @@ fn spec_without_class_is_seeded_then_resolved_again_after_startup() {
                 Issue5WorldCount = (Issue5WorldCount or 0) + 1
                 A_Admin.SetPlayerClass(5)
             else
-                Issue5Observed = UnitClass('player') .. ':' .. GetSpecialization() .. ':' .. tostring(unit)
+                Issue5Observed = UnitClass('player') .. ':' .. C_SpecializationInfo.GetSpecialization() .. ':' .. tostring(unit)
             end
         end)
     "#).unwrap();
@@ -164,11 +163,9 @@ fn spec_without_class_is_seeded_then_resolved_again_after_startup() {
     );
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn unknown_class_and_specialization_report_valid_choices() {
-    if ACTIVE != ClientProfile::Retail {
-        return;
-    }
     for (args, expected) in [
         (vec!["--class", "NotAClass"], "valid classes: Warrior"),
         (
@@ -178,6 +175,7 @@ fn unknown_class_and_specialization_report_valid_choices() {
         (vec!["--spec", "NotASpec"], "valid specializations: Holy"),
     ] {
         let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("wtf")).unwrap();
         let data = isolated_data_dir(root.path());
         let output = bounded_process::output(
             90,
@@ -202,12 +200,11 @@ fn unknown_class_and_specialization_report_valid_choices() {
     }
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn numeric_class_and_spec_indices_are_visible_to_exec_lua() {
-    if ACTIVE != ClientProfile::Retail {
-        return;
-    }
     let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("wtf")).unwrap();
     let data = isolated_data_dir(root.path());
     let output = bounded_process::output(
         90,
@@ -222,7 +219,7 @@ fn numeric_class_and_spec_indices_are_visible_to_exec_lua() {
                 "--spec",
                 "2",
                 "--exec-lua",
-                "print('NUMERIC_CONTEXT:' .. UnitClass('player') .. ':' .. GetSpecialization())",
+                "print('NUMERIC_CONTEXT:' .. UnitClass('player') .. ':' .. C_SpecializationInfo.GetSpecialization())",
                 "dump-tree",
                 "--filter",
                 "__no_such_frame__",

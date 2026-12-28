@@ -71,6 +71,7 @@ struct UvRepeatEdges {
     top_y_repeats: bool,
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Screen size of one tile: the drawn part of the atlas entry or texture file at
 /// one texel to a unit of the region's scale. `uv_w` and `uv_h` are the size of
 /// that part as a fraction of the file. A file of unknown size does not tile.
@@ -83,6 +84,17 @@ fn tile_dimensions(
     let scale = f.effective_scale;
     if let Some((width, height)) = atlas_tile_size(f) {
         return (width, height);
+=======
+/// Compute the natural pixel size of one tile. For atlas-backed textures this
+/// is the atlas slot's source size, so `horizTile`/`vertTile` repeats at the
+/// texture's authored width/height instead of stretching one quad to fill the
+/// whole frame.
+fn tile_dimensions(f: &wow_ui_sim::widget::Frame, uv_w: f32, uv_h: f32) -> (f32, f32) {
+    if let Some(atlas_name) = f.atlas.as_deref()
+        && let Some(info) = wow_ui_sim::atlas::get_atlas_info(atlas_name)
+    {
+        return (info.width(), info.height());
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     f.texture_source_dimensions
         .filter(|(width, height)| *width > 0 && *height > 0 && uv_w > 0.0 && uv_h > 0.0)
@@ -166,8 +178,15 @@ fn uv_repeat_tile_size(
     bounds: Rectangle,
     info: &UvRepeatInfo,
 ) -> (f32, f32) {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if let Some(size) = atlas_tile_size(f) {
         return size;
+=======
+    if let Some(atlas_name) = f.atlas.as_deref()
+        && let Some(info) = wow_ui_sim::atlas::get_atlas_info(atlas_name)
+    {
+        return (info.width(), info.height());
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 
     let repeat_w = bounds.width / info.repeat_x.max(1.0);

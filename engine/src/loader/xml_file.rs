@@ -22,7 +22,12 @@ use super::file_diagnostics::{
     is_recorded_xml_failure, record_file_diagnostic, uses_wrath_file_diagnostics,
 };
 use super::helpers::resolve_xml_path_with_virtual;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use super::lua_file::{execute_as_addon, load_lua_file_named};
+=======
+use super::lua_file::load_lua_file_named;
+use super::xml_color::{lua_channels, lua_color_name};
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use super::xml_frame::create_frame_from_xml;
 
 /// Load an XML file, processing its elements.
@@ -302,6 +307,126 @@ fn apply_xml_declaration(
     Ok(())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn apply_xml_binding(
+    env: &LoaderEnv<'_>,
+    binding: &crate::xml::BindingXml,
+    ctx: &AddonContext<'_>,
+) -> Result<(), LoadError> {
+    let Some(name) = &binding.name else {
+        return Ok(());
+    };
+    mark_addon_has_bindings(env, ctx.name);
+    if !env.state().borrow_mut().keybindings.declare_command(name) {
+        env.state()
+            .borrow_mut()
+            .queue_operation_warning(duplicate_binding_warning(name, binding));
+        return Ok(());
+    }
+    install_binding_body(env, binding, name, ctx)?;
+    declare_binding_rows(env, binding, name);
+    if let Some(key) = &binding.default {
+        env.state()
+            .borrow_mut()
+            .keybindings
+            .declare_default(key, name);
+    }
+    Ok(())
+}
+
+/// The text of the one `LUA_WARNING` argument. The client can put a location before it.
+fn duplicate_binding_warning(name: &str, binding: &crate::xml::BindingXml) -> String {
+    let source = binding
+        .source_path
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_default();
+    format!("Binding {name} was attempted to be loaded more than once. Source: {source}")
+}
+
+fn install_binding_body(
+    env: &LoaderEnv<'_>,
+    binding: &crate::xml::BindingXml,
+    name: &str,
+    ctx: &AddonContext<'_>,
+) -> Result<(), LoadError> {
+    let (Some(body), Some(path)) = (&binding.body, &binding.source_path) else {
+        return Ok(());
+    };
+    let body = body.trim_start();
+    if body.is_empty() {
+        return Ok(());
+    }
+    let source = format!(
+        "{}{body}",
+        "\n".repeat(binding.source_line.saturating_sub(1))
+    );
+    let chunk_name = format!("@{}", path.display());
+    let function = compile_binding_body(env, &source, &chunk_name, ctx)?;
+    env.state().borrow_mut().keybindings.bodies.insert(
+        name.to_string(),
+        crate::lua_api::sim_substates::BindingBody {
+            function,
+            run_on_up: binding.run_on_up,
+        },
+    );
+    Ok(())
+}
+
+/// Rows of the key binding panel, in XML order. A header row has the name `HEADER_<header>`
+/// (Blizzard_BindingUI.lua:87). INFERRED: hidden and platform rows are not in the list.
+fn declare_binding_rows(env: &LoaderEnv<'_>, binding: &crate::xml::BindingXml, name: &str) {
+    if binding.hidden || binding.platform.is_some() {
+        return;
+    }
+    env.state().borrow_mut().keybindings.declare_rows(
+        name,
+        binding.header.as_deref(),
+        binding.category.as_deref(),
+    );
+}
+
+fn mark_addon_has_bindings(env: &LoaderEnv<'_>, name: &str) {
+    let mut state = env.state().borrow_mut();
+    if let Some(addon) = state
+        .addons
+        .iter_mut()
+        .find(|addon| addon.folder_name == name)
+    {
+        addon.contains_bindings = true;
+    }
+}
+
+fn compile_binding_body(
+    env: &LoaderEnv<'_>,
+    source: &str,
+    chunk_name: &str,
+    ctx: &AddonContext<'_>,
+) -> Result<Val, LoadError> {
+    env.with_state(|state| {
+        let function = LuaApiMut::load_bytes(state, source.as_bytes(), chunk_name)
+            .map_err(|error| LoadError::Lua(error.to_string()))?;
+        super::lua_file::prepare_addon_function(state, &function, ctx)?;
+        let value = Val::Function(function.gc_ref());
+        let roots =
+            crate::lua_api::methods::registry_table_or_create(state, "__binding_body_roots");
+        if let Val::Table(table_ref) = roots {
+            let table = state
+                .gc
+                .tables
+                .get_mut(table_ref)
+                .ok_or_else(|| LoadError::Lua("binding root table unavailable".into()))?;
+            table
+                .raw_set(value, Val::Bool(true), &state.gc.string_arena)
+                .map_err(|error| LoadError::Lua(error.to_string()))?;
+            state.gc.barrier_back(table_ref);
+        }
+        Ok(value)
+    })
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn process_timed_frame(
     env: &LoaderEnv<'_>,
     element: &XmlElement,
@@ -1067,6 +1192,7 @@ fn create_font_object(env: &LoaderEnv<'_>, font: &crate::xml::FontXml) -> Result
 
     let font_path = font_path(font);
     let mut lua_code = build_font_lua_code(name, font, &font_path);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if let Some(shadow) = &font.shadow {
         lua_code.push_str(&shadow_override_lines(name, shadow));
     }
@@ -1076,6 +1202,9 @@ fn create_font_object(env: &LoaderEnv<'_>, font: &crate::xml::FontXml) -> Result
     if let Some(spacing) = font.spacing {
         lua_code.push_str(&format!("{name}:SetSpacing({spacing})\n"));
     }
+=======
+    lua_code.push_str(&font_style_override_lines(name, font));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     env.exec(&lua_code)
         .map_err(|e| LoadError::Lua(format!("Failed to create font {}: {}", name, e)))?;
 
@@ -1149,8 +1278,16 @@ fn build_font_lua_code(name: &str, font: &crate::xml::FontXml, font_path: &str) 
     FONT_LUA_TEMPLATE
         .replace("{name}", name)
         .replace("{font_path}", font_path)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         .replace("{font_height}", &font.height.unwrap_or(12.0).to_string())
         .replace("{font_outline}", font_flags(font))
+=======
+        .replace(
+            "{font_height}",
+            &font.xml_height().unwrap_or(12.0).to_string(),
+        )
+        .replace("{font_outline}", &font.xml_font_flags().unwrap_or_default())
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         .replace("{justify_h}", font.justify_h.as_deref().unwrap_or("CENTER"))
         .replace("{justify_v}", font.justify_v.as_deref().unwrap_or("MIDDLE"))
 }
@@ -1166,10 +1303,9 @@ fn build_font_inheritance_code(
     copy_code
 }
 
-/// Lua statements applying a `<Shadow>` element to font object `name`.
-/// Numeric colours are emitted directly; a named colour (`color="..."`) is
-/// resolved through the global colour table at load time.
-fn shadow_override_lines(name: &str, shadow: &crate::xml::ShadowXml) -> String {
+/// Lua statements applying a `<Shadow>` element to the font object or font
+/// string `name`.
+pub(super) fn shadow_override_lines(name: &str, shadow: &crate::xml::ShadowXml) -> String {
     let mut code = String::new();
     if let Some(offset) = &shadow.offset {
         code.push_str(&format!(
@@ -1179,7 +1315,18 @@ fn shadow_override_lines(name: &str, shadow: &crate::xml::ShadowXml) -> String {
         ));
     }
     if let Some(color) = &shadow.color {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         code.push_str(&format!("{name}:SetShadowColor({})\n", color.lua_values()));
+=======
+        if let Some(named) = lua_color_name(color) {
+            code.push_str(&format!(
+                "do local c = _G[\"{named}\"]; if c and c.GetRGBA then {name}:SetShadowColor(c:GetRGBA()) end end\n"
+            ));
+        } else {
+            let channels = lua_channels(color, 0.0).join(", ");
+            code.push_str(&format!("{name}:SetShadowColor({channels})\n"));
+        }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     code
 }
@@ -1187,9 +1334,21 @@ fn shadow_override_lines(name: &str, shadow: &crate::xml::ShadowXml) -> String {
 /// Lua statements applying a font's `<Color>` element to font object `name`,
 /// the same two forms as the shadow colour.
 fn text_color_override_lines(name: &str, color: &crate::xml::ColorXml) -> String {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let mut code = format!("{name}:SetTextColor({})\n", color.lua_values());
     if let Some(named) = &color.color {
         code.push_str(&format!("{name}.__wow_named_color = \"{named}\"\n"));
+=======
+    if let Some(named) = lua_color_name(color) {
+        format!(
+            "do local c = _G[\"{named}\"]; if c and c.GetRGBA then {name}:SetTextColor(c:GetRGBA()) elseif type(c) == 'table' then {name}:SetTextColor(c.r or 0, c.g or 0, c.b or 0, c.a or 1) end end\n{name}.__wow_named_color = \"{named}\"\n"
+        )
+    } else {
+        format!(
+            "{name}:SetTextColor({})\n",
+            lua_channels(color, 1.0).join(", ")
+        )
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     code
 }
@@ -1205,14 +1364,20 @@ fn append_font_override_lines(
         copy_code.push_str(&format!("{name}.__font = \"{font_path}\"\n"));
         copy_code.push_str(&format!("{name}.__fontPath = \"{font_path}\"\n"));
     }
-    if let Some(h) = font.height {
+    if let Some(h) = font.xml_height() {
         copy_code.push_str(&format!("{name}.__height = {h}\n"));
         copy_code.push_str(&format!("{name}.__fontHeight = {h}\n"));
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if font.outline.is_some() {
         let o = font_flags(font);
         copy_code.push_str(&format!("{name}.__outline = \"{o}\"\n"));
         copy_code.push_str(&format!("{name}.__fontFlags = \"{o}\"\n"));
+=======
+    if let Some(flags) = font.xml_font_flags() {
+        copy_code.push_str(&format!("{name}.__outline = \"{flags}\"\n"));
+        copy_code.push_str(&format!("{name}.__fontFlags = \"{flags}\"\n"));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     if let Some(jh) = &font.justify_h {
         copy_code.push_str(&format!("{name}:SetJustifyH(\"{jh}\")\n"));
@@ -1220,15 +1385,28 @@ fn append_font_override_lines(
     if let Some(jv) = &font.justify_v {
         copy_code.push_str(&format!("{name}:SetJustifyV(\"{jv}\")\n"));
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if let Some(spacing) = font.spacing {
         copy_code.push_str(&format!("{name}:SetSpacing({spacing})\n"));
+=======
+    copy_code.push_str(&font_style_override_lines(name, font));
+}
+
+/// Lua statements applying the spacing, `<Shadow>` and `<Color>` of `font` to
+/// font object `name`.
+fn font_style_override_lines(name: &str, font: &crate::xml::FontXml) -> String {
+    let mut code = String::new();
+    if let Some(spacing) = font.spacing {
+        code.push_str(&format!("{name}:SetSpacing({spacing})\n"));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     if let Some(shadow) = &font.shadow {
-        copy_code.push_str(&shadow_override_lines(name, shadow));
+        code.push_str(&shadow_override_lines(name, shadow));
     }
     if let Some(color) = &font.color {
-        copy_code.push_str(&text_color_override_lines(name, color));
+        code.push_str(&text_color_override_lines(name, color));
     }
+    code
 }
 
 /// Create a FontFamily object in Lua from XML definition.
@@ -1277,10 +1455,11 @@ fn build_roman_font_overrides(name: &str, font_family: &crate::xml::FontFamilyXm
         code.push_str(&format!("{name}.__font = \"{p}\"\n"));
         code.push_str(&format!("{name}.__fontPath = \"{p}\"\n"));
     }
-    if let Some(h) = font.height {
+    if let Some(h) = font.xml_height() {
         code.push_str(&format!("{name}.__height = {h}\n"));
         code.push_str(&format!("{name}.__fontHeight = {h}\n"));
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if font.outline.is_some() {
         let o = font_flags(font);
         code.push_str(&format!("{name}.__outline = \"{o}\"\n"));
@@ -1291,7 +1470,13 @@ fn build_roman_font_overrides(name: &str, font_family: &crate::xml::FontFamilyXm
     }
     if let Some(shadow) = &font.shadow {
         code.push_str(&shadow_override_lines(name, shadow));
+=======
+    if let Some(flags) = font.xml_font_flags() {
+        code.push_str(&format!("{name}.__outline = \"{flags}\"\n"));
+        code.push_str(&format!("{name}.__fontFlags = \"{flags}\"\n"));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
+    code.push_str(&font_style_override_lines(name, font));
     code
 }
 

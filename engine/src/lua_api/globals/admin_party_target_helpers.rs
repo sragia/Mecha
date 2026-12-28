@@ -56,15 +56,22 @@ pub(super) fn next_unit_guid(sim: &mut SimState) -> u32 {
 }
 
 /// Build a default `PartyMember` for padding when admin grows the
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// party beyond the seeded roster.
 pub(super) fn default_party_member(level: i32) -> PartyMember {
+=======
+/// party beyond the seeded roster. `slot` is the one-based party slot; it
+/// gives each member its own name, because group code keys members by name
+/// (Wrath `FrameXML/SecureTemplates.lua:938-939`).
+fn default_party_member(slot: usize) -> PartyMember {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     PartyMember {
         raid_subgroup: None,
         map_position: None,
         faction_group: None,
         #[cfg(feature = "retail-12-1-5")]
         pvp: None,
-        name: "Unknown".to_string(),
+        name: format!("Member{slot}"),
         name_cached: true,
         connected: true,
         race_index: None,
@@ -271,6 +278,7 @@ pub(super) fn set_party_size(state: &mut LuaState) -> LuaResult<u32> {
     let size = n.max(0) as usize;
     let should_refresh = {
         let mut st = borrow_state_mut(state)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         let was_raid = super::unit_api::is_raid_group(&st);
         crate::lua_api::raid_roster::return_to_party(&mut st);
         let size_changed =
@@ -282,6 +290,12 @@ pub(super) fn set_party_size(state: &mut LuaState) -> LuaResult<u32> {
             let member = demo.into_iter().nth(slot);
             st.party_members
                 .push(member.unwrap_or_else(|| default_party_member(level)));
+=======
+        let size_changed = st.party_members.len() != size;
+        while st.party_members.len() < size {
+            let slot = st.party_members.len() + 1;
+            st.party_members.push(default_party_member(slot));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         }
         st.party_members.truncate(size);
         crate::lua_api::raid_roster::forget_members(&mut st, size);

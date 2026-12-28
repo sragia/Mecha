@@ -43,13 +43,14 @@ impl SpellChargeState {
         }
     }
 
-    /// The real time of one recovery, if one runs.
+    /// The real time of one recovery, if one runs. `recharge_duration` is real time already:
+    /// the rate does not scale it (answer 222 B). A rate of 0 runs; negative rates do not.
     fn running_seconds(&self) -> Option<f64> {
         let is_running = self.current_charges < self.max_charges
             && self.recharge_start > 0.0
             && self.recharge_duration > 0.0
-            && self.charge_mod_rate > 0.0;
-        is_running.then(|| self.recharge_duration / self.charge_mod_rate)
+            && self.charge_mod_rate >= 0.0;
+        is_running.then_some(self.recharge_duration)
     }
 
     /// The state after the recoveries that ended until `now`. They run one after the other.
@@ -113,10 +114,18 @@ impl SpellChargeState {
 /// The charges of the spell now. A spell without a state has all charges that the client table and
 /// the talents of the player give it; a spell without a charge category has none.
 pub(crate) fn read_charge_state(sim: &SimState, spell_id: Option<u32>) -> Option<SpellChargeState> {
-    let spell_id = spell_id?;
+    charge_state_at(sim, spell_id?, sim.clock_elapsed().as_secs_f64())
+}
+
+fn charge_state_at(sim: &SimState, spell_id: u32, now: f64) -> Option<SpellChargeState> {
     match sim.spell_charges.get(&spell_id) {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         Some(state) => (state.max_charges > 0).then(|| state.at(sim.clock_elapsed().as_secs_f64())),
         None => charges_of(sim, spell_id).map(SpellChargeState::full),
+=======
+        Some(state) => (state.max_charges > 0).then(|| state.at(now)),
+        None => charge_recovery(spell_id).map(SpellChargeState::full),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 }
 
@@ -156,6 +165,7 @@ pub(crate) fn store_recovered_charges(sim: &mut SimState) -> bool {
     recovered
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Give all charges of all spells back. A maximum that the host supplied stays.
 pub(crate) fn restore_all_charges(sim: &mut SimState) {
     for state in sim.spell_charges.values_mut() {
@@ -178,6 +188,15 @@ pub(crate) fn follow_talents(sim: &mut SimState, before: &CharacterSpells, now: 
         }
         charges.is_some()
     });
+=======
+/// The seconds until the next charge, more than 0, and the charge rate. One clock read serves
+/// both: with a second one the recovery can end in between.
+pub(crate) fn time_to_next_charge(sim: &SimState, spell_id: u32) -> Option<(f64, f64)> {
+    let now = sim.clock_elapsed().as_secs_f64();
+    let state = charge_state_at(sim, spell_id, now)?;
+    let left = state.recharge_start + state.running_seconds()? - now;
+    (left > 0.0).then_some((left, state.charge_mod_rate))
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// The recovery of the next charge while no charge is left.

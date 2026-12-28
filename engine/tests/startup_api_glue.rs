@@ -163,6 +163,12 @@ fn four_warband_groups_are_the_default_maximum() {
 #[test]
 fn glue_character_select_helpers_exist_with_safe_defaults() {
     let env = env();
+    // Wrath does not have the function.
+    let expansion_trial_probe = if cfg!(feature = "client-wrath") {
+        "IsExpansionTrial ~= nil"
+    } else {
+        "IsExpansionTrial()"
+    };
     let (
         set_model_frame_ok,
         set_map_scene_ok,
@@ -178,7 +184,7 @@ fn glue_character_select_helpers_exist_with_safe_defaults() {
         undelete_cooldown,
     ): GlueCharacterSelectProbe = env
         .eval(
-            r#"
+            &r#"
             local frame = CreateFrame("Frame", "CodexGlueWorldFrame", UIParent)
             local setWorldFrameOK = pcall(function()
                 SetWorldFrameStrata(frame)
@@ -196,12 +202,13 @@ fn glue_character_select_helpers_exist_with_safe_defaults() {
                    type(GetActiveTimerunningSeasonID()),
                    GetMinRenderScale(),
                    GetMaxRenderScale(),
-                   IsExpansionTrial(),
+                   __EXPANSION_TRIAL__,
                    type(select(1, C_RecruitAFriend.GetRecruitInfo())),
                    type(select(2, C_RecruitAFriend.GetRecruitInfo())),
                    GetUpgradeExpansionLevel(),
                    GetCharacterUndeleteStatus()
-            "#,
+            "#
+            .replace("__EXPANSION_TRIAL__", expansion_trial_probe),
         )
         .expect("glue character-select helpers should be callable");
 
@@ -237,7 +244,7 @@ fn c_lfg_info_can_player_use_premade_group_can_be_disabled() {
 fn recruit_a_friend_surface_preserves_explicitly_supplied_version_fields() {
     let env = env();
     env.exec("A_Admin.AddRAFVersion(1, 4, 1, 3, 0, 0)").unwrap();
-    let expected_enabled = if cfg!(feature = "retail-12-1-0") {
+    let expected_enabled = if cfg!(modern_retail_api) {
         "absent"
     } else {
         "false"
@@ -289,7 +296,7 @@ fn recruit_a_friend_surface_returns_disabled_empty_defaults() {
         )
         .expect("Recruit-A-Friend fallback surface should be callable");
     // 12.1.0 removed C_RecruitAFriend.IsEnabled.
-    let expected_enabled = if cfg!(feature = "retail-12-1-0") {
+    let expected_enabled = if cfg!(modern_retail_api) {
         "absent"
     } else {
         "false"

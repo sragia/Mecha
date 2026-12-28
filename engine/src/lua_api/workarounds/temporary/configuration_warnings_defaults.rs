@@ -126,19 +126,16 @@ mod tests {
         assert_eq!(result, ("table".to_string(), None, false));
     }
 
-    // The Rust provider (14a0d85002) shadows this fallback on every profile;
-    // seen state belongs to supplied warnings with numeric IDs.
+    // These clients have no Rust provider and no `A_Admin.SetConfigurationWarnings`; the default
+    // keeps the seen state itself.
     #[test]
-    fn marks_only_the_selected_supplied_warning_seen() {
+    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
+    fn marks_only_the_selected_warning_seen() {
         let env = WowLuaEnv::new().expect("lua env should initialize");
 
         let seen: (bool, bool, bool) = env
             .eval(
                 r#"
-                A_Admin.SetConfigurationWarnings({
-                    { warning = 3, text = "Driver" },
-                    { warning = 5, text = "Memory" },
-                })
                 local before = C_ConfigurationWarnings.GetConfigurationWarningSeen(3)
                 C_ConfigurationWarnings.SetConfigurationWarningSeen(3)
                 return before,
@@ -191,14 +188,9 @@ mod tests {
         assert_eq!(checked, (false, true, false));
     }
 
+    #[cfg(not(modern_retail_api))]
     #[test]
     fn check_system_requirements_queues_warnings_with_text() {
-        if cfg!(any(
-            feature = "retail-12-1-5",
-            feature = "client-wowforever"
-        )) {
-            return;
-        }
         let env = WowLuaEnv::new().expect("lua env should initialize");
         env.exec(
             r#"

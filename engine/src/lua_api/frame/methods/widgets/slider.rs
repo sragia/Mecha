@@ -9,8 +9,13 @@ use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, extract_frame_id, frame_id_from_stack, frame_ref,
 };
 use crate::lua_api::script_helpers::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     ScriptSource, get_scripts_for_dispatch, run_script_entry, run_script_entry_from,
     run_script_state,
+=======
+    ScriptSource, call_error_handler_state, for_each_dispatch_script, get_scripts_for_dispatch,
+    protected_lua_pcall_state, run_script_entry, run_script_entry_from,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::lua_bridge::{IntoStack, stack_val, table_set_rust_fn, table_set_rust_fn_static};
 use crate::widget::WidgetType;
@@ -202,7 +207,6 @@ fn apply_slider_value(
     Some(clamped)
 }
 
-#[cfg(feature = "gui")]
 pub fn set_slider_value_from_drag(state: &mut LuaState, id: u64, value: f64) -> LuaResult<()> {
     let changed = {
         let mut sim = borrow_state_mut(state)?;
@@ -281,12 +285,23 @@ fn fire_value_changed(
     ];
     let arg_count = if treat_as_mouse_event.is_some() { 3 } else { 2 };
     let args = &args[..arg_count];
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     for handler in handlers {
         run_script_entry_from(state, source, &handler, |state, handler| {
             run_script_state(state, handler, args);
         });
     }
     Ok(())
+=======
+    for_each_dispatch_script(state, &handlers, args, |state, handler| {
+        if let Err(error_msg) =
+            run_script_entry_from(state, source, handler, args, protected_lua_pcall_state)
+        {
+            call_error_handler_state(state, &error_msg);
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 pub(super) fn shared_get_value(state: &mut LuaState) -> LuaResult<u32> {
@@ -366,12 +381,21 @@ fn fire_slider_range_changed(state: &mut LuaState, id: u64, min: f64, max: f64) 
     }
     let frame = frame_ref(state, id)?;
     let args = [frame, Val::Num(min), Val::Num(max)];
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     for handler in handlers {
         run_script_entry(state, &handler, |state, handler| {
             run_script_state(state, handler, &args);
         });
     }
     Ok(())
+=======
+    for_each_dispatch_script(state, &handlers, &args, |state, handler| {
+        if let Err(error_msg) = run_script_entry(state, handler, &args, protected_lua_pcall_state) {
+            call_error_handler_state(state, &error_msg);
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn checked_range_minimum(widget_type: WidgetType, min: f64, max: f64) -> LuaResult<f64> {
@@ -418,26 +442,25 @@ pub(super) fn fire_scroll_frame_event(
     handler_name: &str,
     args: &[Val],
 ) -> LuaResult<()> {
-    for handler in get_scripts_for_dispatch(state, frame_id, handler_name) {
-        run_script_entry(state, &handler, |state, handler| {
-            call_scroll_frame_function(state, frame_id, handler, args)
-        })?;
+    let handlers = get_scripts_for_dispatch(state, frame_id, handler_name);
+    if handlers.is_empty() {
+        return Ok(());
     }
-    Ok(())
-}
-
-fn call_scroll_frame_function(
-    state: &mut LuaState,
-    frame_id: u64,
-    function: Val,
-    args: &[Val],
-) -> LuaResult<()> {
-    let frame = frame_ref(state, frame_id)?;
     let mut call_args = Vec::with_capacity(args.len() + 1);
-    call_args.push(frame);
+    call_args.push(frame_ref(state, frame_id)?);
     call_args.extend_from_slice(args);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     run_script_state(state, function, &call_args);
     Ok(())
+=======
+    for_each_dispatch_script(state, &handlers, &call_args, |state, handler| {
+        let result = run_script_entry(state, handler, &call_args, protected_lua_pcall_state);
+        if let Err(error_msg) = result {
+            call_error_handler_state(state, &error_msg);
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 pub(super) fn get_horizontal_scroll(state: &mut LuaState) -> LuaResult<u32> {

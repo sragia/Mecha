@@ -566,7 +566,8 @@ fn render_original_bag_titles(
         width,
         height,
         Some((pixels, size)),
-    );
+    )
+    .expect("headless render");
     (image, rects)
 }
 
@@ -1120,8 +1121,8 @@ const RETAIL_BULK_CRAFT: &str = r#"
     A_Admin.AddBagItem(0, 4, 2840, 4)
     ToggleProfessionsBook()
     PrimaryProfession1SpellButtonBottom:Click()
-    -- The page opens with the newest expansion line. The profession lists the recipes of all lines.
-    ProfessionsFrame:SetProfessionInfo(C_TradeSkillUI.GetProfessionInfoBySkillLineID(164))
+    -- The page opens with the newest expansion line; these recipes are Classic ones.
+    ProfessionsFrame:SetProfessionInfo(C_TradeSkillUI.GetProfessionInfoBySkillLineID(2477))
     A_Admin.AdvanceTime(0.5)
     local page = ProfessionsFrame.CraftingPage
     assert(page:IsVisible())
@@ -1296,6 +1297,8 @@ const RETAIL_KEYBIND_ROW: &str = r#"
     for _, key in ipairs({'F7', 'SHIFT-F7'}) do
         row.Button1:Click('LeftButton')
         assert(KeybindListener:IsListening())
+        KeybindListener:GetScript('OnKeyDown')(KeybindListener, 'LSHIFT')
+        assert(KeybindListener:IsListening(), 'a modifier alone is no binding')
         KeybindListener:GetScript('OnKeyDown')(KeybindListener, key)
         A_Admin.AdvanceTime(0)
         assert(GetBindingKey('TOGGLEBACKPACK') == key)
@@ -2242,23 +2245,31 @@ fn original_required_sword_hover() {
     assert_required_item_hover(2);
 }
 
+/// Roar of Sacrifice and Kill Command; Forever does not have them: Mend Pet and Dismiss Pet.
+const PET_ACTION_SPELLS: [u32; 2] = if cfg!(feature = "client-wowforever") {
+    [136, 2641]
+} else {
+    [53480, 34026]
+};
+
 fn assert_pet_action_hover(index: u32) {
+    let [first, second] = PET_ACTION_SPELLS;
     let env = item_consumer_env();
     env.state().borrow_mut().pet.icon = Some("Interface/Icons/Ability_Hunter_Pet_Wolf".into());
     env.exec(&format!(
-        "local SLOT={index}\n{}",
+        "local SLOT, FIRST_ID, SECOND_ID = {index}, {first}, {second}\n{}",
         include_str!("fixtures/pet_action_tooltip_hover.lua")
     ))
     .unwrap();
 }
 
 #[test]
-fn original_pet_roar_of_sacrifice_hover() {
+fn original_first_pet_action_hover() {
     assert_pet_action_hover(1);
 }
 
 #[test]
-fn original_pet_kill_command_hover() {
+fn original_second_pet_action_hover() {
     assert_pet_action_hover(2);
 }
 

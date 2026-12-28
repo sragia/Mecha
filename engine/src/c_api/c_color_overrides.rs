@@ -14,6 +14,7 @@ use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
 use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
+use sim_data_profile::global_color_rows::QUALITY_COLOR_TAGS;
 use sim_data_profile::global_colors_retail::RETAIL_GLOBAL_COLORS;
 
 const REGISTRY_KEY: &str = "__wow_color_overrides";
@@ -22,17 +23,6 @@ const OVERRIDE_TYPE_COUNT: u8 = 8;
 const MAX_OVERRIDE_TYPE: u8 = OVERRIDE_TYPE_COUNT - 1;
 const MAX_ITEM_QUALITY: u8 = 8;
 const ENUM_VALUE_MODULUS: i32 = 256;
-const QUALITY_COLOR_TAGS: [&str; 9] = [
-    "ITEM_POOR_COLOR",
-    "ITEM_STANDARD_COLOR",
-    "ITEM_GOOD_COLOR",
-    "ITEM_SUPERIOR_COLOR",
-    "ITEM_EPIC_COLOR",
-    "ITEM_LEGENDARY_COLOR",
-    "ITEM_ARTIFACT_COLOR",
-    "ITEM_SCALING_STAT_COLOR",
-    "ITEM_WOW_TOKEN_COLOR",
-];
 const MISSING_DEFAULT_COLOR: u32 = 0xFFFF_00FF;
 const COLOR_CHANNEL_SCALE: f32 = 255.0;
 const COLOR_CHANNEL_ROUNDING: f32 = 0.5;
@@ -100,6 +90,7 @@ pub fn load_color_overrides(state: &mut LuaState) -> LuaResult<()> {
         .get(PLAYER_COLOR_OVERRIDES_CVAR)
         .unwrap_or_default();
     clear_override_records(state);
+    sync_markup_overrides(state)?;
     if serialized.is_empty() {
         return Ok(());
     }
@@ -107,6 +98,16 @@ pub fn load_color_overrides(state: &mut LuaState) -> LuaResult<()> {
     for record in records {
         restore_persisted_override(state, record)?;
     }
+    sync_markup_overrides(state)
+}
+
+/// Give the glyph build the override words that `|cnIQ<n>:` reads. No text
+/// is marked dirty.
+fn sync_markup_overrides(state: &mut LuaState) -> LuaResult<()> {
+    let words = std::array::from_fn(|quality| {
+        read_item_quality_override(state, quality as i32).map(|(word, _)| word)
+    });
+    borrow_state_mut(state)?.widgets.item_quality_overrides = words;
     Ok(())
 }
 
@@ -119,6 +120,7 @@ fn clear_override_records(state: &mut LuaState) {
 
 fn clear_color_overrides(state: &mut LuaState) -> LuaResult<u32> {
     clear_override_records(state);
+    sync_markup_overrides(state)?;
     // INFERRED: the documented reset event names the native reset callback.
     dispatch_event_now(state, "COLOR_OVERRIDES_RESET", &[])?;
     // INFERRED: R88v's cleanup path supports zero Lua return values.
@@ -195,6 +197,7 @@ fn set_color_override(state: &mut LuaState) -> LuaResult<u32> {
     let override_type = read_enum_argument(state, 1, SET_FUNCTION, SET_USAGE, MAX_OVERRIDE_TYPE)?;
     let packed_color = read_color_argument(state)?;
     store_override_record(state, override_type, packed_color);
+    sync_markup_overrides(state)?;
     publish_override_updated(state, override_type)?;
     // INFERRED: native mutation success returns zero Lua values.
     Ok(0)
@@ -204,6 +207,7 @@ fn remove_color_override(state: &mut LuaState) -> LuaResult<u32> {
     let override_type =
         read_enum_argument(state, 1, REMOVE_FUNCTION, REMOVE_USAGE, MAX_OVERRIDE_TYPE)?;
     remove_override_record(state, override_type);
+    sync_markup_overrides(state)?;
     publish_override_updated(state, override_type)?;
     // INFERRED: native mutation success returns zero Lua values.
     Ok(0)
@@ -374,7 +378,7 @@ fn default_packed_color(quality: u8) -> Option<u32> {
     // GlobalColor TSV tags; Retail/PTR use the Retail generated rows.
     #[cfg(feature = "client-wowforever")]
     if ACTIVE == ClientProfile::WowForever {
-        return super::c_ui_color::forever_packed_color_for_tag(base_tag);
+        return sim_data_profile::global_color_rows::global_color_word(base_tag);
     }
     // INFERRED: these Retail 12.1.5.70783 generated rows supply the 70688 lookup.
     RETAIL_GLOBAL_COLORS
@@ -503,13 +507,17 @@ fn publish_override_updated(state: &mut LuaState, override_type: u8) -> LuaResul
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(modern_retail_api, feature = "client-mists")))]
 mod tests {
+    #[cfg(modern_retail_api)]
     use super::*;
     use crate::lua_api::WowLuaEnv;
+    #[cfg(feature = "retail-12-1-5")]
     use crate::lua_api::methods::{registry_get, table_get_static};
+    #[cfg(modern_retail_api)]
     use rilua::LuaApiMut;
 
+    #[cfg(feature = "retail-12-1-5")]
     const SECURE_COLOR_OVERRIDE_HANDLERS_PROBE: &str = r#"
                 ColorMixin = {}
                 local ordinary = rawget(_G, "C_ColorOverrides")
@@ -569,16 +577,19 @@ mod tests {
                 return "ok"
                 "#;
 
+    #[cfg(feature = "retail-12-1-5")]
     const INITIAL_OVERRIDES_LUA: &str = r#"
         ColorMixin = {}
         C_ColorOverrides.SetColorOverride(0, { r = 0.2, g = 0.4, b = 0.6, a = 0.8 })
         C_ColorOverrides.SetColorOverride(5, { r = 0.1, g = 0.3, b = 0.5, a = 0.7 })
     "#;
+    #[cfg(feature = "retail-12-1-5")]
     const MUTATE_BEFORE_LOAD_LUA: &str = r#"
         ColorMixin = {}
         C_ColorOverrides.SetColorOverride(0, { r = 1, g = 1, b = 1, a = 1 })
         C_ColorOverrides.SetColorOverride(2, { r = 1, g = 0, b = 0, a = 1 })
     "#;
+    #[cfg(feature = "retail-12-1-5")]
     const ASSERT_RESTORED_OVERRIDES_LUA: &str = r#"
         local poor = C_ColorOverrides.GetColorForQuality(0)
         local legendary = C_ColorOverrides.GetColorForQuality(5)
@@ -591,11 +602,9 @@ mod tests {
         return "ok"
     "#;
 
+    #[cfg(modern_retail_api)]
     #[test]
     fn item_quality_provider_preserves_null_and_empty_text_70688_70707() {
-        if !ACTIVE.shares_retail_12_api() {
-            return;
-        }
         let env = WowLuaEnv::new().unwrap();
         for text in [None, Some("")] {
             {
@@ -614,11 +623,9 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     #[test]
     fn secure_color_override_namespace_matches_verified_r88y_members() {
-        if !ACTIVE.uses_retail_model() {
-            return;
-        }
         let env = WowLuaEnv::new().expect("Lua environment should initialize");
         let members = secure_color_override_member_names(&env);
         assert_eq!(
@@ -634,11 +641,9 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     #[test]
     fn secure_color_override_handlers_are_distinct_and_share_state() {
-        if !ACTIVE.uses_retail_model() {
-            return;
-        }
         let env = WowLuaEnv::new().expect("Lua environment should initialize");
         let result: String = env
             .eval(SECURE_COLOR_OVERRIDE_HANDLERS_PROBE)
@@ -646,14 +651,13 @@ mod tests {
         assert_eq!(result, "ok");
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     #[test]
     fn player_color_overrides_setting_roundtrips_and_replaces_active_records() {
-        if !ACTIVE.uses_retail_model() {
-            return;
-        }
         assert_eq!(roundtrip_player_color_overrides_setting(), "ok");
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     fn roundtrip_player_color_overrides_setting() -> String {
         let session = tempfile::tempdir().expect("CVar session directory should create");
         let session_path = session.path().to_path_buf();
@@ -675,16 +679,19 @@ mod tests {
             .expect("loaded records should be queryable")
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     fn save_player_color_overrides(env: &WowLuaEnv) {
         let mut lua = env.rilua_mut();
         save_color_overrides(lua.state_mut()).expect("setting save should succeed");
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     fn load_player_color_overrides(env: &WowLuaEnv) {
         let mut lua = env.rilua_mut();
         load_color_overrides(lua.state_mut()).expect("setting load should succeed");
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     fn assert_setting_contains_overrides(env: &WowLuaEnv) {
         let saved = env
             .state()
@@ -695,6 +702,7 @@ mod tests {
         assert!(!saved.is_empty());
     }
 
+    #[cfg(feature = "retail-12-1-5")]
     fn secure_color_override_member_names(env: &WowLuaEnv) -> Vec<String> {
         let mut lua = env.rilua_mut();
         let state = lua.state_mut();

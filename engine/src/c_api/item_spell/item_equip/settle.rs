@@ -3,8 +3,13 @@
 
 use super::by_hand::is_held_at;
 use super::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     EQUIP_REQUEST_REASON, EquipRequest, StagedEquip, dispatch_lock_transition, find_identity_slot,
     is_locked_at, lock_event_args, lock_request_item,
+=======
+    EQUIP_REQUEST_REASON, EquipConfirmation, EquipRequest, StagedEquip, dispatch_lock_transition,
+    find_identity_slot, is_locked_at, lock_request_item, set_lock_reason,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::c_api::container_inventory::publish_inventory_alerts;
 use crate::c_api::item_location::ItemSlot;
@@ -16,9 +21,9 @@ use crate::client_profile::ACTIVE;
 use crate::lua_api::globals::missing_surface::professions::primary_profession_skill_lines;
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::globals::state_backed_queries::{
-    dispatch_event_now, dispatch_game_error, dispatch_named_game_error,
+    dispatch_event_now, dispatch_formatted_game_error, dispatch_named_game_error,
 };
-use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string, val_to_string};
+use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
 use crate::lua_api::state::{CursorInfo, SimState};
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
@@ -61,7 +66,7 @@ struct EquipPlan {
 enum Outcome {
     Move(EquipPlan),
     Refused(Refusal),
-    /// No modeled equipment slot takes the item, such as a bag: only the request is kept.
+    /// No modeled equipment slot takes the item, such as a bag: the reply moves nothing.
     NoSlot,
 }
 
@@ -72,21 +77,26 @@ pub(super) fn submit_request(
     destination: Option<i32>,
 ) -> LuaResult<()> {
     match outcome(state, staged, destination)? {
-        Outcome::Move(plan) => move_item(state, staged, destination, &plan),
+        Outcome::Move(_) | Outcome::NoSlot => answer_request(state, staged, destination),
         Outcome::Refused(refusal) => refuse(state, staged.identity, refusal),
-        Outcome::NoSlot => record_locked_request(state, staged, destination),
     }
 }
 
 /// Refuse before a binding dialog opens. Returns whether the request ends here.
+/// A refundable item asks first, also for a character that cannot wear it.
 pub(super) fn refuse_if_blocked(
     state: &mut LuaState,
     staged: StagedEquip,
     destination: Option<i32>,
+    confirmation: EquipConfirmation,
 ) -> LuaResult<bool> {
     let Outcome::Refused(refusal) = outcome(state, staged, destination)? else {
         return Ok(false);
     };
+    let eligibility = matches!(refusal, Refusal::LevelTooLow(_) | Refusal::WrongClass);
+    if eligibility && confirmation == EquipConfirmation::Refundable {
+        return Ok(false);
+    }
     refuse(state, staged.identity, refusal)?;
     Ok(true)
 }
@@ -177,7 +187,7 @@ fn dual_wield(sim: &SimState) -> Option<bool> {
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 fn dual_wield(sim: &SimState) -> Option<bool> {
     const DUAL_WIELD_SPELL: u32 = 674;
-    crate::lua_api::globals::spell_state_probes::is_known_spell(sim, DUAL_WIELD_SPELL)
+    crate::lua_api::globals::spellbook_data::player_knows_spell(sim, DUAL_WIELD_SPELL)
         .then_some(true)
 }
 
@@ -202,14 +212,37 @@ fn check_limits(sim: &SimState, item_id: u32, target: i32) -> Result<(), Refusal
     if is_fixed_in_combat(sim, target) {
         return Err(Refusal::InCombat);
     }
-    let required = sim.item_info(item_id).map(|item| item.required_level);
-    if let Some(level) = required.filter(|&level| i32::from(level) > sim.player.level) {
+    if let Some(level) = unmet_level(sim, item_id) {
         return Err(Refusal::LevelTooLow(level));
     }
     if !class_allows(sim, item_id) {
         return Err(Refusal::WrongClass);
     }
     Ok(())
+}
+
+/// The error of a character that cannot use the item: the name after `ERR_`. VERIFIED on Retail and
+/// Mists (clean room answer 306, A); INFERRED: PTR and Forever as Retail, the others as Mists.
+pub(crate) fn missing_requirement(sim: &SimState, item_id: u32) -> Option<&'static str> {
+    if unmet_level(sim, item_id).is_some() {
+        return Some(if ACTIVE.shares_retail_12_api() {
+            "SCALING_STAT_ITEM_LEVEL_TOO_LOW"
+        } else {
+            "CANT_USE_ITEM"
+        });
+    }
+    (!class_allows(sim, item_id)).then_some("CANT_USE_ITEM")
+}
+
+/// The level that the item needs and the character does not have.
+fn unmet_level(sim: &SimState, item_id: u32) -> Option<u16> {
+    let required = sim.item_info(item_id).map(|item| item.required_level);
+    required.filter(|&level| i32::from(level) > sim.player.level)
+}
+
+/// The client's check before the binding question.
+pub(super) fn meets_level_and_class(sim: &SimState, item_id: u32) -> bool {
+    unmet_level(sim, item_id).is_none() && class_allows(sim, item_id)
 }
 
 /// ItemSparse.AllowableClass; only the retail item data has it.
@@ -293,12 +326,14 @@ fn holds_after_swap(sim: &SimState, source: ItemSlot, target: i32, hand: i32) ->
     sim.player.equipped_items.contains_key(&slot)
 }
 
-fn move_item(
+/// Lock, send, then the simulated server's reply: unlock, and move if a slot takes
+/// the item. INFERRED: the reply also unlocks an item that does not move.
+fn answer_request(
     state: &mut LuaState,
     staged: StagedEquip,
     destination: Option<i32>,
-    plan: &EquipPlan,
 ) -> LuaResult<()> {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let was_held = is_held_at(state, plan.source)?;
     let changes = {
         let mut sim = borrow_state_mut(state)?;
@@ -306,15 +341,34 @@ fn move_item(
         release_request_lock(&mut sim, staged.identity);
         bind_on_equip(&mut sim, staged);
         apply(&mut sim, plan)
+=======
+    let Some(source) = send_request(state, staged, destination)? else {
+        return Ok(());
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     };
-    if holds_identity(state, staged.identity)? {
-        cursor_model::clear_retaining_equip_lock(state)?;
+    let unlocked = set_lock_reason(
+        &mut *borrow_state_mut(state)?,
+        source,
+        staged.identity,
+        EQUIP_REQUEST_REASON,
+        false,
+    );
+    let changes = receive_reply(state, staged, destination)?;
+    // INFERRED: the unlock names the old place of the item and comes before the changes.
+    if unlocked {
+        dispatch_lock_transition(state, source, false)?;
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if was_held {
         dispatch_lock_transition(state, plan.source, false)?;
     } else {
         dispatch_event_now(state, "ITEM_LOCK_CHANGED", &lock_event_args(plan.source))?;
     }
+=======
+    let Some(changes) = changes else {
+        return Ok(());
+    };
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     publish_changes(state, changes)?;
     let unit = create_string(state, "player");
     dispatch_event_now(state, "UNIT_INVENTORY_CHANGED", &[unit])?;
@@ -324,6 +378,38 @@ fn move_item(
     Ok(())
 }
 
+/// The move of the reply. The lock handlers ran, so it is planned again.
+fn receive_reply(
+    state: &mut LuaState,
+    staged: StagedEquip,
+    destination: Option<i32>,
+) -> LuaResult<Option<ChangedSlots>> {
+    let Outcome::Move(plan) = outcome(state, staged, destination)? else {
+        return Ok(None);
+    };
+    let mut sim = borrow_state_mut(state)?;
+    bind_on_equip(&mut sim, staged);
+    Ok(Some(apply(&mut sim, &plan)))
+}
+
+/// Lock the item, keep the request and free the cursor. Returns the place of the
+/// item, or `None` when it is gone.
+fn send_request(
+    state: &mut LuaState,
+    staged: StagedEquip,
+    destination: Option<i32>,
+) -> LuaResult<Option<ItemSlot>> {
+    let Some(source) = find_identity_slot(&*borrow_state(state)?, staged.identity) else {
+        return Ok(None);
+    };
+    lock_request_item(state, staged.identity)?;
+    record(&mut *borrow_state_mut(state)?, staged, source, destination);
+    if holds_identity(state, staged.identity)? {
+        cursor_model::clear_retaining_equip_lock(state)?;
+    }
+    Ok(Some(source))
+}
+
 fn record(sim: &mut SimState, staged: StagedEquip, source: ItemSlot, destination: Option<i32>) {
     sim.item_equip.requests.push(EquipRequest {
         identity: staged.identity,
@@ -331,13 +417,6 @@ fn record(sim: &mut SimState, staged: StagedEquip, source: ItemSlot, destination
         source: source.into(),
         destination,
     });
-}
-
-/// A moved item keeps no lock from an earlier request.
-fn release_request_lock(sim: &mut SimState, identity: u64) {
-    if let Some(inputs) = sim.item_equip.inputs.get_mut(&identity) {
-        inputs.lock_reasons &= !EQUIP_REQUEST_REASON;
-    }
 }
 
 /// A bind-on-equip item is bound once it is equipped.
@@ -373,26 +452,6 @@ fn stow(sim: &mut SimState, slot: i32, changes: &mut ChangedSlots) {
     changes.bags.insert(destination.0);
 }
 
-fn record_locked_request(
-    state: &mut LuaState,
-    staged: StagedEquip,
-    destination: Option<i32>,
-) -> LuaResult<()> {
-    if !lock_request_item(state, staged.identity)? {
-        return Ok(());
-    }
-    record(
-        &mut *borrow_state_mut(state)?,
-        staged,
-        staged.source,
-        destination,
-    );
-    if holds_identity(state, staged.identity)? {
-        cursor_model::clear_retaining_equip_lock(state)?;
-    }
-    Ok(())
-}
-
 fn refuse(state: &mut LuaState, identity: u64, refusal: Refusal) -> LuaResult<()> {
     if holds_identity(state, identity)? {
         cursor_model::clear(state)?;
@@ -416,8 +475,10 @@ fn refuse(state: &mut LuaState, identity: u64, refusal: Refusal) -> LuaResult<()
 }
 
 fn publish_level_error(state: &mut LuaState, level: u16) -> LuaResult<()> {
-    let format = crate::c_api::global_val(state, "ERR_CANT_EQUIP_LEVEL_I");
-    let text = val_to_string(state, format).unwrap_or_default();
-    let message = create_string(state, &text.replacen("%d", &level.to_string(), 1));
-    dispatch_game_error(state, "LE_GAME_ERR_CANT_EQUIP_LEVEL_I", message)
+    dispatch_formatted_game_error(
+        state,
+        "LE_GAME_ERR_CANT_EQUIP_LEVEL_I",
+        "ERR_CANT_EQUIP_LEVEL_I",
+        ("%d", &level.to_string()),
+    )
 }

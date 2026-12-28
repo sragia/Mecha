@@ -8,6 +8,7 @@ use super::helpers::{
     resolve_masked_texture_key,
 };
 use super::helpers_anim::generate_animation_group_code;
+use super::xml_color::{lua_channels, lua_color_name};
 use super::xml_lua_args::XmlLuaArgs;
 use std::borrow::Cow;
 
@@ -71,7 +72,11 @@ fn generate_texture_source_code(
     code.push_str(&emit_atlas_code(texture, is_mask));
     code.push_str(&emit_tex_coords_code(texture));
     code.push_str(&emit_region_size("tex", texture.size.as_ref()));
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     code.push_str(&intrinsic_file_size_code(texture, args));
+=======
+    code.push_str(&intrinsic_file_size_code(texture));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     code
 }
 
@@ -84,10 +89,15 @@ fn unsized_texture_has_free_axis(texture: &crate::xml::TextureXml) -> bool {
         })
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaArgs) -> String {
     // The layout takes the size of the file itself, also when the file changes later.
     if crate::client_profile::ACTIVE.sizes_textures_from_their_source()
         || texture.file.is_none()
+=======
+fn intrinsic_file_size_code(texture: &crate::xml::TextureXml) -> String {
+    if texture.file.is_none()
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         || texture.atlas.is_some()
         || texture.size.is_some()
         || texture.set_all_points == Some(true)
@@ -98,6 +108,7 @@ fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaA
     let Some(anchors) = &texture.anchors else {
         return String::new();
     };
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let (width, height) = intrinsic_texture_axes(anchors);
     let mut code = String::new();
     if width {
@@ -113,6 +124,23 @@ fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaA
         ));
     }
     code
+=======
+    let set_size = match intrinsic_texture_axes(anchors) {
+        (true, true) => "tex:SetSize(width, height)",
+        (true, false) => "tex:SetWidth(width)",
+        (false, true) => "tex:SetHeight(height)",
+        (false, false) => return String::new(),
+    };
+    format!(
+        r#"
+        do
+            local __registry = GetGlobalEnvironment().debug.getregistry()
+            local width, height = __registry["__wow_texture_file_size"](tex)
+            {set_size}
+        end
+        "#
+    )
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn intrinsic_texture_axes(anchors: &crate::xml::AnchorsXml) -> (bool, bool) {
@@ -132,7 +160,7 @@ fn intrinsic_texture_axes(anchors: &crate::xml::AnchorsXml) -> (bool, bool) {
     })
 }
 
-fn texture_color_method(texture: &crate::xml::TextureXml) -> &'static str {
+pub(super) fn texture_color_method(texture: &crate::xml::TextureXml) -> &'static str {
     if texture.file.is_some() || texture.atlas.is_some() {
         "SetVertexColor"
     } else {
@@ -140,21 +168,63 @@ fn texture_color_method(texture: &crate::xml::TextureXml) -> &'static str {
     }
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn emit_named_color_code(name: &str, color_method: &str) -> String {
+    format!(
+        r#"
+        do
+            local c = {name}
+            if c then
+                tex:{color_method}(c:GetRGBA())
+            end
+        end
+        "#,
+        name = name,
+        color_method = color_method
+    )
+}
+
+pub(super) fn emit_rgba_color_code(
+    target: &str,
+    color: &crate::xml::ColorXml,
+    color_method: &str,
+) -> String {
+    format!(
+        r#"
+        {target}:{color_method}({})
+        "#,
+        lua_channels(color, 1.0).join(", ")
+    )
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn emit_color_code(texture: &crate::xml::TextureXml) -> String {
     let Some(color) = &texture.color else {
         return String::new();
     };
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     format!(
         "\n        tex:{}({})\n        ",
         texture_color_method(texture),
         color.lua_values()
     )
+=======
+    let color_method = texture_color_method(texture);
+
+    if let Some(name) = lua_color_name(color) {
+        emit_named_color_code(name, color_method)
+    } else {
+        emit_rgba_color_code("tex", color, color_method)
+    }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn emit_gradient_code(texture: &crate::xml::TextureXml) -> String {
     let Some(gradient) = &texture.gradient else {
         return String::new();
     };
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let orientation = gradient.orientation.as_deref().unwrap_or("HORIZONTAL");
     let end = |color: &Option<crate::xml::ColorXml>| {
         let values = color.as_ref().map(crate::xml::ColorXml::lua_values);
@@ -168,7 +238,26 @@ fn emit_gradient_code(texture: &crate::xml::TextureXml) -> String {
         escape_lua_string(&orientation.to_uppercase()),
         end(&gradient.min_color),
         end(&gradient.max_color),
+=======
+    let orientation = gradient.orientation.as_deref().unwrap_or("VERTICAL");
+    format!(
+        r#"
+        tex:SetGradient("{}", {}, {})
+        "#,
+        escape_lua_string(orientation),
+        gradient_stop(gradient.min_color.as_ref()),
+        gradient_stop(gradient.max_color.as_ref()),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     )
+}
+
+/// One end of a `<Gradient>`; an absent element is white.
+fn gradient_stop(color: Option<&crate::xml::ColorXml>) -> String {
+    let [r, g, b, a] = color.map_or_else(
+        || ["1", "1", "1", "1"].map(String::from),
+        |color| lua_channels(color, 1.0),
+    );
+    format!("{{ r = {r}, g = {g}, b = {b}, a = {a} }}")
 }
 
 fn emit_tiling_flags_code(texture: &crate::xml::TextureXml, is_line: bool) -> String {
@@ -297,14 +386,13 @@ fn emit_masked_textures(
         .filter_map(|entry| entry.child_key.as_deref())
     {
         let path = resolve_masked_texture_key(key);
-        let warn = args.bind_unresolved_mask_warning();
+        let mask = args.bind_texture_masker();
         let key = escape_lua_string(key);
         code.push_str(&format!(
             r#"
         do
             local __found, __masked = pcall(function() return {path} end)
-            if __found and __masked then __masked:AddMaskTexture(tex)
-            else {warn}(tex, "{key}") end
+            {mask}(tex, __found and __masked or nil, "{key}")
         end
         "#,
         ));
@@ -337,7 +425,7 @@ pub(super) fn build_texture_lua(
     if is_line {
         append_line_anchors(&mut code, texture, subst_parent_name, args);
     } else {
-        append_texture_anchors(&mut code, texture, subst_parent_name, draw_layer, args);
+        append_texture_anchors(&mut code, texture, subst_parent_name, args);
     }
     append_texture_finalize(&mut code, texture, is_mask, args);
     code
@@ -416,23 +504,20 @@ const IMMEDIATE_TEXTURE_ONLOAD_LUA: &str = r#"
         end
         "#;
 
-/// Append anchor or SetAllPoints code for a texture.
+/// VERIFIED (clean-room 227): a layer Texture or MaskTexture without a point
+/// after its XML load fills its parent, with any size, atlas or parentKey.
+/// `setAllPoints="true"` is already emitted with the tiling flags.
 fn append_texture_anchors(
     code: &mut String,
     texture: &crate::xml::TextureXml,
     parent_name: &str,
-    draw_layer: &str,
     args: &mut XmlLuaArgs,
 ) {
     if let Some(anchors) = &texture.anchors {
         let anchors = normalize_published_texture_self_key(texture, anchors);
         code.push_str(&args.anchor_code(&anchors, "tex", parent_name));
     } else if texture.set_all_points != Some(true) {
-        if texture.atlas.is_some() && texture.use_atlas_size == Some(true) {
-            append_sized_region_default(code, texture, draw_layer);
-        } else {
-            code.push_str("\n        tex:SetAllPoints(true)\n        ");
-        }
+        code.push_str("\n        tex:SetAllPoints(true)\n        ");
     }
 }
 
@@ -492,31 +577,14 @@ fn line_end_code(
     // A bare `$parent` is the parent, named or not.
     let relative_to = end.relative_to.as_deref().map(|name| match name {
         "$parent" => name.to_string(),
-        _ => name
-            .replace("$parent", parent_name)
-            .replace("$Parent", parent_name),
+        _ => crate::lua_api::globals::create_frame::replace_parent_prefix(name, parent_name)
+            .into_owned(),
     });
     let relative_to = args.bind_region_name(relative_to.as_deref());
     let relative_key = args.bind_region_name(end.relative_key.as_deref());
     format!(
         "\n        {finish}(tex, {is_start}, {point}, {x}, {y}, {relative_to}, {relative_key})\n        "
     )
-}
-
-// Anonymous button background/highlight layers act as the button skin.
-// A separately published region (e.g. the LFG category Cover) keeps its atlas size.
-fn append_sized_region_default(
-    code: &mut String,
-    texture: &crate::xml::TextureXml,
-    draw_layer: &str,
-) {
-    let anonymous =
-        texture.parent_key.is_none() && texture.parent_array.is_none() && texture.name.is_none();
-    if anonymous && matches!(draw_layer, "BACKGROUND" | "HIGHLIGHT") {
-        code.push_str("\n        if parent:IsObjectType('Button') then tex:SetAllPoints(true) else tex:SetPoint('CENTER') end\n        ");
-    } else {
-        code.push_str("\n        tex:SetPoint('CENTER')\n        ");
-    }
 }
 
 /// Own parentKey is published immediately before these anchors are emitted.

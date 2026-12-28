@@ -147,7 +147,6 @@ mod tests {
                 if type(C_Sound) ~= "table" then return "sound_namespace" end
                 C_Sound.PlayItemSound(1)
                 C_Sound.PlaySound(1)
-                C_Sound.PlaySoundFile("silent.ogg")
                 C_Sound.PlayVocalErrorSound(1)
                 if Sound_GameSystem_GetOutputDriverNameByIndex(0) ~= "Silent Output Device" then return "game_output_name" end
                 if Sound_GameSystem_GetOutputDriverNameByIndex(1) ~= nil then return "game_output_extra" end

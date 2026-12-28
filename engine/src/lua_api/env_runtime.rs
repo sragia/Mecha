@@ -5,6 +5,7 @@ use super::state::{AddonInfo, AppFrameMetrics, LoadDiagnostics, PendingTimer, Si
 use super::timer_processing::{reschedule_timer, timer_should_wait};
 use crate::Result;
 use crate::font::WowFontSystem;
+use crate::lua_api::frame::methods::text_attribute_event::refresh_wrap_heights_after_display_change;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, registry_get};
 use crate::lua_bridge::table_set_rust_fn_static;
 use crate::screen::ScreenKind;
@@ -211,7 +212,11 @@ impl WowLuaEnv {
     fn apply_screen_dimensions(&self, canvas: (f32, f32), physical: (f32, f32)) {
         let (width, height) = canvas;
         update_screen_dimensions(&mut self.state.borrow_mut(), (width, height), physical);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         apply_raster_scale(self.lua.borrow_mut().state_mut());
+=======
+        refresh_wrap_heights_after_display_change(self.lua.borrow_mut().state_mut());
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         install_screen_size_globals(self);
         self.notify_screen_size_changed();
     }
@@ -378,6 +383,13 @@ impl WowLuaEnv {
         Ok(id)
     }
 
+    /// The mounted input of the host, as `A_Admin.SetMounted`.
+    pub fn supply_mounted(&self, mounted: bool) -> Result<()> {
+        let mut lua = self.lua.borrow_mut();
+        crate::c_api::mount_summon::supply_mounted(lua.state_mut(), mounted)?;
+        Ok(())
+    }
+
     /// Run ready timers and return how many callbacks fired.
     pub fn process_timers(&self) -> Result<usize> {
         let replies = self.take_timer_reply_snapshot();
@@ -400,7 +412,12 @@ impl WowLuaEnv {
     }
 
     fn run_due_timer_callbacks(&self) -> Result<usize> {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         if self.state.borrow().clock_is_manual() {
+=======
+        super::globals::real::screenshot::end_unhosted(&mut self.state.borrow_mut());
+        if self.state.borrow().manual_clock.is_some() {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             Ok(super::manual_timers::drain(
                 self.lua.borrow_mut().state_mut(),
             )?)
@@ -626,10 +643,7 @@ impl WowLuaEnv {
         &self,
         elapsed: f64,
     ) -> Result<super::on_update::OnUpdateStageTimings> {
-        crate::c_api::c_login::advance(self)?;
-        // INFERRED (simulator policy): map the native queued notification to this
-        // dispatch boundary, before frame OnUpdate handlers; native delivery timing is unknown.
-        crate::c_api::store_catalog_model::flush_purchase_list_notification(self)?;
+        self.run_engine_updates()?;
         let timings = super::on_update::fire(self, elapsed)?;
         #[cfg(any(feature = "client-ptr", feature = "retail-12-2-0"))]
         {
@@ -642,6 +656,19 @@ impl WowLuaEnv {
             }
         }
         Ok(timings)
+    }
+
+    /// Engine work that precedes the frame OnUpdate handlers.
+    fn run_engine_updates(&self) -> Result<()> {
+        crate::c_api::c_login::advance(self)?;
+        // INFERRED (simulator policy): map the native queued notification to this
+        // dispatch boundary, before frame OnUpdate handlers; native delivery timing is unknown.
+        crate::c_api::store_catalog_model::flush_purchase_list_notification(self)?;
+        // INFERRED (answer 183): the native navigation update runs on each frame, so a new UI
+        // gets its frame without a new target.
+        #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
+        crate::c_api::c_navigation::update_navigation_frame(self.rilua_mut().state_mut())?;
+        Ok(())
     }
 
     /// Fire the `EDIT_MODE_LAYOUTS_UPDATED` of world entry: the saved layouts and
@@ -861,7 +888,11 @@ pub(crate) fn set_display_size_from_lua(
     apply_client_ui_scale(&mut model, height);
     update_screen_dimensions(&mut model, canvas, (width, height));
     drop(model);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     apply_raster_scale(lua_state);
+=======
+    refresh_wrap_heights_after_display_change(lua_state);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     crate::lua_api::globals::state_backed_queries::dispatch_event_now(
         lua_state,
         "DISPLAY_SIZE_CHANGED",

@@ -24,9 +24,14 @@ Sets the number of active party members, resizing the party array.
 
 - **n** `number` -- Party size from `0` (solo) to `4`
 - **Affects:** `GetNumGroupMembers()`, `UnitExists("party1")` through `UnitExists("party4")`
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 - **Fires:** `GROUP_ROSTER_UPDATE`, then `PLAYER_ROLES_ASSIGNED` where `UnitSetRole` exists (Retail, PTR, WoW Forever)
 - **Roles (Retail and PTR):** everyone in a group has one, a player alone has none (measured in 12.2.0). The player's follows the specialization; the others add one healer and one tank whose classes can do it, and damage dealers (INFERRED). With the demo members and a tank as player, `party1` heals. `UnitSetRole` changes a role until the unit leaves the group. See [unit roles](../specs/unit-role-assignment.md).
 - **Note:** When growing the party, each new slot gets the demo member of that slot (`Unknown` with `WOW_SIM_NO_PARTY=1`). When shrinking, excess members are removed.
+=======
+- **Fires:** `GROUP_ROSTER_UPDATE`
+- **Note:** When growing the party, new members are initialized with default values and the name `Member` plus their slot number. When shrinking, excess members are removed.
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 - **Example:**
 ```lua
 A_Admin.SetPartySize(0)     -- go solo

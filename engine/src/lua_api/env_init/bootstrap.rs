@@ -41,15 +41,26 @@ pub(crate) fn init_shared_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
         lua.call_function(&bootstrap, &args)?;
         Ok(())
     })?;
+    #[cfg(not(feature = "client-wrath"))]
+    remove_math_mod(lua)?;
     register_distinct_gfind(lua)
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// The function that makes the functions of `hooksecurefunc`.
 fn load_secure_hook(lua: &mut rilua::Lua) -> crate::Result<Val> {
     let chunk = lua.load_bytes(SECURE_HOOK_LUA.as_bytes(), SECURE_HOOK_CHUNK)?;
     let run_script = new_script_runner(lua.state_mut());
     let factory = lua.call_function(&chunk, &[run_script])?;
     Ok(factory.first().copied().unwrap_or(Val::Nil))
+=======
+/// rilua has the Lua 5.0 name `math.mod` of `math.fmod`. No list of a client has it; for Wrath
+/// there is no list, so the name stays there.
+#[cfg(not(feature = "client-wrath"))]
+fn remove_math_mod(lua: &mut rilua::Lua) -> crate::Result<()> {
+    lua.exec("math.mod = nil")?;
+    Ok(())
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn register_distinct_gfind(lua: &mut rilua::Lua) -> crate::Result<()> {
@@ -72,23 +83,30 @@ fn register_distinct_gfind(lua: &mut rilua::Lua) -> crate::Result<()> {
     Ok(())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 // Keep the order in sync with the names in the first lines of shared_bootstrap.lua.
 fn shared_bootstrap_arguments(
     secure_projection: Val,
     delegate_projection: Val,
     new_secure_hook: Val,
 ) -> [Val; 8] {
+=======
+fn shared_bootstrap_arguments(secure_projection: Val, delegate_projection: Val) -> [Val; 6] {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     use crate::client_profile::ACTIVE;
     let (_, retire_glue_owner_defaults) = glue_bootstrap_retirements();
     [
         delegate_projection,
-        Val::Bool(cfg!(feature = "retail-12-0-0")),
+        Val::Bool(cfg!(modern_retail_api)),
         secure_projection,
         Val::Bool(retire_glue_owner_defaults),
         Val::Bool(cfg!(feature = "retail-12-1-5")),
         Val::Bool(ACTIVE.uses_retail_model()),
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         Val::Bool(ACTIVE.shares_retail_12_api()),
         new_secure_hook,
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     ]
 }
 

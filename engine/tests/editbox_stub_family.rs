@@ -2,6 +2,8 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 
 #[path = "editbox_stub_family/max_letters.rs"]
 mod max_letters;
+#[path = "editbox_stub_family/security_disable_set_text.rs"]
+mod security_disable_set_text;
 
 #[test]
 fn editbox_set_text_clamps_internal_positions_before_callbacks_and_keyboard_edits() {
@@ -83,7 +85,11 @@ fn editbox_insert_after_set_text_goes_to_its_end() {
 }
 
 #[test]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn editbox_set_text_dispatches_hooks_and_routes_errors_without_reentry_loop() {
+=======
+fn editbox_text_setters_dispatch_hooks_and_routes_errors_without_reentry_loop() {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let env = env();
     let root = tempfile::tempdir().unwrap();
     let toc = root.path().join("EditBoxBindings.toc");
@@ -159,13 +165,18 @@ fn non_editbox_set_text_does_not_dispatch_editbox_callbacks() {
             r#"
         local widgets = {
             CreateFrame("Button", nil, UIParent),
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             UIParent:CreateFontString(nil, "ARTWORK", "GameFontNormal"),
+=======
+            UIParent:CreateFontString(nil, "ARTWORK"),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         }
         for _, widget in ipairs(widgets) do
             widget:SetText("old")
             widget:SetText("new")
             assert(widget:GetText() == "new")
         end
+        CreateFrame("GameTooltip", nil, UIParent):SetText("new")
     "#,
         )
         .unwrap();
@@ -245,7 +256,6 @@ fn editbox_stub_family_methods_persist_runtime_state() {
             eb:SetAlphabeticOnly(true)
             eb:SetNumericFullRange(true)
             eb:SetSecureText(true)
-            eb:SetSecurityDisableSetText()
             eb:SetVisibleTextByteLimit(32)
             eb:SetSecurityDisablePaste()
             eb:SetCountInvisibleLetters(true)
@@ -306,6 +316,8 @@ fn editbox_stub_family_methods_persist_runtime_state() {
                 return "utf8_cursor_position_should_track_character_offset_after_emoji"
             end
             eb:SetText("Visible text")
+            -- The flag blocks later SetText calls (clean-room 266).
+            eb:SetSecurityDisableSetText()
             if eb:GetDisplayText() ~= "Visible text" then
                 return "display_text_should_reflect_current_text"
             end

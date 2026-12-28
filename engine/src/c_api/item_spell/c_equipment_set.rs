@@ -15,8 +15,13 @@ mod carried_relocation;
 mod retail_relocation;
 
 pub(super) use carried_relocation::stow_equipped_item;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 pub(crate) use retail_relocation::dispatch_equipment_changed;
 pub(super) use retail_relocation::{ChangedSlots, equip_from_source, publish_changes};
+=======
+pub(super) use retail_relocation::equip_from_source;
+pub(crate) use retail_relocation::{ChangedSlots, publish_changes};
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
 use crate::c_api::item_location::ItemSlot;
 use crate::client_profile::{ACTIVE, ClientProfile};
@@ -26,7 +31,15 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::c_api::ensure_namespace;
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::methods::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     borrow_state, borrow_state_mut, create_string, create_table, table_set_num, val_to_string,
+=======
+    borrow_state, borrow_state_mut, call_function_state, create_string, create_table, frame_ref,
+    table_set_num, val_to_string,
+};
+use crate::lua_api::script_helpers::{
+    for_each_dispatch_script, get_event_listeners, get_scripts_for_dispatch, run_script_entry,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::lua_api::script_helpers::fire_named_event_state;
 #[cfg(not(feature = "client-wowforever"))]
@@ -87,6 +100,28 @@ fn val_to_optional_string(state: &LuaState, val: Val) -> Option<String> {
     }
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn fire_event(state: &mut LuaState, event_name: &'static str, args: Vec<Val>) -> LuaResult<()> {
+    for widget_id in get_event_listeners(state, event_name) {
+        let Ok(frame) = frame_ref(state, widget_id) else {
+            continue;
+        };
+        let event_val = create_string(state, event_name);
+        let mut call_args = Vec::with_capacity(2 + args.len());
+        call_args.push(frame);
+        call_args.push(event_val);
+        call_args.extend(args.iter().cloned());
+        let handlers = get_scripts_for_dispatch(state, widget_id, "OnEvent");
+        for_each_dispatch_script(state, &handlers, &call_args, |state, handler| {
+            let _ = run_script_entry(state, handler, &call_args, call_function_state);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 #[derive(Default)]
 struct SavedItems {
     ids: HashMap<i32, u32>,

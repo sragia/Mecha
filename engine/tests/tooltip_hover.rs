@@ -62,7 +62,7 @@ fn original_equipment_tooltip_leave_clears_hovered_location() {
 #[test]
 fn original_trade_tooltip_toggles_trade_item_hover() {
     let env = setup_full_env();
-    env.exec("InitiateTrade('Jaina'); FireEvent('TRADE_SHOW')")
+    env.exec("InitiateTrade('Jaina'); A_Admin.FireEvent('TRADE_SHOW')")
         .unwrap();
     for (button, script, expected) in [
         ("TradeRecipientItem1ItemButton", "OnEnter", true),
@@ -316,8 +316,106 @@ fn customization_tooltip_places_first_text_at_native_padding_anchor() {
     let second = "CustomizationNoHeaderTooltip:GetLeftLine(2)";
     assert_row_is_drawn_at(&env, tooltip, first, "TOPLEFT", "17", "-21");
     // WM63 L23:42-44: each line's height comes from its FontString measurement.
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let below_first = format!("-(21 + {first}:GetStringHeight() + 2)");
     assert_row_is_drawn_at(&env, tooltip, second, "TOPLEFT", "17", &below_first);
+=======
+    let first_size = data[&id].lines[0].font_size;
+    let second_size = data[&id].lines[1].font_size;
+    let rule = glyphs.pixel_rule();
+    let first_height = fonts.measure_text_height("Anchor", None, first_size, None, 0.0, rule);
+    let second_height = fonts.measure_text_height("Anchor", None, second_size, None, 0.0, rule);
+    let mut expected = QuadBatch::new();
+    emit_text_quads(
+        &mut expected,
+        &mut fonts,
+        &mut glyphs,
+        wow_ui_sim::render::glyph::StyledTextRequest {
+            shape: wow_ui_sim::render::glyph::TextLayoutCacheRequest {
+                text: "Anchor",
+                bounds: Rectangle::new(Point::new(117.0, 221.0), Size::new(200.0, first_height)),
+                font_path: None,
+                font_size: first_size,
+                word_wrap: false,
+                max_lines: 0,
+                spacing: 0.0,
+                rule,
+                indent: 0.0,
+            },
+            style: wow_ui_sim::render::glyph::TextStyle {
+                color: [1.0; 4],
+                justify_h: TextJustify::Left,
+                justify_v: TextJustify::Center,
+                shadow: None,
+                shadow_offset: (0.0, 0.0),
+                outline: TextOutline::None,
+                alpha_gradient: None,
+            },
+            pre_stripped: None,
+        },
+        wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX,
+    );
+    assert!(!actual.vertices.is_empty() && !expected.vertices.is_empty());
+    let actual_first = actual
+        .vertices
+        .iter()
+        .find(|vertex| vertex.tex_index == wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX)
+        .expect("tooltip glyph")
+        .position;
+    let expected_first = expected.vertices[0].position;
+    let actual_second = actual
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.tex_index == wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX)
+        .nth(24)
+        .expect("second line glyph")
+        .position;
+    let mut expected_second = QuadBatch::new();
+    emit_text_quads(
+        &mut expected_second,
+        &mut fonts,
+        &mut glyphs,
+        wow_ui_sim::render::glyph::StyledTextRequest {
+            shape: wow_ui_sim::render::glyph::TextLayoutCacheRequest {
+                text: "Anchor",
+                bounds: Rectangle::new(
+                    Point::new(117.0, 221.0 + first_height + 2.0),
+                    Size::new(200.0, second_height),
+                ),
+                font_path: None,
+                font_size: second_size,
+                word_wrap: false,
+                max_lines: 0,
+                spacing: 0.0,
+                rule,
+                indent: 0.0,
+            },
+            style: wow_ui_sim::render::glyph::TextStyle {
+                color: [1.0; 4],
+                justify_h: TextJustify::Left,
+                justify_v: TextJustify::Center,
+                shadow: None,
+                shadow_offset: (0.0, 0.0),
+                outline: TextOutline::None,
+                alpha_gradient: None,
+            },
+            pre_stripped: None,
+        },
+        wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX,
+    );
+    let expected_second = expected_second.vertices[0].position;
+    assert!(
+        (actual_second[0] - expected_second[0]).abs() < 0.01
+            && (actual_second[1] - expected_second[1]).abs() < 0.01,
+        "second glyph position {actual_second:?}, expected {expected_second:?}"
+    );
+    assert!(
+        (actual_first[0] - expected_first[0]).abs() < 0.01
+            && (actual_first[1] - expected_first[1]).abs() < 0.01,
+        "first glyph position {actual_first:?}, expected {expected_first:?}"
+    );
+    drop(state);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     env.exec(
         r#"
         local line = CustomizationNoHeaderTooltip:GetLeftLine(1)
@@ -559,11 +657,86 @@ fn blizzard_double_line_reserves_native_column_gap() {
         (width - expected).abs() < 0.01,
         "width {width} must include native two-column reservation {expected}"
     );
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     env.exec("GameTooltip:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', 100, -200)")
         .unwrap();
     let right = "GameTooltip:GetRightLine(1)";
     let edge = "10 + GameTooltip:GetWidth() - 20.48";
     assert_row_is_drawn_at(&env, "GameTooltip", right, "TOPRIGHT", edge, "-10");
+=======
+    use iced::{Point, Rectangle, Size};
+    use sim_gui::iced_app::tooltip::{TooltipRender, build_tooltip_quads, collect_tooltip_data};
+    use wow_ui_sim::render::glyph::emit_text_quads;
+    use wow_ui_sim::render::{GlyphAtlas, QuadBatch};
+    use wow_ui_sim::widget::{TextJustify, TextOutline};
+    let state = env.state().borrow();
+    let id = state.widgets.get_id_by_name("GameTooltip").unwrap();
+    let data = collect_tooltip_data(&state);
+    let height = state.widgets.get(id).unwrap().height;
+    let mut glyphs = GlyphAtlas::new();
+    let mut actual = QuadBatch::new();
+    build_tooltip_quads(
+        TooltipRender {
+            batch: &mut actual,
+            bounds: Rectangle::new(Point::new(100.0, 200.0), Size::new(width, height)),
+            tooltip_data: Some(&data),
+            id,
+            eff_alpha: 1.0,
+            eff_scale: 1.0,
+            draw_background: false,
+            has_backdrop: false,
+        },
+        &mut Some((&mut font, &mut glyphs)),
+    );
+    let actual_right = actual
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.tex_index == wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX)
+        .nth(20)
+        .expect("right glyph")
+        .position;
+    let mut reference = QuadBatch::new();
+    let right_edge = 110.0 + width - 20.48;
+    let rule = glyphs.pixel_rule();
+    emit_text_quads(
+        &mut reference,
+        &mut font,
+        &mut glyphs,
+        wow_ui_sim::render::glyph::StyledTextRequest {
+            shape: wow_ui_sim::render::glyph::TextLayoutCacheRequest {
+                text: "Value",
+                bounds: Rectangle::new(
+                    Point::new(right_edge - 200.0, 210.0),
+                    Size::new(200.0, 14.0),
+                ),
+                font_path: None,
+                font_size: 14.0,
+                word_wrap: false,
+                max_lines: 0,
+                spacing: 0.0,
+                rule,
+                indent: 0.0,
+            },
+            style: wow_ui_sim::render::glyph::TextStyle {
+                color: [1.0; 4],
+                justify_h: TextJustify::Right,
+                justify_v: TextJustify::Center,
+                shadow: None,
+                shadow_offset: (0.0, 0.0),
+                outline: TextOutline::None,
+                alpha_gradient: None,
+            },
+            pre_stripped: None,
+        },
+        wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX,
+    );
+    let expected_right = reference.vertices[0].position;
+    assert!(
+        (actual_right[0] - expected_right[0]).abs() < 0.01
+            && (actual_right[1] - expected_right[1]).abs() < 0.01,
+        "right glyph position {actual_right:?}, expected {expected_right:?}"
+    );
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 #[cfg(any(feature = "client-retail", feature = "client-ptr"))]
@@ -639,7 +812,7 @@ fn action_button_hover_preserves_spell_identity_for_tooltip_postcall() {
     let env = setup_full_env();
     let button_id = {
         let mut state = env.state().borrow_mut();
-        state.action_bars.insert(5, 45524);
+        state.action_bars.insert(5, 853);
         let id = state.widgets.get_id_by_name("ActionButton5").unwrap();
         state.hovered_frame = Some(id);
         id
@@ -669,9 +842,9 @@ fn action_button_hover_preserves_spell_identity_for_tooltip_postcall() {
     env.exec(
         r#"
         assert(ClickedStylePostcall.calls > 0, "spell postcall never completed")
-        assert(ClickedStylePostcall.id == 45524, "postcall lost action spell identity")
-        assert(ClickedStylePostcall.name == C_Spell.GetSpellName(45524))
-        assert(GameTooltip:GetPrimaryTooltipData().id == 45524)
+        assert(ClickedStylePostcall.id == 853, "postcall lost action spell identity")
+        assert(ClickedStylePostcall.name == C_Spell.GetSpellName(853))
+        assert(GameTooltip:GetPrimaryTooltipData().id == 853)
         assert(GameTooltip:IsShown())
         local found = false
         for i = 1, GameTooltip:NumLines() do
@@ -1102,8 +1275,10 @@ fn test_character_slot_hover_shows_inventory_tooltip() {
         .tooltips
         .get(&gt_id)
         .expect("tooltip data should exist after character slot hover");
-    assert_eq!(td.lines[0].left_text, "Lionheart Helm");
-    let level = wow_ui_sim::items::get_item(12640).unwrap().item_level;
+    let worn = state.player.equipped_items[&1].item_id;
+    let item = wow_ui_sim::items::get_item(worn).unwrap();
+    assert_eq!(td.lines[0].left_text, item.name);
+    let level = item.item_level;
     assert_eq!(td.lines[1].left_text, format!("Item Level {level}"));
     assert_eq!(td.lines[2].left_text, "Head");
 }

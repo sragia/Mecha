@@ -43,7 +43,7 @@ fn read_tainted_numeric_id(state: &LuaState) -> LuaResult<Option<u32>> {
     ));
     if enabled && secret_payload_kind(state, value) == Some(SecretPayloadKind::Number) {
         return inspect_host_secret_number(state, value, |number| {
-            Ok(super::c_spell::numeric_spell_id_value(
+            Ok(super::c_spell::resolve_spell_identifier(
                 state,
                 Val::Num(number),
             ))
@@ -55,9 +55,7 @@ fn read_tainted_numeric_id(state: &LuaState) -> LuaResult<Option<u32>> {
 fn read_id(state: &LuaState) -> LuaResult<Option<u32>> {
     // ExternalDefensive and non-numeric payloads retain VM authentication.
     let value = rilua::table_security::unwrap_secret(state, stack_val(state, 1))?;
-    // Use the same number/name lookup as GetSpellName and the LoC duration API.
-    // Alias override selection is outside this classification input contract.
-    Ok(super::c_spell::numeric_spell_id_value(state, value))
+    Ok(super::c_spell::resolve_spell_identifier(state, value))
 }
 
 fn important(state: &mut LuaState) -> LuaResult<u32> {
@@ -101,7 +99,7 @@ fn external_defensive(state: &mut LuaState) -> LuaResult<u32> {
 // Forever SpellDocumentation.lua:710, Retail :641.
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn class_talent(state: &mut LuaState) -> LuaResult<u32> {
-    let id = super::c_spell::read_catalogue_spell_identifier(state, "C_Spell.IsClassTalentSpell")?;
+    let id = super::c_spell::read_strict_spell_argument(state, "C_Spell.IsClassTalentSpell")?;
     let sim = borrow_state(state)?;
     let value = id.is_some_and(|id| spellbook_data::is_class_talent(&sim, id));
     drop(sim);
@@ -112,7 +110,7 @@ fn class_talent(state: &mut LuaState) -> LuaResult<u32> {
 // Forever SpellDocumentation.lua:805, Retail :736.
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 fn pvp_talent(state: &mut LuaState) -> LuaResult<u32> {
-    let id = super::c_spell::read_catalogue_spell_identifier(state, "C_Spell.IsPvPTalentSpell")?;
+    let id = super::c_spell::read_strict_spell_argument(state, "C_Spell.IsPvPTalentSpell")?;
     let sim = borrow_state(state)?;
     let value = id.is_some_and(|id| {
         sim.pvp_talents

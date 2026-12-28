@@ -196,15 +196,49 @@ fn test_spellbook_get_item_info_nil_invalid() {
 #[test]
 fn test_c_spell_get_spell_info_accepts_spell_name() {
     let env = env();
+    // The class data of Era, Anniversary and Forever names spell 6603 `Attack`.
+    let name = if cfg!(any(
+        feature = "client-era",
+        feature = "client-anniversary",
+        feature = "client-wowforever"
+    )) {
+        "Attack"
+    } else {
+        "Auto Attack"
+    };
     let spell_id: i32 = env
-        .eval(
+        .eval(&format!(
             r#"
-            local info = C_Spell.GetSpellInfo("Auto Attack")
+            local info = C_Spell.GetSpellInfo("{name}")
             return info and info.spellID or 0
+            "#
+        ))
+        .unwrap();
+    assert_eq!(spell_id, 6603);
+}
+
+/// Clean-room answer 248 section 4 (Retail): a name finds a known spell only, and then the
+/// override applies. An ID and a link do not use the names.
+#[cfg(feature = "client-retail")]
+#[test]
+fn spell_info_by_name_reads_the_known_spells() {
+    env()
+        .exec(
+            r#"
+            local info = C_Spell.GetSpellInfo
+            assert(info(116).name == "Frostbolt", "the record of a mage spell")
+            assert(info("Frostbolt") == nil, "a paladin does not know Frostbolt")
+            assert(info("spell:116").spellID == 116, "link")
+            assert(info("flash of light()").spellID == 19750)
+            assert(info("!Flash of Light").spellID == 19750)
+            A_Admin.LearnSpell(116)
+            assert(info("Frostbolt").spellID == 116, "learned")
+            A_Admin.SetSpellOverrideObservation(116, 0, true, 0, 133)
+            assert(info("Frostbolt").name == "Fireball", "override")
+            assert(info(116).name == "Frostbolt", "an ID stays")
             "#,
         )
         .unwrap();
-    assert_eq!(spell_id, 6603);
 }
 
 #[test]
@@ -660,21 +694,22 @@ fn test_spell_get_spell_name() {
     assert_eq!(name, "Charge");
 }
 
-#[cfg(feature = "client-retail")]
+/// Names that need the current table of the client, not an older list.
 #[test]
 fn test_retail_spell_name_overrides_match_db2_rows() {
+    let has_retail_spells = cfg!(any(feature = "client-retail", feature = "client-ptr"));
+    let has_active = has_retail_spells || cfg!(feature = "client-mists");
     let env = env();
-    let names: (String, String, String) = env
-        .eval("return C_Spell.GetSpellName(275825), C_Spell.GetSpellName(133137), C_Spell.GetSpellName(251097)")
-        .unwrap();
-    assert_eq!(
-        names,
-        (
-            "Heart of Azeroth".into(),
-            "Active".into(),
-            "Orange Path".into()
-        )
-    );
+    for (id, name, exists) in [
+        (275825, "Heart of Azeroth", has_retail_spells),
+        (133137, "Active", has_active),
+        (251097, "Orange Path", has_retail_spells),
+    ] {
+        let found: String = env
+            .eval(&format!("return C_Spell.GetSpellName({id}) or ''"))
+            .unwrap();
+        assert_eq!(found, if exists { name } else { "" }, "spell {id}");
+    }
 }
 
 #[test]
@@ -740,6 +775,11 @@ fn test_spell_does_spell_exist() {
     assert!(exists);
     let no_exist: bool = env.eval("return C_Spell.DoesSpellExist(0)").unwrap();
     assert!(!no_exist);
+    // 439, Healing Potion, is in `SpellName` of each client; no client has the other ID.
+    let item_spell: bool = env.eval("return C_Spell.DoesSpellExist(439)").unwrap();
+    assert!(item_spell);
+    let above: bool = env.eval("return C_Spell.DoesSpellExist(99999999)").unwrap();
+    assert!(!above);
 }
 
 #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]

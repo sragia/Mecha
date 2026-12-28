@@ -51,6 +51,17 @@ fn social_panel_uses_current_provider_without_legacy_wow_friend_rows() {
                 return;
             }
 
+            if cfg!(classic_client_api) {
+                let rows: String = env
+                    .eval(include_str!("friends_panel/classic.lua"))
+                    .expect("rows of the native HybridScrollFrame");
+                assert_eq!(
+                    rows,
+                    "wow:Arthax|wow:Sylvara|bnet:Uther|divider|wow:Durotan|bnet:Thrall"
+                );
+                return;
+            }
+
             let (
                 legacy_friend_system_enabled,
                 social_panel_shown,
@@ -63,7 +74,7 @@ fn social_panel_uses_current_provider_without_legacy_wow_friend_rows() {
             ): (bool, bool, bool, i64, bool, String, String, bool) = env
                 .eval(
                     r#"
-                    ToggleSocialPanel()
+                    ToggleFriendsFrame(FRIEND_TAB_FRIENDS)
                     FriendsList_Update(true)
 
                     local provider = FriendsListFrame.ScrollBox:GetDataProvider()

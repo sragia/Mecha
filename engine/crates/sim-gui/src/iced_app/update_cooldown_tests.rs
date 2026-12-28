@@ -78,16 +78,28 @@ fn process_timers_invalidates_active_cooldown_widgets() {
 }
 
 #[test]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn process_timers_redraws_a_cooldown_until_its_end_at_any_rate() {
     let mut app = build_test_app(ScreenKind::Game);
     prepare_incremental_tick(&mut app);
 
     let cooldown_id = create_cooldown(&app, "FastModRateActiveTick", 9.0, 10.0, 2.0);
+=======
+fn process_timers_invalidates_fast_mod_rate_cooldowns_until_their_duration() {
+    let mut app = build_test_app(ScreenKind::Game);
+    prepare_incremental_tick(&mut app);
+
+    let cooldown_id = create_cooldown(&app, "FastModRateActiveTick", 6.0, 10.0, 2.0);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
     let task = app.handle_process_timers(Instant::now());
     let action = pollster::block_on(async {
         iced_runtime::task::into_stream(task)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             .expect("a running cooldown should request a redraw")
+=======
+            .expect("fast mod-rate cooldown should request a redraw")
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             .next()
             .await
             .expect("task should emit a redraw action")
@@ -95,7 +107,11 @@ fn process_timers_redraws_a_cooldown_until_its_end_at_any_rate() {
 
     assert!(
         matches!(action, Action::Window(WindowAction::RedrawAll)),
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         "the rate does not end a cooldown early"
+=======
+        "a rate of 2 does not end a cooldown of 10 seconds after 5 seconds"
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     );
     assert_pending_dirty_contains(&app, cooldown_id);
 }
@@ -105,11 +121,19 @@ fn process_timers_marks_cooldown_completion_once() {
     let mut app = build_test_app(ScreenKind::Game);
     prepare_incremental_tick(&mut app);
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let cooldown_id = create_cooldown(&app, "CompletionTick", 9.0, 10.0, 1.0);
     tick_a_frame(&mut app);
     clear_tick_dirty(&app);
 
     set_cooldown(&app, "CompletionTick", 10.1, 10.0, 1.0);
+=======
+    let cooldown_id = create_cooldown(&app, "FastModRateCompletionTick", 9.9, 10.0, 2.0);
+    let _ = app.handle_process_timers(Instant::now());
+    clear_tick_dirty(&app);
+
+    set_cooldown(&app, "FastModRateCompletionTick", 10.1, 10.0, 2.0);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     clear_tick_dirty(&app);
 
     tick_a_frame(&mut app);

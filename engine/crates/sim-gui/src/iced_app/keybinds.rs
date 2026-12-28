@@ -1,7 +1,9 @@
 //! Keyboard key mapping from iced keys to WoW key names.
 
+use iced::keyboard::Location;
 use iced::keyboard::key::Named;
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// The client's name of a key event. The number pad has names of its own.
 pub(super) fn wow_key_name(
     key: &iced::keyboard::Key,
@@ -32,6 +34,39 @@ fn numpad_key_to_wow(key: &iced::keyboard::Key) -> Option<String> {
         _ => return None,
     };
     Some(format!("NUMPAD{name}"))
+=======
+/// WoW key name of a key event. A modifier key gets no modifier prefix.
+pub(super) fn iced_event_key_to_wow(
+    key: &iced::keyboard::Key,
+    physical_key: &iced::keyboard::key::Physical,
+    location: Location,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<String> {
+    iced_modifier_key_to_wow(key, location)
+        .or_else(|| iced_key_to_wow(key, modifiers))
+        .or_else(|| iced_physical_key_to_wow(physical_key, modifiers))
+}
+
+/// `LSHIFT`, `RCTRL` and the others; the side is the location of the key.
+/// AltGraph has no name here.
+fn iced_modifier_key_to_wow(key: &iced::keyboard::Key, location: Location) -> Option<String> {
+    let iced::keyboard::Key::Named(named) = key else {
+        return None;
+    };
+    let class = match named {
+        Named::Shift => "SHIFT",
+        Named::Control => "CTRL",
+        Named::Alt => "ALT",
+        Named::Super | Named::Meta => "META",
+        _ => return None,
+    };
+    let side = if location == Location::Right {
+        "R"
+    } else {
+        "L"
+    };
+    Some(format!("{side}{class}"))
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// Convert an iced keyboard key to a WoW key name string.
@@ -118,10 +153,14 @@ const WOW_NAMED_KEYS: &[(Named, &str)] = &[
     (Named::PageUp, "PAGEUP"),
     (Named::PageDown, "PAGEDOWN"),
     (Named::Insert, "INSERT"),
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     (Named::NumLock, "NUMLOCK"),
     (Named::Pause, "PAUSE"),
     (Named::PrintScreen, "PRINTSCREEN"),
     (Named::ScrollLock, "SCROLLLOCK"),
+=======
+    (Named::PrintScreen, "PRINTSCREEN"),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     (Named::F1, "F1"),
     (Named::F2, "F2"),
     (Named::F3, "F3"),
@@ -269,6 +308,24 @@ mod tests {
             iced_physical_key_to_wow(&Physical::Code(Code::KeyQ), iced::keyboard::Modifiers::CTRL),
             Some("CTRL-Q".to_string())
         );
+    }
+
+    #[test]
+    fn maps_modifier_keys_by_location_without_a_prefix() {
+        let held = iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT;
+        for (named, location, name) in [
+            (Named::Shift, Location::Left, "LSHIFT"),
+            (Named::Shift, Location::Right, "RSHIFT"),
+            (Named::Control, Location::Left, "LCTRL"),
+            (Named::Alt, Location::Right, "RALT"),
+            (Named::Super, Location::Left, "LMETA"),
+        ] {
+            let physical = Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified);
+            assert_eq!(
+                iced_event_key_to_wow(&Key::Named(named), &physical, location, held),
+                Some(name.to_string())
+            );
+        }
     }
 
     #[test]

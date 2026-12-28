@@ -7,6 +7,7 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 #[test]
 fn adventures_combat_log_colors_exist_before_any_ui_file() {
     let env = WowLuaEnv::new().expect("create combat-log color bootstrap environment");
+    crate::common::load_color_globals(&env);
     env.exec(
         r#"
         local expected = {
@@ -23,6 +24,10 @@ fn adventures_combat_log_colors_exist_before_any_ui_file() {
             local actual = {color:GetRGB()}
             for index = 1, 3 do
                 assert(type(actual[index]) == 'number', name .. ' channel must be numeric')
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+                -- The channels of a client color row are f32 values.
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
                 assert(math.abs(actual[index] - channels[index]) < 1e-6,
                     name .. ' channel mismatch at ' .. index)
             end

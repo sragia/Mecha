@@ -35,6 +35,7 @@ fn hover_gradient_uses_parent_alpha_for_both_endpoints() {
     .unwrap();
     env.set_screen_size(100.0, 100.0);
     let mut state = env.state().borrow_mut();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     state.ensure_layout_rects();
     let buckets = state.get_strata_buckets().unwrap().clone();
     let button = state.widgets.get_id_by_name("GradientHoverProbe");
@@ -45,6 +46,20 @@ fn hover_gradient_uses_parent_alpha_for_both_endpoints() {
     let is_colored = |color: [f32; 4]| color[0] != color[1];
     let vertices = batch.vertices.iter().filter(|v| is_colored(v.color));
     let alphas: Vec<_> = vertices.map(|v| v.color[3]).collect();
+=======
+    let registry = &mut state.widgets;
+    let button = registry.get_id_by_name("GradientHoverProbe").unwrap();
+    let texture = registry.get_id_by_name("GradientHoverTexture").unwrap();
+    registry.get_mut_visual(texture).unwrap().layout_rect = Some(LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 32.0,
+        height: 32.0,
+    });
+    let mut batch = QuadBatch::new();
+    append_hover_child_highlight(&mut batch, registry, registry.get(button).unwrap());
+    let alphas: Vec<_> = batch.vertices.iter().map(|v| v.color[3]).collect();
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     assert_eq!(alphas, [25, 102, 102, 25].map(texture_alpha_from_byte));
 }
 

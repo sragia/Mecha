@@ -1,4 +1,4 @@
-use crate::common::inventory_slot_info_chunk;
+use crate::common::{inventory_slot_info_chunk, texture_text};
 use crate::support::env;
 
 #[test]
@@ -41,6 +41,7 @@ fn test_legacy_get_item_info() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn test_legacy_get_item_id() {
     let env = env();
     let id: i32 = env
@@ -50,6 +51,7 @@ fn test_legacy_get_item_id() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn test_legacy_get_item_id_nil() {
     let env = env();
     let is_nil: bool = env.eval("return GetItemID(nil) == nil").unwrap();
@@ -69,6 +71,7 @@ fn test_legacy_get_item_class_info() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn test_legacy_get_container_num_slots() {
     let env = env();
     let slots: i32 = env.eval("return GetContainerNumSlots(0)").unwrap();
@@ -76,6 +79,7 @@ fn test_legacy_get_container_num_slots() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn test_legacy_get_container_item_id() {
     let env = env();
     let item_id: i32 = env.eval("return GetContainerItemID(0, 1)").unwrap();
@@ -83,6 +87,7 @@ fn test_legacy_get_container_item_id() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn test_legacy_get_container_item_link() {
     let env = env();
     let link: String = env.eval("return GetContainerItemLink(0, 1)").unwrap();
@@ -92,26 +97,35 @@ fn test_legacy_get_container_item_link() {
 #[test]
 fn test_get_inventory_slot_info() {
     let env = env();
-    let (slot, texture, check_relic): (i32, i32, bool) = env
+    let (slot, texture, check_relic): (i32, String, bool) = env
         .eval(&inventory_slot_info_chunk(
-            r#"return GetInventorySlotInfo("HeadSlot")"#,
+            r#"
+            local slot, texture, check_relic = GetInventorySlotInfo("HeadSlot")
+            return slot, tostring(texture), check_relic
+            "#,
         ))
         .unwrap();
     assert_eq!(slot, 1);
-    assert_eq!(texture, 136516);
+    assert_eq!(
+        texture,
+        texture_text(136516, r"PaperDoll\UI-PaperDoll-Slot-Head")
+    );
     assert!(!check_relic);
 }
 
 #[test]
 fn test_get_inventory_slot_info_mainhand() {
     let env = env();
-    let (slot, texture): (i32, i32) = env
+    let (slot, texture): (i32, String) = env
         .eval(&inventory_slot_info_chunk(
-            r#"return GetInventorySlotInfo("MainHandSlot")"#,
+            r#"local slot, texture = GetInventorySlotInfo("MainHandSlot") return slot, tostring(texture)"#,
         ))
         .unwrap();
     assert_eq!(slot, 16);
-    assert_eq!(texture, 136518);
+    assert_eq!(
+        texture,
+        texture_text(136518, r"PaperDoll\UI-PaperDoll-Slot-MainHand")
+    );
 }
 
 #[test]
@@ -147,13 +161,16 @@ fn test_get_inventory_slot_info_returns_three_values() {
 #[test]
 fn test_get_inventory_slot_info_bag_slot_texture() {
     let env = env();
-    let (slot, texture): (i32, i32) = env
+    let (slot, texture): (i32, String) = env
         .eval(&inventory_slot_info_chunk(
-            r#"return GetInventorySlotInfo("Bag0Slot")"#,
+            r#"local slot, texture = GetInventorySlotInfo("Bag0Slot") return slot, tostring(texture)"#,
         ))
         .unwrap();
     assert_eq!(slot, expected_first_bag_slot());
-    assert_eq!(texture, 136511);
+    assert_eq!(
+        texture,
+        texture_text(136511, r"PaperDoll\UI-PaperDoll-Slot-Bag")
+    );
 }
 
 #[test]
@@ -221,8 +238,9 @@ fn test_get_inventory_item_broken() {
 #[test]
 fn test_get_inventory_item_durability() {
     let env = env();
+    // Every client's start character wears a chest item.
     let (durability, max_durability): (i32, i32) =
-        env.eval(r#"return GetInventoryItemDurability(1)"#).unwrap();
+        env.eval(r#"return GetInventoryItemDurability(5)"#).unwrap();
     assert_eq!((durability, max_durability), (100, 100));
 
     let empty_slot_is_nil: bool = env
@@ -243,11 +261,12 @@ fn test_get_inventory_item_cooldown() {
 #[test]
 fn test_get_spell_link() {
     let env = env();
-    let link: String = env.eval("return GetSpellLink(100)").unwrap();
+    let link: String = env.eval("return C_Spell.GetSpellLink(100)").unwrap();
     assert!(link.contains("Hspell:100"));
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn test_get_spell_icon() {
     let env = env();
     let icon: i32 = env.eval("return GetSpellIcon(100)").unwrap();
@@ -255,6 +274,7 @@ fn test_get_spell_icon() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn test_get_spell_icon_unknown() {
     let env = env();
     let icon: i32 = env.eval("return GetSpellIcon(999999999)").unwrap();
@@ -275,7 +295,7 @@ fn test_get_spell_cooldown() {
 #[test]
 fn test_is_spell_known() {
     let env = env();
-    let known: bool = env.eval("return IsSpellKnown(100)").unwrap();
+    let known: bool = env.eval("return C_SpellBook.IsSpellKnown(100)").unwrap();
     assert!(!known);
 }
 
