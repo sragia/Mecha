@@ -111,7 +111,31 @@ Defaults can go into a `mecha.config.json` in the folder you work in, or a paren
 
 ## With coding agents
 
-Point the agent at [AGENTS.md](AGENTS.md), for example with a line in your addon's own `AGENTS.md` or `CLAUDE.md`.
+Run `npm link` in this folder once, so that `mecha` works everywhere. Then paste this into your agent, in the addon's repository:
+
+```text
+Set up this repository so that coding agents check their work with Mecha, which runs WoW addons outside the game.
+
+1. Run `mecha help`. Then read AGENTS.md in Mecha's folder: it is `mecha/AGENTS.md` inside the folder that `npm root -g` prints.
+   If either is missing, ask me where Mecha is.
+2. Find the addon: the folder with the .toc file. Run `mecha check <addon> --json` and tell me what it reports. Do not fix anything yet.
+3. Add a short "Testing with Mecha" section to this repository's AGENTS.md, or to CLAUDE.md if only that exists. Create AGENTS.md
+   if there is neither, and a CLAUDE.md with the line `@AGENTS.md` if you are Claude Code. Keep what is already there. It should say:
+   - Before working on the addon, read Mecha's AGENTS.md, and how to find it as in step 1. Do not copy it or write down a path of
+     this computer.
+   - After every change run `mecha check <addon> --json` and `mecha test <addon> --json`, with the real addon path filled in, and
+     judge by the exit code (4 from `test` means that there are no tests yet).
+   - For visual changes take a picture with `mecha shot` and look at it. For code that runs in combat, repeat the check with
+     `--scenario combat`.
+   - Add a test in `<addon>/tests/` for new behaviour and fixed bugs.
+   - Report results as "checked in the simulator", not as checked in the game.
+4. If there are no tests, write one small test that shows that the addon loads, and run it. If the addon is packaged with a
+   .pkgmeta file, add the tests folder to its `ignore` list.
+5. Show me what you changed. Do not commit.
+```
+
+From then on, every session in that repository knows how to use Mecha. The full instructions stay in [AGENTS.md](AGENTS.md) here, so
+they are up to date when you update Mecha.
 
 ## Windows
 
