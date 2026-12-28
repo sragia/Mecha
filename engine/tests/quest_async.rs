@@ -26,6 +26,7 @@ fn env_with_object_api() -> WowLuaEnv {
     env
 }
 
+post_wrath_ui_fixture! {
 #[test]
 fn request_load_quest_by_id_fires_result_event() {
     let env = env_with_object_api();
@@ -54,8 +55,10 @@ fn request_load_quest_by_id_fires_result_event() {
     assert_eq!(quest_id, 80000);
     assert!(success, "known quest IDs should report success");
 }
+}
 
-post_wrath_ui_fixture! {
+// `Classic/AsyncCallbackSystem.lua` declares no `QuestEventListener`.
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn quest_event_listener_callback_runs_from_request_load() {
     let env = env_with_object_api();
@@ -81,6 +84,7 @@ fn quest_event_listener_callback_runs_from_request_load() {
 }
 }
 
+#[cfg(modern_retail_api)]
 #[test]
 fn request_load_unknown_quest_reports_failure() {
     let env = env_with_object_api();
@@ -129,12 +133,12 @@ fn spell_event_listener_callback_runs_from_request_load() {
         .eval(
             r#"
             local fired = false
-            local spell = Spell:CreateFromSpellID(35395)
+            local spell = Spell:CreateFromSpellID(19750)
             spell:ContinueOnSpellLoad(function()
                 fired = true
             end)
 
-            C_Spell.RequestLoadSpellData(35395)
+            C_Spell.RequestLoadSpellData(19750)
             return fired
             "#,
         )
@@ -174,7 +178,7 @@ fn original_spell_load_callbacks_distinguish_catalog_membership() {
         .eval(
             r#"
         local fired = {}
-        for _, spellID in ipairs({35395, 116}) do
+        for _, spellID in ipairs({19750, 116}) do
             Spell:CreateFromSpellID(spellID):ContinueOnSpellLoad(function(id, success)
                 fired[#fired + 1] = spellID .. ':' .. tostring(id) .. ':' .. tostring(success)
             end)
@@ -186,9 +190,9 @@ fn original_spell_load_callbacks_distinguish_catalog_membership() {
         )
         .unwrap();
     let expected = if cfg!(feature = "client-wowforever") {
-        "35395:35395:true,116:116:true"
+        "19750:19750:true,116:116:true"
     } else {
-        "35395:nil:nil,116:nil:nil"
+        "19750:nil:nil,116:nil:nil"
     };
     assert_eq!(fired, expected);
     let rejected =
@@ -232,7 +236,7 @@ fn spell_cancel_callback_is_spent_after_sync_load() {
         .eval(
             r#"
             local fired = false
-            local spell = Spell:CreateFromSpellID(35395)
+            local spell = Spell:CreateFromSpellID(19750)
             local cancel = spell:ContinueWithCancelOnSpellLoad(function()
                 fired = true
             end)
@@ -253,30 +257,36 @@ fn spell_cancel_callback_is_spent_after_sync_load() {
 }
 }
 
+#[cfg(not(classic_client_api))]
+const SECOND_CONTINUABLE: &str = "Spell:CreateFromSpellID(19750)";
+/// The container calls `IsDataEvictable`, which `Classic/Spell.lua` does not declare.
+#[cfg(classic_client_api)]
+const SECOND_CONTINUABLE: &str = "Item:CreateFromItemID(2589)";
+
 post_wrath_ui_fixture! {
 #[test]
 fn continuable_container_satisfies_mixed_item_and_spell_loads() {
     let env = env_with_object_api();
 
     let (callback_count, outstanding_after): (i32, i32) = env
-        .eval(
+        .eval(&format!(
             r#"
             local callbackCount = 0
             local container = ContinuableContainer:Create()
             container:AddContinuable(Item:CreateFromItemID(6948))
-            container:AddContinuable(Spell:CreateFromSpellID(35395))
+            container:AddContinuable({SECOND_CONTINUABLE})
             container:ContinueOnLoad(function()
                 callbackCount = callbackCount + 1
             end)
 
             return callbackCount, container:GetNumOutstandingLoads()
-            "#,
-        )
+            "#
+        ))
         .unwrap();
 
     assert_eq!(
         callback_count, 1,
-        "ContinuableContainer should resolve once mixed item/spell loads complete"
+        "ContinuableContainer should resolve once both loads complete"
     );
     assert_eq!(
         outstanding_after, 0,

@@ -1,6 +1,6 @@
 //! Type definitions used by Frame: colors, gradients, model state, minimap blobs, text, backdrop.
 
-use super::AnchorPoint;
+use super::{AnchorPoint, DrawLayer};
 
 /// Attribute value stored on frames.
 ///
@@ -262,6 +262,8 @@ pub struct ModelSceneState {
     pub allow_overlapped_models: bool,
     pub view_insets: (f32, f32, f32, f32),
     pub view_translation: (f32, f32),
+    /// Only `MapScene` has methods for it.
+    pub model_draw_layer: DrawLayer,
     pub camera: ModelSceneCameraState,
     pub light: ModelSceneLightState,
     pub fog: ModelSceneFogState,
@@ -383,9 +385,7 @@ impl TextOutline {
     pub fn from_wow_str(s: &str) -> Self {
         if contains_ascii_case_insensitive(s, "THICKOUTLINE") {
             TextOutline::ThickOutline
-        } else if contains_ascii_case_insensitive(s, "OUTLINE")
-            || contains_ascii_case_insensitive(s, "NORMAL")
-        {
+        } else if contains_ascii_case_insensitive(s, "OUTLINE") {
             TextOutline::Outline
         } else {
             TextOutline::None

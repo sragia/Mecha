@@ -1,5 +1,6 @@
 //! FontString methods: GetFontString, SetFontString, CreateFontString.
 
+use crate::loader::xml_color::{lua_color_name, widget_color};
 use crate::lua_api::globals::create_frame::has_named_font_global;
 use crate::lua_api::globals::create_frame::helpers_shared::{
     apply_addon_ownership, register_region,
@@ -10,14 +11,23 @@ use crate::lua_api::methods::{
     registry_table_or_create, table_get, table_get_static, table_set, val_to_string,
 };
 use crate::lua_bridge::{FromStack, stack_val};
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use crate::widget::{
     AnchorPoint, BUTTON_TEXT, DrawLayer, FontProperties, Frame, TextJustify, WidgetType, anchor_at,
 };
+=======
+use crate::render::font::same_font_file;
+use crate::widget::FontProperties;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 use std::collections::HashSet;
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use super::super::methods_hierarchy::reparent_widget;
+=======
+use super::super::text_attribute_event::refresh_text_measurements;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use super::shared::{bind_named_region_global, opt_string};
 
 const FONT_OBJECTS_REGISTRY_KEY: &str = "__font_objects";
@@ -25,14 +35,76 @@ const FONT_OBJECTS_REGISTRY_KEY: &str = "__font_objects";
 /// GetFontString() -> fontstring, or nil for a button that never had a text.
 pub(super) fn get_font_string(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let text = match button_text_region(state, id)? {
         Some(region) => frame_ref(state, region)?,
         None => Val::Nil,
+=======
+    if let Some(tid) = find_existing_text_child(state, id) {
+        let val = frame_ref(state, tid)?;
+        state.push(val);
+        return Ok(1);
+    }
+    create_synthetic_text_child(state, id)
+}
+
+pub(super) fn find_existing_text_child(state: &mut LuaState, id: u64) -> Option<u64> {
+    let sim = borrow_state(state).ok()?;
+    if let Some(frame) = sim.widgets.get(id) {
+        for key in BUTTON_TEXT_CHILD_KEYS {
+            if let Some(child_id) = frame.children_keys.get(key).copied() {
+                return Some(child_id);
+            }
+        }
+        for key in BUTTON_TEXT_CHILD_KEYS {
+            if let Some(child_id) = find_child_by_parent_key(&sim, frame.children.as_slice(), key) {
+                return Some(child_id);
+            }
+        }
+    }
+    let fallback_name = sim.widgets.get(id)?.name.as_ref()?.to_string() + "Text";
+    let child_id = sim.widgets.get_id_by_name(&fallback_name)?;
+    let child = sim.widgets.get(child_id)?;
+    if child.parent_id == Some(id) && child.widget_type == crate::widget::WidgetType::FontString {
+        Some(child_id)
+    } else {
+        None
+    }
+}
+
+fn find_child_by_parent_key(
+    sim: &crate::lua_api::state::SimState,
+    children: &[u64],
+    key: &str,
+) -> Option<u64> {
+    children.iter().copied().find(|child_id| {
+        sim.widgets.get(*child_id).is_some_and(|child| {
+            child.widget_type == crate::widget::WidgetType::FontString
+                && child.parent_key.as_deref() == Some(key)
+        })
+    })
+}
+
+fn create_synthetic_text_child(state: &mut LuaState, id: u64) -> LuaResult<u32> {
+    let fallback = {
+        let sim = borrow_state(state)?;
+        sim.widgets.get(id).map(|frame| {
+            (
+                matches!(
+                    frame.widget_type,
+                    crate::widget::WidgetType::Button | crate::widget::WidgetType::CheckButton
+                ),
+                frame.name.as_ref().map(|name| format!("{name}Text")),
+                frame.text.clone(),
+            )
+        })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     };
     state.push(text);
     Ok(1)
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// The FontString that shows the text of a button.
 pub(crate) fn button_text_region(state: &LuaState, button: u64) -> LuaResult<Option<u64>> {
     let sim = borrow_state(state)?;
@@ -56,6 +128,58 @@ pub(crate) fn ensure_button_text_region(state: &mut LuaState, button: u64) -> Lu
     show_as_button_text(state, button, region)?;
     Ok(region)
 }
+=======
+pub(crate) fn ensure_button_text_child(state: &mut LuaState, id: u64) -> LuaResult<Option<u64>> {
+    if let Some(tid) = find_existing_text_child(state, id) {
+        return Ok(Some(tid));
+    }
+
+    let Some((child_name, text_value)) = button_text_child_seed(state, id)? else {
+        return Ok(None);
+    };
+
+    let child_id = register_font_string_child(state, id, child_name, text_value)?;
+    let _ = sync_child_to_rilua(state, id, "Text", child_id);
+    // The text gives the region its size.
+    refresh_text_measurements(state, child_id);
+    Ok(Some(child_id))
+}
+
+/// The name and text of a new "Text" child, `None` when `id` is not a button.
+fn button_text_child_seed(
+    state: &LuaState,
+    id: u64,
+) -> LuaResult<Option<(Option<String>, Option<String>)>> {
+    let sim = borrow_state(state)?;
+    let button = sim.widgets.get(id).filter(|frame| {
+        matches!(
+            frame.widget_type,
+            crate::widget::WidgetType::Button | crate::widget::WidgetType::CheckButton
+        )
+    });
+    Ok(button.map(|frame| {
+        let name = frame.name.as_ref().map(|name| format!("{name}Text"));
+        (name, frame.text.clone())
+    }))
+}
+
+fn register_font_string_child(
+    state: &mut LuaState,
+    id: u64,
+    child_name: Option<String>,
+    text_value: Option<String>,
+) -> LuaResult<u64> {
+    use crate::widget::{Frame, WidgetType};
+    let mut font_string = Frame::new(WidgetType::FontString, child_name, Some(id));
+    font_string.parent_key = Some("Text".to_string());
+    if let Some(text_value) = text_value {
+        font_string.text_stripped = Some(crate::render::strip_wow_markup(&text_value));
+        font_string.text = Some(text_value);
+    }
+    anchor_button_text(&mut font_string, id);
+    let child_id = font_string.id;
+    let child_global_name = font_string.name.clone();
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
 /// Make a FontString the text of a button (3.3.5: whoa, `CSimpleButton::SetFontString`): it comes
 /// to the layer ARTWORK, shows, and gets the font for the state of the button. Without a point, it
@@ -97,6 +221,39 @@ pub(crate) fn show_as_button_text(state: &mut LuaState, button: u64, region: u64
     Ok(())
 }
 
+/// The one anchor a Button gives its own FontString: LEFT, CENTER or RIGHT from
+/// justifyH, and no size, so the Button edges do not cut the text (clean-room
+/// answer 206, 7a).
+fn anchor_button_text(font_string: &mut crate::widget::Frame, button_id: u64) {
+    use crate::widget::{Anchor, AnchorPoint, TextJustify};
+    let point = match font_string.justify_h {
+        TextJustify::Left => AnchorPoint::Left,
+        TextJustify::Center => AnchorPoint::Center,
+        TextJustify::Right => AnchorPoint::Right,
+    };
+    font_string.anchors = vec![Anchor {
+        point,
+        relative_to_id: Some(button_id as usize),
+        relative_point: point,
+        x_offset: 0.0,
+        y_offset: 0.0,
+    }];
+}
+
+/// Anchor a new Button FontString again, after its font object set justifyH.
+pub(super) fn anchor_new_button_text(
+    state: &mut LuaState,
+    button_id: u64,
+    child_id: u64,
+) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    if let Some(font_string) = sim.widgets.get_mut_visual(child_id) {
+        anchor_button_text(font_string, button_id);
+        sim.widgets.mark_rect_dirty(child_id);
+    }
+    Ok(())
+}
+
 /// SetFontString(fontstring)
 pub(super) fn set_font_string(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
@@ -110,6 +267,31 @@ pub(super) fn set_font_string(state: &mut LuaState) -> LuaResult<u32> {
 /// CreateFontString([name [, layer [, inherits]]]) -> fontstring
 pub(super) fn create_font_string(state: &mut LuaState) -> LuaResult<u32> {
     let parent_id = frame_id_from_stack_reject_fully_locked_down(state, 1)?;
+    refuse_forbidden_parent(state, parent_id)?;
+    let inherits = opt_string(state, 4);
+    let frame_template = resolve_font_string_frame_template(state, inherits.as_deref())?;
+    let font_template = if frame_template.is_none() {
+        inherits.as_deref()
+    } else {
+        None
+    };
+    // Clean-room 230 (VERIFIED): a Font object hides a font string template with
+    // its name, so the template gives no mixin and no point.
+    let xml_template = font_template.filter(|name| !has_named_font_global(state, name));
+    let child_id = create_font_string_for_parent(state, parent_id, font_template.into_iter())?;
+    apply_font_string_template_mixins(state, child_id, xml_template)?;
+    push_font_string(state, child_id)?;
+    crate::lua_api::globals::create_frame::apply_runtime_template_chain(
+        state,
+        child_id,
+        frame_template,
+        true,
+    )?;
+    apply_font_template_default_point(state, child_id, parent_id, xml_template)?;
+    Ok(1)
+}
+
+fn refuse_forbidden_parent(state: &mut LuaState, parent_id: u64) -> LuaResult<()> {
     let parent_forbidden = borrow_state(state)?
         .widgets
         .get(parent_id)
@@ -119,13 +301,30 @@ pub(super) fn create_font_string(state: &mut LuaState) -> LuaResult<u32> {
             "Attempt to access forbidden object from code tainted by an AddOn",
         ));
     }
-    let inherits = opt_string(state, 4);
-    let frame_template = resolve_font_string_frame_template(state, inherits.as_deref())?;
-    let font_template = if frame_template.is_none() {
-        inherits.as_deref()
-    } else {
-        None
+    Ok(())
+}
+
+/// Clean-room 229 (VERIFIED): a found font string template without anchors gives
+/// one point on the parent, by the justification of the region.
+fn apply_font_template_default_point(
+    state: &mut LuaState,
+    region_id: u64,
+    parent_id: u64,
+    inherits: Option<&str>,
+) -> LuaResult<()> {
+    let Some(name) = inherits else { return Ok(()) };
+    if crate::xml::get_font_string_template(name).is_none()
+        // The runtime path does not apply template points: add no wrong ones.
+        || font_string_template_declares_points(name, &mut HashSet::new())
+    {
+        return Ok(());
+    }
+    let mut sim = borrow_state_mut(state)?;
+    let region = sim.widgets.get(region_id);
+    let Some(region) = region.filter(|region| region.anchors.is_empty()) else {
+        return Ok(());
     };
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let child_id = create_font_string_for_parent(state, parent_id, font_template.into_iter())?;
     crate::lua_api::globals::real::source_location::record_creation_place(state, child_id)?;
     push_font_string(state, child_id)?;
@@ -141,6 +340,33 @@ pub(super) fn create_font_string(state: &mut LuaState) -> LuaResult<u32> {
         true,
     )?;
     Ok(1)
+=======
+    let point = justified_anchor_point(region.justify_h);
+    super::anchors::apply_parent_point(&mut sim, region_id, parent_id, point)
+}
+
+fn justified_anchor_point(justify_h: crate::widget::TextJustify) -> crate::widget::AnchorPoint {
+    use crate::widget::{AnchorPoint, TextJustify};
+    match justify_h {
+        TextJustify::Left => AnchorPoint::Left,
+        TextJustify::Right => AnchorPoint::Right,
+        TextJustify::Center => AnchorPoint::Center,
+    }
+}
+
+/// Whether `name` or a template it inherits declares anchors or `setAllPoints`.
+fn font_string_template_declares_points(name: &str, visited: &mut HashSet<String>) -> bool {
+    if !visited.insert(name.to_string()) {
+        return false;
+    }
+    let Some(template) = crate::xml::get_font_string_template(name) else {
+        return false;
+    };
+    template.anchors.is_some()
+        || template.set_all_points == Some(true)
+        || crate::xml::xml_template_names(template.inherits.as_deref())
+            .any(|parent| font_string_template_declares_points(parent, visited))
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn resolve_font_string_frame_template<'a>(
@@ -157,7 +383,8 @@ pub(crate) fn create_font_string_for_xml(state: &mut LuaState) -> LuaResult<u32>
     let parent_id = frame_id_from_stack_unrestricted(state, 1)?;
     let inherits = opt_string(state, 4);
     let names = crate::xml::xml_template_names(inherits.as_deref());
-    let id = create_font_string_for_parent(state, parent_id, names)?;
+    let id = create_font_string_for_parent(state, parent_id, names.clone())?;
+    apply_font_string_template_mixins(state, id, names)?;
     push_font_string(state, id)?;
     Ok(1)
 }
@@ -171,7 +398,7 @@ fn push_font_string(state: &mut LuaState, id: u64) -> LuaResult<()> {
 fn create_font_string_for_parent<'a>(
     state: &mut LuaState,
     parent_id: u64,
-    names: impl Iterator<Item = &'a str> + Clone,
+    names: impl Iterator<Item = &'a str>,
 ) -> LuaResult<u64> {
     use crate::widget::{DrawLayer, Frame, WidgetType};
     let name_raw = Option::<String>::from_stack(state, 2)?;
@@ -184,7 +411,7 @@ fn create_font_string_for_parent<'a>(
         fontstring.draw_layer = draw_layer;
     }
     let inherited_font_object =
-        apply_font_inherit_names(state, &mut fontstring, names.clone(), &mut HashSet::new());
+        apply_font_inherit_names(state, &mut fontstring, names, &mut HashSet::new());
     let child_id = fontstring.id;
     register_font_string(state, parent_id, fontstring)?;
     if let Some(name) = &name {
@@ -193,7 +420,6 @@ fn create_font_string_for_parent<'a>(
     if let Some(font_object) = inherited_font_object {
         store_font_object_for_frame(state, child_id, font_object)?;
     }
-    apply_font_string_template_mixins(state, child_id, names)?;
     Ok(child_id)
 }
 
@@ -224,7 +450,8 @@ pub(super) fn resolve_child_name(
     name_raw.map(|n| {
         let sim = borrow_state(state).ok();
         if let Some(sim) = sim {
-            crate::lua_api::globals::create_frame::apply_parent_sub(&n, Some(parent_id), &sim)
+            crate::lua_api::globals::create_frame::expand_parent_name(&sim, Some(parent_id), &n)
+                .into_owned()
         } else {
             n
         }
@@ -286,6 +513,8 @@ fn apply_font_string_template(
         inherited_font_object = inherited_font_object.or(font_object);
     }
     apply_font_string_template_fields(state, fontstring, template);
+    apply_font_string_template_line_style(fontstring, template);
+    apply_font_string_template_wrapping(fontstring, template);
     inherited_font_object
 }
 
@@ -389,11 +618,15 @@ pub(crate) fn store_font_object_for_frame(
     }
     table_set(state, store, &key, font_object);
     let mut sim = borrow_state_mut(state)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let follows = sim
         .widgets
         .get(frame_id)
         .is_some_and(|frame| frame.follows_font_object());
     if follows {
+=======
+    if is_font_string(&sim, frame_id) || is_edit_box(&sim, frame_id) {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         relink_font_dependent(&mut sim, frame_id, previous, font_object);
     }
     Ok(true)
@@ -405,7 +638,14 @@ pub(crate) fn is_font_string(sim: &crate::lua_api::SimState, id: u64) -> bool {
         .is_some_and(|frame| frame.widget_type == crate::widget::WidgetType::FontString)
 }
 
-fn relink_font_dependent(
+pub(crate) fn is_edit_box(sim: &crate::lua_api::SimState, id: u64) -> bool {
+    sim.widgets
+        .get(id)
+        .is_some_and(|frame| frame.widget_type == crate::widget::WidgetType::EditBox)
+}
+
+/// Move `frame_id` to the dependents of the Font object it is now linked to.
+pub(crate) fn relink_font_dependent(
     sim: &mut crate::lua_api::SimState,
     frame_id: u64,
     previous: Val,
@@ -442,9 +682,38 @@ fn apply_font_string_template_fields(
         fontstring.own_font_property(FontProperties::JUSTIFY_V);
     }
     apply_font_string_template_font(fontstring, template);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if let Some(color) = template_color(state, template.color.as_ref()) {
         fontstring.text_color = color;
         fontstring.own_font_property(FontProperties::TEXT_COLOR);
+=======
+    if let Some(color) = template_color(state, template.color.as_ref(), 1.0) {
+        fontstring.text_color = color;
+        fontstring.own_font_property(FontProperties::TEXT_COLOR);
+    }
+    if let Some(shadow) = &template.shadow {
+        apply_font_string_template_shadow(state, fontstring, shadow);
+    }
+}
+
+/// `<FontHeight>`, `outline` and `monochrome` of a virtual template.
+fn apply_font_string_template_font(
+    fontstring: &mut crate::widget::Frame,
+    template: &crate::xml::FontStringXml,
+) {
+    if let Some(height) = template
+        .font_height
+        .as_ref()
+        .and_then(|font_height| font_height.value())
+    {
+        fontstring.font_size = height as f32;
+        fontstring.own_font_property(FontProperties::FONT);
+    }
+    if let Some(flags) = template.xml_font_flags() {
+        fontstring.font_flags = crate::widget::FontFlags::from_wow_str(&flags);
+        fontstring.font_outline = fontstring.font_flags.outline();
+        fontstring.own_font_property(FontProperties::FONT);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     if let Some(spacing) = template.spacing {
         fontstring.text_line_spacing = spacing;
@@ -499,13 +768,53 @@ fn apply_font_string_template_shadow(
     fontstring.own_font_property(FontProperties::SHADOW);
 }
 
+/// The state that `SetWordWrap` and `SetMaxLines` write for an XML instance.
+fn apply_font_string_template_wrapping(
+    fontstring: &mut crate::widget::Frame,
+    template: &crate::xml::FontStringXml,
+) {
+    if let Some(word_wrap) = template.word_wrap {
+        fontstring.word_wrap = word_wrap;
+    }
+    if let Some(max_lines) = template.max_lines {
+        fontstring.max_lines = max_lines;
+    }
+}
+
+fn apply_font_string_template_line_style(
+    fontstring: &mut crate::widget::Frame,
+    template: &crate::xml::FontStringXml,
+) {
+    if let Some(spacing) = template.spacing {
+        fontstring.text_line_spacing = fontstring.stored_line_spacing(spacing);
+        fontstring.own_font_property(FontProperties::SPACING);
+    }
+    if let Some(indented) = template.indented {
+        fontstring.indented_word_wrap = indented;
+        fontstring.own_font_property(FontProperties::INDENTED_WORD_WRAP);
+    }
+}
+
+fn apply_font_string_template_shadow(
+    state: &mut LuaState,
+    fontstring: &mut crate::widget::Frame,
+    shadow: &crate::xml::ShadowXml,
+) {
+    if let Some(offset) = &shadow.offset {
+        fontstring.shadow_offset = (offset.x(), offset.y());
+    }
+    if let Some(color) = template_color(state, shadow.color.as_ref(), 0.0) {
+        fontstring.shadow_color = color;
+    }
+    fontstring.own_font_property(FontProperties::SHADOW);
+}
+
 fn apply_font_string_template_scaling(
     fontstring: &mut crate::widget::Frame,
     template: &crate::xml::FontStringXml,
 ) {
-    #[cfg(feature = "retail-12-0-5")]
     if let Some(enabled) = template.smooth_scaling {
-        fontstring.font_string_smooth_scaling = enabled;
+        fontstring.set_smooth_scaling(enabled);
     }
     if crate::client_profile::HAS_FONT_STRING_SCALE_ANIMATION_MODE
         && let Some(mode) = template.xml_scale_animation_mode()
@@ -517,10 +826,26 @@ fn apply_font_string_template_scaling(
 fn template_color(
     state: &mut LuaState,
     color: Option<&crate::xml::ColorXml>,
+    missing_rgb: f32,
 ) -> Option<crate::widget::Color> {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let values = crate::lua_api::global_colors::xml_color_rgba(state, color?);
     let [r, g, b, a] = values.map(|value| value as f32);
     Some(crate::widget::Color::new(r, g, b, a))
+=======
+    let color = color?;
+    if let Some(name) = lua_color_name(color) {
+        return named_color(state, name);
+    }
+    Some(widget_color(color, missing_rgb))
+}
+
+fn named_color(state: &mut LuaState, name: &str) -> Option<crate::widget::Color> {
+    let (r, g, b, a) = crate::lua_api::global_colors::global_color_rgba(state, name)?;
+    Some(crate::widget::Color::new(
+        r as f32, g as f32, b as f32, a as f32,
+    ))
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn apply_font_string_template_mixins<'a>(
@@ -669,7 +994,7 @@ pub(crate) fn apply_font_object_snapshot(
         fontstring.font_size = height;
     }
     if let Some(spacing) = fields.spacing {
-        fontstring.text_line_spacing = spacing;
+        fontstring.text_line_spacing = fontstring.stored_line_spacing(spacing);
     }
     if let Some(outline) = fields.font_outline {
         fontstring.font_outline = outline;
@@ -709,28 +1034,38 @@ fn apply_font_object_colors_and_shadow(
     }
 }
 
+/// A FontString keeps its rectangle for a change of only the spacing or the
+/// indent flag, on each client (docs/specs/rectangle-geometry-queries.md).
 fn font_object_measurement_change(
     frame: &crate::widget::Frame,
     fields: &FontObjectFields,
 ) -> Option<super::super::text_attribute_event::MeasurementInputChange> {
     use super::super::text_attribute_event::MeasurementInputChange;
 
-    if !frame.uses_fontstring_auto_size_floor() {
+    if frame.widget_type != crate::widget::WidgetType::FontString {
         return Some(MeasurementInputChange::IntrinsicExtent);
     }
+    let floor = frame.uses_item45_fontstring_measurement();
     if font_object_changes_resource(frame, fields) {
-        return Some(MeasurementInputChange::FontResource);
+        return Some(if floor {
+            MeasurementInputChange::FontResource
+        } else {
+            MeasurementInputChange::IntrinsicExtent
+        });
+    }
+    // Without the auto-size floor a change of the look measures again too.
+    if !floor && font_object_changes_look(frame, fields) {
+        return Some(MeasurementInputChange::IntrinsicExtent);
     }
     font_object_changes_spacing(frame, fields)
         .then_some(MeasurementInputChange::HeightPreservingRect)
 }
 
 fn font_object_changes_resource(frame: &crate::widget::Frame, fields: &FontObjectFields) -> bool {
-    fields
-        .font
-        .as_ref()
-        .is_some_and(|font| frame.font.as_deref() != Some(font.as_str()))
-        || fields.font_size.is_some_and(|size| frame.font_size != size)
+    fields.font.as_deref().is_some_and(|font| {
+        let current = frame.font.as_deref();
+        !current.is_some_and(|current| same_font_file(current, font))
+    }) || fields.font_size.is_some_and(|size| frame.font_size != size)
         || fields
             .font_flags
             .is_some_and(|flags| frame.font_flags != flags)
@@ -739,7 +1074,7 @@ fn font_object_changes_resource(frame: &crate::widget::Frame, fields: &FontObjec
 fn font_object_changes_spacing(frame: &crate::widget::Frame, fields: &FontObjectFields) -> bool {
     fields
         .spacing
-        .is_some_and(|spacing| frame.text_line_spacing != spacing)
+        .is_some_and(|spacing| frame.text_line_spacing != frame.stored_line_spacing(spacing))
 }
 
 fn font_object_snapshot_changes_frame(
@@ -747,19 +1082,28 @@ fn font_object_snapshot_changes_frame(
     fields: &FontObjectFields,
 ) -> bool {
     font_object_changes_resource(frame, fields)
+        || fields
+            .font
+            .as_ref()
+            .is_some_and(|font| frame.font.as_ref() != Some(font))
         || font_object_changes_spacing(frame, fields)
         || fields
-            .font_outline
-            .is_some_and(|outline| frame.font_outline != outline)
+            .indented_word_wrap
+            .is_some_and(|indented| frame.indented_word_wrap != indented)
+        || font_object_changes_look(frame, fields)
+}
+
+/// Changes of the outline, justification, colors and shadow.
+fn font_object_changes_look(frame: &crate::widget::Frame, fields: &FontObjectFields) -> bool {
+    fields
+        .font_outline
+        .is_some_and(|outline| frame.font_outline != outline)
         || fields
             .justify_h
             .is_some_and(|justify_h| frame.justify_h != justify_h)
         || fields
             .justify_v
             .is_some_and(|justify_v| frame.justify_v != justify_v)
-        || fields
-            .indented_word_wrap
-            .is_some_and(|indented| frame.indented_word_wrap != indented)
         || font_object_colors_or_shadow_change(frame, fields)
 }
 

@@ -11,7 +11,11 @@ mod delve_background;
 #[cfg(feature = "client-retail")]
 mod honor;
 #[cfg(feature = "client-mists")]
+mod mists_reputation;
+#[cfg(feature = "client-mists")]
 mod mists_wardrobe;
+#[cfg(any(feature = "client-wrath", vanilla_client_api))]
+mod skills;
 #[cfg(vanilla_client_api)]
 mod vanilla;
 #[cfg(feature = "client-retail")]
@@ -22,6 +26,14 @@ mod wrath;
 impl SimState {
     /// Populate the interactive/default CLI game scenario before addon startup.
     pub fn populate_shipped_scenario(&mut self) {
+        // The example friend of a bare state has the GUID of the local character, so the
+        // unit menu of the player would show a Battle.net friend.
+        #[cfg(not(feature = "client-wrath"))]
+        {
+            let account = &mut self.bnet_friends[0].game_accounts[0];
+            account.wow_account_guid = "Player-1-00000100".into();
+            account.player_guid = account.wow_account_guid.clone();
+        }
         #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
         self.seed_scenario_social();
         // Retail and PTR read achievements and reputation from the same Rust models,
@@ -45,16 +57,23 @@ impl SimState {
         {
             self.seed_scenario_catalog_shop();
             self.seed_scenario_mists_wardrobe();
+            self.seed_mists_reputation();
+            self.seed_scenario_mythic_map_catalog();
+            self.seed_scenario_medal_limits();
         }
-        self.learn_wrath_class_spells();
+        self.refresh_class_kit();
         #[cfg(feature = "client-wrath")]
         {
             self.seed_wrath_character_lists();
             self.seed_scenario_achievements();
         }
         #[cfg(vanilla_client_api)]
-        self.seed_vanilla_reputation();
+        {
+            self.seed_vanilla_reputation();
+            self.seed_vanilla_skills();
+        }
         self.seed_scenario_mail();
+        crate::c_api::owned_stock::accept_stock(self);
     }
 
     #[cfg(feature = "client-retail")]
@@ -80,7 +99,6 @@ impl SimState {
         self.player.level = level;
         self.player.effective_level = 0; // Unscaled: effective level follows the actual level.
         self.player_xp.is_max_level = false; // The default seed is at the cap; this one is not.
-        self.update_class_stances();
         self.player.item_level = 20.0;
         self.player.equipped_items = crate::lua_api::state_defaults::default_equipped_items();
         self.player.stats = crate::lua_api::state_types::CharacterStats::compute(
@@ -90,7 +108,7 @@ impl SimState {
         );
         self.player.health = 650;
         self.player.health_max = 650;
-        self.seed_forever_mana_pool();
+        self.seed_full_mana_pool(500);
         self.player.xp = 4_800;
         self.player.xp_max = 23_200;
         self.world.zone_name = "Westfall".into();
@@ -98,14 +116,15 @@ impl SimState {
         self.world.sub_zone_name = "Sentinel Hill".into();
         self.quest_log_selected_map_id = Some(1436.0); // 70707 UiMap.csv
         self.talents.seed_camelot_primary_config();
+        self.skill_info.lines = vec![forever_defense_line(level * 5)];
         crate::c_api::c_major_factions::legacy_track::set_progress(self, 1);
     }
 
-    #[cfg(feature = "client-wowforever")]
-    fn seed_forever_mana_pool(&mut self) {
+    #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+    fn seed_full_mana_pool(&mut self, amount: i32) {
         let mana = SecondaryPowerState {
-            current: 500,
-            max: 500,
+            current: amount,
+            max: amount,
         };
         if self.player.power_type == 0 {
             self.player.power = mana.current;
@@ -126,16 +145,13 @@ impl SimState {
         self.bnet_friends[0].battle_tag = "Eldric#1234".into();
         let account = &mut self.bnet_friends[0].game_accounts[0];
         account.character_name = "Eldric".into();
-        account.wow_account_guid = "Player-1-00000100".into();
         self.seed_scenario_guild();
     }
 
     #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     fn seed_scenario_guild(&mut self) {
-        use crate::c_api::club_model::GUILD_ID;
         self.world.guild_id = 1;
         self.world.guild_player_rank = 2;
-        self.world.guild_club_id = Some(GUILD_ID.into());
         self.world.guild_members = vec![
             guild_member(&self.player.name, 2, true),
             guild_member("Arthax", 0, true),
@@ -143,8 +159,7 @@ impl SimState {
             guild_member("Jaina", 2, false),
         ];
         self.world.guild_num_members = self.world.guild_members.len() as i32;
-        self.clubs
-            .sync_guild(self.world.guild_name.as_deref(), &self.world.guild_members);
+        self.clubs.sync_guild(&self.world);
     }
 
     #[cfg(feature = "client-retail")]
@@ -155,7 +170,15 @@ impl SimState {
         self.player.xp = 0;
         self.player.xp_max = 0;
         self.player_xp.is_max_level = true;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         self.sync_talents();
+=======
+        // A scenario choice, not native behavior: full mana without a bonus of equipment.
+        let base_mana = crate::base_mana::player_base_mana(self);
+        if let Some(amount) = base_mana.filter(|&amount| amount > 0) {
+            self.seed_full_mana_pool(amount);
+        }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 
     #[cfg(feature = "client-retail")]
@@ -484,7 +507,16 @@ impl SimState {
             .collect();
     }
 
-    #[cfg(feature = "client-retail")]
+    #[cfg(feature = "client-mists")]
+    fn seed_scenario_medal_limits(&mut self) {
+        use crate::c_api::challenge_run::medals::MedalLimits;
+        for (id, count, seconds) in SCENARIO_MEDAL_LIMITS {
+            let limits = MedalLimits { count, seconds };
+            self.challenge_run.medal_limits.insert(id, limits);
+        }
+    }
+
+    #[cfg(any(feature = "client-retail", feature = "client-mists"))]
     fn seed_scenario_mythic_map_catalog(&mut self) {
         use crate::c_api::challenge_run::MapInfo;
         for &(id, name, map_id, seconds, texture, background) in SCENARIO_MYTHIC_MAPS {
@@ -531,6 +563,36 @@ const SCENARIO_MYTHIC_MAPS: &[(i32, &str, i32, i32, i32, i32)] = &[
     (586, "Den of Nalorakk", 2825, 1920, 7478536, 7480226),
     (587, "Murder Row", 2813, 2040, 7467179, 7480225),
     (588, "Altar of Fangs", 2993, 1800, 7956176, 7956210),
+];
+
+// The nine rows of MapChallengeMode, build 5.5.4.70268: ID, name, map and CriteriaCount_0 as the
+// time limit. That table has no icon: INFERRED, the icon and popup background (none) are those of
+// the heroic LFGDungeons row of the map in the same build.
+#[cfg(feature = "client-mists")]
+const SCENARIO_MYTHIC_MAPS: &[(i32, &str, i32, i32, i32, i32)] = &[
+    (2, "Temple of the Jade Serpent", 960, 2700, 632363, 0),
+    (56, "Stormstout Brewery", 961, 2700, 632362, 0),
+    (57, "Gate of the Setting Sun", 962, 2700, 632357, 0),
+    (58, "Shado-Pan Monastery", 959, 3600, 632361, 0),
+    (59, "Siege of Niuzao Temple", 1011, 3000, 643269, 0),
+    (60, "Mogu'shan Palace", 994, 2700, 632359, 0),
+    (76, "Scholomance", 1007, 3300, 136355, 0),
+    (77, "Scarlet Halls", 1001, 2700, 643268, 0),
+    (78, "Scarlet Monastery", 1004, 2700, 136354, 0),
+];
+
+// Field 4 (the medal count; an export can give it another name) and CriteriaCount of the same rows.
+#[cfg(feature = "client-mists")]
+const SCENARIO_MEDAL_LIMITS: [(i32, i32, [i32; 5]); 9] = [
+    (2, 5, [2700, 1500, 900, 615, 480]),
+    (56, 5, [2700, 1260, 720, 495, 375]),
+    (57, 5, [2700, 1320, 780, 480, 315]),
+    (58, 5, [3600, 2100, 1260, 840, 600]),
+    (59, 5, [3000, 1800, 1050, 735, 585]),
+    (60, 5, [2700, 1440, 720, 495, 380]),
+    (76, 5, [3300, 1980, 1140, 615, 405]),
+    (77, 5, [2700, 1320, 780, 480, 240]),
+    (78, 5, [2700, 1320, 780, 540, 315]),
 ];
 
 #[cfg(feature = "client-retail")]
@@ -592,6 +654,23 @@ fn scenario_bank_tab(id: u32, name: &str, icon: u32) -> crate::c_api::forever_st
         deposit_flags: 0,
         tab_cleanup_confirmation: String::new(),
         tab_name_edit_box_header: String::new(),
+    }
+}
+
+/// The Defense line at the cap of the level; the Defense row of the character panel reads it.
+/// Name, ID and description: 70707 SkillLine.csv. The rank is scenario data and does not
+/// follow a later level change.
+#[cfg(feature = "client-wowforever")]
+fn forever_defense_line(cap: i32) -> crate::c_api::c_skill_info::SkillLine {
+    crate::c_api::c_skill_info::SkillLine {
+        id: 95,
+        name: "Defense".into(),
+        description: "Higher defense makes you harder to hit and makes monsters less likely to \
+                      land a crushing blow."
+            .into(),
+        rank: cap,
+        max_rank: cap,
+        ..Default::default()
     }
 }
 

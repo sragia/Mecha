@@ -564,22 +564,6 @@ macro_rules! classic_secret_values_fixture {
     };
 }
 
-/// Retail-family clients removed the legacy talent grid and skill window, which
-/// `lua_api::workarounds::temporary::legacy_talent_skill_defaults` fills with
-/// empty defaults (module doc). Classic profiles still ship those globals: the
-/// pinned Wrath `FrameXML/BuffFrame.lua` consumer and talent tabs exist, and the
-/// Mists/Era/Anniversary caches keep `GetSkillLineInfo` data, so their real
-/// values win over the empty stand-ins.
-#[macro_export]
-macro_rules! retail_removed_legacy_globals_fixture {
-    ($($item:item)*) => {
-        $(
-            #[cfg(any(feature = "profile-retail", feature = "client-ptr"))]
-            $item
-        )*
-    };
-}
-
 /// Mists installs its own client identity in `src/mists/compat_bootstrap.lua:12-33`
 /// (MoP expansion level, 5.5.4/68042/Jun 2 2026/50504) and
 /// `tests/mists_compat_bootstrap.rs:91-110` covers it. The shared temporary
@@ -589,20 +573,6 @@ macro_rules! non_mists_client_identity_fixture {
     ($($item:item)*) => {
         $(
             #[cfg(not(feature = "client-mists"))]
-            $item
-        )*
-    };
-}
-
-/// `reputation_state::apply_bootstrap` seeds the Retail faction fixture only
-/// outside Era/Anniversary (src/lua_api/workarounds/temporary/reputation_state.rs:242-247,
-/// "Era/Anniversary have no selected Retail faction fixture"), so the seeded
-/// faction-count case describes the profiles that receive that fixture.
-#[macro_export]
-macro_rules! retail_faction_fixture {
-    ($($item:item)*) => {
-        $(
-            #[cfg(not(any(feature = "client-era", feature = "client-anniversary")))]
             $item
         )*
     };

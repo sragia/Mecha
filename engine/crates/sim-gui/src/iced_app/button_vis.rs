@@ -43,12 +43,58 @@ fn parent_draw_layer_is_disabled(f: &wow_ui_sim::widget::Frame, registry: &Widge
     !parent.is_draw_layer_enabled(f.draw_layer)
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// The layer HIGHLIGHT of a frame shows while the mouse is on the frame or its highlight is
 /// locked, but not on a disabled button (3.3.5: whoa, `CSimpleFrame::LockHighlight`,
 /// `CSimpleButton::Enable`).
 fn shows_highlight(
+=======
+pub(super) fn should_append_hover_highlight(
+    registry: &WidgetRegistry,
+    button: &wow_ui_sim::widget::Frame,
+) -> bool {
+    !button.highlight_locked && button.is_enabled() && registry.is_ancestor_visible(button.id)
+}
+
+fn locked_button_highlight_child(f: &wow_ui_sim::widget::Frame, registry: &WidgetRegistry) -> bool {
+    f.parent_id
+        .and_then(|id| registry.get(id))
+        .is_some_and(|parent| {
+            matches!(
+                parent.widget_type,
+                WidgetType::Button | WidgetType::CheckButton
+            ) && parent.highlight_locked
+                && parent.children_keys.get("HighlightTexture") == Some(&f.id)
+        })
+}
+
+fn parent_allows_hover_highlight(f: &wow_ui_sim::widget::Frame, registry: &WidgetRegistry) -> bool {
+    let Some(parent_id) = f.parent_id else {
+        return false;
+    };
+    let Some(parent) = registry.get(parent_id) else {
+        return false;
+    };
+    if matches!(
+        parent.widget_type,
+        WidgetType::Button | WidgetType::CheckButton
+    ) {
+        // Suppress the HighlightTexture slot child here — it is rendered exclusively
+        // by append_hover_highlight, which controls timing and blend mode. Allowing
+        // it through the regular draw loop produces double additive blending on hover.
+        if parent.children_keys.get("HighlightTexture") == Some(&f.id) {
+            return false;
+        }
+        return parent.is_enabled();
+    }
+    true
+}
+
+fn resolve_button_visibility(
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     f: &wow_ui_sim::widget::Frame,
     registry: &WidgetRegistry,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     hovered_frame: Option<u64>,
 ) -> bool {
     let Some(parent) = f.parent_id.and_then(|id| registry.get(id)) else {
@@ -56,6 +102,61 @@ fn shows_highlight(
     };
     let is_disabled = frame_is_button(parent) && !parent.is_enabled();
     (parent.highlight_locked || hovered_frame == Some(parent.id)) && !is_disabled
+=======
+    pressed_frame: Option<u64>,
+) -> Option<bool> {
+    if !matches!(f.widget_type, WidgetType::Texture) {
+        return None;
+    }
+    let parent_id = f.parent_id?;
+    let parent = registry.get(parent_id)?;
+    let visibility = texture_visibility(parent, id, parent_id, pressed_frame)?;
+    // Lock and mouse-over never show a highlight texture that Lua hid.
+    let is_highlight = parent.children_keys.get("HighlightTexture") == Some(&id);
+    Some(visibility && (f.visible || !is_highlight))
+}
+
+/// Determine if a Texture child of a Button should render based on button state.
+///
+/// Returns `Some(true)` if the texture should render (overrides frame.visible),
+/// `Some(false)` if it should be hidden, or `None` if this is not a button
+/// state texture (use normal visibility rules).
+///
+/// WoW button state texture rules:
+/// - Disabled: DisabledTexture shown, all others hidden
+/// - Pressed: PushedTexture shown, NormalTexture hidden
+/// - Hovered or locked, not disabled (pushed too): a shown HighlightTexture overlays
+/// - Normal: NormalTexture shown, all others hidden
+fn texture_visibility(
+    parent: &wow_ui_sim::widget::Frame,
+    texture_id: u64,
+    parent_id: u64,
+    pressed_frame: Option<u64>,
+) -> Option<bool> {
+    if !matches!(
+        parent.widget_type,
+        WidgetType::Button | WidgetType::CheckButton
+    ) {
+        return None;
+    }
+    let is_disabled = !parent.is_enabled();
+    let is_pressed = !is_disabled && (pressed_frame == Some(parent_id) || parent.button_state == 1);
+
+    if parent.children_keys.get("DisabledTexture") == Some(&texture_id) {
+        return Some(is_disabled);
+    }
+    if parent.children_keys.get("NormalTexture") == Some(&texture_id) {
+        return Some(!is_disabled && !is_pressed);
+    }
+    if parent.children_keys.get("PushedTexture") == Some(&texture_id) {
+        return Some(is_pressed);
+    }
+    if parent.children_keys.get("HighlightTexture") == Some(&texture_id) {
+        // Locked renders in the regular pass, unlocked in the hover pass.
+        return Some(parent.highlight_locked && !is_disabled);
+    }
+    None
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 #[cfg(test)]

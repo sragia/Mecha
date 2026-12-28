@@ -59,42 +59,6 @@ if difftime == nil then
     end
   end
 end
-
-local function __wow_install_string_color_helper(name, color)
-  local method = "SetColor" .. name
-  if string[method] == nil then
-    string[method] = function(self)
-      return color:WrapTextInColorCode(self)
-    end
-  end
-end
-
-__wow_install_string_color_helper("Orange", CreateColor(1.00, 0.50, 0.25))
-__wow_install_string_color_helper("Yellow", CreateColor(1.00, 0.82, 0.00))
-__wow_install_string_color_helper("AddonBlue", CreateColor(0.11, 0.57, 0.76))
-
-if string.K_ReplaceVars == nil then
-  string.K_ReplaceVars = function(self, vars)
-    local text = tostring(self or "")
-    if type(vars) ~= "table" then
-      return text
-    end
-    return (text:gsub("({([^}]+)})", function(whole, key)
-      local replacement = vars[key]
-      if replacement == nil then
-        return whole
-      end
-      return tostring(replacement)
-    end))
-  end
-end
-
-if string.K_AddDefaultValueText == nil then
-  string.K_AddDefaultValueText = function(self)
-    return tostring(self or "")
-  end
-end
-
 "##;
 
 /// Retail 12.0.5+ and Forever register the Rust abbreviation globals instead.
@@ -177,16 +141,6 @@ pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
     if !crate::client_profile::is_active_retail_12_1_5() {
         lua.exec(STRING_SPLIT_METHOD_COMPAT_LUA)?;
     }
-    #[cfg(not(any(feature = "retail-12-0-5", feature = "client-wowforever")))]
-    lua.exec(
-        r#"
-        if BreakUpLargeNumbers == nil then
-          function BreakUpLargeNumbers(value)
-            return tostring(value)
-          end
-        end
-        "#,
-    )?;
     Ok(())
 }
 
@@ -216,10 +170,12 @@ mod tests {
                 if CalculateStringEditDistance("kitten", "sitting") ~= 3 then return "edit_distance" end
                 local split = strsplittable(",", "a,b")
                 if split[1] ~= "a" or split[2] ~= "b" then return "strsplittable" end
+                if __TABLE_UTIL__ then
                 local input = { 1, 2, 3, 4 }
                 local filtered = tFilter(input, function(value) return value % 2 == 0 end, true)
                 if filtered == input or #filtered ~= 2 or filtered[1] ~= 2 or filtered[2] ~= 4 then return "tfilter" end
                 if #input ~= 4 or input[1] ~= 1 or input[4] ~= 4 then return "tfilter_input" end
+                end
                 local firstMapped, secondMapped = mapvalues(function(value) return value * 2 end, 2, 3)
                 if firstMapped ~= 4 or secondMapped ~= 6 then return "mapvalues" end
                 if not __RETAIL_SPLIT_ALIAS__ then
@@ -228,9 +184,6 @@ mod tests {
                 end
                 if GetScreenDPIScale() ~= 1 then return "dpi" end
                 if difftime(10, 3) ~= 7 then return "difftime" end
-                if ("label"):SetColorOrange():sub(1, 2) ~= "|c" then return "orange" end
-                if ("Hello {name}"):K_ReplaceVars({ name = "Sim" }) ~= "Hello Sim" then return "replace" end
-                if ("Plain"):K_AddDefaultValueText() ~= "Plain" then return "default_text" end
                 ConsoleSetFontHeight(18)
                 if ConsoleGetFontHeight() ~= 18 then return "console_font" end
                 if type(ConsoleGetColorFromType(0).GetRGB) ~= "function" then return "console_color" end
@@ -249,10 +202,11 @@ mod tests {
         #[cfg(not(feature = "client-wrath"))]
         load_cached_table_util(&env);
         let retail_split_alias = crate::client_profile::is_active_retail_12_1_5();
-        let probe = FORMATTING_DEFAULTS_PROBE.replace(
-            "__RETAIL_SPLIT_ALIAS__",
-            if retail_split_alias { "true" } else { "false" },
-        );
+        // Wrath ships no TableUtil.lua, which defines tFilter.
+        let table_util = cfg!(not(feature = "client-wrath"));
+        let probe = FORMATTING_DEFAULTS_PROBE
+            .replace("__RETAIL_SPLIT_ALIAS__", &retail_split_alias.to_string())
+            .replace("__TABLE_UTIL__", &table_util.to_string());
         let result: String = env
             .eval(&probe)
             .expect("formatting utility defaults probe should run");
@@ -285,19 +239,15 @@ mod tests {
     }
 
     fn assert_active_profile_formatter(env: &WowLuaEnv) {
-        let formatted: (String, String, String) = env
-            .eval(
-                "return BreakUpLargeNumbers(12345), \
-                 AbbreviateLargeNumbers(123.9), AbbreviateNumbers(456.7)",
-            )
+        let formatted: (String, String) = env
+            .eval("return AbbreviateLargeNumbers(123.9), AbbreviateNumbers(456.7)")
             .expect("active profile formatter should run after bootstrap reapplication");
         let rust = cfg!(any(
             feature = "retail-12-0-5",
             feature = "client-wowforever"
         ));
-        let grouped = if rust { "12,345" } else { "12345" };
         let large = if rust { "123.9" } else { "123" };
-        let expected = (grouped.into(), large.into(), "456.7".into());
+        let expected = (large.into(), "456.7".into());
         assert_eq!(formatted, expected);
     }
 }

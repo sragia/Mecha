@@ -32,6 +32,7 @@ pub(crate) fn load_session(bindings: &mut Keybindings, session: &Path) -> io::Re
     load_files(bindings, &session_files(session)).map(|_| ())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Load the bindings of a character of the client. Returns the number of lines.
 pub fn import_wtf(bindings: &mut Keybindings, config: &WtfConfig) -> io::Result<usize> {
     let files = [
@@ -65,6 +66,19 @@ fn load_files(bindings: &mut Keybindings, files: &[PathBuf; 2]) -> io::Result<us
         count += entries.len();
     }
     Ok(count)
+=======
+/// Take `entries` as the lines of the account set and load it. The UI load that
+/// follows a reload or a world entry loads it again.
+pub fn apply_bindings_cache(bindings: &mut Keybindings, entries: &[BindingCacheEntry]) {
+    let lines = entries
+        .iter()
+        .map(|entry| {
+            let action = entry.action.clone().unwrap_or_else(|| "NONE".to_string());
+            (entry.key.clone(), action)
+        })
+        .collect();
+    bindings.import_account_lines(lines);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// Write the saved sets. Without a set of its own, the character has no file.
@@ -162,6 +176,7 @@ mod tests {
     }
 
     #[test]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     fn a_session_keeps_the_saved_sets_apart() {
         let session = tempfile::tempdir().expect("session folder");
         let mut bindings = Keybindings::default();
@@ -173,6 +188,20 @@ mod tests {
         bindings.set("CTRL-ALT-F12", "MACRO two words", None);
         bindings.save_character();
         save_session(&bindings, session.path()).expect("save the bindings");
+=======
+    fn apply_bindings_cache_imports_none_as_explicit_unbind() {
+        let mut keybindings = Keybindings::default();
+        keybindings.declare_command("TARGETPARTYMEMBER1");
+        // Wrath runs only a command that has a body.
+        keybindings.bodies.insert(
+            "TARGETPARTYMEMBER1".into(),
+            crate::lua_api::sim_substates::BindingBody {
+                function: rilua::Val::Nil,
+                run_on_up: false,
+            },
+        );
+        let entries = parse_bindings_cache("bind F1 NONE\nbind F2 TARGETPARTYMEMBER1\n");
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
         let mut loaded = Keybindings::default();
         assert!(has_session(session.path()));

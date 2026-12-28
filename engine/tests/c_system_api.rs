@@ -46,7 +46,7 @@ fn test_c_xml_util_get_template_info_is_function() {
 fn test_c_console_get_all_commands_returns_table() {
     let env = env();
     let is_table: bool = env
-        .eval("return type(C_Console.GetAllCommands()) == 'table'")
+        .eval("return type(ConsoleGetAllCommands()) == 'table'")
         .unwrap();
     assert!(is_table);
 }
@@ -57,11 +57,11 @@ fn test_c_console_get_all_commands_live_cvars() {
     let valid: bool = env
         .eval(
             r#"
-            local before = C_Console.GetAllCommands()
+            local before = ConsoleGetAllCommands()
             RegisterCVar('ConsoleRegistryFixture', '27')
             RegisterCVar('consoleregistryfixture', '99')
             local found = {}
-            for _, record in ipairs(C_Console.GetAllCommands()) do
+            for _, record in ipairs(ConsoleGetAllCommands()) do
                 assert(type(record.command) == 'string')
                 assert(type(record.help) == 'string')
                 assert(type(record.scriptContents) == 'string')
@@ -90,7 +90,7 @@ fn test_c_console_get_all_commands_command_records() {
         .eval(
             r#"
             local found = {}
-            for _, record in ipairs(C_Console.GetAllCommands()) do
+            for _, record in ipairs(ConsoleGetAllCommands()) do
                 if record.command == 'fetchBleepProxies' or record.command == 'MemUsageStackTrace' then
                     assert(record.commandType == Enum.ConsoleCommandType.Command)
                     assert(record.category == Enum.ConsoleCategory.None)
@@ -116,7 +116,7 @@ fn test_c_console_get_color_from_type() {
     let (r, g, b): (f64, f64, f64) = env
         .eval(
             r#"
-            local c = C_Console.GetColorFromType(0)
+            local c = ConsoleGetColorFromType(0)
             return c.r, c.g, c.b
             "#,
         )
@@ -147,6 +147,8 @@ fn test_console_font_height_globals_round_trip() {
 // C_VoiceChat
 // ============================================================================
 
+// The 3.3.5 client has no text to speech.
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn test_c_voice_chat_speak_text_noop() {
     let env = env();
@@ -154,6 +156,43 @@ fn test_c_voice_chat_speak_text_noop() {
         .unwrap();
 }
 
+/// The arguments that `Blizzard_ChatFrame/Shared/TextToSpeechFrame.lua:178-184` passes.
+#[cfg(any(
+    feature = "client-mists",
+    feature = "client-era",
+    feature = "client-anniversary"
+))]
+#[test]
+fn classic_clients_record_speech_requests() {
+    let env = env();
+    env.exec(
+        "C_VoiceChat.SpeakText(1, 'hello', 2, 90, true); C_VoiceChat.SpeakText(1, 'bye', 2, 90)",
+    )
+    .unwrap();
+    let state = env.state().borrow();
+    let requests: Vec<_> = state
+        .voice_chat_speak_requests
+        .iter()
+        .map(|request| {
+            (
+                request.voice_id,
+                request.text.as_str(),
+                request.rate,
+                request.volume,
+                request.overlap,
+            )
+        })
+        .collect();
+    assert_eq!(
+        requests,
+        [
+            (1.0, "hello", 2.0, 90.0, true),
+            (1.0, "bye", 2.0, 90.0, false)
+        ]
+    );
+}
+
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn test_c_voice_chat_stop_speaking_text_records_each_call() {
     let env = env();
@@ -295,7 +334,7 @@ fn test_c_tts_settings_set_voice_option_noop() {
 // C_Reputation
 // ============================================================================
 
-#[cfg(not(vanilla_client_api))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 #[test]
 fn test_c_reputation_get_faction_data_by_id_nil() {
     let env = env();
@@ -321,7 +360,7 @@ fn test_c_reputation_get_faction_paragon_info_nil() {
     assert!(is_nil);
 }
 
-#[cfg(not(vanilla_client_api))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 #[test]
 fn test_c_reputation_get_num_factions() {
     let env = env();
@@ -330,6 +369,8 @@ fn test_c_reputation_get_num_factions() {
     assert!(count > 0, "expected faction list to have entries");
 }
 
+// Wrath has no list or watch member in the namespace.
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn test_c_reputation_get_watched_faction_data() {
     let env = env();
@@ -355,7 +396,7 @@ fn ptr_shipped_scenario_fills_reputation_and_achievements() {
     assert_eq!((factions, watched, completed), (6, 2710, true));
 }
 
-#[cfg(not(vanilla_client_api))]
+#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 #[test]
 fn test_c_reputation_set_watched_faction_by_id_noop() {
     let env = env();
@@ -467,6 +508,7 @@ fn test_c_creature_info_get_class_info_warrior() {
     assert_eq!(class_id, 1);
 }
 
+#[cfg(modern_retail_api)]
 #[test]
 fn test_c_creature_info_get_class_info_evoker() {
     let env = env();
@@ -476,6 +518,7 @@ fn test_c_creature_info_get_class_info_evoker() {
     assert_eq!(class_name, "Evoker");
 }
 
+#[cfg(any(modern_retail_api, feature = "client-mists"))]
 #[test]
 fn test_c_creature_info_get_class_info_follows_the_table_of_the_client() {
     let env = env();
@@ -849,7 +892,6 @@ fn test_all_namespaces_are_tables() {
     let env = env();
     for ns in &[
         "C_XMLUtil",
-        "C_Console",
         "C_VoiceChat",
         "C_TTSSettings",
         "C_Reputation",
@@ -858,6 +900,10 @@ fn test_all_namespaces_are_tables() {
         "C_Covenants",
         "C_Soulbinds",
     ] {
+        // The 3.3.5 client has no text to speech.
+        if cfg!(feature = "client-wrath") && *ns == "C_TTSSettings" {
+            continue;
+        }
         let is_table: bool = env
             .eval(&format!("return type({}) == 'table'", ns))
             .unwrap();
@@ -887,17 +933,15 @@ fn supply_reputation_row(env: &wow_ui_sim::lua_api::WowLuaEnv) {
     }];
 }
 
-#[cfg(not(any(
-    feature = "retail-12-1-5",
-    feature = "client-wowforever",
-    vanilla_client_api
-)))]
+#[cfg(feature = "client-mists")]
 fn supply_reputation_row(env: &wow_ui_sim::lua_api::WowLuaEnv) {
-    env.exec(
-        r#"
-        __wow_reputation_state.factions = { { factionID = 899101, name = "Fixture reputation" } }
-        __wow_reputation_state.watchedFactionID = 899101
-        "#,
-    )
-    .expect("supply reputation row");
+    use wow_ui_sim::c_api::reputation_model::ReputationFaction;
+    let mut state = env.state().borrow_mut();
+    state.reputation.factions.push(ReputationFaction {
+        faction_id: 899_101,
+        name: Some("Fixture reputation".to_owned()),
+        reputation_index: Some(1),
+        ..Default::default()
+    });
+    state.watched_reputation_slot = Some(1);
 }

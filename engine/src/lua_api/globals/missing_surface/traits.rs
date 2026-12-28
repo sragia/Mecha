@@ -9,7 +9,11 @@ use crate::lua_api::methods::{
 use crate::lua_api::script_helpers::fire_named_event_state;
 use crate::lua_api::talent_state;
 use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use crate::spell_descriptions;
+=======
+use crate::specializations;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::traits::{
     TRAIT_COND_DB, TRAIT_CURRENCY_DB, TRAIT_DEFINITION_DB, TRAIT_ENTRY_DB, TRAIT_NODE_DB,
     TRAIT_SUBTREE_DB, TRAIT_TREE_DB,
@@ -38,6 +42,27 @@ pub(super) fn register_trait_surfaces(state: &mut LuaState) -> LuaResult<()> {
     Ok(())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn fire_named_event_with_arg(state: &mut LuaState, event_name: &str, arg: Val) {
+    for widget_id in get_event_listeners(state, event_name) {
+        let Some(handler) = get_dispatch_script(state, widget_id, "OnEvent") else {
+            continue;
+        };
+        let Ok(frame) = frame_ref(state, widget_id) else {
+            continue;
+        };
+        let event_name_val = create_string(state, event_name);
+        let _ = run_script_entry(
+            state,
+            &handler,
+            &[frame, event_name_val, arg],
+            call_function_state,
+        );
+    }
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 /// Fire `TRAIT_NODE_CHANGED` for `changed_node_id` and nodes that directly
 /// depend on it through incoming edge sources.
 pub(crate) fn fire_trait_node_changed_with_dependents(state: &mut LuaState, changed_node_id: u32) {
@@ -91,8 +116,16 @@ fn current_spec_id_from_sim(sim: &crate::lua_api::SimState) -> Option<u32> {
     viewed.or_else(|| player_spec_id(sim))
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn player_spec_id(state: &crate::lua_api::SimState) -> Option<u32> {
     state.player_specialization().map(|spec| spec.id)
+=======
+/// The active specialization of the player.
+pub(crate) fn player_spec_id(state: &crate::lua_api::SimState) -> Option<u32> {
+    specializations::specs_for_class(state.player.class_index as u32)
+        .nth(state.player.active_spec_index.max(1) as usize - 1)
+        .map(|spec| spec.id)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn config_name(sim: &crate::lua_api::SimState, config_id: i32) -> String {
@@ -109,6 +142,45 @@ fn config_spec_id(state: &LuaState, config_id: i32) -> Option<u32> {
         .ok()?
         .talents
         .seeded_config_spec(config_id)
+}
+
+/// The spells that the committed ranks of the active class talents give. A staged rank gives no
+/// spell before the commit. The model has no ranks that the client grants without a purchase.
+#[cfg(feature = "retail-12-1-5")]
+pub(crate) fn committed_talent_spells(sim: &crate::lua_api::SimState) -> impl Iterator<Item = u32> {
+    let talents = &sim.talents;
+    let loadout = talents.committed_loadout_state(talents.active_config_id);
+    loadout.into_iter().flat_map(move |loadout| {
+        let ranked = loadout.node_ranks.iter().filter(|&(_, &rank)| rank > 0);
+        ranked
+            .filter_map(|(id, _)| TRAIT_NODE_DB.get(id))
+            .filter(move |node| belongs_to_active_talents(node, sim))
+            .filter_map(move |node| ranked_node_spell(node, loadout))
+    })
+}
+
+#[cfg(feature = "retail-12-1-5")]
+fn ranked_node_spell(
+    node: &crate::traits::TraitNodeInfo,
+    loadout: &talent_state::TalentLoadoutState,
+) -> Option<u32> {
+    let selected = loadout.node_selections.get(&node.id);
+    let entry = TRAIT_ENTRY_DB.get(selected.or_else(|| node.entry_ids.first())?)?;
+    let definition = TRAIT_DEFINITION_DB.get(&entry.definition_id)?;
+    Some(definition.spell_id)
+}
+
+/// The host can change the class or the specialization without the talent config.
+#[cfg(feature = "retail-12-1-5")]
+fn belongs_to_active_talents(
+    node: &crate::traits::TraitNodeInfo,
+    sim: &crate::lua_api::SimState,
+) -> bool {
+    let spec = player_spec_id(sim);
+    let hero_subtree = (node.sub_tree_id != 0).then_some(node.sub_tree_id);
+    spec.and_then(class_talent_tree_for_spec) == Some(node.tree_id)
+        && check_spec_conditions_met_for_spec(node, spec)
+        && (hero_subtree.is_none() || hero_subtree == sim.talents.active_hero_subtree())
 }
 
 fn trait_node_spec_set(node: &crate::traits::TraitNodeInfo) -> u32 {

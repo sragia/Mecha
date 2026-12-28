@@ -63,10 +63,10 @@ local function check(label, quality, pvpEnabled)
     Menu.GetManager():CloseMenus();
 end
 assert(C_PartyInfo.SetLootMethod(Enum.LootMethod.Group));
-assert(GetLootMethod()=="group");
+assert(C_PartyInfo.GetLootMethod()==Enum.LootMethod.Group);
 check(LOOT_GROUP_LOOT,ITEM_QUALITY2_DESC,true);
 assert(C_PartyInfo.SetLootMethod(Enum.LootMethod.Freeforall));
-assert(GetLootMethod()=="freeforall");
+assert(C_PartyInfo.GetLootMethod()==Enum.LootMethod.Freeforall);
 SetLootThreshold(4);
 A_Admin.SetWarModeObservation(false,true,false);
 check(LOOT_FREE_FOR_ALL,ITEM_QUALITY4_DESC,false);
@@ -126,9 +126,13 @@ A_Admin.SetShiftKeyDown(false);
 StackSplitFrame.RightButton:Click(); StackSplitFrame.RightButton:Click();
 StackSplitFrame.OkayButton:Click();
 A_Admin.AdvanceTime(.6);
-assert(C_Container.GetContainerItemInfo(0,5).stackCount==5 and GetCursorInfo()=='item');
+-- The held part stays in its slot, which is locked (VERIFIED, clean-room answer 172). The full count
+-- while it is held is INFERRED there.
+local held=C_Container.GetContainerItemInfo(0,5);
+assert(held.stackCount==8 and held.isLocked and GetCursorInfo()=='item');
 assert(bagButton(7)):Click('LeftButton');
 A_Admin.AdvanceTime(.6);
+assert(C_Container.GetContainerItemInfo(0,5).stackCount==5);
 assert(C_Container.GetContainerItemInfo(0,7).stackCount==3);
 ChatFrameUtil.ActivateChat(ChatFrame1EditBox);
 ChatFrame1EditBox:SetText('');
@@ -141,7 +145,8 @@ second:Click('LeftButton');
 A_Admin.SetShiftKeyDown(false);
 assert(not StackSplitFrame:IsVisible() and ChatFrame1EditBox:GetText():find('item:2840',1,true));
 assert(C_TradeSkillUI.GetSkillLineForGear(C_Container.GetContainerItemLink(0,5))==nil);
-assert(C_TradeSkillUI.GetSkillLineForGear(7005)==393);
+-- The Skinning Knife is a weapon on Forever (clean-room answer 271).
+assert(select('#',C_TradeSkillUI.GetSkillLineForGear(7005))==1 and C_TradeSkillUI.GetSkillLineForGear(7005)==nil);
 "#;
 
 #[test]

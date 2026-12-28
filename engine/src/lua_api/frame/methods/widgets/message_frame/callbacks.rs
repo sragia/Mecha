@@ -6,7 +6,11 @@ use crate::lua_api::methods::{
     get_or_create_frame_fields, table_get, table_set,
 };
 use crate::lua_api::script_helpers::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     current_rust_args, new_rust_script_closure, run_script_state, rust_closure_upvalues,
+=======
+    current_rust_args, new_rust_script_closure, root_dispatch_values, rust_closure_upvalues,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -195,6 +199,8 @@ pub(super) fn call_display_refreshed_callbacks(
         return Ok(());
     }
     let self_val = frame_ref(state, frame_id)?;
+    // Lua code can replace this field of the frame: the Lua stack keeps the table of the loop.
+    let saved_top = root_dispatch_values(state, &[], &[callbacks]);
     for i in 1..=len {
         let cb = state
             .gc
@@ -206,6 +212,7 @@ pub(super) fn call_display_refreshed_callbacks(
             run_script_state(state, cb, &[self_val]);
         }
     }
+    state.top = saved_top;
     Ok(())
 }
 

@@ -5,6 +5,7 @@
 //! point in admin.rs imports these as pub(super) and weaves
 //! them into the A_Admin TableBuilder chain.
 
+use super::admin::change_specialization;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::methods::{borrow_state_mut, create_string};
 use crate::lua_api::script_helpers::fire_named_event_state;
@@ -48,6 +49,7 @@ pub(super) fn set_wrath_unspent_talent_points(state: &mut LuaState) -> LuaResult
 
 pub(super) fn set_spec(state: &mut LuaState) -> LuaResult<u32> {
     let spec_index = i32::from_stack(state, 1)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     change_specialization(state, spec_index)?;
     Ok(0)
 }
@@ -61,7 +63,12 @@ pub(crate) fn change_specialization(state: &mut LuaState, spec_index: i32) -> Lu
         sim.player.active_spec_index = spec_index;
         #[cfg(feature = "client-retail")]
         sim.sync_talents();
+=======
+    if borrow_state_mut(state)?.player.active_spec_index == spec_index {
+        return Ok(0);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
+    change_specialization(state, spec_index)?;
     if ACTIVE != ClientProfile::Wrath {
         let player = create_string(state, "player");
         fire_named_event_state(state, "PLAYER_SPECIALIZATION_CHANGED", &[player]);

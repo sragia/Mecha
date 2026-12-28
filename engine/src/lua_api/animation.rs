@@ -19,8 +19,14 @@ pub enum AnimationType {
 }
 
 impl AnimationType {
+    /// The type of that name, or the plain `Animation` for a name that is not an animation type.
     pub fn from_str(s: &str) -> Self {
-        match s.to_ascii_uppercase().as_str() {
+        Self::of_name(s).unwrap_or(Self::Animation)
+    }
+
+    /// `None` for a name that is not an animation type of the client.
+    pub fn of_name(s: &str) -> Option<Self> {
+        Some(match s.to_ascii_uppercase().as_str() {
             "ALPHA" => Self::Alpha,
             "TRANSLATION" => Self::Translation,
             "SCALE" => Self::Scale,
@@ -30,10 +36,21 @@ impl AnimationType {
             "PATH" => Self::Path,
             "FLIPBOOK" => Self::FlipBook,
             "VERTEXCOLOR" => Self::VertexColor,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             "TEXTURECOORD" | "TEXTURECOORDTRANSLATION" => Self::TextureCoordTranslation,
             "RADIALPROGRESS" => Self::RadialProgress,
             _ => Self::Animation,
         }
+=======
+            "TEXTURECOORDTRANSLATION" => Self::TextureCoordTranslation,
+            // The Classic clients do not have this type.
+            "RADIALPROGRESS" if crate::client_profile::ACTIVE.shares_retail_12_api() => {
+                Self::RadialProgress
+            }
+            "ANIMATION" => Self::Animation,
+            _ => return None,
+        })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 
     pub fn as_str(&self) -> &'static str {
@@ -48,10 +65,15 @@ impl AnimationType {
             Self::FlipBook => "FlipBook",
             Self::VertexColor => "VertexColor",
             Self::RadialProgress => "RadialProgress",
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             Self::TextureCoordTranslation if crate::client_profile::is_active_retail_12_2_0() => {
                 "TextureCoordTranslation"
             }
             Self::TextureCoordTranslation | Self::Animation => "Animation",
+=======
+            Self::TextureCoordTranslation => "TextureCoordTranslation",
+            Self::Animation => "Animation",
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         }
     }
 }
@@ -110,6 +132,9 @@ pub struct AnimState {
     pub anim_type: AnimationType,
     pub name: Option<String>,
     pub target: AnimationTarget,
+    /// The region of the last resolve at `Play`, `Restart` or a new order;
+    /// playback of a key path uses it.
+    pub path_target: Option<Option<u64>>,
     pub order: u32,
     pub duration: f64,
     pub start_delay: f64,
@@ -152,7 +177,12 @@ impl AnimState {
             anim_type,
             name: None,
             target: AnimationTarget::Owner,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             order: u32::from(!LUA_DEFAULTS_ARE_ZERO),
+=======
+            path_target: None,
+            order: 1,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             duration: 0.0,
             start_delay: 0.0,
             end_delay: 0.0,

@@ -8,6 +8,8 @@ use crate::lua_api::tooltip::{
     TooltipData, TooltipLine, TooltipRowReservation, TooltipTexture, attachment_overflow,
     attachment_width_groups,
 };
+use crate::render::font::{LineRule, line_height};
+use crate::tooltip_measure::tooltip_line_rule;
 
 const TOOLTIP_PADDING_H: f32 = 12.0;
 const TOOLTIP_PADDING_V: f32 = 12.0;
@@ -26,8 +28,9 @@ pub(crate) fn refresh_tooltip_geometry(sim: &mut crate::lua_api::state::SimState
         sim.widgets.mark_rect_dirty(tooltip_id);
         return;
     };
+    let rule = tooltip_line_rule(sim, tooltip_id);
     if let Some(td) = sim.tooltips.get_mut(&tooltip_id) {
-        td.row_reservations = estimated_row_reservations(td);
+        td.row_reservations = estimated_row_reservations(td, rule);
     }
 
     if let Some(frame) = sim.widgets.get_mut_visual(tooltip_id) {
@@ -45,8 +48,6 @@ pub(crate) fn size_tooltip_on_native_trigger(
     sim: &mut crate::lua_api::state::SimState,
     tooltip_id: u64,
 ) {
-    #[cfg(not(feature = "gui"))]
-    let _ = lua;
     let native = matches!(
         crate::client_profile::ACTIVE,
         crate::client_profile::ClientProfile::Retail | crate::client_profile::ClientProfile::Ptr
@@ -59,18 +60,13 @@ pub(crate) fn size_tooltip_on_native_trigger(
     {
         return;
     }
-    #[cfg(feature = "gui")]
     if native {
         measure_native_tooltip_geometry(lua, sim, tooltip_id);
         return;
     }
     refresh_tooltip_geometry(sim, tooltip_id);
-    if native && let Some(width) = sim.widgets.get(tooltip_id).map(|frame| frame.width) {
-        anchor_tooltip_lines(sim, tooltip_id, width);
-    }
 }
 
-#[cfg(feature = "gui")]
 fn measure_native_tooltip_geometry(
     lua: &rilua::vm::state::LuaState,
     sim: &mut crate::lua_api::state::SimState,
@@ -99,7 +95,6 @@ fn measure_native_tooltip_geometry(
 /// 12340 `ShowThis` calls `CalculateSize` synchronously before showing a
 /// tooltip that has an owner and at least one row
 /// (handoff/laptop-labels-answers-20261018/tooltip-addtexture-12340.md).
-#[cfg(feature = "gui")]
 pub(crate) fn size_wrath_tooltip_on_show(
     sim: &mut crate::lua_api::state::SimState,
     tooltip_id: u64,
@@ -111,15 +106,6 @@ pub(crate) fn size_wrath_tooltip_on_show(
         frame.height = height;
     }
     sim.widgets.mark_rect_dirty(tooltip_id);
-}
-
-/// Builds without glyph measurement keep the estimator and the deferred layout pass.
-#[cfg(not(feature = "gui"))]
-pub(crate) fn size_wrath_tooltip_on_show(
-    sim: &mut crate::lua_api::state::SimState,
-    tooltip_id: u64,
-) {
-    refresh_tooltip_geometry(sim, tooltip_id);
 }
 
 type TooltipAnchorRow = (Option<u64>, Option<u64>, bool, f32, TooltipRowReservation);
@@ -306,7 +292,6 @@ fn tooltip_line_anchor(
 ) -> crate::widget::Anchor {
     crate::widget::Anchor {
         point,
-        relative_to: None,
         relative_to_id: Some(relative_id as usize),
         relative_point,
         x_offset,
@@ -327,7 +312,8 @@ fn estimated_tooltip_size(
         crate::client_profile::ACTIVE,
         crate::client_profile::ClientProfile::Retail | crate::client_profile::ClientProfile::Ptr
     );
-    let reservations = estimated_row_reservations(td);
+    let rule = tooltip_line_rule(sim, tooltip_id);
+    let reservations = estimated_row_reservations(td, rule);
     let width = if native {
         estimated_native_content_width(td, &reservations, &sim.widgets)
     } else {
@@ -353,7 +339,8 @@ fn estimated_tooltip_size(
         if (native && height > 0.0) || (!native && index > 0) {
             height += line_spacing;
         }
-        height += estimated_line_height(line, font_size) + reservation.top + reservation.bottom;
+        height +=
+            estimated_line_height(line, font_size, rule) + reservation.top + reservation.bottom;
     }
 
     let (horizontal_padding, vertical_padding) = if native {
@@ -484,11 +471,15 @@ fn estimated_text_width(text: &str, font_size: f32) -> f32 {
     crate::render::strip_wow_markup(text).chars().count() as f32 * font_size * APPROX_GLYPH_WIDTH
 }
 
-fn estimated_line_height(line: &TooltipLine, font_size: f32) -> f32 {
+fn estimated_line_height(line: &TooltipLine, font_size: f32, rule: LineRule) -> f32 {
     if has_texture_row(line) {
         TEXTURE_LINE_SIZE
     } else {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         font_size
+=======
+        line_height(font_size, rule).unwrap_or(0.0)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 }
 
@@ -502,12 +493,16 @@ fn has_texture_row(line: &TooltipLine) -> bool {
 
 /// WM84 reservations from estimated text heights, for builds without glyph
 /// measurement. The GUI layout replaces them with measured values.
-fn estimated_row_reservations(td: &TooltipData) -> Vec<TooltipRowReservation> {
+fn estimated_row_reservations(td: &TooltipData, rule: LineRule) -> Vec<TooltipRowReservation> {
     td.lines
         .iter()
         .enumerate()
         .map(|(index, line)| {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             let text_height = tooltip_line_font_size(index);
+=======
+            let text_height = line_height(tooltip_line_font_size(index), rule).unwrap_or(0.0);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             let right_height = if line
                 .right_text
                 .as_deref()
@@ -566,7 +561,6 @@ mod tests {
         };
         frame.anchors.push(crate::widget::Anchor {
             point: crate::widget::AnchorPoint::Left,
-            relative_to: None,
             relative_to_id: None,
             relative_point: crate::widget::AnchorPoint::Left,
             x_offset: 0.0,

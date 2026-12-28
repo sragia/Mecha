@@ -302,6 +302,29 @@ fn get_info_text_string(state: &mut LuaState, info: Val) -> Option<String> {
     Some(String::from_utf8_lossy(&text_bytes).into_owned())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn set_button_text_on_widget(sim: &mut crate::lua_api::SimState, btn_id: u64, text_string: &str) {
+    let stripped = crate::render::strip_wow_markup(text_string);
+    if let Some(f) = sim.widgets.get_mut_visual(btn_id) {
+        f.text_stripped = Some(stripped.clone());
+        f.text = Some(text_string.to_owned());
+    }
+    let text_child = sim.widgets.get(btn_id).and_then(|f| {
+        BUTTON_TEXT_CHILD_KEYS
+            .iter()
+            .find_map(|key| f.children_keys.get(*key).copied())
+    });
+    if let Some(tc_id) = text_child {
+        if let Some(tc) = sim.widgets.get_mut_visual(tc_id) {
+            tc.text_stripped = Some(stripped);
+            tc.text = Some(text_string.to_owned());
+            tc.clear_string_height();
+        }
+    }
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn apply_button_text_from_info(state: &mut LuaState, btn_id: u64, info: Val) -> LuaResult<()> {
     let Some(text_string) = get_info_text_string(state, info) else {
         return Ok(());
@@ -345,6 +368,7 @@ pub fn ui_dropdown_menu_set_text(state: &mut LuaState) -> LuaResult<u32> {
         let mut sim = borrow_state_mut(state)?;
         if let Some(f) = sim.widgets.get_mut_visual(id) {
             f.text = text;
+            f.clear_string_height();
         }
     }
     Ok(0)

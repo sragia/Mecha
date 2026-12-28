@@ -2,7 +2,10 @@
 
 mod history;
 mod registration;
+mod security;
 mod selection;
+
+pub(crate) use security::ensure_lua_text_allowed;
 
 pub(super) use history::{add_history_line, clear_history, get_history_lines, set_history_lines};
 
@@ -17,7 +20,12 @@ use crate::lua_api::methods::{
     get_or_create_frame_fields, table_get, table_set,
 };
 use crate::lua_api::script_helpers::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     get_scripts_for_dispatch, run_script_entry, run_script_state,
+=======
+    call_error_handler_state, for_each_dispatch_script, get_scripts_for_dispatch,
+    protected_lua_pcall_state, run_script_entry,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::lua_bridge::{IntoStack, stack_val};
 use crate::widget::WidgetType;
@@ -139,6 +147,7 @@ fn fire_focus_script(state: &mut LuaState, id: u64, handler_name: &str) -> LuaRe
     if handlers.is_empty() {
         return Ok(());
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let frame = frame_ref(state, id)?;
     for handler in handlers {
         run_script_entry(state, &handler, |state, handler| {
@@ -146,6 +155,15 @@ fn fire_focus_script(state: &mut LuaState, id: u64, handler_name: &str) -> LuaRe
         });
     }
     Ok(())
+=======
+    let args = [frame_ref(state, id)?];
+    for_each_dispatch_script(state, &handlers, &args, |state, handler| {
+        if let Err(error) = run_script_entry(state, handler, &args, protected_lua_pcall_state) {
+            call_error_handler_state(state, &error);
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 pub(super) fn clear_focus(state: &mut LuaState) -> LuaResult<u32> {
@@ -690,6 +708,7 @@ pub(super) fn on_text_scale_updated(state: &mut LuaState) -> LuaResult<u32> {
 pub(super) fn set_number(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let text = val_to_f64(stack_val(state, 2)).to_string();
+    ensure_lua_text_allowed(state, id, "SetNumber")?;
     crate::lua_api::frame::methods::text_attribute_event::set_frame_text_value(
         state,
         id,
@@ -756,6 +775,8 @@ pub(super) fn set_text_insets(state: &mut LuaState) -> LuaResult<u32> {
     if let Some(f) = sim.widgets.get_mut_visual(id) {
         f.editbox_text_insets = (l, r, t, b);
     }
+    drop(sim);
+    refresh_auto_text_height_after_width_change(state, id);
     Ok(0)
 }
 
@@ -780,16 +801,25 @@ pub(super) fn set_spacing(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     };
     frame.own_font_property(crate::widget::FontProperties::SPACING);
+    let spacing = frame.stored_line_spacing(spacing);
     if frame.text_line_spacing == spacing {
         return Ok(0);
     }
     frame.text_line_spacing = spacing;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let change = if frame.uses_fontstring_auto_size_floor() {
         Some(MeasurementInputChange::HeightPreservingRect)
     } else if frame.widget_type == WidgetType::FontString {
         Some(MeasurementInputChange::IntrinsicExtent)
     } else {
         None
+=======
+    // A FontString keeps its rectangle; only its stored height follows.
+    let change = match frame.widget_type {
+        WidgetType::FontString => Some(MeasurementInputChange::HeightPreservingRect),
+        WidgetType::SimpleHTML => Some(MeasurementInputChange::IntrinsicExtent),
+        _ => None,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     };
     sim.widgets.mark_visual_dirty(id);
     drop(sim);
@@ -828,7 +858,11 @@ pub(super) fn get_display_text(state: &mut LuaState) -> LuaResult<u32> {
 pub(super) fn insert(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let text = opt_string(state, 2).unwrap_or_default();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let by_user = (!text.is_empty()).then_some(true);
+=======
+    ensure_lua_text_allowed(state, id, "Insert")?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let inserted = {
         let mut sim = borrow_state_mut(state)?;
         let frame = sim.widgets.get_mut_visual(id);

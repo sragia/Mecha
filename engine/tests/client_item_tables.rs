@@ -26,9 +26,15 @@ fn an_item_that_is_not_equippable_has_the_class_of_its_item_row() {
     let era = matches!(ACTIVE, ClientProfile::Era | ClientProfile::Anniversary);
     let water_subclass = if era { 0 } else { 5 };
     let bar_subclass = if era { 0 } else { 7 };
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let no_slot = match ACTIVE {
         ClientProfile::Retail | ClientProfile::Ptr => "INVTYPE_NON_EQUIP_IGNORE",
         _ => "",
+=======
+    let location = match ACTIVE {
+        ClientProfile::Wrath => "",
+        _ => "INVTYPE_NON_EQUIP_IGNORE",
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     };
     for (item, class, subclass) in [
         (159, 0, water_subclass), // Refreshing Spring Water, a consumable
@@ -39,8 +45,13 @@ fn an_item_that_is_not_equippable_has_the_class_of_its_item_row() {
             r#"
             local _, _, _, equipLoc, _, class, subclass = C_Item.GetItemInfoInstant({item})
             assert(class == {class} and subclass == {subclass}, class .. "/" .. subclass)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             assert(equipLoc == "{no_slot}", equipLoc)
+=======
+            assert(equipLoc == "{location}", equipLoc)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             local info = {{ C_Item.GetItemInfo({item}) }}
+            assert(info[9] == "{location}", info[9])
             assert(info[12] == {class} and info[13] == {subclass}, info[12] .. "/" .. info[13])
             assert(info[6] == C_Item.GetItemClassInfo({class}), info[6])
             assert(info[7] == C_Item.GetItemSubClassInfo({class}, {subclass}), info[7])
@@ -68,6 +79,39 @@ fn an_item_has_the_values_of_the_active_client() {
         )
         .unwrap();
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn each_equippable_item_has_the_equip_location_of_its_inventory_type() {
+    let env = WowLuaEnv::new().unwrap();
+    // Thrown weapons and relics have other inventory types on some clients.
+    let (thrown, relic) = match ACTIVE {
+        ClientProfile::Retail | ClientProfile::Ptr => (25861, None),
+        ClientProfile::Mists => (25861, Some(1254)),
+        ClientProfile::Wrath => (25861, Some(22396)),
+        ClientProfile::Era | ClientProfile::Anniversary | ClientProfile::WowForever => {
+            (2947, Some(22396))
+        }
+    };
+    let items = [
+        (804, "INVTYPE_BAG"),     // Large Blue Sack
+        (5976, "INVTYPE_TABARD"), // Guild Tabard
+        (2512, "INVTYPE_AMMO"),   // Rough Arrow
+        (thrown, "INVTYPE_THROWN"),
+        (2508, "INVTYPE_RANGEDRIGHT"), // Old Blunderbuss
+    ];
+    for (item, token) in items
+        .into_iter()
+        .chain(relic.map(|item| (item, "INVTYPE_RELIC")))
+    {
+        let locations: (String, String) = env
+            .eval(&format!(
+                "return (select(9, C_Item.GetItemInfo({item}))), \
+                 (select(4, C_Item.GetItemInfoInstant({item})))"
+            ))
+            .unwrap();
+        assert_eq!(locations, (token.into(), token.into()), "item {item}");
+    }
 }
 
 /// Clean room answer 129: `GetItemInfoInstant` needs only the `Item` row. ID 17 has no
@@ -175,7 +219,7 @@ fn a_detailed_row_without_a_table_row_does_not_exist() {
 /// A saved state of another client can name an item that this client does not have.
 #[test]
 fn an_owned_item_without_a_row_has_no_values() {
-    let env = WowLuaEnv::new().unwrap();
+    let env = crate::common::env_with_tooltip_data();
     assert!(wow_ui_sim::items::get_item(99_999_999).is_none());
     env.exec(
         r##"
@@ -209,10 +253,11 @@ fn an_item_of_the_host_wins_over_the_table_and_the_detailed_rows() {
             .borrow_mut()
             .item_overrides
             .insert(id, supplied.clone());
+        let icon = crate::common::texture_text(135_000, r"Icons\INV_Shield_55");
         env.exec(&format!(
             r#"
             local info = {{ C_Item.GetItemInfo({id}) }}
-            assert(info[1] == "Host Item" and info[4] == 321 and info[10] == 135000, info[1])
+            assert(info[1] == "Host Item" and info[4] == 321 and tostring(info[10]) == [[{icon}]], info[1])
             assert(info[12] == 4 and info[13] == 2)
             local item, _, _, _, icon, class, subclass = C_Item.GetItemInfoInstant({id})
             assert(item == {id} and icon == 135000 and class == 4 and subclass == 2)

@@ -337,9 +337,8 @@ fn c_class_talents_switch_to_specialization_by_name(state: &mut LuaState) -> Lua
     else {
         return Ok(0);
     };
-    let mut sim = borrow_state_mut(state)?;
-    sim.player.active_spec_index = index as i32 + 1;
-    sim.talents.switch_to_spec(spec.id);
+    borrow_state_mut(state)?.talents.switch_to_spec(spec.id);
+    crate::lua_api::globals::admin::change_specialization(state, index as i32 + 1)?;
     Ok(0)
 }
 
@@ -350,9 +349,8 @@ fn c_class_talents_switch_to_specialization_by_index(state: &mut LuaState) -> Lu
     let Some(spec) = specializations::specs_for_class(class_id).nth(spec_index) else {
         return Ok(0);
     };
-    let mut sim = borrow_state_mut(state)?;
-    sim.player.active_spec_index = spec_index as i32 + 1;
-    sim.talents.switch_to_spec(spec.id);
+    borrow_state_mut(state)?.talents.switch_to_spec(spec.id);
+    crate::lua_api::globals::admin::change_specialization(state, spec_index as i32 + 1)?;
     Ok(0)
 }
 
@@ -392,8 +390,13 @@ pub(super) fn load_talent_config(state: &mut LuaState, config_id: i32) -> LuaRes
         return Ok(RESULT_NO_CHANGES);
     }
     talents.switch_to_loadout(spec_id, config_id);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     #[cfg(feature = "client-retail")]
     sim.sync_spells();
+=======
+    // The committed ranks of the other loadout can give other spells.
+    sim.usability_watch.mark_dirty();
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     drop(sim);
     #[cfg(feature = "client-retail")]
     crate::lua_api::globals::real::player_spells::publish_spell_changes(state)?;

@@ -6,8 +6,8 @@ use crate::c_api::item_spell::item_equip::{identity_at, is_locked_at};
 use crate::lua_api::SimState;
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::borrow_state_mut;
+use rilua::LuaResult;
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, Val};
 
 pub(super) fn confirm(state: &mut LuaState) -> LuaResult<u32> {
     let selection = super::container_purchase_args::read_refund(state)?;
@@ -69,6 +69,7 @@ fn remove_refunded_item(sim: &mut SimState, location: ItemSlot) -> Option<()> {
 
 fn publish_settlement(state: &mut LuaState, location: ItemSlot) -> LuaResult<()> {
     dispatch_event_now(state, "PLAYER_MONEY", &[])?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     match location {
         ItemSlot::Bag(bag, _) => {
             dispatch_event_now(state, "BAG_UPDATE", &[Val::Num(f64::from(bag))])?;
@@ -78,5 +79,8 @@ fn publish_settlement(state: &mut LuaState, location: ItemSlot) -> LuaResult<()>
             crate::c_api::item_spell::dispatch_equipment_changed(state, slot, false)?;
         }
     }
+=======
+    crate::c_api::item_spell::publish_changes(state, location.into())?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     dispatch_event_now(state, "MERCHANT_UPDATE", &[])
 }

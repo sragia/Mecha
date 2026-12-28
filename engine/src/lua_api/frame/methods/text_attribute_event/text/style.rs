@@ -24,9 +24,15 @@ pub(crate) fn set_hyperlinks_enabled(state: &mut LuaState) -> LuaResult<u32> {
         emit_addon_action_blocked(state, id, "SetHyperlinksEnabled");
         return Ok(0);
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     borrow_state_mut(state)?
         .widgets
         .set_hyperlinks_enabled(id, enabled);
+=======
+    let mut sim = borrow_state_mut(state)?;
+    sim.change_hit_grid_input(id, |frame| frame.hyperlinks_enabled = enabled);
+    sim.widgets.mark_visual_dirty(id);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     Ok(0)
 }
 
@@ -42,13 +48,34 @@ pub(crate) fn get_hyperlinks_enabled(state: &mut LuaState) -> LuaResult<u32> {
 
 pub(crate) fn set_indented_word_wrap(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let enabled = !matches!(stack_val(state, 2), Val::Nil | Val::Bool(false));
     let mut sim = borrow_state_mut(state)?;
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.indented_word_wrap = enabled;
         frame.own_font_property(FontProperties::INDENTED_WORD_WRAP);
+=======
+    if !is_simple_html_frame(state, id) {
+        let enabled = !matches!(stack_val(state, 2), Val::Nil | Val::Bool(false));
+        store_indented_word_wrap(state, id, enabled)?;
+        return Ok(0);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     Ok(0)
+}
+
+fn store_indented_word_wrap(state: &mut LuaState, id: u64, enabled: bool) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    let Some(frame) = sim.widgets.get_mut(id) else {
+        return Ok(());
+    };
+    frame.own_font_property(FontProperties::INDENTED_WORD_WRAP);
+    // Like the other wrap flags: the drawing changes, the stored size stays.
+    if frame.indented_word_wrap != enabled {
+        frame.indented_word_wrap = enabled;
+        sim.widgets.mark_visual_dirty(id);
+    }
+    Ok(())
 }
 
 pub(crate) fn get_indented_word_wrap(state: &mut LuaState) -> LuaResult<u32> {
@@ -398,6 +425,8 @@ pub(crate) fn set_max_lines(state: &mut LuaState) -> LuaResult<u32> {
         drop(sim);
         apply_limit_before_first_use(state, id);
     }
+    drop(sim);
+    super::refresh_unresolved_height(state, id);
     Ok(0)
 }
 
@@ -436,7 +465,7 @@ pub(crate) fn can_non_space_wrap(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-fn read_wrap_attribute(state: &LuaState, id: u64, name: &str) -> LuaResult<bool> {
+pub(super) fn read_wrap_attribute(state: &LuaState, id: u64, name: &str) -> LuaResult<bool> {
     Ok(borrow_state(state)?
         .widgets
         .get(id)
@@ -485,7 +514,7 @@ pub(crate) fn get_scale_animation_mode(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-#[cfg(feature = "retail-12-0-5")]
+/// `SetSmoothScaling`; XML `smoothScaling` calls it in every profile.
 pub(crate) fn set_smooth_scaling(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let value = rilua::table_security::unwrap_secret(state, stack_val(state, 2))?;
@@ -498,9 +527,9 @@ pub(crate) fn set_smooth_scaling(state: &mut LuaState) -> LuaResult<u32> {
             .widgets
             .get_mut_visual(id)
             .ok_or_else(|| rilua::runtime_error("FontString frame no longer exists"))?;
-        frame.font_string_smooth_scaling = enabled;
+        frame.set_smooth_scaling(enabled);
     }
-    super::refresh_text_measurements(state, id);
+    refresh_after_measurement_input_change(state, id, MeasurementInputChange::SmoothScaling);
     Ok(0)
 }
 
@@ -526,21 +555,26 @@ pub(crate) fn get_text_scale(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// A text scale that is not above 2^-23, or that differs from the current one
+/// by less than 2^-22, does nothing (clean-room answer 201).
+const TEXT_SCALE_FLOOR: f64 = f32::EPSILON as f64;
+const TEXT_SCALE_STEP: f64 = 2.0 * TEXT_SCALE_FLOOR;
+
 pub(crate) fn set_text_scale(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let text_scale = match stack_val(state, 2) {
-        Val::Num(value) => value.max(0.0),
+        Val::Num(value) if value > TEXT_SCALE_FLOOR => value,
         _ => return Ok(0),
     };
     let mut sim = borrow_state_mut(state)?;
     let Some(frame) = sim.widgets.get_mut(id) else {
         return Ok(0);
     };
-    if frame.text_scale == text_scale {
+    if (frame.text_scale - text_scale).abs() < TEXT_SCALE_STEP {
         return Ok(0);
     }
     frame.text_scale = text_scale;
     drop(sim);
-    refresh_after_measurement_input_change(state, id, MeasurementInputChange::FontResource);
+    refresh_after_measurement_input_change(state, id, MeasurementInputChange::TextScale);
     Ok(0)
 }

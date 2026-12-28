@@ -533,18 +533,32 @@ pub struct FontStringXml {
     pub word_wrap: Option<bool>,
     #[serde(rename = "@maxLines")]
     pub max_lines: Option<u32>,
+    #[serde(rename = "@indented")]
+    pub indented: Option<bool>,
     #[serde(rename = "@smoothScaling")]
     pub smooth_scaling: Option<bool>,
     #[serde(rename = "@scaleAnimationMode", alias = "@scaleanimationmode")]
     pub scale_animation_mode: Option<String>,
     #[serde(rename = "FontHeight")]
     pub font_height: Option<FontHeightXml>,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     /// The limit for the text of an EditBox, with the byte that ends it.
     #[serde(rename = "@bytes")]
     pub bytes: Option<i32>,
+=======
+    #[serde(rename = "@outline")]
+    pub outline: Option<String>,
+    #[serde(rename = "@monochrome")]
+    pub monochrome: Option<bool>,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 impl FontStringXml {
+    /// `SetFont` flags that this element names.
+    pub fn xml_font_flags(&self) -> Option<String> {
+        crate::types_fonts::xml_font_flags(self.outline.as_deref(), self.monochrome)
+    }
+
     pub fn xml_scale_animation_mode(&self) -> Option<u8> {
         let mode = self.scale_animation_mode.as_deref()?;
         // FontSize = 0 (also the default); Vertex = 1.
@@ -694,6 +708,7 @@ pub enum FrameElement {
     Unknown,
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn preserved_frame_alias_type(tag: &str) -> Option<&'static str> {
     match tag {
         "EventFrame" => Some("EventFrame"),
@@ -714,11 +729,31 @@ fn preserved_frame_alias_type(tag: &str) -> Option<&'static str> {
     }
 }
 
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 type WidgetMapping = (&'static str, Option<&'static str>);
 type WidgetTagMapping = (&'static str, WidgetMapping);
 
-const DIRECT_WIDGET_MAPPINGS: &[WidgetTagMapping] = &[
+/// Element tags and native type names, each with its widget type and its intrinsic template.
+const WIDGET_TAGS: &[WidgetTagMapping] = &[
     ("Frame", ("Frame", None)),
+    ("EventFrame", ("EventFrame", None)),
+    ("UnitPositionFrame", ("UnitPositionFrame", None)),
+    ("OffScreenFrame", ("OffScreenFrame", None)),
+    ("Checkout", ("Checkout", None)),
+    ("FogOfWarFrame", ("FogOfWarFrame", None)),
+    ("QuestPOIFrame", ("QuestPOIFrame", None)),
+    ("ArchaeologyDigSiteFrame", ("ArchaeologyDigSiteFrame", None)),
+    ("ScenarioPOIFrame", ("ScenarioPOIFrame", None)),
+    ("Browser", ("Browser", None)),
+    ("MovieFrame", ("MovieFrame", None)),
+    ("TaxiRouteFrame", ("TaxiRouteFrame", None)),
+    ("ModelFFX", ("ModelFFX", None)),
+    ("UiCamera", ("UiCamera", None)),
+    ("UIThemeContainerFrame", ("Frame", None)),
+    ("MapScene", ("MapScene", None)),
+    ("Line", ("Frame", None)),
+    ("WorldFrame", ("Frame", None)),
     #[cfg(feature = "aura-xml-widgets")]
     ("AuraContainer", ("Frame", Some("AuraContainer"))),
     #[cfg(feature = "aura-xml-widgets")]
@@ -744,6 +779,10 @@ const DIRECT_WIDGET_MAPPINGS: &[WidgetTagMapping] = &[
     ("GameTooltip", ("GameTooltip", None)),
     ("ColorSelect", ("ColorSelect", None)),
     ("Model", ("Model", None)),
+    ("PlayerModel", ("PlayerModel", None)),
+    ("CinematicModel", ("CinematicModel", None)),
+    ("DressUpModel", ("DressUpModel", None)),
+    ("TabardModel", ("TabardModel", None)),
     ("ModelScene", ("ModelScene", None)),
     ("MessageFrame", ("MessageFrame", None)),
     (
@@ -764,12 +803,14 @@ const DIRECT_WIDGET_MAPPINGS: &[WidgetTagMapping] = &[
     ),
 ];
 
-fn direct_widget_mapping(tag: &str) -> Option<(&'static str, Option<&'static str>)> {
-    DIRECT_WIDGET_MAPPINGS
+/// Clean room answer 257: the client finds each type name without regard to ASCII case.
+fn widget_tag(tag: &str) -> Option<&'static WidgetTagMapping> {
+    WIDGET_TAGS
         .iter()
-        .find_map(|(mapped_tag, mapping)| (*mapped_tag == tag).then_some(*mapping))
+        .find(|(name, _)| name.eq_ignore_ascii_case(tag))
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn is_frame_fallback_tag(tag: &str) -> bool {
     matches!(
         tag,
@@ -781,6 +822,11 @@ fn is_frame_fallback_tag(tag: &str) -> bool {
             | "Line"
             | "WorldFrame"
     )
+=======
+/// The native spelling of a type name.
+pub fn native_type_spelling(name: &str) -> Option<&'static str> {
+    widget_tag(name).map(|(name, _)| *name)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// Shared mapping from XML element tag name to `(widget_type, intrinsic_name)`.
@@ -788,6 +834,7 @@ fn is_frame_fallback_tag(tag: &str) -> bool {
 /// Covers the common mappings used by both `FrameElement` (inside `<Frames>`)
 /// and `XmlElement` (top-level). Callers handle divergences before calling this.
 pub fn widget_type_for_tag(tag: &str) -> Option<(&'static str, Option<&'static str>)> {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if let Some(widget_type) = preserved_frame_alias_type(tag)
         .or_else(|| is_frame_fallback_tag(tag).then_some("Frame"))
     {
@@ -795,11 +842,14 @@ pub fn widget_type_for_tag(tag: &str) -> Option<(&'static str, Option<&'static s
     }
 
     direct_widget_mapping(tag)
+=======
+    widget_tag(tag).map(|(_, mapping)| *mapping)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 #[cfg(test)]
 mod tests {
-    use super::widget_type_for_tag;
+    use super::{native_type_spelling, widget_type_for_tag};
 
     #[test]
     fn widget_type_for_tag_preserves_alias_widgets() {
@@ -843,8 +893,16 @@ mod tests {
             widget_type_for_tag("DressUpModel"),
             Some(("DressUpModel", None))
         );
-        assert_eq!(widget_type_for_tag("MapScene"), Some(("Frame", None)));
+        assert_eq!(widget_type_for_tag("MapScene"), Some(("MapScene", None)));
         assert_eq!(widget_type_for_tag("UnknownTag"), None);
+    }
+
+    #[test]
+    fn a_type_name_is_found_in_any_case() {
+        assert_eq!(widget_type_for_tag("modelffx"), Some(("ModelFFX", None)));
+        assert_eq!(native_type_spelling("modelffx"), Some("ModelFFX"));
+        assert_eq!(native_type_spelling("QUESTPOIFRAME"), Some("QuestPOIFrame"));
+        assert_eq!(native_type_spelling("UnknownTag"), None);
     }
 }
 

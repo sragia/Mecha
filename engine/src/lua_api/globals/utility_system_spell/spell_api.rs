@@ -1,9 +1,13 @@
 //! Spell-related globals: UnitHealth, UnitPower, UnitCastingInfo, CastSpellBy*.
 
 use crate::lua_api::globals::group_queries::{unit_exists_in_state, visible_party_member};
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use crate::lua_api::globals::real::heal_prediction::{PredictedValues, store_unit_values};
 use crate::lua_api::globals::unit_api::is_absent;
 #[cfg(not(feature = "retail-12-2-0"))]
+=======
+use crate::lua_api::globals::real::texture_result::stored_path;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::lua_api::globals::unit_stats::secondary_power_max;
 use crate::lua_api::methods::{borrow_state, create_string, val_to_string};
 use crate::lua_api::state_types::SecondaryPowerState;
@@ -11,6 +15,7 @@ use crate::lua_bridge::stack_val;
 use rilua::LuaApiMut;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
+use sim_data_profile::spell_table::SpellFlag;
 
 // ── Unit vitals ──────────────────────────────────────────────────────────────
 
@@ -612,23 +617,12 @@ fn hides_ended_cast(slot: CastSlot) -> bool {
         || crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath
 }
 
+/// The rank text, which only the 3.3.5 tuple has.
 fn read_cast_subtext(cast: &crate::lua_api::game_data::CastingState) -> Option<&'static str> {
     if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath {
         return Some("");
     }
-    crate::spells::get_spell(cast.spell_id).map(|spell| spell.subtext)
-}
-
-fn legacy_cast_icon_filename(path: &str) -> String {
-    if path.is_empty() {
-        return String::new();
-    }
-    let filename = path.replace('/', "\\");
-    if filename.to_ascii_lowercase().starts_with("interface\\") {
-        filename
-    } else {
-        format!("Interface\\{filename}")
-    }
+    crate::lua_api::spellcast_events::spell_name_and_rank(cast.spell_id).map(|(_, rank)| rank)
 }
 
 /// `textureID` is documented as a file ID, which matters for a secret one: `SetTexture` takes a
@@ -667,6 +661,7 @@ fn display_text(state: &mut LuaState, cast_info: &CastInfoSnapshot, slot: CastSl
 fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot, slot: CastSlot) {
     let spell_name_val = create_string(state, &cast_info.spell_name);
     let spell_name_display_val = display_text(state, cast_info, slot);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let icon_path_val =
         if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
             let filename = legacy_cast_icon_filename(&cast_info.icon_path);
@@ -674,6 +669,9 @@ fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot, s
         } else {
             cast_icon(state, cast_info)
         };
+=======
+    let icon_path_val = create_string(state, &stored_path(&cast_info.icon_path));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     state.push(spell_name_val);
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
         let rank = create_string(state, cast_info.spell_subtext);
@@ -683,7 +681,8 @@ fn push_common_cast_fields(state: &mut LuaState, cast_info: &CastInfoSnapshot, s
     state.push(icon_path_val);
     state.push(Val::Num(cast_info.start_time * 1000.0));
     state.push(Val::Num(cast_info.end_time * 1000.0));
-    state.push(Val::Bool(false));
+    let is_trade_skill = crate::spell_lookup::has_flag(cast_info.spell_id, SpellFlag::TradeSpell);
+    state.push(Val::Bool(is_trade_skill));
 }
 
 fn push_cast_info(state: &mut LuaState, cast_info: &CastInfoSnapshot) -> u32 {

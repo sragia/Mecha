@@ -2,7 +2,7 @@ use crate::lua_api::animation::AnimationType;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack, frame_ref};
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, Val, runtime_error};
+use rilua::{LuaResult, runtime_error};
 
 use super::super::font_strings::resolve_child_name;
 use super::super::shared::{bind_named_animation_global, bind_named_child_global};
@@ -88,14 +88,14 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn create_animat
         bind_named_animation_global(state, name, child_id)?;
     }
     let val = frame_ref(state, child_id)?;
-    attach_animation_specific_methods(state, val, anim_type)?;
     if let Some(template) = template {
-        super::templates::apply_factory_template(state, template, val)?;
+        super::templates::apply_factory_template(state, template, val, anim_type)?;
     }
     state.push(val);
     Ok(1)
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn attach_animation_specific_methods(
     state: &mut LuaState,
     val: Val,
@@ -137,6 +137,8 @@ pub(crate) fn register_type_methods(
     }
 }
 
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn lookup_anim_group_id(state: &mut LuaState, group_frame_id: u64) -> LuaResult<u64> {
     let sim = borrow_state(state)?;
     sim.anim_frame_to_group

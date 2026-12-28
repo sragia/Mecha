@@ -5,7 +5,7 @@ use crate::common;
 
 #[test]
 fn defense_and_rating_columns_show_values() {
-    let env = common::panel_fixtures::setup_env();
+    let env = scenario_env();
     env.exec(
         r#"
         ShowUIPanel(CharacterFrame)
@@ -50,10 +50,10 @@ fn scenario_env() -> wow_ui_sim::lua_api::WowLuaEnv {
 
 #[test]
 fn reputation_rows_open_close_and_move_to_inactive() {
-    scenario_env()
-        .exec(
+    let env = scenario_env();
+    env.exec(
             r#"
-            local function row(name)
+            function row(name)
                 for index = 1, GetNumFactions() do
                     if GetFactionInfo(index) == name then return index end
                 end
@@ -93,14 +93,85 @@ fn reputation_rows_open_close_and_move_to_inactive() {
             ExpandFactionHeader(row("Classic"))
             SetFactionActive(row("Booty Bay"))
             assert(not row("Inactive"))
-
-            SetWatchedFactionIndex(row("Stormwind"))
-            assert(GetWatchedFactionInfo() == "Stormwind")
-            SetWatchedFactionIndex(0)
-            assert(GetWatchedFactionInfo() == nil)
             "#,
         )
         .expect("reputation list");
+    for (index, expected) in [("row('Stormwind')", "'Stormwind'"), ("0", "nil")] {
+        env.exec(&format!("SetWatchedFactionIndex({index})"))
+            .expect("watch request");
+        env.process_timers().expect("the watch changes");
+        env.exec(&format!("assert(GetWatchedFactionInfo() == {expected})"))
+            .expect("watched faction");
+    }
+}
+
+/// The original FrameXML/QuestInfo.lua:148 reads each reward faction with `GetFactionInfoByID`.
+#[test]
+fn quest_reward_reputations_show_the_faction_of_the_list() {
+    let env = scenario_env();
+    env.state()
+        .borrow_mut()
+        .quest_log_entries
+        .processed_reward_factions = vec![(72, 500)];
+    env.exec(
+        r#"
+        local anchor = CreateFrame("Frame", nil, UIParent)
+        assert(QuestInfo_DoReputations(anchor) == QuestInfoReputationsFrame)
+        assert(QuestInfoReputation1Faction:GetText() == format(REWARD_REPUTATION, "Stormwind"))
+        assert(QuestInfoReputation1Amount:GetText() == "5")
+        assert(not QuestInfoReputation2:IsShown())
+        "#,
+    )
+    .expect("quest reward reputations");
+}
+
+/// INFERRED from Mists (clean room answer 175).
+#[test]
+fn the_watch_and_its_event_change_after_the_setter_returned() {
+    use wow_ui_sim::lua_api::state::FactionEntry;
+    let env = wow_ui_sim::lua_api::WowLuaEnv::new().unwrap();
+    let row = |faction_id, name: &str, is_header| FactionEntry {
+        faction_id,
+        name: name.into(),
+        is_header,
+        ..FactionEntry::default()
+    };
+    env.state().borrow_mut().factions = vec![
+        row(469, "Alliance", true),
+        row(72, "Stormwind", false),
+        row(47, "Ironforge", false),
+    ];
+    common::watched_faction::assert_the_watch_changes_after_the_setter(&env);
+    common::watched_faction::assert_the_setter_checks_its_argument(&env);
+}
+
+/// The original check box updates the bar directly after the setter; the event updates it again.
+#[test]
+fn the_original_check_box_shows_the_watch_bar_after_the_answer() {
+    let env = scenario_env();
+    env.exec(
+        r#"
+        ShowUIPanel(CharacterFrame)
+        ToggleCharacter("ReputationFrame")
+        for index = 1, GetNumFactions() do
+            if GetFactionInfo(index) == "Stormwind" then SetSelectedFaction(index) end
+        end
+        ReputationDetailFrame:Show()
+        ReputationFrame_Update()
+        ReputationWatchBar_Update()
+        assert(not ReputationWatchBar:IsShown())
+        ReputationDetailMainScreenCheckBox:Click()
+        "#,
+    )
+    .expect("click the check box");
+    env.process_timers().expect("the watch changes");
+    env.exec(
+        r#"
+        assert(GetWatchedFactionInfo() == "Stormwind")
+        assert(ReputationWatchBar:IsShown(), "the event shows the bar")
+        "#,
+    )
+    .expect("watch bar");
 }
 
 #[test]
@@ -146,9 +217,9 @@ fn faction_info_without_a_record_has_thirteen_values() {
 
 #[test]
 fn skill_currency_and_companion_lists_have_rows() {
-    scenario_env()
-        .exec(
-            r#"
+    let env = scenario_env();
+    env.exec(
+        r#"
             ShowUIPanel(CharacterFrame)
             ToggleCharacter("SkillFrame")
             local count = GetNumSkillLines()
@@ -163,7 +234,18 @@ fn skill_currency_and_companion_lists_have_rows() {
             ToggleCharacter("PetPaperDollFrame")
             PetPaperDollFrame_SetTab(3)
             assert(CompanionButton1:IsEnabled() and CompanionButton1.creatureID)
+            A_Admin.SetManualClock(1000)
+            CallCompanion("MOUNT", 99)
+            assert(UnitCastingInfo("player") == nil, "a bad index does nothing")
             CallCompanion("MOUNT", 1)
+            assert(UnitCastingInfo("player") and not IsMounted())
+            A_Admin.AdvanceTime(3)
+            "#,
+    )
+    .expect("skills, currency and the cast of a mount");
+    wow_ui_sim::lua_api::cast_completion::tick_casting(&env);
+    env.exec(
+        r#"
             assert(select(5, GetCompanionInfo("MOUNT", 1)) and IsMounted())
             DismissCompanion("MOUNT")
             assert(not select(5, GetCompanionInfo("MOUNT", 1)) and not IsMounted())
@@ -171,8 +253,8 @@ fn skill_currency_and_companion_lists_have_rows() {
             assert(select(5, GetCompanionInfo("CRITTER", 2)))
             assert(not select(5, GetCompanionInfo("CRITTER", 1)))
             "#,
-        )
-        .expect("skills, currency and companions");
+    )
+    .expect("companions");
 }
 
 /// `PetPaperDollFrame.lua:588-594` multiplies the gains by the modifiers of the pet.
@@ -226,6 +308,63 @@ fn equipment_manager_saves_shows_uses_and_deletes_a_set() {
             "#,
         )
         .expect("equipment manager");
+}
+
+/// `PaperDollFrame.lua:2408` looks for the icon of the set with `==` in the list of
+/// `GetEquipmentSetIconInfo`, and adds a row when no icon is equal. The second result is
+/// negative for an equipped item.
+#[test]
+fn the_gear_set_popup_finds_the_icon_of_the_equipped_item() {
+    scenario_env()
+        .exec(
+            r#"
+            ShowUIPanel(CharacterFrame)
+            GearManagerDialog:Show()
+            SaveEquipmentSet("Tank", -16)
+            GearSetButton1:Click()
+            assert(GearManagerDialog.selectedSet == GearSetButton1, "selected set")
+            GearManagerDialogPopup:Show()
+
+            local selected = assert(GearManagerDialogPopup.selectedIcon, "selected icon")
+            local texture, source = GetEquipmentSetIconInfo(selected)
+            assert(texture == GetInventoryItemTexture("player", 16), tostring(texture))
+            assert(source < 0, "row of an equipped item, not an added row: " .. source)
+            "#,
+        )
+        .expect("gear set popup");
+}
+
+/// Stock files compare the result of a function with `Texture:GetTexture` and with the
+/// result of other functions, so all functions give one spelling of the path.
+#[test]
+fn texture_functions_give_the_path_that_a_texture_returns() {
+    scenario_env()
+        .exec(
+            r#"
+            local shown = CharacterFrame:CreateTexture()
+            local function check(name, texture)
+                assert(type(texture) == "string", name .. ": " .. tostring(texture))
+                assert(texture:find("^Interface\\"), name .. ": " .. texture)
+                shown:SetTexture(texture)
+                assert(shown:GetTexture() == texture, name .. ": " .. shown:GetTexture())
+            end
+            check("GetInventorySlotInfo", select(2, GetInventorySlotInfo("HeadSlot")))
+            check("GetInventoryItemTexture", GetInventoryItemTexture("player", 16))
+            check("GetContainerItemInfo", (GetContainerItemInfo(0, 1)))
+            check("GetItemInfo", select(10, GetItemInfo(6948)))
+            check("GetTalentTabInfo", select(2, GetTalentTabInfo(1)))
+            check("GetTalentInfo", select(2, GetTalentInfo(1, 1)))
+            check("GetAchievementInfo", select(10, GetAchievementInfo(6)))
+            check("GetSpellInfo", select(3, GetSpellInfo(635)))
+            check("GetMacroIconInfo", GetMacroIconInfo(2))
+
+            assert(select(10, GetItemInfo(6948)) == [[Interface\Icons\INV_MISC_RUNE_01]])
+            assert(select(2, GetInventorySlotInfo("HeadSlot"))
+                == [[Interface\PaperDoll\UI-PaperDoll-Slot-Head]])
+            assert(select(2, GetTalentTabInfo(1)) == select(3, GetSpellInfo(635)), "same icon")
+            "#,
+        )
+        .expect("texture results");
 }
 
 /// Runs `body` with a set "Tank" that saves the main hand item and an empty head slot. The

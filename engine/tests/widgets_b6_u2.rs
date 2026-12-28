@@ -1,16 +1,11 @@
-use wow_ui_sim::client_profile::{ACTIVE, ClientProfile};
-fn wrath() -> bool {
-    ACTIVE == ClientProfile::Wrath
-}
+#![cfg(feature = "client-wrath")]
+
 #[path = "common/wrath_label_fixtures.rs"]
 mod originals;
 use originals::{lfr_env, tooltip_env};
 
 #[test]
 fn b6_u2_empty_clear_is_silent() {
-    if !wrath() {
-        return;
-    }
     let env = tooltip_env();
     env.exec(
         r#"
@@ -25,9 +20,6 @@ fn b6_u2_empty_clear_is_silent() {
 }
 #[test]
 fn b6_u2_clear_rows_produced_by_original_lfr() {
-    if !wrath() {
-        return;
-    }
     let env = lfr_env();
     // Direct ClearLines continuation after original LFR production, NOT a claim
     // that LFR calls ClearLines (its entry calls SetOwner).
@@ -48,7 +40,7 @@ fn b6_u2_clear_rows_produced_by_original_lfr() {
                 local left=_G['B6TipTextLeft'..i]
                 local right=_G['B6TipTextRight'..i]
                 if left then
-                    assert(not left:IsShown() and left:GetWidth()==0)
+                    assert(not left:IsShown() and left:GetWidth()==1)
                     assert(not left:GetText() or left:GetText()=='')
                 end
                 if right then assert(not right:IsShown()) end

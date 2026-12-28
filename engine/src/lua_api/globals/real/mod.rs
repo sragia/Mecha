@@ -13,21 +13,32 @@ pub(crate) mod ambiguate;
 #[cfg(collections_api)]
 pub(crate) mod arena_season;
 pub(crate) mod bank_reagents;
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+#[cfg(any(
+    feature = "retail-12-1-5",
+    feature = "client-wowforever",
+    feature = "client-wrath",
+    classic_client_api
+))]
 pub(crate) mod battle_net_account;
 #[cfg(any(
     feature = "retail-12-1-5",
     feature = "client-wowforever",
+    feature = "client-wrath",
     classic_client_api
 ))]
 pub(crate) mod battle_net_friends;
 pub(crate) mod bit_library;
 pub(crate) mod bnet_blocked_list;
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+#[cfg(any(
+    feature = "retail-12-1-5",
+    feature = "client-wowforever",
+    feature = "client-wrath",
+    classic_client_api
+))]
 pub(crate) mod bnet_friend_actions;
-#[cfg(feature = "retail-12-1-5")]
+#[cfg(any(feature = "retail-12-1-5", classic_client_api))]
 pub(crate) mod bnet_friend_index;
-#[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
+#[cfg(not(feature = "client-wrath"))]
 pub(crate) mod break_up_large_numbers;
 pub(crate) mod build_info;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
@@ -47,6 +58,8 @@ pub(crate) mod classic_craft;
 pub(crate) mod classic_difficulty;
 #[cfg(classic_client_api)]
 pub(crate) mod classic_merchant;
+#[cfg(any(feature = "client-wrath", classic_client_api))]
+pub(crate) mod classic_pet_stable;
 #[cfg(any(
     feature = "client-wrath",
     feature = "client-mists",
@@ -54,7 +67,6 @@ pub(crate) mod classic_merchant;
     feature = "client-anniversary"
 ))]
 pub(crate) mod classic_profession_values;
-#[cfg(feature = "client-mists")]
 pub(crate) mod classic_quest_rewards;
 #[cfg(any(feature = "client-era", feature = "client-anniversary"))]
 pub(crate) mod classic_spellbook;
@@ -84,6 +96,7 @@ pub(crate) mod client_info;
 pub mod combat_probes;
 pub mod combat_stats;
 pub mod combo_points;
+pub(crate) mod companions;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) mod configuration_warnings;
 pub(crate) mod console_presentation;
@@ -92,7 +105,6 @@ pub mod cursor_model;
 pub(crate) mod cursor_presentation;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) mod dangerous_scripts;
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) mod death_release;
 pub(crate) mod debug_environment;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
@@ -160,6 +172,7 @@ pub(crate) mod glue_select_character;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) mod glue_selection;
 pub mod glue_state;
+pub(crate) mod glue_vas_lock;
 pub mod glyph_state;
 pub mod gossip_probes;
 pub(crate) mod group_role_counts;
@@ -196,11 +209,7 @@ pub mod instanced_identity;
 pub mod interaction_dialogs;
 pub(crate) mod item_dialogs;
 pub mod item_legacy;
-#[cfg(any(
-    feature = "client-mists",
-    feature = "client-era",
-    feature = "client-anniversary"
-))]
+#[cfg(classic_client_api)]
 pub(crate) mod known_spell_names;
 pub(crate) mod legacy_auction;
 #[cfg(feature = "client-wrath")]
@@ -220,6 +229,10 @@ pub(crate) mod legacy_reputation;
 pub mod legacy_skills;
 #[cfg(feature = "client-wrath")]
 pub(crate) mod legacy_sound;
+#[cfg(classic_client_api)]
+mod legacy_spell_book_verbs;
+#[cfg(not(modern_retail_api))]
+pub(crate) mod legacy_spell_class;
 #[cfg(any(
     feature = "client-wrath",
     feature = "client-era",
@@ -232,6 +245,7 @@ mod legacy_talent_actions;
     feature = "client-anniversary"
 ))]
 pub mod legacy_talents;
+pub(crate) mod legacy_tutorials;
 pub(crate) mod lfd_deserter;
 #[cfg(feature = "retail-12-1-5")]
 pub mod lfd_lock_requests;
@@ -282,11 +296,6 @@ pub(crate) mod performance_observations;
 pub mod pet_bar;
 pub(crate) mod pet_spell_book;
 pub mod pet_stats;
-#[cfg(any(
-    feature = "retail-12-1-5",
-    feature = "client-wowforever",
-    feature = "client-wrath"
-))]
 pub(crate) mod player_actions;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub mod player_facing;
@@ -316,12 +325,19 @@ pub(crate) mod quest_dialog;
     feature = "client-wowforever"
 ))]
 pub(crate) mod quest_faction_group;
+#[cfg(not(feature = "client-wrath"))]
+pub(crate) mod quest_giver;
 #[cfg(feature = "quest-giver-requests")]
 pub(crate) mod quest_giver_requests;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) mod quest_objective_info;
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+#[cfg(any(
+    feature = "retail-12-1-5",
+    feature = "client-wowforever",
+    classic_client_api
+))]
 pub(crate) mod quest_reward_reads;
+pub(crate) mod quest_reward_values;
 pub(crate) mod quest_spell_target;
 #[cfg(feature = "raid-target-removal")]
 pub(crate) mod raid_targets;
@@ -338,6 +354,7 @@ pub(crate) mod reward_packs;
 pub(crate) mod run_binding;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) mod runes;
+pub(crate) mod screenshot;
 #[cfg(feature = "retail-12-1-5")]
 pub(crate) mod script_bucket_limits;
 #[cfg(feature = "retail-12-2-0")]
@@ -366,6 +383,7 @@ pub(crate) mod specialization_system;
 ))]
 pub(crate) mod spell_confirmation_prompts;
 pub mod spell_flyout_legacy;
+pub(crate) mod spell_intro;
 #[cfg(not(feature = "retail-12-0-0"))]
 pub mod spell_tabs;
 pub(super) mod stdlib_arguments;
@@ -384,19 +402,19 @@ pub(crate) mod talent_wipe;
 ))]
 pub(crate) mod taxi_map;
 pub mod template_queries;
+pub(crate) mod texture_result;
 pub mod timerunning;
 pub mod totems;
 #[cfg(any(feature = "client-wrath", feature = "client-mists"))]
 pub(crate) mod tracked_achievements;
 pub(crate) mod trainer_services;
-pub(crate) mod tutorial_requests;
 pub mod ui_widget_container;
 #[cfg(feature = "charged-power-points")]
 pub(crate) mod unit_charged_power_points;
 #[cfg(any(feature = "client-era", feature = "client-anniversary"))]
 pub(crate) mod unit_health_knowledge;
 pub mod unit_interaction;
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+#[cfg(any(modern_retail_api, classic_client_api))]
 pub(crate) mod unit_observations;
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
 pub(crate) mod unit_power_bars;

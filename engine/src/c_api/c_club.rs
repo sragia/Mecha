@@ -14,7 +14,6 @@ use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
 use rilua::{LuaResult, Val, runtime_error};
 
-const GUILD_CLUB_ID: &str = "guild-0";
 const GUILD_CLUB_CAPACITY: f64 = 1000.0;
 const GUILD_STREAM_ID: f64 = 1.0;
 const FIRST_MESSAGE_EPOCH: i64 = 1_700_000_000_000_000;
@@ -35,6 +34,8 @@ pub(crate) fn register_admin(builder: TableBuilder) -> LuaResult<TableBuilder> {
         builder
             .set_function("SetAccountMutedClub", set_account_muted_club)?
             .set_function("SetClubTypeAllowed", set_club_type_allowed)
+    } else if cfg!(classic_client_api) {
+        builder.set_function("SetClubTypeAllowed", set_club_type_allowed)
     } else {
         Ok(builder)
     }
@@ -85,6 +86,10 @@ fn register_club_profile_methods(state: &mut LuaState, table_ref: GcRef<Table>) 
         )?;
     }
     register_friend_request_methods(state, table_ref)?;
+    if ACTIVE != ClientProfile::Wrath {
+        // Classic CommunitiesList.lua:523 calls it too.
+        table_set_rust_fn_static(state, table_ref, "SetAvatarTexture", set_avatar_texture)?;
+    }
     if ACTIVE.shares_retail_12_api() {
         super::club_changes::register(state, table_ref)?;
         super::club_tickets::register(state, table_ref)?;
@@ -92,7 +97,6 @@ fn register_club_profile_methods(state: &mut LuaState, table_ref: GcRef<Table>) 
         if matches!(ACTIVE, ClientProfile::Retail | ClientProfile::Ptr) {
             table_set_rust_fn_static(state, table_ref, "GetAvatarIdList", get_avatar_ids)?;
         }
-        table_set_rust_fn_static(state, table_ref, "SetAvatarTexture", set_avatar_texture)?;
         // ClubDocumentation.lua:106 on Retail and Forever.
         table_set_rust_fn_static(
             state,
@@ -220,7 +224,7 @@ fn register_club_privilege_methods(state: &mut LuaState, table_ref: GcRef<Table>
     if ACTIVE.shares_retail_12_api() || cfg!(classic_client_api) {
         table_set_rust_fn_static(state, table_ref, "IsAccountMuted", c_club_is_account_muted)?;
     }
-    if ACTIVE.shares_retail_12_api() {
+    if ACTIVE.shares_retail_12_api() || cfg!(classic_client_api) {
         table_set_rust_fn_static(
             state,
             table_ref,
@@ -261,32 +265,26 @@ fn register_club_stream_focus_methods(
     state: &mut LuaState,
     table_ref: GcRef<Table>,
 ) -> LuaResult<()> {
-    if ACTIVE.shares_retail_12_api() {
-        table_set_rust_fn_static(state, table_ref, "FocusStream", focus_stream)?;
-        table_set_rust_fn_static(state, table_ref, "UnfocusStream", unfocus_stream)?;
-        // Retail/Forever ClubDocumentation.lua:323-326,1171-1180.
-        table_set_rust_fn_static(
-            state,
-            table_ref,
-            "FocusCommunityStreams",
-            focus_community_streams,
-        )?;
-        table_set_rust_fn_static(state, table_ref, "UnfocusAllStreams", unfocus_all_streams)?;
-        table_set_rust_fn_static(
-            state,
-            table_ref,
-            "SetAutoAdvanceStreamViewMarker",
-            set_auto_advance_stream_view_marker,
-        )?;
-        register_club_presence_methods(state, table_ref)?;
+    if ACTIVE == ClientProfile::Wrath {
+        return Ok(());
     }
-    // Classic CommunitiesFrame.lua calls these two.
-    if cfg!(classic_client_api) {
-        table_set_rust_fn_static(state, table_ref, "FocusStream", focus_stream)?;
-        let clear = clear_presence_subscription;
-        table_set_rust_fn_static(state, table_ref, "ClearClubPresenceSubscription", clear)?;
-    }
-    Ok(())
+    table_set_rust_fn_static(
+        state,
+        table_ref,
+        "SetAutoAdvanceStreamViewMarker",
+        set_auto_advance_stream_view_marker,
+    )?;
+    table_set_rust_fn_static(state, table_ref, "FocusStream", focus_stream)?;
+    table_set_rust_fn_static(state, table_ref, "UnfocusStream", unfocus_stream)?;
+    // Retail/Forever ClubDocumentation.lua:323-326,1171-1180.
+    table_set_rust_fn_static(
+        state,
+        table_ref,
+        "FocusCommunityStreams",
+        focus_community_streams,
+    )?;
+    table_set_rust_fn_static(state, table_ref, "UnfocusAllStreams", unfocus_all_streams)?;
+    register_club_presence_methods(state, table_ref)
 }
 
 fn register_club_presence_methods(state: &mut LuaState, table: GcRef<Table>) -> LuaResult<()> {
@@ -578,13 +576,11 @@ fn c_club_send_message(state: &mut LuaState) -> LuaResult<u32> {
     }
 
     super::club_members::sync_guild(state)?;
-    let author_member_id = borrow_state(state)?
-        .clubs
-        .clubs
-        .get(GUILD_CLUB_ID)
-        .and_then(|club| club.self_member())
-        .map(|member| member.id.clone());
-    let Some(author_member_id) = author_member_id else {
+    let author = borrow_state(state)?.clubs.guild().and_then(|club| {
+        let member = club.self_member()?;
+        Some((club.id.clone(), member.id.clone()))
+    });
+    let Some((club_id, author_member_id)) = author else {
         return Ok(0);
     };
     let new_index = {
@@ -597,7 +593,7 @@ fn c_club_send_message(state: &mut LuaState) -> LuaResult<u32> {
     };
 
     let message_id = dynamic_message_id(new_index);
-    let club_id_val = create_string(state, GUILD_CLUB_ID);
+    let club_id_val = create_string(state, &club_id);
     let stream_id_val = Val::Num(GUILD_STREAM_ID);
     let message_id_val = build_message_id_table(state, message_id);
 
@@ -622,13 +618,7 @@ fn c_club_get_club_limits(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn c_club_get_guild_club_id(state: &mut LuaState) -> LuaResult<u32> {
-    if borrow_state(state)?.world.guild_name.is_some() {
-        let club_id = create_string(state, GUILD_CLUB_ID);
-        state.push(club_id);
-    } else {
-        state.push(Val::Nil);
-    }
-    Ok(1)
+    crate::lua_api::globals::guild_info::get_club_id(state)
 }
 
 fn c_club_focus_members(_state: &mut LuaState) -> LuaResult<u32> {
@@ -642,8 +632,13 @@ fn c_club_is_enabled(state: &mut LuaState) -> LuaResult<u32> {
 
 fn is_guild_club_arg(state: &mut LuaState) -> bool {
     let value = stack_val(state, 1);
-    matches!(value, Val::Str(_))
-        && val_to_string(state, value).is_some_and(|club_id| club_id == GUILD_CLUB_ID)
+    if !matches!(value, Val::Str(_)) {
+        return false;
+    }
+    let Some(club_id) = val_to_string(state, value) else {
+        return false;
+    };
+    borrow_state(state).is_ok_and(|sim| sim.world.guild_club_id() == Some(&club_id))
 }
 
 fn is_guild_stream_arg(state: &mut LuaState) -> bool {

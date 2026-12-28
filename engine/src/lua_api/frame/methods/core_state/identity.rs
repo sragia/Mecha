@@ -155,6 +155,7 @@ pub fn get_debug_name(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// What an object can be called.
 struct Names {
     name: Option<String>,
@@ -266,18 +267,46 @@ pub(crate) fn object_label(sim: &crate::lua_api::state::SimState, id: u64) -> St
 }
 
 fn is_internal_generated_name(name: &str) -> bool {
+=======
+pub(crate) fn is_internal_generated_name(name: &str) -> bool {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     INTERNAL_GENERATED_NAME_PREFIXES
         .iter()
         .any(|prefix| name.starts_with(prefix))
 }
 
+/// The result of `GetObjectType`.
+pub(crate) fn object_type_name(frame: &crate::widget::Frame) -> &str {
+    if matches!(frame.widget_type, crate::widget::WidgetType::WorldFrame) {
+        return "Frame";
+    }
+    match frame.object_type_name.as_deref() {
+        // `CreateFrame` knows the type by another name (clean room answer 238).
+        Some("Checkout") if crate::client_profile::ACTIVE.shares_retail_12_api() => {
+            "BlizzardCheckout"
+        }
+        Some(name) => name,
+        None => frame.widget_type.as_str(),
+    }
+}
+
 pub fn get_object_type(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let object_type = borrow_state(state)?
         .widgets
         .get(id)
         .map_or("Frame", visible_object_type)
         .to_owned();
+=======
+    let object_type = {
+        let sim = borrow_state(state)?;
+        sim.widgets
+            .get(id)
+            .map_or("Frame", object_type_name)
+            .to_string()
+    };
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let object_type_val = create_string(state, &object_type);
     state.push(object_type_val);
     Ok(1)

@@ -49,10 +49,10 @@ local function showWidgetCallout(calloutID, widgetSetID)
         calloutInfo.uiWidgetSetID = widgetSetID
     end
 
-    return C_ArrowCalloutManager.ShowCallout(calloutInfo)
+    A_Admin.FireEvent("SHOW_ARROW_CALLOUT", calloutInfo)
 end
 
-expect(showWidgetCallout(70, 42), "widget callout with uiWidgetSetID should show")
+showWidgetCallout(70, 42)
 
 local manager = ArrowCalloutFrameManager
 local widgetPool = manager.calloutPool:GetPool("WidgetContainerCalloutTemplate")
@@ -68,7 +68,7 @@ if registerCalls[1] then
     expect(registerCalls[1].layoutFunc == DefaultWidgetLayout, "RegisterForWidgetSet should receive DefaultWidgetLayout")
 end
 
-expect(showWidgetCallout(71, nil), "widget callout without uiWidgetSetID should show")
+showWidgetCallout(71, nil)
 
 local withoutWidgetSet = manager.currentCallouts[71]
 expect(type(withoutWidgetSet) == "table", "nil uiWidgetSetID callout should allocate a frame")
@@ -79,7 +79,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn widget_container_callout_registers_widget_set_only_when_id_is_present() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

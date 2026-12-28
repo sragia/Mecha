@@ -1257,6 +1257,7 @@ fn start_specialization_change(
         target: None,
         empower: None,
         delay_time: 0.0,
+        item: None,
     });
     Ok(Some((cast_id, spell_id)))
 }
@@ -1296,6 +1297,7 @@ fn push_specialization_info(state: &mut LuaState, spec: &specializations::SpecIn
     state.push(Val::Bool(true));
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 #[cfg(feature = "client-retail")]
 fn spec_display_spell_ids(_state: &LuaState, spec_id: i32) -> Option<Vec<u32>> {
     let spec_id = u32::try_from(spec_id).ok()?;
@@ -1307,6 +1309,18 @@ fn spec_display_spell_ids(_state: &LuaState, spec_id: i32) -> Option<Vec<u32>> {
 fn spec_display_spell_ids(state: &LuaState, spec_id: i32) -> Option<Vec<u32>> {
     let line = spellbook_data::catalogue_for_lua(state)
         .iter()
+=======
+fn spec_display_spell_ids(state: &LuaState, spec_id: i32) -> Option<Vec<u32>> {
+    // Classic has the lines of the player's class; other clients the paladin lines.
+    let lines: Vec<_> = if crate::client_profile::LEARNS_FROM_CLASS_DATA {
+        spellbook_data::catalogue_for_lua(state).iter().collect()
+    } else {
+        let indexes = 1..=spellbook_data::num_skill_lines();
+        indexes.filter_map(spellbook_data::get_skill_line).collect()
+    };
+    let line = lines
+        .into_iter()
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         .find(|line| line.spec_id == Some(spec_id))?;
     Some(line.spells.iter().map(|entry| entry.spell_id).collect())
 }

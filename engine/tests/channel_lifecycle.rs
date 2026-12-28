@@ -190,8 +190,14 @@ fn channel_replacement_callbacks_preserve_new_modes_and_cancel_spec() {
         r#"
         assert(UnitChannelInfo('player') == nil and UnitCastingInfo('player') ~= nil)
         A_Admin.StartChannel(15407, 'Channel', '', 10)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         A_Admin.ClearSpellCooldowns()
         CastSpellByID(82326)
+=======
+        A_Admin.LearnSpell(82326)
+        -- A Holy spell: known, without a book item in the Protection book, so not by ID.
+        CastSpellByName('Holy Light')
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         assert(UnitChannelInfo('player') == nil and select(9, UnitCastingInfo('player')) == 82326)
         A_Admin.StartChannel(15407, 'Channel', '', 10)
         A_Admin.SetCasting(19750, 'Fixture', '', 1)

@@ -7,6 +7,13 @@ use wow_ui_sim::lua_api::state::{BnetFriend, BnetGameAccount};
 #[cfg(feature = "client-wowforever")]
 use std::fs;
 
+/// Wrath has no API documentation; the simulator keeps its older name there.
+const GAME_ACCOUNT_COUNT: &str = if cfg!(feature = "client-wrath") {
+    "GetFriendNumAccounts"
+} else {
+    "GetFriendNumGameAccounts"
+};
+
 fn env() -> WowLuaEnv {
     WowLuaEnv::new().expect("Failed to create Lua environment")
 }
@@ -55,6 +62,7 @@ BNToastMixin = {
 #[test]
 fn bnet_offline_toast_reads_friend_account_by_id() {
     let env = env();
+    crate::common::load_color_globals(&env);
     env.exec(BNET_OFFLINE_TOAST_FIXTURE).unwrap();
     load_bnet_show_toast(&env);
     env.exec("BNToastMixin:ShowToast()")
@@ -64,10 +72,11 @@ fn bnet_offline_toast_reads_friend_account_by_id() {
         .unwrap();
     assert_eq!(top, "friend:Uther");
     assert_eq!(bottom, "Offline");
+    let uther = crate::common::bnet_friend_index(&env, "Uther");
     let (count, character_name): (i32, String) = env
-        .eval(
-            "return C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.GetFriendGameAccountInfo(1, 1).characterName",
-        )
+        .eval(&format!(
+            "return C_BattleNet.GetFriendNumGameAccounts({uther}), C_BattleNet.GetFriendGameAccountInfo({uther}, 1).characterName"
+        ))
         .unwrap();
     assert_eq!(count, 2);
     assert_eq!(character_name, "Uther");
@@ -76,20 +85,21 @@ fn bnet_offline_toast_reads_friend_account_by_id() {
 #[test]
 fn get_num_friends_returns_seeded_count() {
     let env = env();
-    let count: i32 = env.eval("return C_BattleNet.GetNumFriends()").unwrap();
+    let count: i32 = env.eval("return (BNGetNumFriends())").unwrap();
     assert_eq!(count, 2, "two seeded friends");
 }
 
 #[test]
 fn get_friend_account_info_returns_table_for_valid_index() {
     let env = env();
+    let uther = crate::common::bnet_friend_index(&env, "Uther");
     let (battle_tag, account_name, is_friend, is_battle_tag): (String, String, bool, bool) = env
-        .eval(
+        .eval(&format!(
             r#"
-            local info = C_BattleNet.GetFriendAccountInfo(1)
+            local info = C_BattleNet.GetFriendAccountInfo({uther})
             return info.battleTag, info.accountName, info.isFriend, info.isBattleTagFriend
-            "#,
-        )
+            "#
+        ))
         .unwrap();
     assert_eq!(battle_tag, "Uther#1000");
     assert_eq!(account_name, "Uther");
@@ -100,14 +110,15 @@ fn get_friend_account_info_returns_table_for_valid_index() {
 #[test]
 fn get_friend_account_info_returns_nested_game_account() {
     let env = env();
+    let uther = crate::common::bnet_friend_index(&env, "Uther");
     let (character_name, realm_name, class_id, level, faction): (String, String, i32, i32, String) =
-        env.eval(
+        env.eval(&format!(
             r#"
-            local info = C_BattleNet.GetFriendAccountInfo(1)
+            local info = C_BattleNet.GetFriendAccountInfo({uther})
             local ga = info.gameAccountInfo
             return ga.characterName, ga.realmName, ga.classID, ga.characterLevel, ga.factionName
-            "#,
-        )
+            "#
+        ))
         .unwrap();
     assert_eq!(character_name, "Uther");
     assert_eq!(realm_name, "Stormwind");
@@ -149,6 +160,23 @@ fn get_account_info_by_guid_found() {
     assert_eq!(bnet_id, 100001);
 }
 
+/// The unit menus and the social queue pass the GUID of a character.
+#[test]
+fn a_character_guid_finds_the_friend_and_that_game_account() {
+    let env = env();
+    env.exec(
+        r#"
+        local second = C_BattleNet.GetGameAccountInfoByGUID("Player-1-00000002")
+        local info = C_BattleNet.GetAccountInfoByGUID("Player-1-00000002")
+        assert(info.bnetAccountID == 100001)
+        assert(info.gameAccountInfo.gameAccountID == second.gameAccountID)
+        assert(info.gameAccountInfo.characterName == second.characterName)
+        assert(C_BattleNet.GetAccountInfoByGUID("Player-1-UNKNOWN") == nil)
+        "#,
+    )
+    .unwrap();
+}
+
 #[test]
 fn get_account_info_by_guid_not_found_returns_nil() {
     let env = env();
@@ -186,17 +214,19 @@ fn get_game_account_info_by_guid_not_found_returns_nil() {
 #[test]
 fn get_friend_num_accounts_returns_correct_count() {
     let env = env();
+    let uther = crate::common::bnet_friend_index(&env, "Uther");
+    let thrall = crate::common::bnet_friend_index(&env, "Thrall");
     let (first, second, out_of_range): (i32, i32, i32) = env
-        .eval(
+        .eval(&format!(
             r#"
-            return C_BattleNet.GetFriendNumAccounts(1),
-                   C_BattleNet.GetFriendNumAccounts(2),
-                   C_BattleNet.GetFriendNumAccounts(99)
-            "#,
-        )
+            return C_BattleNet.{GAME_ACCOUNT_COUNT}({uther}),
+                   C_BattleNet.{GAME_ACCOUNT_COUNT}({thrall}),
+                   C_BattleNet.{GAME_ACCOUNT_COUNT}(99)
+            "#
+        ))
         .unwrap();
-    assert_eq!(first, 2, "friend 1 has two game accounts");
-    assert_eq!(second, 0, "friend 2 is offline with no game accounts");
+    assert_eq!(first, 2, "Uther has two game accounts");
+    assert_eq!(second, 0, "Thrall is offline with no game accounts");
     assert_eq!(out_of_range, 0, "out-of-range returns 0");
 }
 
@@ -257,18 +287,55 @@ fn bnet_friends_reflect_sim_state_mutation() {
         });
     }
     let (count, tag, char_name, num_accounts): (i32, String, String, i32) = env
-        .eval(
+        .eval(&format!(
             r#"
             local info = C_BattleNet.GetFriendAccountInfo(1)
-            return C_BattleNet.GetNumFriends(),
+            return (BNGetNumFriends()),
                    info.battleTag,
                    info.gameAccountInfo.characterName,
-                   C_BattleNet.GetFriendNumAccounts(1)
-            "#,
-        )
+                   C_BattleNet.{GAME_ACCOUNT_COUNT}(1)
+            "#
+        ))
         .unwrap();
     assert_eq!(count, 1);
     assert_eq!(tag, "Custom#9999");
     assert_eq!(char_name, "CustomChar");
     assert_eq!(num_accounts, 1);
+}
+
+/// `UnitPopupSharedUtil.GetBNetAccountInfo` asks for the account of the menu's unit.
+#[cfg(not(feature = "client-wrath"))]
+#[test]
+fn the_shipped_player_is_not_a_battle_net_friend() {
+    let env = env();
+    env.state().borrow_mut().populate_shipped_scenario();
+    env.exec(
+        r#"
+        assert(C_BattleNet.GetAccountInfoByGUID(UnitGUID("player")) == nil)
+        assert(C_BattleNet.GetAccountInfoByGUID("Player-1-00000100").bnetAccountID == 100001)
+        "#,
+    )
+    .unwrap();
+}
+
+/// `FriendsFrame_BattlenetInviteByIndex` and the unit menu pass `playerGuid` on.
+#[cfg(not(feature = "client-wrath"))]
+#[test]
+fn the_player_guid_of_each_game_account_finds_its_friend() {
+    let env = env();
+    env.state().borrow_mut().populate_shipped_scenario();
+    env.exec(
+        r#"
+        local friend = C_BattleNet.GetAccountInfoByID(100001)
+        for i, expected in ipairs({ "Player-1-00000100", "Player-1-00000002" }) do
+            local account = C_BattleNet.GetGameAccountInfoByID(200000 + i)
+            assert(account.playerGuid == expected, tostring(account.playerGuid))
+            assert(account.playerGuid ~= UnitGUID("player"))
+            local found = C_BattleNet.GetAccountInfoByGUID(account.playerGuid)
+            assert(found.bnetAccountID == friend.bnetAccountID)
+            assert(found.gameAccountInfo.gameAccountID == account.gameAccountID)
+        end
+        "#,
+    )
+    .unwrap();
 }

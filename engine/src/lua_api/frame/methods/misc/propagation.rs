@@ -90,9 +90,16 @@ pub fn does_hyperlink_propagate_to_parent(state: &mut LuaState) -> LuaResult<u32
 pub fn set_hyperlink_propagate_to_parent(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     forbidden_aspects::ensure_forbidden_aspect_absent(state, id, "UntrustedScriptExecution")?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let enabled = bool::from_stack(state, 2)?;
     let mut sim = borrow_state_mut(state)?;
     sim.widgets.set_hyperlink_propagation(id, enabled);
+=======
+    let value = bool::from_stack(state, 2)?;
+    let mut sim = borrow_state_mut(state)?;
+    sim.change_hit_grid_input(id, |frame| frame.propagate_hyperlinks_to_parent = value);
+    sim.widgets.mark_visual_dirty(id);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     Ok(0)
 }
 

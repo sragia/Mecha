@@ -5,4 +5,8 @@ edition = "2024"
 license = "GPL-3.0-only"
 
 [dependencies]
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 rilua = { path = "../../../vendor/rilua" }
+=======
+rilua = { git = "https://github.com/Osso/rilua.git", rev = "af5fff7c121a1e1cc4d224fa8dca8826960a3e56" }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151

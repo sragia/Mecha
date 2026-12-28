@@ -8,7 +8,12 @@ use crate::lua_api::frame::methods::secret_origin::{require_shown_readable, unwr
 use crate::lua_api::frame::methods::widgets::release_invisible_focus;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_ref};
 use crate::lua_api::script_helpers::{
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     get_scripts_for_dispatch, report_failed_handler_if_marked, run_script_entry, run_script_state,
+=======
+    call_error_handler_state, for_each_dispatch_script, get_scripts_for_dispatch,
+    protected_lua_pcall_state, report_failed_handler_if_marked, run_script_entry,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 use crate::lua_bridge::stack_val;
 use crate::widget::WidgetType;
@@ -171,6 +176,7 @@ fn release_tooltip_owner(state: &mut LuaState, id: u64) -> LuaResult<()> {
         }
         if let Some(tooltip) = sim.tooltips.get_mut(&id) {
             tooltip.owner_id = None;
+            tooltip.item_link = None;
         }
     }
     Ok(())
@@ -408,12 +414,22 @@ fn run_visibility_handlers(
         return Ok(());
     }
     let frame = frame_ref(state, frame_id)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     for handler in handlers {
         run_script_entry(state, &handler, |state, handler| {
             run_script_state(state, handler, &[frame]);
         });
     }
     Ok(())
+=======
+    for_each_dispatch_script(state, &handlers, &[frame], |state, handler| {
+        let result = run_script_entry(state, handler, &[frame], protected_lua_pcall_state);
+        if let Err(error_msg) = result {
+            call_error_handler_state(state, &error_msg);
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 pub fn is_visible(state: &mut LuaState) -> LuaResult<u32> {

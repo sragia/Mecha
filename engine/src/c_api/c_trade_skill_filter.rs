@@ -7,13 +7,13 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use super::item_spell::helpers::inv_type_to_equip_loc;
+use super::item_spell::equip_location_token;
 
 use crate::c_api::ensure_namespace;
 use crate::lua_api::globals::profession_data::{self, RecipeEntry, RelativeDifficulty};
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string, create_table};
 use crate::lua_api::state::SimState;
-use crate::lua_api::state_types::crafting::RecipeListFilters;
+use crate::lua_api::state_types::crafting::{CraftingState, RecipeListFilters};
 use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
@@ -39,8 +39,9 @@ fn can_trade_skill_show_crafting_ui(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-fn filters_show(filters: &RecipeListFilters, recipe: &RecipeEntry) -> bool {
-    let learned_visible = if recipe.learned {
+fn filters_show(crafting: &CraftingState, recipe: &RecipeEntry) -> bool {
+    let filters = &crafting.recipe_filters;
+    let learned_visible = if profession_data::is_recipe_known(crafting, recipe.recipe_id) {
         filters.show_learned
     } else {
         filters.show_unlearned
@@ -163,7 +164,7 @@ fn filter_recipe_ids(sim: &SimState) -> LuaResult<Vec<i32>> {
     let needle = sim.crafting.recipe_name_filter.to_lowercase();
     let mut ids = Vec::new();
     for recipe in profession_data::BLACKSMITHING_RECIPES.iter() {
-        if !filters_show(filters, recipe) || !recipe.name.to_lowercase().contains(&needle) {
+        if !filters_show(&sim.crafting, recipe) || !recipe.name.to_lowercase().contains(&needle) {
             continue;
         }
         if filters.only_skill_up && !gives_skill_up(sim, recipe) {
@@ -330,7 +331,7 @@ static FILTERABLE_INVENTORY_TYPES: LazyLock<Vec<u8>> = LazyLock::new(|| {
 
 fn recipe_inventory_type(recipe: &RecipeEntry) -> Option<u8> {
     let inventory_type = crate::items::get_item(recipe.output_item_id)?.inventory_type;
-    (!inv_type_to_equip_loc(inventory_type).is_empty()).then_some(inventory_type)
+    (inventory_type != 0).then_some(inventory_type)
 }
 
 fn recipe_slot_index(recipe: &RecipeEntry) -> Option<i32> {
@@ -357,7 +358,7 @@ fn filterable_inventory_slot_name(state: &mut LuaState) -> LuaResult<u32> {
                 FILTERABLE_INVENTORY_TYPES.len()
             ))
         })?;
-    let name = super::helpers::global_val(state, inv_type_to_equip_loc(*inventory_type));
+    let name = super::helpers::global_val(state, equip_location_token(*inventory_type));
     state.push(name);
     Ok(1)
 }

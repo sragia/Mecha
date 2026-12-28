@@ -47,10 +47,20 @@ pub(crate) fn register(state: &mut LuaState, namespace: GcRef<Table>) -> LuaResu
 }
 
 fn matches_preset(bindings: &Keybindings, actions: [&str; 2]) -> bool {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     PRIMARY_KEYS
         .into_iter()
         .zip(actions)
         .all(|(key, action)| bindings.base_action(key, NO_CONTEXT) == Some(action))
+=======
+    PRIMARY_KEYS.into_iter().zip(actions).all(|(key, action)| {
+        bindings
+            .table
+            .base
+            .iter()
+            .any(|(bound, current)| bound == key && current == action)
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 // INFERRED from R88h146: compare working base bindings, not transient overrides.

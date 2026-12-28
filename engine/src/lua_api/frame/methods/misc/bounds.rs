@@ -22,7 +22,6 @@ pub fn register(state: &mut LuaState, mt: GcRef<Table>) -> LuaResult<()> {
     table_set_rust_fn_static(state, mt, "SetMaxResize", set_max_resize)?;
     table_set_rust_fn_static(state, mt, "SetResizeBounds", set_resize_bounds)?;
     table_set_rust_fn_static(state, mt, "SetPointsOffset", set_points_offset)?;
-    table_set_rust_fn_static(state, mt, "UpdateHeight", update_height)?;
     Ok(())
 }
 
@@ -222,6 +221,7 @@ const NO_MAXIMUM: Val = if crate::client_profile::is_active_retail_12_2_0() {
 pub fn get_resize_bounds(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let sim = borrow_state(state)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let (min_width, min_height, max_width, max_height) = sim
         .widgets
         .get(id)
@@ -234,11 +234,15 @@ pub fn get_resize_bounds(state: &mut LuaState) -> LuaResult<u32> {
             (min_width, min_height, max_width, max_height)
         })
         .unwrap_or((0.0_f32, 0.0_f32, NO_MAXIMUM, NO_MAXIMUM));
+=======
+    let (min, max) = sim.widgets.get(id).map_or_else(Default::default, |frame| {
+        (frame.resize_bounds_min, frame.resize_bounds_max)
+    });
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     drop(sim);
-    state.push(Val::Num(min_width as f64));
-    state.push(Val::Num(min_height as f64));
-    state.push(max_width);
-    state.push(max_height);
+    for bound in [min.0, min.1, max.0, max.1] {
+        state.push(Val::Num(f64::from(bound)));
+    }
     Ok(4)
 }
 
@@ -255,11 +259,11 @@ pub fn set_min_resize(state: &mut LuaState) -> LuaResult<u32> {
 
 pub fn set_max_resize(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let max_width = read_optional_max_f32(state, 2);
-    let max_height = read_optional_max_f32(state, 3);
+    let max_width = read_optional_f32(state, 2);
+    let max_height = read_optional_f32(state, 3);
     let mut sim = borrow_state_mut(state)?;
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
-        frame.resize_bounds_max = max_width.zip(max_height);
+        frame.resize_bounds_max = (max_width, max_height);
     }
     Ok(0)
 }
@@ -268,12 +272,12 @@ pub fn set_resize_bounds(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let min_width = read_optional_f32(state, 2);
     let min_height = read_optional_f32(state, 3);
-    let max_width = read_optional_max_f32(state, 4);
-    let max_height = read_optional_max_f32(state, 5);
+    let max_width = read_optional_f32(state, 4);
+    let max_height = read_optional_f32(state, 5);
     let mut sim = borrow_state_mut(state)?;
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.resize_bounds_min = (min_width, min_height);
-        frame.resize_bounds_max = max_width.zip(max_height);
+        frame.resize_bounds_max = (max_width, max_height);
     }
     Ok(0)
 }
@@ -284,6 +288,7 @@ fn read_optional_f32(state: &mut LuaState, index: i32) -> f32 {
         _ => 0.0,
     }
 }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 
 fn read_optional_max_f32(state: &mut LuaState, index: i32) -> Option<f32> {
     match stack_val(state, index) {
@@ -296,3 +301,5 @@ fn read_optional_max_f32(state: &mut LuaState, index: i32) -> Option<f32> {
 fn update_height(_state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151

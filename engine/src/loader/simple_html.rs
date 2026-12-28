@@ -1,9 +1,15 @@
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 //! The elements `FontString` and `FontStringHeader1` to `FontStringHeader3` of a SimpleHTML frame:
 //! they are the fonts of its four kinds of text, not regions.
 
 use super::error::LoadError;
 use super::helpers::{escape_lua_string, lua_frame_ref_by_id};
 use super::xml_fontstring::{append_fontstring_font_code, generate_fontstring_justify_color};
+=======
+//! SimpleHTML's direct XML font roles (not child FontString widgets).
+use crate::loader::error::LoadError;
+use crate::loader::xml_color::widget_color;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::lua_api::LoaderEnv;
 use crate::lua_api::simple_html::HtmlTextType;
 use crate::xml::{FontStringXml, FrameChildElement, FrameXml};
@@ -76,11 +82,26 @@ fn append_font_code(
             escape_lua_string(name)
         ));
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     append_fontstring_font_code(code, font);
     generate_fontstring_justify_color(code, font);
     for call in font.font_lua_calls("fs") {
         code.push_str(&call);
         code.push('\n');
+=======
+    if let Some(height) = font.font_height.as_ref().and_then(|height| height.value()) {
+        style.font_size = height;
+    }
+    if let Some(spacing) = font.spacing {
+        style.spacing = spacing;
+    }
+    if let Some(justify) = &font.justify_h {
+        style.justify_h = justify.clone();
+    }
+    if let Some(color) = &font.color {
+        let color = widget_color(color, 1.0);
+        style.text_color = (color.r, color.g, color.b, color.a);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     code.push_str("end\n");
 }

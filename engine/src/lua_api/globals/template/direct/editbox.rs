@@ -43,9 +43,27 @@ fn apply_declared_editbox_attributes(widget: &mut Frame, frame: &FrameXml) {
     {
         widget.editbox_secure_reference_key = Some(reference.clone());
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+    if widget.widget_type == WidgetType::EditBox
+        && let Some(value) = frame.multi_line
+    {
+        widget.editbox_multi_line = value;
+    }
+    if widget.widget_type == WidgetType::EditBox {
+        apply_security_disable_attributes(widget, frame);
+    }
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
         apply_wrath_editbox_attributes(widget, frame);
     }
+}
+
+/// A true value sets the flag; false neither sets nor clears it (VERIFIED for
+/// `securityDisableSetText`, clean-room 266; INFERRED for `securityDisablePaste`).
+fn apply_security_disable_attributes(widget: &mut Frame, frame: &FrameXml) {
+    widget.editbox_security_disable_set_text |= frame.security_disable_set_text == Some(true);
+    widget.editbox_security_disable_paste |= frame.security_disable_paste == Some(true);
 }
 
 fn apply_wrath_editbox_attributes(widget: &mut Frame, frame: &FrameXml) {

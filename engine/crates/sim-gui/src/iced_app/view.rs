@@ -1,6 +1,6 @@
 //! App::view() and subscription methods plus UI building helpers.
 
-mod hit_testing;
+pub(super) mod hit_testing;
 mod options_modal;
 
 use iced::widget::shader::Shader;
@@ -63,7 +63,11 @@ fn message_from_keyboard_event(
     } = keyboard_event
     {
         let modifiers = keyboard::Modifiers::empty();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         let key = super::keybinds::wow_key_name(key, physical_key, *location, modifiers)?;
+=======
+        let key = super::keybinds::iced_event_key_to_wow(key, physical_key, *location, modifiers)?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         return Some(Message::KeyRelease(key));
     }
     let keyboard::Event::KeyPressed {
@@ -84,7 +88,11 @@ fn message_from_keyboard_event(
         return (!*repeat).then_some(Message::ReloadUI);
     }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let wow_key = super::keybinds::wow_key_name(key, physical_key, *location, *modifiers)?;
+=======
+    let wow_key = super::keybinds::iced_event_key_to_wow(key, physical_key, *location, *modifiers)?;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     if !should_dispatch_wow_key(status, &wow_key) {
         return None;
     }
@@ -663,7 +671,9 @@ impl App {
                     .anchors
                     .iter()
                     .map(|a| {
-                        let rel = a.relative_to.as_deref().unwrap_or("$parent");
+                        let rel = a
+                            .relative_to_id
+                            .map_or_else(|| "$parent".to_string(), |id| format!("#{id}"));
                         format!(
                             "{:?}->{} {:?} ({:.0},{:.0})",
                             a.point, rel, a.relative_point, a.x_offset, a.y_offset

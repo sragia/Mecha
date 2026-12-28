@@ -29,8 +29,17 @@ fn adjacent_full_atlas_slots_preserve_edges_for_opaque_and_translucent_texels() 
         }
         let mut primitive =
             WowUiPrimitive::new_merged_with_textures(Arc::new(batch), textures, Vec::new());
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         let image = HeadlessRenderContext::new(256, 128).render(&mut primitive);
         // The client blends stored bytes, here over the clear colour.
+=======
+        let image = HeadlessRenderContext::new(256, 128)
+            .expect("headless GPU")
+            .render(&mut primitive)
+            .expect("read back");
+        // The texture is sRGB, and alpha blending occurs in linear space over
+        // the headless clear color before the sRGB target encodes the result.
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         for (edge, rgb) in [(127, [255u8, 0, 0]), (128, [0u8, 255, 0])] {
             let edge_pixel = image.get_pixel(edge, 64).0;
             let opacity = f32::from(alpha) / 255.0;

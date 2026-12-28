@@ -1,12 +1,13 @@
 //! Host-provided item-interaction frame data and pending-item lifecycle.
 use super::helpers::ensure_namespace;
 use crate::c_api::item_location::{ItemSlot, read_r88s_item_slot};
+use crate::c_api::item_spell::item_equip::{PICKUP_LOCK_REASON, ensure_identity, keep_pickup_lock};
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::manifest_api::unknown_answer;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_table, table_set,
 };
-use crate::lua_api::state::{CursorInfo, CursorItemOrigin, ItemLocationData};
+use crate::lua_api::state::ItemLocationData;
 use crate::lua_bridge::{FromStack, TableBuilder, stack_val, table_set_rust_fn_static};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
@@ -16,8 +17,6 @@ use rilua::{LuaResult, Val};
 const SET_PENDING_ITEM_USAGE: &str =
     "Usage: local success = C_ItemInteraction.SetPendingItem([item])";
 pub(super) const ITEM_INTERACTION_CLOSE_SELECTOR: i32 = 44;
-// INFERRED (simulator representation): this dedicated bit is not a native reason value.
-const ITEM_INTERACTION_SELECTION_LOCK_REASON: u32 = 2;
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -278,15 +277,19 @@ fn find_or_assign_pending_item(
         return Ok(None);
     }
     let slot = read_r88s_item_slot(state, location.clone())
-        .map_err(|_| rilua::runtime_error(SET_PENDING_ITEM_USAGE))?;
-    let Some((item_id, from_cursor)) = pending_item_at_location(state, slot)? else {
-        return Err(rilua::runtime_error(SET_PENDING_ITEM_USAGE));
+        .map_err(|_| rilua::stdlib::arg_error(state, 1, SET_PENDING_ITEM_USAGE))?;
+    let item = {
+        let mut sim = borrow_state_mut(state)?;
+        slot.item_id(&sim)
+            .filter(|&item_id| item_id != 0)
+            .and_then(|item_id| Some((item_id, ensure_identity(&mut sim, slot)?)))
     };
-    let identity = ensure_item_identity(state, slot, from_cursor)?
-        .ok_or_else(|| rilua::runtime_error(SET_PENDING_ITEM_USAGE))?;
+    let (item_id, identity) =
+        item.ok_or_else(|| rilua::stdlib::arg_error(state, 1, SET_PENDING_ITEM_USAGE))?;
     Ok(Some(pending_item(item_id, slot, identity)))
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 fn pending_item_at_location(state: &LuaState, slot: ItemSlot) -> LuaResult<Option<(u32, bool)>> {
     if cursor_origin_matches(state, slot)? {
         let sim = borrow_state(state)?;
@@ -335,6 +338,8 @@ fn cursor_origin_matches(state: &LuaState, slot: ItemSlot) -> LuaResult<bool> {
     ))
 }
 
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn pending_item(item_id: u32, slot: ItemSlot, identity: u64) -> PendingItem {
     let guid = match slot {
         ItemSlot::Bag(bag, index) => Some(crate::c_api::item_spell::item_guid_for_bag_slot(
@@ -378,6 +383,8 @@ fn item_slot_from_location(location: &ItemLocationData) -> Option<ItemSlot> {
     }
 }
 
+/// The one setter of `SetPendingItem` and `ClearPendingItem`. VERIFIED for Retail 70688 (clean
+/// room 269); INFERRED for PTR and WoW Forever.
 fn update_pending_selection(
     state: &mut LuaState,
     candidate: Option<PendingItem>,
@@ -388,27 +395,36 @@ fn update_pending_selection(
     {
         return Ok(true);
     }
-    let previous = selected_pending_item(state)?;
-    if let Some(previous) = previous.as_ref() {
-        set_selection_lock(state, previous, false)?;
+    if let Some(previous) = selected_pending_item(state)? {
+        set_selection_lock(state, &previous, false)?;
     }
     clear_selected_object(state)?;
-    let Some(candidate) = candidate else {
-        fire_selection_updated(state, Val::Nil)?;
-        return Ok(false);
-    };
     let kind = current_interaction_kind(state)?;
-    // INFERRED: a held item without a free source stays on the cursor, so nothing is selected.
-    let accepted = super::cursor_return::can_return(&*borrow_state(state)?)
-        && host_observes_item_acceptance(state, kind, candidate.item_id)?;
-    if !accepted {
-        fire_selection_updated(state, Val::Nil)?;
-        return Ok(false);
-    }
-    store_selected_object(state, kind, &candidate)?;
-    set_selection_lock(state, &candidate, true)?;
+    let accepted = match candidate {
+        Some(item) if host_observes_item_acceptance(state, kind, item.item_id)? => item,
+        _ => {
+            fire_selection_updated(state, Val::Nil)?;
+            return Ok(false);
+        }
+    };
+    store_selected_object(state, kind, &accepted)?;
+    set_selection_lock(state, &accepted, true)?;
     fire_selection_updated(state, event_location)?;
-    crate::lua_api::globals::inventory_verbs::cancel_cursor_payload(state)
+    keep_lock_of_held_item(state)?;
+    // INFERRED: a detached item whose source is taken stays on the cursor, so it is not lost.
+    crate::lua_api::globals::inventory_verbs::cancel_cursor_payload(state)?;
+    Ok(true)
+}
+
+/// VERIFIED (clean room 269, Retail 70688): this cursor clear does not remove the pickup lock,
+/// also not that of another item. `release_pickup_locks` and
+/// `release_changed_left_over_locks` remove it later.
+fn keep_lock_of_held_item(state: &mut LuaState) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    if let Some(slot) = super::cursor_hold::held_slot(&sim) {
+        keep_pickup_lock(&mut sim, slot);
+    }
+    Ok(())
 }
 
 /// VERIFIED (clean room 125, Retail 70688): a closed interaction forgets the pending item and
@@ -460,7 +476,7 @@ fn set_selection_lock(state: &mut LuaState, item: &PendingItem, locked: bool) ->
             &mut sim,
             item.slot,
             item.identity,
-            ITEM_INTERACTION_SELECTION_LOCK_REASON,
+            PICKUP_LOCK_REASON,
             locked,
         )
     };

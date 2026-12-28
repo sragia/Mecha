@@ -186,6 +186,7 @@ impl WowLuaEnv {
             post_startup_exec_hook: RefCell::new(None),
         };
         env.install_final_runtime_globals();
+        crate::c_api::owned_stock::accept_stock(&mut env.state.borrow_mut());
         crate::logging::eprintln_elapsed("[Startup] WowLuaEnv::new complete");
         Ok(env)
     }
@@ -291,6 +292,7 @@ impl WowLuaEnv {
             self.state.borrow_mut().session_lifecycle =
                 super::env_lifecycle::SessionLifecycle::Active;
             loader(self, saved_vars)?;
+            self.load_saved_binding_sets();
             self.ensure_ui_environment_usable()
         })();
         if let Err(error) = &result {
@@ -452,9 +454,7 @@ impl WowLuaEnv {
         self.rebuild_lua_environment()?;
         self.keep_display_after_rebuild();
         self.state.borrow_mut().session_lifecycle = super::env_lifecycle::SessionLifecycle::Active;
-        if let Some(loader) = self.reload_loader.clone() {
-            loader(self, saved_vars)?;
-        }
+        self.run_reload_loader(saved_vars)?;
         self.ensure_ui_environment_usable()?;
         #[cfg(feature = "client-wrath")]
         if let Some(manager) = saved_vars {
@@ -468,6 +468,29 @@ impl WowLuaEnv {
                 return Ok(());
             }
             super::placed_frames::load(self, manager)?;
+        }
+        Ok(())
+    }
+
+    /// The saved binding sets come after the UI files (answer 189).
+    fn load_saved_binding_sets(&self) {
+        self.state.borrow_mut().keybindings.load_saved_sets();
+    }
+
+    fn run_reload_loader(
+        &mut self,
+        saved_vars: &mut Option<crate::saved_variables::SavedVariablesManager>,
+    ) -> Result<()> {
+        if let Some(loader) = self.reload_loader.clone() {
+            loader(self, saved_vars)?;
+        }
+        self.load_saved_binding_sets();
+        // VERIFIED (answer 183): Retail keeps the long script limit until the
+        // PLAYER_ENTERING_WORLD handlers return; Mists selects its runtime limit before that
+        // event. The Mists value there is UNKNOWN, so the clients without the Retail 12 API
+        // keep their limit of the event.
+        if !crate::client_profile::ACTIVE.shares_retail_12_api() {
+            self.state.borrow_mut().startup_script_watchdog_phase = false;
         }
         Ok(())
     }
@@ -563,7 +586,7 @@ impl WowLuaEnv {
     }
 
     /// Apply a host-owned CVar update and run its registered callbacks.
-    pub fn set_native_cvar(&self, name: &str, value: &str) -> Result<bool> {
+    pub fn set_native_cvar(&self, name: &str, value: &str) -> Result<()> {
         let mut lua = self.lua.borrow_mut();
         super::globals::set_cvar_verb::set_native_cvar(lua.state_mut(), name, value)
             .map_err(crate::Error::from)
@@ -638,6 +661,12 @@ impl WowLuaEnv {
     pub fn lua_string(&self, text: &str) -> Val {
         let mut lua = self.lua.borrow_mut();
         create_string(lua.state_mut(), text)
+    }
+
+    /// A Lua string for a literal. The collector never frees it, so it can go to more than one
+    /// script, for example the button name of a click.
+    pub fn lua_string_static(&self, text: &'static str) -> Val {
+        super::methods::create_string_static(self.lua.borrow_mut().state_mut(), text)
     }
 
     /// Run a full GC cycle then re-enable the incremental collector.

@@ -168,11 +168,15 @@ const ITEM_SUBCLASS_NAMES: &[(i32, i32, &str)] = &[
     (15, 4, "Other"),
 ];
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Model policy: absent item cooldown input projects a ready pair, not native parity.
+=======
+/// The running cooldown of the item, or zeros.
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 pub(crate) fn item_cooldown_pair(sim: &SimState, item_id: Option<u32>) -> (f64, f64) {
     item_id
-        .and_then(|id| sim.item_cooldowns.get(&id))
-        .map_or((0.0, 0.0), |cooldown| (cooldown.start, cooldown.duration))
+        .and_then(|id| super::item_cast::running_item_cooldown(sim, id))
+        .unwrap_or_default()
 }
 
 pub(crate) fn item_class_name(class_id: i32) -> &'static str {
@@ -376,6 +380,7 @@ pub(crate) fn inv_type_to_subclass(inv_type: u8) -> &'static str {
     }
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Empty for an item that cannot be worn.
 pub(crate) fn inv_type_to_equip_loc(inv_type: u8) -> &'static str {
     super::item_type::TOKENS
@@ -384,6 +389,8 @@ pub(crate) fn inv_type_to_equip_loc(inv_type: u8) -> &'static str {
         .map_or("", |name| *name)
 }
 
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 pub(crate) fn global_table(state: &mut LuaState, name: &str) -> Val {
     let key_ref = state.gc.intern_string(name.as_bytes());
     let current = state

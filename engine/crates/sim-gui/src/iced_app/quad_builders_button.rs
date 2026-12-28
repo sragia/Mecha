@@ -7,6 +7,15 @@ use wow_ui_sim::widget::{BUTTON_TEXT, WidgetType};
 
 use super::FrameQuadEmit;
 use super::textures::remap_atlas_crop;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+use super::{
+    FrameQuadEmit, WidgetTextLayout, WidgetTextRenderer, clip_recent_quads, color_with_alpha,
+    emit_unclipped_widget_text_quads,
+};
+
+const BUTTON_TEXT_CHILD_KEYS: [&str; 3] = ["Text", "text", "ButtonText"];
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
 type ButtonTextureState<'a> = (Option<&'a String>, Option<(f32, f32, f32, f32)>, bool);
 
@@ -75,8 +84,13 @@ pub(super) fn build_button_quads(
         emit_button_texture(batch, bounds, texture_path, tex_coords, alpha);
     }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let has_highlight_child = f.native_regions.get("HighlightTexture").is_some();
     if is_hovered && !is_pressed && !has_highlight_child {
+=======
+    let has_highlight_child = f.children_keys.contains_key("HighlightTexture");
+    if is_hovered && f.is_enabled() && !has_highlight_child {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         emit_button_highlight(batch, bounds, f, alpha);
     }
 }
@@ -342,4 +356,196 @@ pub(super) fn emit_button_quads(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>
         frame.hovered_frame == Some(frame.id),
         frame.eff_alpha,
     );
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+    if !has_button_text_child(frame.widget)
+        && let Some((fs, ga)) = text_ctx
+        && let Some(ref txt) = frame.widget.text
+    {
+        let text_bounds = button_text_bounds(frame);
+        let mut text_renderer = WidgetTextRenderer {
+            batch,
+            font_sys: fs,
+            glyph_atlas: ga,
+        };
+        emit_unclipped_widget_text_quads(
+            &mut text_renderer,
+            frame.widget,
+            WidgetTextLayout {
+                text: txt,
+                bounds: text_bounds,
+                justify_h: frame.widget.justify_h,
+                justify_v: frame.widget.justify_v,
+                word_wrap: false,
+                max_lines: 0,
+                alpha: frame.eff_alpha,
+            },
+        );
+    }
+}
+
+pub(super) fn emit_checkbutton_quads(
+    batch: &mut QuadBatch,
+    text_ctx: &mut Option<(
+        &mut wow_ui_sim::render::font::WowFontSystem,
+        &mut wow_ui_sim::render::glyph::GlyphAtlas,
+    )>,
+    frame: &FrameQuadEmit<'_>,
+) {
+    build_button_quads(
+        batch,
+        frame.bounds,
+        frame.widget,
+        is_button_pressed(frame.widget, frame.id, frame.pressed_frame),
+        frame.hovered_frame == Some(frame.id),
+        frame.eff_alpha,
+    );
+    // A Text child draws the label itself.
+    if !has_button_text_child(frame.widget)
+        && let Some((fs, ga)) = text_ctx
+        && let Some(ref txt) = frame.widget.text
+    {
+        let label_bounds = Rectangle::new(
+            Point::new(frame.bounds.x + 20.0, frame.bounds.y),
+            Size::new(frame.bounds.width - 20.0, frame.bounds.height),
+        );
+        let mut text_renderer = WidgetTextRenderer {
+            batch,
+            font_sys: fs,
+            glyph_atlas: ga,
+        };
+        emit_unclipped_widget_text_quads(
+            &mut text_renderer,
+            frame.widget,
+            WidgetTextLayout {
+                text: txt,
+                bounds: label_bounds,
+                justify_h: TextJustify::Left,
+                justify_v: TextJustify::Center,
+                word_wrap: false,
+                max_lines: 0,
+                alpha: frame.eff_alpha,
+            },
+        );
+    }
+}
+
+/// EditBox with text insets.
+pub(super) fn emit_editbox_with_text(
+    batch: &mut QuadBatch,
+    bounds: Rectangle,
+    f: &wow_ui_sim::widget::Frame,
+    text_ctx: &mut Option<(
+        &mut wow_ui_sim::render::font::WowFontSystem,
+        &mut wow_ui_sim::render::glyph::GlyphAtlas,
+    )>,
+    alpha: f32,
+) {
+    build_editbox_quads(batch, bounds, f, alpha);
+    emit_editbox_presentation(batch, bounds, f, text_ctx, alpha);
+    if f.editbox_focused {
+        batch.push_border(bounds, 1.0, [1.0, 0.85, 0.30, 0.85 * alpha]);
+    }
+}
+
+fn emit_editbox_presentation(
+    batch: &mut QuadBatch,
+    bounds: Rectangle,
+    f: &wow_ui_sim::widget::Frame,
+    text_ctx: &mut Option<(
+        &mut wow_ui_sim::render::font::WowFontSystem,
+        &mut wow_ui_sim::render::glyph::GlyphAtlas,
+    )>,
+    alpha: f32,
+) {
+    let Some(presentation) = f.editbox_presentation.as_deref() else {
+        return;
+    };
+    let Some(input) = presentation.input.as_ref() else {
+        return;
+    };
+    let (left, top, width, height) = input.settings.content_bounds();
+    let text_bounds = Rectangle::new(
+        Point::new(bounds.x + left, bounds.y + top),
+        Size::new(width, height),
+    );
+    emit_editbox_text(batch, f, presentation, text_ctx, text_bounds, alpha);
+    if f.editbox_focused
+        && let Some(geometry) = presentation.cursor_geometry
+    {
+        emit_editbox_caret(
+            batch,
+            bounds,
+            text_bounds,
+            geometry,
+            input.settings.scale,
+            alpha,
+        );
+    }
+}
+
+fn emit_editbox_caret(
+    batch: &mut QuadBatch,
+    bounds: Rectangle,
+    text_bounds: Rectangle,
+    geometry: (f32, f32, f32, f32),
+    scale: f32,
+    alpha: f32,
+) {
+    let (x, y, width, height) = geometry;
+    let caret_bounds = Rectangle::new(
+        Point::new(bounds.x + x * scale, bounds.y - y * scale),
+        Size::new(width * scale, height * scale),
+    );
+    let vert_before = batch.vertices.len();
+    batch.push_solid(caret_bounds, [1.0, 0.95, 0.55, 0.95 * alpha]);
+    clip_recent_quads(batch, vert_before, text_bounds);
+}
+
+fn emit_editbox_text(
+    batch: &mut QuadBatch,
+    f: &wow_ui_sim::widget::Frame,
+    presentation: &wow_ui_sim::widget::EditBoxPresentation,
+    text_ctx: &mut Option<(
+        &mut wow_ui_sim::render::font::WowFontSystem,
+        &mut wow_ui_sim::render::glyph::GlyphAtlas,
+    )>,
+    text_bounds: Rectangle,
+    alpha: f32,
+) {
+    let Some((fs, ga)) = text_ctx else {
+        return;
+    };
+    let Some(request) = editbox_text_request(f, presentation, text_bounds, alpha) else {
+        return;
+    };
+    let vert_before = batch.vertices.len();
+    emit_prepared_buffer_text_quads(batch, fs, ga, request);
+    clip_recent_quads(batch, vert_before, text_bounds);
+}
+
+fn editbox_text_request<'a>(
+    f: &wow_ui_sim::widget::Frame,
+    presentation: &'a wow_ui_sim::widget::EditBoxPresentation,
+    text_bounds: Rectangle,
+    alpha: f32,
+) -> Option<PreparedBufferTextRequest<'a>> {
+    let input = presentation.input.as_ref()?;
+    let buffer = presentation.shaped_text.as_ref()?;
+    let settings = input.settings;
+    let shadow_color = (f.shadow_color.a > 0.0).then(|| color_with_alpha(&f.shadow_color, alpha));
+    Some(PreparedBufferTextRequest {
+        buffer,
+        bounds: text_bounds,
+        spacing: settings.spacing,
+        rule: settings.rule,
+        justify_h: settings.justify_h,
+        justify_v: settings.justify_v,
+        color: color_with_alpha(&f.text_color, alpha),
+        glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
+        shadow_color,
+        shadow_offset: f.shadow_offset,
+        outline: f.font_outline,
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }

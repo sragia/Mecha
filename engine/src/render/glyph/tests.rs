@@ -3,7 +3,7 @@ use super::{
     emit_text_quads, glyph_atlas_pixel_offset, shape_text_to_runs, subpixel_mask_alpha,
     write_glyph_pixels,
 };
-use crate::font::WowFontSystem;
+use crate::font::{LineRule, WowFontSystem};
 use crate::render::shader::QuadBatch;
 use crate::widget::{TextJustify, TextOutline};
 use iced::{Point, Rectangle, Size};
@@ -106,8 +106,13 @@ fn zero_font_size_emits_no_text_quads() {
                 word_wrap: false,
                 max_lines: 0,
                 spacing: 0.0,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
                 smooth_scaling: false,
                 truncate: None,
+=======
+                rule: LineRule::Exact,
+                indent: 0.0,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             },
             style: crate::render::glyph::TextStyle {
                 color: [1.0, 1.0, 1.0, 1.0],
@@ -130,7 +135,7 @@ fn zero_font_size_emits_no_text_quads() {
 fn glyph_raster_scale_uses_native_texels_without_resizing_layout() {
     let mut fonts = WowFontSystem::new();
     let bounds = Rectangle::new(Point::new(10.25, 20.25), Size::new(120.0, 40.0));
-    let (buffer, expected_height) = shape_text_to_runs(
+    let (shaped, expected_height) = shape_text_to_runs(
         &mut fonts,
         TextShapeRequest {
             text: "M",
@@ -141,10 +146,13 @@ fn glyph_raster_scale_uses_native_texels_without_resizing_layout() {
             word_wrap: false,
             max_lines: 0,
             spacing: 0.0,
-            smooth_scaling: false,
+            rule: LineRule::Exact,
+            indent: 0.0,
         },
     );
-    let logical_run = buffer.layout_runs().next().unwrap();
+    let logical_run = shaped.head.layout_runs().next().unwrap();
+    let baseline = fonts.line_baseline(&shaped.head, LineRule::Exact).unwrap();
+    let line_y = logical_run.line_top + baseline;
 
     let [base_span, native_span] = [1.0, 2.75].map(|scale| {
         let mut glyphs = GlyphAtlas::with_raster_scale(scale);
@@ -162,8 +170,13 @@ fn glyph_raster_scale_uses_native_texels_without_resizing_layout() {
                     word_wrap: false,
                     max_lines: 0,
                     spacing: 0.0,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
                     smooth_scaling: false,
                     truncate: None,
+=======
+                    rule: LineRule::Exact,
+                    indent: 0.0,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
                 },
                 style: crate::render::glyph::TextStyle {
                     color: [1.0; 4],
@@ -181,8 +194,14 @@ fn glyph_raster_scale_uses_native_texels_without_resizing_layout() {
 
         let layout = glyphs.shape_cache.values().next().unwrap();
         assert_eq!(layout.total_height, expected_height);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         assert_eq!(layout.runs[0].baseline.fract(), 0.0);
         let ((key, _), glyph) = glyphs.entries.iter().next().unwrap();
+=======
+        assert_eq!(layout.runs[0].line_y, line_y);
+        assert_eq!(layout.runs[0].line_w, logical_run.line_w);
+        let (key, glyph) = glyphs.entries.iter().next().unwrap();
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         assert_eq!(f32::from_bits(key.font_size_bits), 16.0 * scale);
         assert_eq!(batch.quad_count(), 1);
 
@@ -194,10 +213,45 @@ fn glyph_raster_scale_uses_native_texels_without_resizing_layout() {
             assert_eq!(uv_span * GLYPH_ATLAS_SIZE as f32, texels);
             let layout_span = bottom_right.position[axis] - top_left.position[axis];
             assert!((layout_span * scale - texels).abs() < 0.001);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             // On the pixel grid at every scale. (Scale 1 used to keep the
             // fraction of the layout position, which blurred the glyph.)
             let start = top_left.position[axis] * scale;
             assert!((start - start.round()).abs() < 0.001);
+=======
+            if scale != 1.0 {
+                let start = top_left.position[axis] * scale;
+                assert!((start - start.round()).abs() < 0.001);
+            }
+        }
+        if scale == 1.0 {
+            assert_eq!(top_left.position[0].fract(), 0.25);
+        }
+
+        let mut prepared = QuadBatch::new();
+        emit_prepared_buffer_text_quads(
+            &mut prepared,
+            &mut fonts,
+            &mut glyphs,
+            PreparedBufferTextRequest {
+                buffer: &shaped.head,
+                bounds,
+                spacing: 0.0,
+                rule: LineRule::Exact,
+                justify_h: TextJustify::Left,
+                justify_v: TextJustify::Left,
+                color: [1.0; 4],
+                glyph_tex_index: 0,
+                shadow_color: None,
+                shadow_offset: (0.0, 0.0),
+                outline: TextOutline::None,
+            },
+        );
+        assert_eq!(prepared.quad_count(), batch.quad_count());
+        for (prepared, cached) in prepared.vertices.iter().zip(batch.vertices) {
+            assert_eq!(prepared.position, cached.position);
+            assert_eq!(prepared.tex_coords, cached.tex_coords);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         }
         raster_span
     });
@@ -223,4 +277,132 @@ fn blank_atlas_pixels() -> Vec<u8> {
 fn rgba_at(pixels: &[u8], x: u32, y: u32) -> [u8; 4] {
     let offset = glyph_atlas_pixel_offset(x, y);
     pixels[offset..offset + 4].try_into().expect("rgba pixel")
+}
+
+const BOUNDS_WIDTH: f32 = 90.0;
+
+/// The quads `emit_text_quads` draws for `text`.
+fn emitted_text(
+    text: &str,
+    justify_h: TextJustify,
+    indent: f32,
+    outline: TextOutline,
+) -> QuadBatch {
+    let mut fonts = WowFontSystem::new();
+    let mut glyphs = GlyphAtlas::new();
+    let mut batch = QuadBatch::new();
+    emit_text_quads(
+        &mut batch,
+        &mut fonts,
+        &mut glyphs,
+        crate::render::glyph::StyledTextRequest {
+            shape: crate::render::glyph::TextLayoutCacheRequest {
+                text,
+                bounds: Rectangle::new(Point::ORIGIN, Size::new(BOUNDS_WIDTH, 80.0)),
+                font_path: None,
+                font_size: 16.0,
+                word_wrap: true,
+                max_lines: 0,
+                spacing: 0.0,
+                rule: LineRule::Exact,
+                indent,
+            },
+            style: crate::render::glyph::TextStyle {
+                color: [1.0; 4],
+                justify_h,
+                justify_v: TextJustify::Left,
+                shadow: None,
+                shadow_offset: (0.0, 0.0),
+                outline,
+                alpha_gradient: None,
+            },
+            pre_stripped: None,
+        },
+        0,
+    );
+    batch
+}
+
+/// Left and right edge of each line `emit_text_quads` draws, top line first.
+/// `text` holds only `M`, so the quads of one line share their top edge.
+fn line_edges(text: &str, justify_h: TextJustify, indent: f32) -> Vec<(f32, f32)> {
+    let batch = emitted_text(text, justify_h, indent, TextOutline::None);
+    let mut lines: Vec<(f32, f32, f32)> = Vec::new();
+    for quad in batch.vertices.chunks(4) {
+        let [left, top] = quad[0].position;
+        let right = quad[2].position[0];
+        match lines.iter_mut().find(|line| line.0 == top) {
+            Some(line) => *line = (top, line.1.min(left), line.2.max(right)),
+            None => lines.push((top, left, right)),
+        }
+    }
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    lines.into_iter().map(|(_, l, r)| (l, r)).collect()
+}
+
+/// The first line stays; the second moves by `shift` from where it is without
+/// the indent.
+fn assert_second_line_shift(text: &str, justify_h: TextJustify, shift: f32) {
+    let plain = line_edges(text, justify_h, 0.0);
+    let indented = line_edges(text, justify_h, 15.0);
+    assert_eq!(
+        (plain.len(), indented.len()),
+        (2, 2),
+        "{plain:?} {indented:?}"
+    );
+    assert_eq!(indented[0], plain[0]);
+    assert!(
+        (indented[1].0 - plain[1].0 - shift).abs() < 0.01,
+        "{plain:?} {indented:?}"
+    );
+    assert!(
+        (indented[1].1 - plain[1].1 - shift).abs() < 0.01,
+        "{plain:?} {indented:?}"
+    );
+}
+
+#[test]
+fn indented_wrap_moves_the_wrapped_line_by_justification() {
+    for text in ["MMMM MMMM", "MMMM\nMMMM"] {
+        assert_second_line_shift(text, TextJustify::Left, 15.0);
+        assert_second_line_shift(text, TextJustify::Right, -15.0);
+        assert_second_line_shift(text, TextJustify::Center, 0.0);
+    }
+}
+
+/// How far each black copy of one glyph lies from the glyph, as (x, y), sorted.
+fn outline_copies(outline: TextOutline) -> Vec<(i32, i32)> {
+    let batch = emitted_text("M", TextJustify::Left, 0.0, outline);
+    let quads: Vec<_> = batch.vertices.chunks(4).map(|quad| quad[0]).collect();
+    let (glyph, copies) = quads.split_last().expect("the glyph");
+    assert_ne!(glyph.color[..3], [0.0; 3], "the glyph itself is drawn last");
+    let mut copies: Vec<(i32, i32)> = copies
+        .iter()
+        .map(|copy| {
+            assert_eq!(copy.color[..3], [0.0; 3]);
+            let [x, y] = [0, 1].map(|axis| copy.position[axis] - glyph.position[axis]);
+            (x.round() as i32, y.round() as i32)
+        })
+        .collect();
+    copies.sort_unstable();
+    copies
+}
+
+/// The eight points at `distance` in the straight and diagonal directions.
+fn ring(distance: i32) -> Vec<(i32, i32)> {
+    let steps = [-distance, 0, distance];
+    steps
+        .iter()
+        .flat_map(|x| steps.iter().map(move |y| (*x, *y)))
+        .filter(|point| *point != (0, 0))
+        .collect()
+}
+
+#[test]
+fn a_thick_outline_has_no_gap_beside_the_glyph() {
+    assert!(outline_copies(TextOutline::None).is_empty());
+    assert_eq!(outline_copies(TextOutline::Outline), ring(1));
+    let mut both = [ring(1), ring(2)].concat();
+    both.sort_unstable();
+    assert_eq!(outline_copies(TextOutline::ThickOutline), both);
 }

@@ -12,28 +12,46 @@ mod browser;
 mod checkout;
 mod cooldown;
 pub(crate) use cooldown::tick_cooldowns;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 mod editbox;
 pub(crate) use editbox::{
     acquire_editbox_focus, auto_focus_new_editboxes, auto_focus_shown_editbox, release_focus,
     release_invisible_focus,
+=======
+#[cfg(feature = "retail-12-0-5")]
+pub(crate) use cooldown::tick_countdown_formatters;
+mod editbox;
+pub(crate) use editbox::{
+    auto_focus_shown_editbox, ensure_lua_text_allowed, release_invisible_focus,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 };
 pub mod message_frame;
 mod model;
-pub(crate) use model::{register_cinematic_methods, register_model_scene_actor_methods};
+pub(crate) use model::{
+    MAP_SCENE_METHODS, MODEL_FFX_METHODS, register_cinematic_methods,
+    register_model_scene_actor_methods,
+};
 mod movie;
 mod scroll_range;
 pub(crate) mod simple_html;
 pub(crate) use scroll_range::{tick_editor_scroll_range, tick_scroll_ranges};
 pub(super) mod shared;
 mod slider;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 pub(crate) use slider::ensure_named_child_texture;
 #[cfg(feature = "gui")]
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 pub use slider::set_slider_value_from_drag;
 mod statusbar;
 pub(crate) use statusbar::tick_moving_status_bars;
 pub(super) mod texture;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 pub(super) use texture::FILE_DIMENSION_METHODS;
 pub(crate) use texture::resolve_texture_source_path;
+=======
+pub(crate) use texture::texture_file_size;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 pub(crate) mod tooltip;
 pub(crate) use tooltip::{
     clear_tooltip_for_hide, release_tooltip_attachments, size_tooltip_on_native_trigger,

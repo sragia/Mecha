@@ -1,29 +1,33 @@
 //! RGBA endpoint snapshots and texture application. Lifecycle and smoothing
 //! policies are modeled inferences; native parity beyond the literal example is unknown.
 use super::fields::with_animation_state_mut;
-use super::resolve_anim_target_id;
+use super::sampled_target_id;
 use crate::lua_api::animation::{AnimGroupState, AnimState, AnimationType};
 use crate::lua_api::frame::methods::widgets::texture::store_texture_vertex_color_bytes;
 use crate::lua_api::globals::font_strings_collection::colors::make_rilua_color_table;
 use crate::lua_api::methods::{borrow_state, frame_id_from_stack, table_get};
 use crate::lua_bridge::stack_val;
 use crate::widget::{WidgetType, texture_alpha_byte};
+use rilua::vm::closure::RustFn;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_set_start_color(
-    state: &mut LuaState,
-) -> LuaResult<u32> {
+pub(super) const VERTEX_COLOR_METHODS: &[(&str, RustFn)] = &[
+    ("SetStartColor", set_start_color),
+    ("SetEndColor", set_end_color),
+    ("GetStartColor", get_start_color),
+    ("GetEndColor", get_end_color),
+];
+
+fn set_start_color(state: &mut LuaState) -> LuaResult<u32> {
     let color = read_rgba_argument(state)?;
     with_animation_state_mut(state, |animation| animation.start_color = color)?;
     Ok(0)
 }
 
-pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_set_end_color(
-    state: &mut LuaState,
-) -> LuaResult<u32> {
+fn set_end_color(state: &mut LuaState) -> LuaResult<u32> {
     let color = read_rgba_argument(state)?;
     with_animation_state_mut(state, |animation| animation.end_color = color)?;
     Ok(0)
@@ -48,15 +52,11 @@ fn read_rgba_argument(state: &mut LuaState) -> LuaResult<[f64; 4]> {
     Ok(color)
 }
 
-pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_get_start_color(
-    state: &mut LuaState,
-) -> LuaResult<u32> {
+fn get_start_color(state: &mut LuaState) -> LuaResult<u32> {
     push_endpoint_color(state, |animation| animation.start_color)
 }
 
-pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_get_end_color(
-    state: &mut LuaState,
-) -> LuaResult<u32> {
+fn get_end_color(state: &mut LuaState) -> LuaResult<u32> {
     push_endpoint_color(state, |animation| animation.end_color)
 }
 
@@ -115,7 +115,7 @@ fn resolve_vertex_color_update(
         return None;
     }
     let group = timeline.group;
-    let target_id = resolve_anim_target_id(sim, group.owner_frame_id, &animation.target)?;
+    let target_id = sampled_target_id(sim, group.owner_frame_id, animation)?;
     let frame = sim.widgets.get(target_id)?;
     if frame.widget_type != WidgetType::Texture {
         return None;

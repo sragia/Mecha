@@ -3,8 +3,10 @@
 
 use crate::c_api::action_usability::ActionUsability;
 use crate::c_api::cooldown_duration::{global_cooldown_of, running_spell_cooldown};
-use crate::c_api::spell_affordability::{applicable_costs, min_cost_points, power_pool};
+use crate::c_api::item_spell::item_cast::running_item_cooldown;
+use crate::c_api::spell_affordability::lacks_power;
 use crate::lua_api::SimState;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
 use sim_input::TargetInfo;
@@ -98,13 +100,36 @@ pub(super) fn obstacle(
         return Some(Refusal::NotReady);
     }
     lasting_obstacle(sim, spell_id, target)
+=======
+use crate::lua_api::game_data::CastRequest;
+use sim_input::TargetInfo;
+
+pub(super) fn cast_is_ready(
+    sim: &SimState,
+    request: &CastRequest,
+    target: Option<&TargetInfo>,
+) -> bool {
+    remaining_cooldown(sim, request) <= 0.0 && !is_obstructed(sim, request.spell_id, target)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
-/// Only a cooldown that ends inside the queue window stops the cast.
-pub(super) fn cast_can_wait(sim: &SimState, spell_id: u32, target: Option<&TargetInfo>) -> bool {
-    let remaining_ms = remaining_cooldown(sim, spell_id) * 1000.0;
+/// Only a cooldown that ends inside the queue window stops the cast. An item does not wait: the
+/// check of its cooldown does not read the window (clean room answer 306, A).
+pub(super) fn cast_can_wait(
+    sim: &SimState,
+    request: &CastRequest,
+    target: Option<&TargetInfo>,
+) -> bool {
+    if request.item.is_some() {
+        return false;
+    }
+    let remaining_ms = remaining_cooldown(sim, request) * 1000.0;
     crate::c_api::c_spell::spell_queue_window_ms(sim).is_some_and(|window| remaining_ms <= window)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         && lasting_obstacle(sim, spell_id, target).is_none()
+=======
+        && !is_obstructed(sim, request.spell_id, target)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn lasting_obstacle(sim: &SimState, spell_id: u32, target: Option<&TargetInfo>) -> Option<Refusal> {
@@ -114,16 +139,25 @@ fn lasting_obstacle(sim: &SimState, spell_id: u32, target: Option<&TargetInfo>) 
         .or(is_far.then_some(Refusal::OutOfRange))
 }
 
-/// The seconds until the global cooldown and the cooldown of the spell are over.
-pub(super) fn remaining_cooldown(sim: &SimState, spell_id: u32) -> f64 {
+/// The seconds until the global cooldown and the cooldown of the spell or of the item are over.
+pub(super) fn remaining_cooldown(sim: &SimState, request: &CastRequest) -> f64 {
+    let spell_id = request.spell_id;
     let now = sim.clock_elapsed().as_secs_f64();
-    global_cooldown_of(sim, spell_id)
+    let running = match &request.item {
+        Some(item) => [running_item_cooldown(sim, item.item_id), None],
+        None => [
+            global_cooldown_of(sim, spell_id),
+            running_spell_cooldown(sim, spell_id, now),
+        ],
+    };
+    running
         .into_iter()
-        .chain(running_spell_cooldown(sim, spell_id, now))
+        .flatten()
         .map(|(start, duration)| start + duration - now)
         .fold(0.0, f64::max)
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// The type of the power that is too low. A type without a pool in the simulator does not refuse
 /// the cast.
 fn missing_power(sim: &SimState, spell_id: u32) -> Option<i8> {
@@ -136,15 +170,17 @@ fn missing_power(sim: &SimState, spell_id: u32) -> Option<i8> {
         .find(|cost| is_supplied_short || is_short(cost.power_type, min_cost_points(sim, cost)))
         .map(|cost| cost.power_type)
         .or_else(|| is_supplied_short.then_some(sim.player.power_type as i8))
+=======
+fn power_is_short(sim: &SimState, spell_id: u32) -> bool {
+    sim.spell_action_usability.get(&spell_id) == Some(&ActionUsability::InsufficientPower)
+        || lacks_power(sim, spell_id)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// Only a supplied range fact refuses a cast.
 #[cfg(feature = "action-spell-range")]
 fn is_out_of_range(sim: &SimState, spell_id: u32, unit: &TargetInfo) -> bool {
-    sim.action_spell_ranges
-        .get(&spell_id)
-        .filter(|range| range.has_range_requirements)
-        .is_some_and(|range| range.in_range_by_guid.get(&unit.guid) == Some(&false))
+    crate::c_api::action_spell_range::supplied_range(sim, spell_id, &unit.guid) == Some(false)
 }
 
 #[cfg(not(feature = "action-spell-range"))]

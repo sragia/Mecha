@@ -97,11 +97,39 @@ fn apply_texture_userdata(
     tex_id: u64,
 ) -> LuaResult<()> {
     let mut sim = borrow_state_mut(state)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let texture = sim.widgets.get(tex_id);
     let is_child = texture.is_some_and(|texture| texture.parent_id == Some(button_id));
     let has_points = texture.is_some_and(|texture| !texture.anchors.is_empty());
     if !is_child {
         reparent_widget(&mut sim.widgets, tex_id, Some(button_id));
+=======
+    // The current highlight texture keeps its shown flag: `Hide()` stays.
+    let keeps_shown_flag = parent_key == "HighlightTexture"
+        && button_slot_child(&sim, button_id, parent_key) == Some(tex_id);
+    attach_button_texture_widget(&mut sim.widgets, button_id, parent_key, tex_id);
+    if !keeps_shown_flag {
+        let should_show = button_texture_should_show(&sim, button_id, parent_key);
+        sim.widgets.set_visible(tex_id, should_show);
+    }
+    drop(sim);
+    let _ = sync_child_to_rilua(state, button_id, parent_key, tex_id);
+    Ok(())
+}
+
+fn attach_button_texture_widget(
+    widgets: &mut crate::widget::WidgetRegistry,
+    button_id: u64,
+    parent_key: &str,
+    tex_id: u64,
+) {
+    let current_parent = widgets.get(tex_id).and_then(|frame| frame.parent_id);
+    let needs_default_anchors = widgets
+        .get(tex_id)
+        .is_some_and(|texture| texture.anchors.is_empty());
+    if current_parent != Some(button_id) {
+        super::super::methods_hierarchy::reparent_widget(widgets, tex_id, Some(button_id));
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
     if !has_points {
         if let Some(texture) = sim.widgets.get_mut_visual(tex_id) {
@@ -194,12 +222,36 @@ fn apply_texture_path(
     let texture = resolve_texture_path_value(state, texture_val);
     let mut sim = borrow_state_mut(state)?;
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if texture_path_already_applied(&sim, button_id, place, &texture) {
+=======
+    if texture_path_already_applied(&sim, button_id, parent_key, &texture) {
+        reshow_highlight_texture(&mut sim, button_id, parent_key);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         return Ok(());
     }
 
     apply_texture_path_to_widgets(&mut sim, button_id, place, texture, set_button_field);
     Ok(())
+}
+
+fn button_slot_child(
+    sim: &crate::lua_api::SimState,
+    button_id: u64,
+    parent_key: &str,
+) -> Option<u64> {
+    let button = sim.widgets.get(button_id)?;
+    button.children_keys.get(parent_key).copied()
+}
+
+/// A file sets the highlight texture to shown, also when it is the same file.
+fn reshow_highlight_texture(sim: &mut crate::lua_api::SimState, button_id: u64, parent_key: &str) {
+    if parent_key != "HighlightTexture" {
+        return;
+    }
+    if let Some(tex_id) = button_slot_child(sim, button_id, parent_key) {
+        sim.widgets.set_visible(tex_id, true);
+    }
 }
 
 fn resolve_texture_path_value(state: &mut LuaState, texture_val: Val) -> ResolvedTexturePath {

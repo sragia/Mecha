@@ -17,9 +17,10 @@ pub mod texture;
 
 /// Strip WoW markup from text: textures (`|T...|t`), atlases (`|A...|a`),
 /// colors (`|cXXXXXXXX`/`|r`), and hyperlinks (`|H...|h`/`|h`).
-/// Preserves plain text content visible to the player.
+/// Preserves plain text content visible to the player. A rejected `|cn` escape
+/// stays.
 pub fn strip_wow_markup(text: &str) -> String {
-    wow_markup::strip_markup(text, None)
+    wow_markup::strip_markup(text, &Default::default(), None)
 }
 
 /// Select English singular/plural grammar after `|` using the preceding visible number.
@@ -73,3 +74,39 @@ fn read_plural_forms<'a>(
     }
     Some((forms, remaining))
 }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+
+/// Try to consume a WoW escape sequence after `|`. Returns true if consumed.
+fn consume_escape(chars: &mut std::iter::Peekable<std::str::Chars>, result: &mut String) -> bool {
+    let Some(&next) = chars.peek() else {
+        return false;
+    };
+    match next {
+        'T' | 'A' => skip_delimited_span(chars, if next == 'T' { 't' } else { 'a' }),
+        'H' => skip_delimited_span(chars, 'h'),
+        'h' => {
+            chars.next();
+            true
+        }
+        'n' => {
+            chars.next();
+            result.push('\n');
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Skip from current position to `|{end_marker}` (e.g. `|T...|t`).
+fn skip_delimited_span(chars: &mut std::iter::Peekable<std::str::Chars>, end_marker: char) -> bool {
+    chars.next(); // consume the opening letter
+    while let Some(ch) = chars.next() {
+        if ch == '|' && chars.peek() == Some(&end_marker) {
+            chars.next();
+            return true;
+        }
+    }
+    true
+}
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151

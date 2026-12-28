@@ -124,6 +124,7 @@ fn render_to_format(
         width,
         height,
     };
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     pipeline.render(&mut encoder, &view, &clip, [0.0, 0.0, 0.0, 1.0]);
     let mut image = read_back_pixels(device, queue, encoder, &target, width, height);
     if matches!(
@@ -136,6 +137,11 @@ fn render_to_format(
     }
     image
 }
+=======
+    pipeline.render_clear(&mut encoder, &view, &clip, [0.0, 0.0, 0.0, 1.0]);
+    let image = read_back_pixels(&device, &queue, encoder, &target, WIDTH, HEIGHT)
+        .expect("colour readback");
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
 /// The client blends stored bytes: 50% alpha over black halves the byte. (The
 /// half-alpha expectations here used to be those of blending in linear light.)

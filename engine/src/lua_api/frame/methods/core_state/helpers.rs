@@ -1,5 +1,6 @@
 //! Private helpers shared across core_state submodules.
 
+use crate::lua_api::frame::methods::text_attribute_event::keep_unresolved_string_height;
 use crate::lua_api::methods::borrow_state;
 use crate::lua_bridge::stack_val;
 use rilua::LuaResult;
@@ -19,41 +20,75 @@ pub(super) fn opt_f32(state: &LuaState, index: i32) -> f32 {
         .unwrap_or(0.0)
 }
 
-fn raw_frame_size(state: &crate::lua_api::state::SimState, id: u64) -> (f32, f32) {
-    state
-        .widgets
-        .get(id)
-        .map(|frame| (frame.width, frame.height))
-        .unwrap_or((0.0, 0.0))
+/// The size that `GetWidth(true)` and `GetHeight(true)` report: the stored
+/// size, and for a FontString the rules of clean-room 220 a.
+fn raw_frame_size(state: &mut LuaState, id: u64) -> LuaResult<(f32, f32)> {
+    let Some((size, is_font_string)) = borrow_state(state)?.widgets.get(id).map(|frame| {
+        let is_font_string = frame.widget_type == crate::widget::WidgetType::FontString;
+        ((frame.width, frame.height), is_font_string)
+    }) else {
+        return Ok((0.0, 0.0));
+    };
+    if is_font_string {
+        return crate::lua_api::frame::methods::text_attribute_event::font_string_raw_size(
+            state, id,
+        );
+    }
+    Ok(size)
 }
 
-pub(super) fn frame_size(state: &mut LuaState, id: u64, raw: bool) -> LuaResult<(f32, f32)> {
+fn resolved_size(state: &mut LuaState, id: u64) -> LuaResult<Option<(f32, f32)>> {
+    let rect = crate::lua_api::rect_geometry::resolve_queryable_rect(state, id)?;
+    Ok(rect.map(|(rect, scale, _)| (rect.width / scale, rect.height / scale)))
+}
+
+/// A FontString with an explicit or measured width reports its stored height,
+/// unless two anchors fix the height.
+fn stored_font_string_height(state: &mut LuaState, id: u64) -> LuaResult<Option<f32>> {
+    let sim = borrow_state(state)?;
+    let applies = sim.widgets.get(id).is_some_and(|frame| {
+        frame.widget_type == crate::widget::WidgetType::FontString
+            && frame.width > 0.0
+            && !frame.anchored_spans().1
+    });
+    Ok(applies.then(|| sim.widgets.stored_size(id).1))
+}
+
+/// What a getter reads. Without a rectangle, a read of the height measures a
+/// FontString and stores its string height.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SizeRead {
+    Width,
+    Height,
+}
+
+pub(super) fn frame_size(
+    state: &mut LuaState,
+    id: u64,
+    raw: bool,
+    read: SizeRead,
+) -> LuaResult<(f32, f32)> {
     if raw {
-        let sim = borrow_state(state)?;
-        return Ok(raw_frame_size(&sim, id));
+        return raw_frame_size(state, id);
     }
 
-    let stored_font_string_height = {
-        let sim = borrow_state(state)?;
-        sim.widgets
-            .get(id)
-            .filter(|frame| {
-                frame.widget_type == crate::widget::WidgetType::FontString && frame.width > 0.0
-            })
-            .map(|_| sim.widgets.stored_size(id).1)
-    };
-    if let Some((rect, effective_scale, _)) =
-        crate::lua_api::rect_geometry::resolve_queryable_rect(state, id)?
-    {
-        let height = stored_font_string_height.unwrap_or(rect.height / effective_scale);
-        return Ok((rect.width / effective_scale, height));
+    let stored_height = stored_font_string_height(state, id)?;
+    if let Some((width, height)) = resolved_size(state, id)? {
+        return Ok((width, stored_height.unwrap_or(height)));
     }
+    if read == SizeRead::Height {
+        keep_unresolved_string_height(state, id)?;
+    }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 
     let sim = borrow_state(state)?;
     let stored = sim.widgets.stored_size(id);
     Ok(sim.widgets.get(id).map_or(stored, |frame| {
         crate::layout::or_natural_size(frame, stored)
     }))
+=======
+    Ok(borrow_state(state)?.widgets.stored_size(id))
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 pub(super) struct ExplicitSizeState {

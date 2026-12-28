@@ -109,9 +109,13 @@ fn fire_startup_events(env: &WowLuaEnv) {
 }
 
 fn load_settled_game_ui() -> common::LockedEnv {
+    load_settled_game_ui_on(1024.0, 768.0)
+}
+
+fn load_settled_game_ui_on(width: f32, height: f32) -> common::LockedEnv {
     common::lock_env(|| {
         let env = WowLuaEnv::new().expect("Failed to create Lua environment");
-        env.set_screen_size(1024.0, 768.0);
+        env.set_screen_size(width, height);
         env.state().borrow_mut().addon_base_paths = vec![blizzard_ui_dir()];
 
         if !common::load_non_retail_game_startup_inventory(&env) {
@@ -125,6 +129,49 @@ fn load_settled_game_ui() -> common::LockedEnv {
         fire_startup_events(&env);
         env
     })
+}
+
+/// Size of the action button and of its normal texture: `Classic/ActionButtonTemplate.xml`
+/// has its own values.
+#[cfg(not(classic_client_api))]
+const BUTTON_SIZE: (i32, i32) = (45, 45);
+#[cfg(classic_client_api)]
+const BUTTON_SIZE: (i32, i32) = (36, 36);
+// Master dump: 46x45 (NormalTexture is 1px wider than the button to
+// cover both edges of the gold frame).
+#[cfg(not(classic_client_api))]
+const NORMAL_TEXTURE_SIZE: (i32, i32) = (46, 45);
+#[cfg(classic_client_api)]
+const NORMAL_TEXTURE_SIZE: (i32, i32) = (40, 40);
+
+/// Asserts the image that draws the frame of the button.
+#[cfg(not(classic_client_api))]
+fn assert_button_frame_image(env: &WowLuaEnv) {
+    let atlas: String = env
+        .eval("return ActionButton1NormalTexture:GetAtlas() or ''")
+        .expect("eval the frame atlas");
+    assert_eq!(
+        atlas.to_ascii_lowercase(),
+        "ui-hud-actionbar-iconframe",
+        "ActionButton1NormalTexture must use UI-HUD-ActionBar-IconFrame (got {atlas:?})",
+    );
+}
+
+#[cfg(classic_client_api)]
+fn assert_button_frame_image(env: &WowLuaEnv) {
+    let (atlas_is_nil, file): (bool, String) = env
+        .eval(
+            r#"
+            local texture = ActionButton1NormalTexture
+            return texture:GetAtlas() == nil, tostring(texture:GetTexture())
+            "#,
+        )
+        .expect("eval the frame texture");
+    assert!(
+        atlas_is_nil,
+        "the Classic template sets a file, not an atlas"
+    );
+    assert_eq!(file, r"Interface\Buttons\UI-Quickslot2");
 }
 
 #[test]
@@ -149,8 +196,8 @@ fn action_button1_has_icon_hotkey_and_normal_texture() {
         assert!(ab1_visible, "ActionButton1 must be IsVisible()");
         assert_eq!(
             (ab1_w as i32, ab1_h as i32),
-            (45, 45),
-            "ActionButton1 size must be 45x45",
+            BUTTON_SIZE,
+            "ActionButton1 must have the size of its template",
         );
 
         // Master has three critical child regions on every action button:
@@ -188,31 +235,24 @@ fn action_button1_normal_texture_uses_iconframe_atlas() {
     test_timeout! {
         let env = load_settled_game_ui();
 
-        let (atlas, width, height, visible): (String, f64, f64, bool) = env
+        let (exists, width, height, visible): (bool, f64, f64, bool) = env
             .eval(
                 r#"
                 local nt = _G.ActionButton1NormalTexture
-                if not nt then return "<missing>", 0, 0, false end
-                local a = (nt.GetAtlas and nt:GetAtlas()) or ""
+                if not nt then return false, 0, 0, false end
                 local w, h = nt:GetSize()
-                return a, w, h, nt:IsVisible()
+                return true, w, h, nt:IsVisible()
                 "#,
             )
             .expect("eval ActionButton1NormalTexture");
 
-        assert_ne!(
-            atlas, "<missing>",
+        assert!(
+            exists,
             "ActionButton1NormalTexture must exist so the gold action-bar frame can render",
         );
-        assert_eq!(
-            atlas.to_ascii_lowercase(),
-            "ui-hud-actionbar-iconframe",
-            "ActionButton1NormalTexture must use UI-HUD-ActionBar-IconFrame (got {atlas:?})",
-        );
+        assert_button_frame_image(&env);
         assert!(visible, "ActionButton1NormalTexture must be IsVisible()");
-        // Master dump: 46x45 (NormalTexture is 1px wider than the button to
-        // cover both edges of the gold frame).
-        assert_eq!((width as i32, height as i32), (46, 45));
+        assert_eq!((width as i32, height as i32), NORMAL_TEXTURE_SIZE);
     }
 }
 
@@ -248,7 +288,7 @@ fn action_button1_hotkey_shows_slot_one() {
 
 /// Standard clients keep the XML end-cap anchors (MAIN_ACTION_BAR_MANAGE_END_CAPS = true,
 /// Standard/EditModePresetLayoutConstants.lua:10).
-#[cfg(not(feature = "client-wowforever"))]
+#[cfg(not(any(feature = "client-wowforever", classic_client_api)))]
 const ENDCAP_ANCHOR_ASSERTIONS: &str = r#"
             assert(approx(leR, bL + 9), "LeftEndCap right anchor offset changed")
             assert(approx(reL, bR - 8), "RightEndCap left anchor offset changed")
@@ -259,21 +299,78 @@ const ENDCAP_ANCHOR_ASSERTIONS: &str = r#"
 /// Camelot end caps are Edit Mode systems (MAIN_ACTION_BAR_MANAGE_END_CAPS = false,
 /// Camelot/EditModePresetLayoutConstants.lua:11). Mainline/EditModePresetLayouts.lua:628-653
 /// anchors Left RIGHT->MainActionBar LEFT (30,5) and Right LEFT->BagsBar RIGHT (-30,5).
+/// The caps are clamped to the screen with a bottom inset of 2
+/// (`Shared/EditModeSystemTemplates.lua`, `AnchorSelectionFrame`), so they stop at -2.
 #[cfg(feature = "client-wowforever")]
 const ENDCAP_ANCHOR_ASSERTIONS: &str = r#"
             local bagsL, bagsR, bagsT, bagsB = rect("BagsBar", require_frame("BagsBar", BagsBar))
+            local function check_anchor(name, cap, want)
+                assert(cap:GetNumPoints() == 1, name .. " anchor count changed")
+                local got = { cap:GetPoint(1) }
+                for i = 1, 5 do
+                    assert(got[i] == want[i], name .. " anchor value " .. i .. " changed: " .. tostring(got[i]))
+                end
+            end
+            check_anchor("LeftEndCap", leftEndCap, { "RIGHT", bar, "LEFT", 30, 5 })
+            check_anchor("RightEndCap", rightEndCap, { "LEFT", BagsBar, "RIGHT", -30, 5 })
             assert(approx(leR, bL + 30), "LeftEndCap right anchor offset changed")
-            assert(approx(leB + leH / 2, (bB + bT) / 2 + 5), "LeftEndCap vertical anchor offset changed")
+            assert(approx(leB, math.max((bB + bT) / 2 + 5 - leH / 2, -2)), "LeftEndCap bottom changed")
             assert(approx(reL, bagsR - 30), "RightEndCap left anchor offset changed")
-            assert(approx(reB + reH / 2, (bagsB + bagsT) / 2 + 5), "RightEndCap vertical anchor offset changed")
+            assert(approx(reB, math.max((bagsB + bagsT) / 2 + 5 - reH / 2, -2)), "RightEndCap bottom changed")
 "#;
 
+/// Classic has 36 unit buttons (`Classic/ActionButtonTemplate.xml`) and a padding of 6
+/// (`Classic/EditModePresetLayouts.lua`), so 12 buttons take 12 * 36 + 11 * 6 = 498. The page
+/// number (`Classic/MainActionBar.xml`) starts at the right edge of the bar, one unit lower.
+#[cfg(classic_client_api)]
+#[test]
+fn main_action_bar_layout_is_locked() {
+    test_timeout! {
+        let env = load_settled_game_ui();
+        env.exec(
+            r#"
+            local function check_rect(name, frame, x, y, width, height)
+                assert(frame and frame:IsVisible(), name .. " must be visible")
+                local got = { frame:GetRect() }
+                for i, want in ipairs({ x, y, width, height }) do
+                    assert(math.abs(got[i] - want) < 0.1,
+                        name .. " value " .. i .. ": " .. got[i] .. ", want " .. want)
+                end
+            end
+            local bar = MainActionBar
+            local left, bottom = bar:GetRect()
+            check_rect("bar", bar, left, bottom, 498, 36)
+            assert(bar:GetAlpha() == 1, "bar alpha")
+            for i = 1, 12 do
+                local x = left + (i - 1) * 42
+                local button = _G["ActionButton" .. i]
+                check_rect("container " .. i, _G["MainActionBarButtonContainer" .. i], x, bottom, 36, 36)
+                check_rect("button " .. i, button, x, bottom, 36, 36)
+                check_rect("icon " .. i, _G["ActionButton" .. i .. "Icon"], x, bottom, 36, 36)
+                assert(button:GetAlpha() > 0.95, "button alpha " .. i)
+            end
+            local page = bar.ActionBarPageNumber
+            check_rect("page number", page, left + 498, bottom - 1, 42, 36)
+            assert(page.UpButton:IsVisible() and page.DownButton:IsVisible(), "page buttons")
+            assert(page.Text:GetText() == "1", "page text")
+            "#,
+        )
+        .expect("main action bar layout lock assertions");
+    }
+}
+
+#[cfg(not(classic_client_api))]
 #[test]
 fn main_action_bar_layout_is_locked() {
     wrath_action_case!(main_layout);
 
     test_timeout! {
-        let env = load_settled_game_ui();
+        // The Forever bars do not fit in 1024 units: the screen clamp would move the bar and the caps.
+        let env = if cfg!(feature = "client-wowforever") {
+            load_settled_game_ui_on(1600.0, 1200.0)
+        } else {
+            load_settled_game_ui()
+        };
 
         // PTR and Forever (Camelot/MainMenuBarEndCaps.xml:8-12) nest the atlas in a Texture child.
         let endcap_texture_access = if cfg!(any(feature = "client-ptr", feature = "client-wowforever")) {

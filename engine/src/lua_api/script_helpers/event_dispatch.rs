@@ -91,6 +91,7 @@ pub(crate) fn dispatch_named_event_handlers(
         return Ok(());
     };
     let call_args = build_event_arguments(state, frame, event_name, args);
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     run_as_frame_owner(state, widget_id, |state| {
         for handler in handlers {
             let result = super::run_script_entry(state, &handler, |state, handler| {
@@ -103,6 +104,17 @@ pub(crate) fn dispatch_named_event_handlers(
         }
     });
     Ok(())
+=======
+    super::for_each_dispatch_script(state, &handlers, &call_args, |state, handler| {
+        let result = super::run_script_entry(state, handler, &call_args, |state, handler, args| {
+            super::call_frame_handler_state(state, widget_id, handler, args, Some(event_name))
+        });
+        if let Err(error) = result {
+            call_error_handler_state(state, &error);
+        }
+        Ok(())
+    })
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// Run code of a frame for the frame's addon: errors, new frames and processor time are its own.
@@ -216,10 +228,10 @@ pub(crate) fn dispatch_script_state(
     let frame_val = frame_ref(state, widget_id)?;
     let mut args = vec![frame_val];
     args.extend_from_slice(extra_args);
-    for handler in handlers {
-        dispatch_script_handler(state, widget_id, &handler, &args);
-    }
-    Ok(())
+    super::for_each_dispatch_script(state, &handlers, &args, |state, handler| {
+        dispatch_script_handler(state, widget_id, handler, &args);
+        Ok(())
+    })
 }
 
 fn dispatch_script_handler(
@@ -230,7 +242,7 @@ fn dispatch_script_handler(
 ) {
     let owner_addon = handler_owner_addon(state, widget_id);
     let previous_addon = replace_executing_addon(state, owner_addon);
-    let result = super::run_script_entry(state, handler, |state, handler| {
+    let result = super::run_script_entry(state, handler, args, |state, handler, args| {
         super::call_frame_handler_state(state, widget_id, handler, args, None)
     });
     if let Err(error) = result {
@@ -269,7 +281,7 @@ pub fn dispatch_on_update(
         if mode.is_one_shot() {
             disable_on_update_mode(&mut *lua, frame_id)?;
         }
-        call_update_bindings(lua, frame_id, frame_val, elapsed_val, handlers);
+        call_update_bindings(lua, frame_id, frame_val, elapsed_val, &handlers)?;
     }
     Ok(())
 }
@@ -279,13 +291,14 @@ fn call_update_bindings(
     frame_id: u64,
     frame: Val,
     elapsed: Val,
-    handlers: Vec<ScriptDispatchHandler>,
-) {
-    for handler in handlers {
+    handlers: &[ScriptDispatchHandler],
+) -> rilua::LuaResult<()> {
+    super::for_each_dispatch_script(lua, handlers, &[frame, elapsed], |lua, handler| {
         if let Val::Function(func_ref) = handler.handler {
-            dispatch_on_update_handler(lua, frame_id, frame, elapsed, func_ref, &handler);
+            dispatch_on_update_handler(lua, frame_id, frame, elapsed, func_ref, handler);
         }
-    }
+        Ok(())
+    })
 }
 
 fn should_dispatch_on_update(state: &mut LuaState, frame_id: u64, mode: OnUpdateMode) -> bool {
@@ -339,8 +352,8 @@ fn dispatch_on_update_handler(
     let start = Instant::now();
     let previous_addon = replace_executing_addon(&*lua, owner_addon);
     let args = [frame_val, elapsed_val];
-    let result = super::run_script_entry(lua, handler, |lua, handler| {
-        super::call_frame_handler_state(lua, frame_id, handler, &args, None)
+    let result = super::run_script_entry(lua, handler, &args, |lua, handler, args| {
+        super::call_frame_handler_state(lua, frame_id, handler, args, None)
     });
     if let Err(error) = result {
         // Names and sources are only needed for the report, so they are

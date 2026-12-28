@@ -3,6 +3,15 @@
 use crate::lua_api::globals::profession_data::skill_lines::LineRank;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+/// A data source change of `C_TradeSkillUI.OpenRecipe` that is not complete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataSourceChange {
+    /// `TRADE_SKILL_DATA_SOURCE_CHANGING` goes out on the next tick.
+    Queued,
+    /// The child line changes and `TRADE_SKILL_DATA_SOURCE_CHANGED` goes out on the next tick.
+    Announced,
+}
+
 /// Mutable crafting state. Static profession/recipe catalogue still
 /// lives in `globals::profession_data`; this struct only carries
 /// what the player has actually done with it.
@@ -17,7 +26,7 @@ pub struct CraftingState {
     pub recipe_name_filter: String,
     /// Recipe-list display filters other than the name search.
     pub recipe_filters: RecipeListFilters,
-    /// One deferred recipe-list update for filter changes.
+    /// One deferred recipe-list update for changes of a filter or of the known recipes.
     pub recipe_filter_update_pending: bool,
     /// One deferred recipe-list update for completed bag batches.
     pub recipe_bag_update_pending: bool,
@@ -26,12 +35,16 @@ pub struct CraftingState {
     /// Currently-selected skill line: a profession or its line for one expansion.
     /// `None` until `C_TradeSkillUI.
     /// SetProfessionChildSkillLineID` is called or the player opens
-    /// a trainer.
+    /// a trainer. `Some(0)`: no line, during a data source change from a closed window.
     pub selected_profession_id: Option<i32>,
     /// The lines that `SetProfessionChildSkillLineID` selected, by the profession.
     pub saved_child_lines: HashMap<i32, i32>,
     /// Base skill line of the active trade-skill session, independent of the selected child.
     pub active_base_profession_id: Option<i32>,
+    /// `C_TradeSkillUI.IsDataSourceChanging` is true while this is set.
+    pub data_source_change: Option<DataSourceChange>,
+    /// Client-wide count of the data source changes: `ProfessionInfo.sourceCounter`.
+    pub source_counter: u32,
     /// Supplied Retail selection context; when present, ignore the base skill-line match.
     #[cfg(feature = "retail-12-1-5")]
     pub profession_selection_context: bool,
@@ -43,10 +56,9 @@ pub struct CraftingState {
     /// Ranks that differ from the start of the simulator, by skill line. Read them with
     /// `profession_data::skill_lines::line_rank`.
     pub skill_ranks: HashMap<i32, LineRank>,
-    /// Recipes the player knows. Populated by
-    /// `A_Admin.LearnRecipe(id)` / `UnlearnRecipe(id)`. Drives
-    /// `C_TradeSkillUI.IsRecipeLearned(id)`.
-    pub known_recipe_ids: HashSet<i32>,
+    /// Recipes that `A_Admin.LearnRecipe` (true) or `UnlearnRecipe` (false) changed. Read them with
+    /// `profession_data::is_recipe_known`.
+    pub recipe_knowledge: HashMap<i32, bool>,
     /// Recipes with a successful inventory transaction in this simulation.
     pub completed_recipe_ids: HashSet<i32>,
     /// Professions the player has abandoned. Populated by `AbandonSkill(skillLine)`

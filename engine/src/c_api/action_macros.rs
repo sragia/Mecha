@@ -1,5 +1,4 @@
 //! Macro action associations; directive recognition is a simulator assumption.
-use crate::lua_api::globals::security::resolve_cmd_option;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
 use crate::lua_api::state::SimState;
 use crate::lua_api::state_types::MacroInfo;
@@ -7,12 +6,30 @@ use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 use rilua::vm::{gc::arena::GcRef, state::LuaState, table::Table};
 use rilua::{LuaResult, Val, runtime_error};
 
+mod action_info;
+#[cfg(modern_retail_api)]
+mod known_spell;
+mod mount_spells;
+mod resolved;
+pub(crate) use action_info::macro_action_info;
+#[cfg(modern_retail_api)]
+pub(crate) use known_spell::find_known_spell;
+#[cfg(not(collections_api))]
+pub(crate) use mount_spells::find_mount_spell;
+pub(crate) use mount_spells::{collected_mounts, is_mount_spell, known_mount_spells};
+pub(crate) use resolved::{
+    MacroTarget, ResolvedAction, action_target, resolve_action, resolve_macro, resolve_slot_macro,
+    takes_attack_branch, target_without_macro,
+};
+
 pub fn clear_slot(sim: &mut SimState, slot: u32) {
     sim.action_bars.remove(&slot);
     sim.action_collections.remove(&slot);
     sim.action_outfits.remove(&slot);
     sim.action_macros.remove(&slot);
     sim.equipped_gear_outfit_action_slots.remove(&slot);
+    // Each write of a slot comes through here or marks by itself.
+    sim.usability_watch.mark_dirty();
 }
 
 pub fn assign_macro(sim: &mut SimState, slot: u32, id: u32) -> LuaResult<()> {
@@ -37,6 +54,7 @@ pub(crate) fn macro_at_action_slot(sim: &SimState, slot: u32) -> Option<&MacroIn
         .filter(|entry| !entry.name.is_empty())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 pub(crate) fn macro_tooltip_directive(body: &str) -> Option<&str> {
     body.lines().find_map(|line| {
         let rest = line.trim_start().strip_prefix("#showtooltip")?;
@@ -113,6 +131,8 @@ pub(crate) fn simple_explicit_macro_spell(state: &LuaState, body: &str) -> Optio
     macro_tooltip_spell(state, body)
 }
 
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 pub fn set_macro_action_slot(state: &mut LuaState) -> LuaResult<u32> {
     let slot = u32::from_stack(state, 1)?;
     let id = u32::from_stack(state, 2)?;

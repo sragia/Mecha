@@ -9,26 +9,26 @@
 #[path = "common/selected_game_ui.rs"]
 mod selected_game_ui;
 
-use wow_ui_sim::c_api::container_actions::ContainerUseRequest;
+use crate::common::item_use::take_used;
 use wow_ui_sim::lua_api::WowLuaEnv;
 use wow_ui_sim::lua_api::state::BagItem;
 
 const HEARTHSTONE: u32 = 6948;
-const FLASH_OF_LIGHT: u32 = 19750;
+/// The highest known rank of Flash of Light. Mists has no ranks.
+const FLASH_OF_LIGHT: u32 = if cfg!(feature = "client-mists") {
+    19750
+} else {
+    19943
+};
 
 /// A paladin who knows Flash of Light, a carried Hearthstone and the macro `Greet`.
 fn env() -> WowLuaEnv {
     let env = selected_game_ui::load_selected_game_ui("", &["Blizzard_UIPanels_Game"]);
-    if !cfg!(feature = "client-mists") {
-        run(&env, "A_Admin.LearnSpell(19750)");
-    }
     {
         let mut sim = env.state().borrow_mut();
         sim.bag_items.clear();
         sim.player.equipped_items.clear();
         sim.bag_items.insert((0, 3), hearthstone());
-        sim.container_actions.usable_items.insert(HEARTHSTONE);
-        sim.container_actions.use_requests.clear();
         sim.lua_errors.clear();
     }
     run(
@@ -57,11 +57,6 @@ fn press(env: &WowLuaEnv, key: &str) {
     env.send_key_press(key, None).expect("press the bound key");
 }
 
-/// The simulator models no item count or cooldown; a use is a recorded request.
-fn used(env: &WowLuaEnv) -> Vec<ContainerUseRequest> {
-    env.state().borrow().container_actions.use_requests.clone()
-}
-
 fn casting_spell(env: &WowLuaEnv) -> Option<u32> {
     let state = env.state().borrow();
     state.casting.as_ref().map(|cast| cast.spell_id)
@@ -79,12 +74,7 @@ fn bound_item_is_used() {
 
     press(&env, "F9");
 
-    let expected = ContainerUseRequest {
-        bag: 0,
-        slot: 3,
-        item_id: HEARTHSTONE,
-    };
-    assert_eq!(used(&env), vec![expected]);
+    assert_eq!(take_used(&env), Some((Some(0), 3)));
     assert_no_lua_errors(&env);
 }
 
@@ -113,7 +103,7 @@ fn missing_item_is_not_used() {
 
         press(&env, "F9");
 
-        assert_eq!(used(&env), vec![], "{item}");
+        assert_eq!(take_used(&env), None, "{item}");
         assert_no_lua_errors(&env);
     }
 }

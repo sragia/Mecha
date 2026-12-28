@@ -89,10 +89,18 @@ fn test_enable_keyboard_gates_on_key_down() {
         r#"
         _G.key_fired = false
         local f = CreateFrame("Frame", "KeyGateFrame", UIParent)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         f:SetScript("OnKeyDown", function(self, key)
             _G.key_fired = true
         end)
         -- The script has enabled the keyboard.
+=======
+        f:Show()
+        f:SetScript("OnKeyDown", function(self, key)
+            _G.key_fired = true
+        end)
+        -- SetScript switched the keyboard on.
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         f:EnableKeyboard(false)
     "#,
     )
@@ -202,6 +210,7 @@ fn create_forced_propagation_env() -> WowLuaEnv {
         SetBinding('F24')
         PropagationOrder = {}
         PropagationParent = CreateFrame('Frame', nil, UIParent)
+        PropagationParent:EnableKeyboard(true)
         PropagationParent:SetScript('OnKeyDown', function(_, key)
             table.insert(PropagationOrder, 'parent:' .. key)
         end)
@@ -576,6 +585,10 @@ fn test_click_editbox_type_message_and_submit() {
 #[test]
 fn test_f1_targets_player() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::declare_bindings(
+        &env,
+        r#"<Binding name="TARGETSELF">TargetUnit('player')</Binding>"#,
+    );
 
     let exists_before: bool = env.eval("return UnitExists('target')").unwrap();
     assert!(!exists_before, "No target should exist initially");
@@ -593,6 +606,10 @@ fn test_f1_targets_player() {
 #[test]
 fn test_f2_targets_party1() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::declare_bindings(
+        &env,
+        r#"<Binding name="TARGETPARTYMEMBER1">TargetUnit('party1')</Binding>"#,
+    );
     env.state().borrow_mut().party_group_active = true;
 
     env.send_key_press("F2", None).unwrap();
@@ -610,6 +627,10 @@ fn test_f2_targets_party1() {
 #[test]
 fn test_f3_targets_party2() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::declare_bindings(
+        &env,
+        r#"<Binding name="TARGETPARTYMEMBER2">TargetUnit('party2')</Binding>"#,
+    );
     env.state().borrow_mut().party_group_active = true;
 
     env.send_key_press("F3", None).unwrap();
@@ -624,6 +645,10 @@ fn test_f3_targets_party2() {
 #[test]
 fn test_f4_targets_party3() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::declare_bindings(
+        &env,
+        r#"<Binding name="TARGETPARTYMEMBER3">TargetUnit('party3')</Binding>"#,
+    );
     env.state().borrow_mut().party_group_active = true;
 
     env.send_key_press("F4", None).unwrap();
@@ -638,6 +663,10 @@ fn test_f4_targets_party3() {
 #[test]
 fn test_f5_targets_party4() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::declare_bindings(
+        &env,
+        r#"<Binding name="TARGETPARTYMEMBER4">TargetUnit('party4')</Binding>"#,
+    );
     env.state().borrow_mut().party_group_active = true;
 
     env.send_key_press("F5", None).unwrap();
@@ -654,6 +683,10 @@ fn test_f5_targets_party4() {
 #[test]
 fn test_f6_targets_enemy() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::declare_bindings(
+        &env,
+        r#"<Binding name="TARGETNEARESTENEMY">TargetUnit('enemy1')</Binding>"#,
+    );
 
     env.send_key_press("F6", None).unwrap();
 
@@ -673,6 +706,10 @@ fn test_f6_targets_enemy() {
 #[test]
 fn test_tab_targets_enemy() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::declare_bindings(
+        &env,
+        r#"<Binding name="TARGETNEARESTENEMY">TargetUnit('enemy1')</Binding>"#,
+    );
 
     env.send_key_press("TAB", None).unwrap();
 

@@ -134,16 +134,23 @@ fn hidden_button_clicks_and_disabled_button_does_not() {
     assert!(checked, "a disabled CheckButton does not toggle");
 }
 
+/// The release does not reuse the target of the press (clean-room answer 173).
 #[test]
-fn release_clicks_the_target_of_the_press() {
+fn release_looks_the_binding_of_the_press_up_again() {
     let env = env_with_button("Button");
     env.exec("SetBindingClick('F9', 'BoundButton')").unwrap();
 
     env.send_key_down("F9", None).unwrap();
     env.exec("SetBinding('F9')").unwrap();
     env.send_key_up("F9");
+    assert_eq!(take_clicks(&env), "");
 
-    assert_eq!(take_clicks(&env), click_of("LeftButton", false));
+    env.exec("SetBindingClick('F9', 'BoundButton')").unwrap();
+    env.send_key_down("F9", None).unwrap();
+    env.exec("SetBindingClick('F9', 'BoundButton', 'RightButton')")
+        .unwrap();
+    env.send_key_up("F9");
+    assert_eq!(take_clicks(&env), click_of("RightButton", false));
 }
 
 #[test]
@@ -180,10 +187,14 @@ fn keys_seen(env: &WowLuaEnv) -> String {
         .expect("read key log")
 }
 
+/// A keyboard frame gets the key before the binding (clean-room answer 170),
+/// so it propagates here. This test expected the click to keep the key from it.
 #[test]
-fn a_binding_without_a_button_to_click_lets_the_key_go_on() {
+fn a_binding_without_a_button_to_click_clicks_nothing() {
     let env = env_with_button("Button");
     listen_for_keys(&env);
+    env.exec("KeyListener:SetPropagateKeyboardInput(true)")
+        .unwrap();
     for setter in [
         "SetBinding('F9', 'CLICK NoSuchButton:LeftButton')",
         "SetBindingClick('F9', 'KeyListener')",
@@ -197,7 +208,11 @@ fn a_binding_without_a_button_to_click_lets_the_key_go_on() {
 
     env.exec("SetBindingClick('F9', 'BoundButton')").unwrap();
     assert_eq!(keys_seen(&env), "F9");
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     assert_eq!(take_clicks(&env), click_of("LeftButton", false));
+=======
+    assert_ne!(take_clicks(&env), "", "the binding comes after the frame");
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let action: String = env.eval("return GetBindingAction('F9')").unwrap();
     assert_eq!(action, "CLICK BoundButton:LeftButton");
 }
@@ -228,6 +243,7 @@ fn a_missing_override_target_does_not_try_the_binding_below() {
         r#"
         SetBindingClick('F9', 'BoundButton')
         SetOverrideBindingClick(UIParent, false, 'F9', 'NoSuchButton')
+        KeyListener:SetPropagateKeyboardInput(true)
         "#,
     )
     .unwrap();

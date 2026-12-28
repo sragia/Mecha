@@ -354,6 +354,9 @@ impl WidgetRegistry {
         frame.rect_valid = layout.rect_valid;
         frame.rect_needs_resolution = false;
         frame.anchor_invalidated = layout.anchor_invalidated;
+        if layout.rect_valid {
+            frame.clear_string_height();
+        }
         if update_reported_size(frame, &self.layout_pixel_scale) {
             self.size_changed_ids.insert(id);
         }
@@ -374,10 +377,9 @@ impl WidgetRegistry {
 }
 
 fn stored_frame_size(frame: &Frame, scale: &LayoutPixelScale) -> (f32, f32) {
-    (
-        scale.round_value(frame, frame.width, true),
-        scale.round_value(frame, frame.height, true),
-    )
+    let width = scale.round_value(frame, frame.width, true);
+    let height = scale.round_value(frame, frame.height, true);
+    (frame.minimum_extent(width), frame.minimum_extent(height))
 }
 
 /// The frame-unit size `GetSize` reports from the frame's current layout state.

@@ -14,7 +14,9 @@ pub(crate) use races::CLIENT_RACES;
 pub use races::race_id;
 
 use crate::c_api::c_major_factions::FactionFontColor;
+use crate::c_api::c_spell::{SpellTargeting, spell_targeting};
 use crate::lua_api::state::{MajorFactionData, RenownLevelInfo};
+use sim_data_profile::spell_table::{self, SpellFlag};
 use std::collections::{HashMap, HashSet};
 
 /// A simulated party member.
@@ -139,6 +141,35 @@ pub struct CastingState {
     pub empower: Option<EmpowerTiming>,
     /// Cumulative simulator delay input, in seconds.
     pub delay_time: f64,
+    /// The item whose use started the cast.
+    pub item: Option<CastItem>,
+}
+
+/// The item of a cast. A cast that ends early spends nothing of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CastItem {
+    pub item_id: u32,
+    /// The owned copy, which can move during the cast. A toy has none.
+    pub identity: Option<u64>,
+}
+
+/// A cast that the player asks for.
+#[derive(Clone)]
+pub struct CastRequest {
+    pub spell_id: u32,
+    /// Without one, the cast goes to the current target.
+    pub recipient: Option<sim_input::TargetInfo>,
+    pub item: Option<CastItem>,
+}
+
+impl CastRequest {
+    pub fn of_spell(spell_id: u32) -> Self {
+        Self {
+            spell_id,
+            recipient: None,
+            item: None,
+        }
+    }
 }
 
 /// Per-spell cooldown tracking.
@@ -152,33 +183,99 @@ pub struct SpellCooldownState {
 
 pub enum SpellEffectResult {
     UnitHealthChanged(String),
-    PlayerAurasChanged,
+    #[cfg(not(modern_retail_api))]
+    TrackingChanged,
 }
 
 /// Spell target type: determines which units a spell can be cast on.
+///
+/// This is the target mask, not the class of `C_Spell.IsSpellHarmful`: an area around the caster is
+/// harmful, but it needs no unit. See `docs/specs/spell-class.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpellTargetType {
     /// Damage/CC spells — require a hostile target.
     Harmful,
-    /// Healing/buff spells — require a friendly target (auto-target self if none).
+    /// Healing/buff spells — require a friendly target.
     Helpful,
-    /// Self-only spells (defensives, auras) — always cast regardless of target.
+    /// A living unit of each reaction; without one the cast goes on.
+    AnyUnit,
+    /// No unit in the target mask: the spell is cast regardless of the target.
     SelfOnly,
 }
 
-fn is_paladin_aura_spell(spell_id: u32) -> bool {
-    matches!(spell_id, 465 | 32223 | 317920 | 183435)
+/// Whether the cast on `unit` can go on: the spell can have the unit, or it needs none.
+pub(crate) fn spell_accepts(spell_id: u32, unit: &sim_input::TargetInfo) -> bool {
+    !spell_names_unit(spell_id) || spell_can_have(spell_id, unit)
 }
 
-/// Classify a spell by its target type using the `implicit_target` field
-/// from SpellEffect.db2 (auto-generated into `crates/sim-data/data/spells.rs`).
-///
-/// ImplicitTarget_0 values (from first effect, DifficultyID=0):
-///   1=CASTER, 6=TARGET_ENEMY, 18=DEST_CASTER, 21=TARGET_ALLY,
-///   22=SRC_CASTER, 24=CONE_ENEMY, 25=TARGET_ANY, 53=TARGET_ENEMY_OR_ALLY,
-///   57=TARGET_ALLY_OR_RAID, 59=DEST_AREA_ALLY, 87=DEST_CASTER_GROUND,
-///   104=CONE_TO_DEST_ENEMY
+/// Whether the target mask has a unit, living or dead. Without one the client sends the cast at once,
+/// with an empty target GUID (clean room answer 331).
+pub(crate) fn spell_names_unit(spell_id: u32) -> bool {
+    let dead = [
+        SpellFlag::CorpseAlly,
+        SpellFlag::CorpseEnemy,
+        SpellFlag::DeadUnit,
+    ];
+    spell_target_type(spell_id) != SpellTargetType::SelfOnly || spell_has_any(spell_id, &dead)
+}
+
+/// Whether the target mask has a friend or the corpse of a friend, and no enemy and not any unit.
+pub(crate) fn spell_needs_friend(spell_id: u32) -> bool {
+    match spell_target_type(spell_id) {
+        SpellTargetType::Helpful => true,
+        SpellTargetType::SelfOnly => spell_has_any(spell_id, &[SpellFlag::CorpseAlly]),
+        SpellTargetType::Harmful | SpellTargetType::AnyUnit => false,
+    }
+}
+
+/// The rule of the range check for a unit, living or dead. The cast has the same rule (VERIFIED on
+/// Retail, PTR, Forever and Mists, clean room answer 331, C1). A mask with a dead unit takes no living
+/// one.
+pub(crate) fn spell_can_have(spell_id: u32, unit: &sim_input::TargetInfo) -> bool {
+    if unit.health > 0 {
+        !spell_has_any(spell_id, &[SpellFlag::DeadUnit]) && spell_has_reaction(spell_id, unit)
+    } else {
+        spell_can_have_dead(spell_id, unit)
+    }
+}
+
+/// VERIFIED on Retail, PTR, Forever and Mists for the range (clean room answer 329, B): a corpse bit
+/// takes a dead player. Each other type of the mask needs a bit or an attribute that lets a dead unit
+/// pass. INFERRED on Era, Anniversary and Wrath.
+fn spell_can_have_dead(spell_id: u32, unit: &sim_input::TargetInfo) -> bool {
+    let corpse = if unit.is_enemy {
+        SpellFlag::CorpseEnemy
+    } else {
+        SpellFlag::CorpseAlly
+    };
+    let passes = [
+        SpellFlag::CorpseAlly,
+        SpellFlag::CorpseEnemy,
+        SpellFlag::DeadUnit,
+        SpellFlag::AllowsDeadTarget,
+    ];
+    (unit.is_player && spell_has_any(spell_id, &[corpse]))
+        || (spell_has_any(spell_id, &passes) && spell_has_reaction(spell_id, unit))
+}
+
+fn spell_has_any(spell_id: u32, flags: &[SpellFlag]) -> bool {
+    let row = spell_table::client_table().row(spell_id);
+    row.is_some_and(|row| flags.iter().any(|&flag| row.has(flag)))
+}
+
+/// Whether the target mask of the spell names any unit or the reaction of `unit`.
+pub(crate) fn spell_has_reaction(spell_id: u32, unit: &sim_input::TargetInfo) -> bool {
+    let reaction = if unit.is_enemy {
+        SpellFlag::EnemyUnit
+    } else {
+        SpellFlag::FriendlyUnit
+    };
+    spell_has_any(spell_id, &[reaction, SpellFlag::AnyUnit])
+}
+
+/// The units of the target mask of the client table, from the targets of all effects.
 pub fn spell_target_type(spell_id: u32) -> SpellTargetType {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     #[cfg(feature = "retail-12-2-0")]
     if let Some(spell) = sim_data::client_catalog::spell_use(spell_id) {
         return match (spell.needs_enemy, spell.needs_friend) {
@@ -203,6 +300,19 @@ fn implicit_target_to_type(target: u8) -> SpellTargetType {
         // Self/ground/any/unknown: CASTER, DEST_CASTER, SRC_CASTER,
         // DEST_CASTER_GROUND, TARGET_ANY, and everything else
         _ => SpellTargetType::SelfOnly,
+=======
+    let Some(row) = spell_table::client_table().row(spell_id) else {
+        return SpellTargetType::SelfOnly;
+    };
+    if row.has(SpellFlag::EnemyUnit) {
+        SpellTargetType::Harmful
+    } else if row.has(SpellFlag::AnyUnit) {
+        SpellTargetType::AnyUnit
+    } else if row.has(SpellFlag::FriendlyUnit) {
+        SpellTargetType::Helpful
+    } else {
+        SpellTargetType::SelfOnly
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 }
 
@@ -233,8 +343,11 @@ pub fn apply_spell_to_state(
     spell_id: u32,
     recipient: Option<&str>,
 ) -> Option<SpellEffectResult> {
-    if apply_player_aura_spell(state, spell_id) {
-        return Some(SpellEffectResult::PlayerAurasChanged);
+    #[cfg(not(modern_retail_api))]
+    if crate::c_api::classic_tracking::is_tracking_spell(spell_id) {
+        let mut sim = state.borrow_mut();
+        let changed = crate::c_api::classic_tracking::choose(&mut sim, Some(spell_id));
+        return changed.then_some(SpellEffectResult::TrackingChanged);
     }
 
     // A spell without a row that has the place of one with a row works like it.
@@ -246,16 +359,21 @@ pub fn apply_spell_to_state(
     if amount == 0 {
         return None;
     }
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let unit = match (spell_target_type(row), recipient) {
         (SpellTargetType::Harmful, Some(guid)) => {
+=======
+    let targeting = spell_targeting(&state.borrow(), spell_id)?;
+    let unit = match (targeting, recipient) {
+        (SpellTargeting::Harmful, Some(guid)) => {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             damage_explicit_unit(&mut state.borrow_mut(), guid, amount)
         }
-        (SpellTargetType::Helpful, Some(guid)) => {
+        (SpellTargeting::Helpful, Some(guid)) => {
             heal_explicit_unit(&mut state.borrow_mut(), guid, amount)
         }
-        (SpellTargetType::Harmful, None) => apply_damage_to_target(state, amount),
-        (SpellTargetType::Helpful, None) => apply_heal_to_target(state, amount),
-        (SpellTargetType::SelfOnly, _) => None,
+        (SpellTargeting::Harmful, None) => apply_damage_to_target(state, amount),
+        (SpellTargeting::Helpful, None) => apply_heal_to_target(state, amount),
     };
     unit.map(SpellEffectResult::UnitHealthChanged)
 }
@@ -284,10 +402,10 @@ fn heal_explicit_unit(sim: &mut super::state::SimState, guid: &str, amount: i32)
         sync_target_health(sim, guid, health);
         return Some(token);
     }
-    if !sim.party_group_active {
-        return None;
-    }
-    let index = (0..sim.party_members.len()).find(|&index| party_guid_for_index(index) == guid)?;
+    let index = (0..sim.party_members.len()).find(|&index| party_guid_for_index(index) == guid);
+    let Some(index) = index.filter(|_| sim.party_group_active) else {
+        return heal_friendly_target(sim, guid, amount);
+    };
     let unit = &mut sim.party_members[index];
     if unit.health <= 0 {
         return None;
@@ -296,6 +414,24 @@ fn heal_explicit_unit(sim: &mut super::state::SimState, guid: &str, amount: i32)
     let health = unit.health;
     sync_target_health(sim, guid, health);
     Some(super::globals::unit_api::member_unit_token(sim, index))
+}
+
+/// A friend outside the group has its health only in the target and the focus.
+fn heal_friendly_target(
+    sim: &mut super::state::SimState,
+    guid: &str,
+    amount: i32,
+) -> Option<String> {
+    let unit = [&sim.current_target, &sim.current_focus]
+        .into_iter()
+        .flatten()
+        .find(|unit| unit.guid == guid && !unit.is_enemy && unit.health > 0)?;
+    let (token, health) = (
+        unit.unit_id.clone(),
+        (unit.health + amount).min(unit.health_max),
+    );
+    sync_target_health(sim, guid, health);
+    Some(token)
 }
 
 fn sync_target_health(sim: &mut super::state::SimState, guid: &str, health: i32) {
@@ -309,44 +445,14 @@ fn sync_target_health(sim: &mut super::state::SimState, guid: &str, health: i32)
     }
 }
 
-fn apply_player_aura_spell(
-    state: &std::rc::Rc<std::cell::RefCell<super::state::SimState>>,
-    spell_id: u32,
-) -> bool {
-    if !is_paladin_aura_spell(spell_id) {
-        return false;
-    }
-    let Some(spell) = crate::spell_lookup::get_spell(spell_id) else {
-        return false;
-    };
-    replace_player_aura(state, spell_id, spell);
-    true
-}
-
-fn replace_player_aura(
-    state: &std::rc::Rc<std::cell::RefCell<super::state::SimState>>,
-    spell_id: u32,
-    spell: &crate::spells::SpellInfo,
-) {
-    let mut sim = state.borrow_mut();
-    let aura_instance_id = existing_or_next_player_aura_instance_id(&sim, spell_id);
-    sim.player
-        .buffs
-        .retain(|aura| !is_paladin_aura_spell(aura.spell_id as u32));
-    sim.player
-        .buffs
-        .push(player_aura_info(spell_id, spell, aura_instance_id));
-}
-
-fn player_aura_info(
-    spell_id: u32,
-    spell: &crate::spells::SpellInfo,
-    aura_instance_id: i32,
-) -> AuraInfo {
-    AuraInfo {
-        name: spell.name.to_string(),
+/// A permanent buff that the player casts on itself, with a new instance ID.
+pub(crate) fn player_aura(sim: &super::state::SimState, spell_id: u32) -> Option<AuraInfo> {
+    let name = crate::spell_lookup::get_spell_name(spell_id)?;
+    let icon = crate::spell_lookup::get_spell_icon(spell_id).unwrap_or_default();
+    Some(AuraInfo {
+        name: name.to_string(),
         spell_id: spell_id as i32,
-        icon: AuraIcon::FileId(spell.icon_file_data_id as i32),
+        icon: AuraIcon::FileId(icon as i32),
         duration: 0.0,
         expiration_time: 0.0,
         applications: 0,
@@ -358,17 +464,8 @@ fn player_aura_info(
         can_apply_aura: true,
         is_from_player_or_player_pet: true,
         dispel_type: None,
-        aura_instance_id,
-    }
-}
-
-fn existing_or_next_player_aura_instance_id(sim: &super::state::SimState, spell_id: u32) -> i32 {
-    sim.player
-        .buffs
-        .iter()
-        .find(|aura| aura.spell_id == spell_id as i32)
-        .map(|aura| aura.aura_instance_id)
-        .unwrap_or_else(|| next_player_aura_instance_id(sim))
+        aura_instance_id: next_player_aura_instance_id(sim),
+    })
 }
 
 fn next_player_aura_instance_id(sim: &super::state::SimState) -> i32 {
@@ -656,12 +753,73 @@ fn default_party_auras(i: usize, now: f64) -> (Vec<AuraInfo>, Vec<AuraInfo>) {
 /// (name, spell_id, icon_file_id, duration_secs, source_unit, can_apply_aura).
 type BuffFixture<'a> = (&'a str, i32, i32, f64, &'a str, bool);
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// The buffs of the player at the start: those that the default party can give, and food. Always
 /// the same ones, so that two runs look alike.
 const DEFAULT_PLAYER_BUFFS: &[BuffFixture<'_>] = &[
     ("Devotion Aura", 465, 135893, 0.0, "party1", false),
     ("Battle Shout", 6673, 132333, 3600.0, "party2", true),
     ("Arcane Intellect", 1459, 135932, 3600.0, "party4", true),
+=======
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+
+    let mut changed = Vec::new();
+    for (i, m) in members.iter_mut().enumerate() {
+        // Auto-rez after 30s dead.
+        if let Some(died_at) = m.dead_since {
+            if now.duration_since(died_at).as_secs() >= 30 {
+                m.health = m.health_max;
+                m.dead_since = None;
+                changed.push(i + 1);
+            }
+            continue;
+        }
+
+        let mut hasher = DefaultHasher::new();
+        (nanos, i).hash(&mut hasher);
+        let hash = hasher.finish();
+        let max_delta = (m.health_max as f64 * damage_pct) as i64;
+        if max_delta == 0 {
+            continue;
+        }
+        let delta = -((hash % (max_delta as u64 + 1)) as i64);
+        let new_hp = (m.health as i64 + delta).clamp(0, m.health_max as i64) as i32;
+        if new_hp != m.health {
+            m.health = new_hp;
+            if new_hp == 0 {
+                m.dead_since = Some(now);
+            }
+            changed.push(i + 1);
+        }
+    }
+    changed
+}
+
+/// Buff pool: (name, spell_id, icon_file_id, duration_secs, source_unit, can_apply_aura).
+const BUFF_POOL: &[(&'static str, i32, i32, f64, &str, bool)] = &[
+    (
+        "Power Word: Fortitude",
+        21562,
+        135987,
+        3600.0,
+        "player",
+        true,
+    ),
+    ("Arcane Intellect", 1459, 135932, 3600.0, "party2", true),
+    ("Mark of the Wild", 1126, 136078, 3600.0, "party3", true),
+    ("Battle Shout", 6673, 132333, 3600.0, "party1", true),
+    (
+        "Blessing of the Bronze",
+        381748,
+        4622449,
+        3600.0,
+        "party4",
+        true,
+    ),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     ("Well Fed", 104280, 136000, 3600.0, "player", false),
 ];
 
@@ -827,6 +985,7 @@ pub fn default_major_faction_renown_levels() -> HashMap<i64, Vec<RenownLevelInfo
 
 /// Pre-populate main action bar (slots 1-12) with Protection Paladin spells.
 pub fn default_action_bars() -> HashMap<u32, u32> {
+    #[cfg(not(feature = "client-wowforever"))]
     let prot_paladin_bar: &[(u32, u32)] = &[
         (1, 19750),  // Flash of Light (heal)
         (2, 31935),  // Avenger's Shield (pull/interrupt)
@@ -841,17 +1000,21 @@ pub fn default_action_bars() -> HashMap<u32, u32> {
         (11, 86659), // Guardian of Ancient Kings (defensive CD)
         (12, 642),   // Divine Shield (oh-shit button)
     ];
+    // Spells of `data/spellbook/wowforever.tsv`, known at the default level.
+    #[cfg(feature = "client-wowforever")]
+    let prot_paladin_bar: &[(u32, u32)] = &[
+        (1, 19750),  // Flash of Light (heal)
+        (2, 10314),  // Exorcism (pull)
+        (3, 20271),  // Judgement (core rotational)
+        (4, 26573),  // Consecration (ground AoE)
+        (5, 407632), // Hammer of the Righteous (Protection melee attack)
+        (6, 25292),  // Holy Light (self-heal)
+        (7, 25780),  // Righteous Fury (threat)
+        (8, 853),    // Hammer of Justice (stun)
+        (9, 10318),  // Holy Wrath (AoE ability)
+        (10, 5573),  // Divine Protection (defensive CD)
+        (11, 10278), // Blessing of Protection (defensive CD)
+        (12, 642),   // Divine Shield (oh-shit button)
+    ];
     prot_paladin_bar.iter().copied().collect()
-}
-
-#[cfg(feature = "client-wowforever")]
-pub(crate) fn default_action_bars_for_class(class_index: i32) -> HashMap<u32, u32> {
-    if class_index == 2 {
-        return default_action_bars();
-    }
-    // INFERRED starter fixture: use exact-build automatic active class abilities.
-    super::globals::spellbook_data::starter_class_actions(class_index)
-        .enumerate()
-        .map(|(index, spell_id)| (index as u32 + 1, spell_id))
-        .collect()
 }

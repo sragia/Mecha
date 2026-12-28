@@ -3,14 +3,19 @@
 mod charges;
 mod pet_actions;
 mod registration;
+mod targeting;
 pub use registration::register_all;
 
 use crate::Result;
+use crate::c_api::action_slot::{self, read_action_slot};
 use crate::c_api::action_usability::is_usable_action;
 use crate::c_api::c_action_bar::{
     get_action_cooldown, get_action_cooldown_duration, push_action_texture,
 };
-use crate::c_api::c_action_bar_counts::{get_action_display_count, get_action_use_count};
+use crate::c_api::c_action_bar_counts::{
+    get_action_count, get_action_display_count, get_action_use_count, is_consumable_action,
+    is_stackable_action,
+};
 #[cfg(feature = "retail-12-0-5")]
 use crate::c_api::c_action_bar_loss_of_control::get_action_loss_of_control_cooldown_info;
 use crate::c_api::cooldown_duration;
@@ -23,6 +28,7 @@ use crate::lua_api::methods::{
     extract_frame_id, frame_ref, table_get, table_set,
 };
 use crate::lua_api::script_helpers::fire_named_event_state;
+use crate::lua_api::state_types::CollectionAction;
 use crate::lua_bridge::stack_val;
 use charges::{get_action_charge_duration, get_action_charges};
 use rilua::LuaApiMut;
@@ -81,21 +87,14 @@ fn push_no_results(_state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
+/// The page of a slot on the bonus pages, for every class and form. VERIFIED on Retail (clean
+/// room answer 292), INFERRED on PTR and Forever.
+#[cfg(modern_retail_api)]
 fn get_bonus_bar_index_for_slot(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_i32(state, 0)
-}
-
-#[cfg(not(feature = "retail-12-0-5"))]
-fn is_on_bar_or_special_bar(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_bool(state, false)
-}
-
-#[cfg(all(not(feature = "retail-12-0-5"), not(feature = "client-wowforever")))]
-fn find_spell_action_buttons(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_empty_table(state)
+    match stack_slot(state) {
+        Some(slot @ 73..=132) => push_i32(state, (slot as i32 - 1) / 12 + 1),
+        _ => push_nil(state),
+    }
 }
 
 fn get_current_action_bar_by_class(state: &mut LuaState) -> LuaResult<u32> {
@@ -105,12 +104,6 @@ fn get_current_action_bar_by_class(state: &mut LuaState) -> LuaResult<u32> {
 fn has_flyout_action_buttons(state: &mut LuaState) -> LuaResult<u32> {
     let _ = stack_val(state, 1);
     push_bool(state, false)
-}
-
-fn enable_action_range_check(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    let _ = stack_val(state, 2);
-    push_no_results(state)
 }
 
 fn is_assisted_combat_action(state: &mut LuaState) -> LuaResult<u32> {
@@ -174,9 +167,14 @@ fn get_bonus_bar_index(state: &mut LuaState) -> LuaResult<u32> {
     push_i32(state, bonus_bar_index)
 }
 
+/// 0 without a bonus bar.
+pub(crate) fn bonus_bar_offset(bonus_bar_index: i32) -> i32 {
+    (bonus_bar_index - NUM_ACTIONBAR_PAGES).max(0)
+}
+
 fn get_bonus_bar_offset(state: &mut LuaState) -> LuaResult<u32> {
     let bonus_bar_index = current_bonus_bar_index(state);
-    push_i32(state, (bonus_bar_index - NUM_ACTIONBAR_PAGES).max(0))
+    push_i32(state, bonus_bar_offset(bonus_bar_index))
 }
 
 fn get_override_bar_skin(state: &mut LuaState) -> LuaResult<u32> {
@@ -227,24 +225,17 @@ fn is_possess_bar_visible(state: &mut LuaState) -> LuaResult<u32> {
     push_bool(state, visible)
 }
 
-fn get_action_count(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_i32(state, 0)
-}
-
-fn is_consumable_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_bool(state, false)
-}
-
-fn is_stackable_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_bool(state, false)
+/// The item of the slot. A macro is not an item action.
+fn action_item(sim: &SimState, slot: Option<u32>) -> Option<u32> {
+    match sim.action_collections.get(&slot?)? {
+        CollectionAction::Item(id) | CollectionAction::Toy(id) => Some(*id),
+        _ => None,
+    }
 }
 
 fn is_item_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_bool(state, false)
+    let is_item = action_item(&*borrow_state(state)?, stack_slot(state)).is_some();
+    push_bool(state, is_item)
 }
 
 fn is_attack_action(state: &mut LuaState) -> LuaResult<u32> {
@@ -262,8 +253,16 @@ fn is_auto_repeat_action(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn is_equipped_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_bool(state, false)
+    let worn = {
+        let sim = borrow_state(state)?;
+        action_item(&sim, stack_slot(state)).is_some_and(|id| {
+            sim.player
+                .equipped_items
+                .values()
+                .any(|item| item.item_id == id)
+        })
+    };
+    push_bool(state, worn)
 }
 
 fn is_equipped_gear_outfit_action(state: &mut LuaState) -> LuaResult<u32> {
@@ -273,18 +272,6 @@ fn is_equipped_gear_outfit_action(state: &mut LuaState) -> LuaResult<u32> {
         slot.is_some_and(|slot| sim.equipped_gear_outfit_action_slots.contains(&slot))
     };
     push_bool(state, is_equipped_gear_outfit)
-}
-
-fn is_helpful_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    let _ = stack_val(state, 2);
-    push_bool(state, false)
-}
-
-fn is_harmful_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    let _ = stack_val(state, 2);
-    push_bool(state, false)
 }
 
 fn is_press_hold_release_spell(state: &mut LuaState) -> LuaResult<u32> {
@@ -301,7 +288,9 @@ fn get_action_loss_of_control_cooldown(state: &mut LuaState) -> LuaResult<u32> {
 
 #[cfg(not(feature = "retail-12-0-5"))]
 fn get_action_loss_of_control_cooldown_info(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
+    if read_action_slot(state, &action_slot::LOSS_OF_CONTROL)?.is_none() {
+        return Ok(0);
+    }
     let info = create_table_with_capacity(state, ACTION_LOC_COOLDOWN_HASH_FIELDS);
     table_set(state, info, "isActive", Val::Bool(false));
     table_set(state, info, "startTime", Val::Num(0.0));
@@ -329,8 +318,12 @@ fn get_item_action_on_equip_spell_id(state: &mut LuaState) -> LuaResult<u32> {
     push_nil(state)
 }
 
+/// The action slots of the simulator hold no flyouts, so each search is a miss.
 fn find_flyout_action_buttons(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
+    #[cfg(ptr_forever_api)]
+    if stack_val(state, 2) == crate::c_api::c_gamepad_ui::GAMEPAD_SET {
+        return Ok(0);
+    }
     push_empty_table(state)
 }
 
@@ -349,39 +342,40 @@ fn register_action_ui_button(state: &mut LuaState) -> LuaResult<u32> {
     push_no_results(state)
 }
 
-fn is_auto_cast_pet_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_bool(state, false)
-}
-
-fn is_enabled_auto_cast_pet_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_bool(state, false)
-}
-
-fn toggle_auto_cast_pet_action(state: &mut LuaState) -> LuaResult<u32> {
-    let _ = stack_val(state, 1);
-    push_no_results(state)
-}
-
 fn has_action(state: &mut LuaState) -> LuaResult<u32> {
-    let slot = stack_slot(state);
+    let Some(slot) = read_action_slot(state, &action_slot::HAS_ACTION)? else {
+        return Ok(0);
+    };
     let has_action = {
         let sim = borrow_state(state)?;
-        slot.is_some_and(|slot| {
-            sim.action_bars.contains_key(&slot)
-                || sim.action_outfits.contains_key(&slot)
-                || sim.action_macros.contains_key(&slot)
-                || sim.action_collections.contains_key(&slot)
-        })
+        sim.action_bars.contains_key(&slot)
+            || sim.action_outfits.contains_key(&slot)
+            || sim.action_macros.contains_key(&slot)
+            || sim.action_collections.contains_key(&slot)
     };
     state.push(Val::Bool(has_action));
     Ok(1)
 }
 
 fn get_action_texture(state: &mut LuaState) -> LuaResult<u32> {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     let slot = stack_slot(state);
     push_action_texture(state, slot)
+=======
+    let Some(slot) = read_action_slot(state, &action_slot::TEXTURE)? else {
+        return Ok(0);
+    };
+    let texture = action_texture_path(state, slot)?;
+
+    match texture {
+        Some(path) => {
+            let texture = create_string(state, &path);
+            state.push(texture);
+        }
+        None => state.push(Val::Nil),
+    }
+    Ok(1)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 fn is_current_action(state: &mut LuaState) -> LuaResult<u32> {
@@ -548,31 +542,15 @@ pub fn push_action_button_state_update(
     Ok(())
 }
 
+/// `(start, duration)` of the running cooldown that ends last, the global one included.
 pub fn spell_cooldown_times(state: &SimState, spell_id: u32, now: f64) -> (f64, f64) {
-    let mut best_start = 0.0_f64;
-    let mut best_end = 0.0_f64;
-
-    let global = cooldown_duration::global_cooldown_of(state, spell_id);
-    if let Some((gcd_start, gcd_duration)) = global {
-        let gcd_end = gcd_start + gcd_duration;
-        if gcd_end > now {
-            best_start = gcd_start;
-            best_end = gcd_end;
-        }
-    }
-
+    let end = |(start, duration): (f64, f64)| start + duration;
+    let global = cooldown_duration::global_cooldown_of(state, spell_id)
+        .filter(|&cooldown| end(cooldown) > now);
     let own = cooldown_duration::running_spell_cooldown(state, spell_id, now);
-    if let Some((start, duration)) = own
-        && start + duration > best_end
-    {
-        best_start = start;
-        best_end = start + duration;
-    }
-
-    if best_end > now {
-        (best_start, best_end - best_start)
-    } else {
-        (0.0, 0.0)
+    match (global, own) {
+        (Some(global), Some(own)) if end(own) > end(global) => own,
+        (global, own) => global.or(own).unwrap_or((0.0, 0.0)),
     }
 }
 

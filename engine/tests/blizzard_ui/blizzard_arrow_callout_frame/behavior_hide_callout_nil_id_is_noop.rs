@@ -20,7 +20,7 @@ local anchor = CreateFrame("Frame", "NilHideCalloutAnchor", UIParent)
 anchor:SetSize(100, 40)
 anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 200, -200)
 
-local shown = C_ArrowCalloutManager.ShowCallout({
+A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
     calloutID = 30,
     calloutFrame = "NilHideCalloutAnchor",
     calloutDirection = Enum.ArrowCalloutDirection.Up,
@@ -29,7 +29,6 @@ local shown = C_ArrowCalloutManager.ShowCallout({
     offsetX = 0,
     offsetY = 0,
 })
-expect(shown == true, "ShowCallout should accept the seeded payload")
 
 local manager = ArrowCalloutFrameManager
 local pool = manager.calloutPool:GetPool("ArrowCalloutContainerTemplate")
@@ -46,7 +45,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn hide_callout_with_nil_id_leaves_existing_callouts_untouched() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

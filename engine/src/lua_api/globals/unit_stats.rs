@@ -4,9 +4,11 @@
 //!
 //! - `UnitArmor`, `UnitAttackBothHands` (Classic clients), `UnitAttackPower`,
 //!   `UnitCriticalStrike`, `UnitDamage`,
-//!   `UnitDefense`, `UnitDodge`, `UnitParry`, `UnitSpellHaste`, `UnitStat`,
+//!   `UnitDefense` (Classic clients), `UnitDefenseSkill` (PTR, Forever), `UnitDodge`, `UnitParry`, `UnitSpellHaste`, `UnitStat`,
 //!   `UnitResistance`, `UnitRangedAttackPower`, `UnitRangedCriticalStrike`,
 //!   `UnitRangedDamage`, `UnitReaction`, `UnitXP`, `UnitXPMax`.
+//! - `ResistancePercent` (all clients except Wrath).
+//!
 //! Health/power maxima are registered with the shared unit-vitals queries.
 //!
 //! Stats come from one of three sources depending on the unit token:
@@ -37,8 +39,12 @@ use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val};
 use sim_input::TargetInfo;
 
+#[cfg(ptr_forever_api)]
+mod defense_skill;
+#[cfg(any(modern_retail_api, classic_client_api))]
+mod resistance_percent;
 #[cfg(not(modern_retail_api))]
-mod weapon_skill;
+pub(crate) mod weapon_skill;
 
 /// Snapshot of the stats we expose for a unit. Every field is derivable
 /// from `PlayerState` / `TargetInfo` / `PartyMember`; callers pick out
@@ -467,43 +473,6 @@ fn unit_ranged_attack(state: &mut LuaState) -> LuaResult<u32> {
     Ok(2)
 }
 
-/// `UnitDefense(unit)` — retail's old API, returns skill rating. We
-/// approximate as `level * 5` (the pre-MoP formula).
-fn unit_defense(state: &mut LuaState) -> LuaResult<u32> {
-    state.push(Val::Num(defense_skill(stats_for(state))));
-    if cfg!(not(modern_retail_api)) {
-        // VERIFIED: PaperDollFrame.lua of Wrath, Era and Anniversary reads a modifier.
-        // The simulator has no defense rating, so nothing modifies the skill.
-        state.push(Val::Num(0.0));
-        return Ok(2);
-    }
-    Ok(1)
-}
-
-fn defense_skill(stats: UnitStats) -> f64 {
-    (stats.level * 5).max(0) as f64
-}
-
-/// Forever's `UnitDefenseSkill(unit)` exposes base skill and modifier.
-/// The player modifier is the supplied defense input (ui63), or zero when
-/// no source is supplied; other units keep the explicit zero.
-#[cfg(feature = "client-wowforever")]
-fn unit_defense_skill(state: &mut LuaState) -> LuaResult<u32> {
-    let unit = unit_token_at(state, 1);
-    let modifier = if unit == "player" {
-        borrow_state(state)?
-            .player
-            .stats
-            .defense_modifier
-            .unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    state.push(Val::Num(defense_skill(stats_for(state))));
-    state.push(Val::Num(modifier));
-    Ok(2)
-}
-
 /// `UnitDodge(unit)` — retail returns a percent-chance number.
 fn unit_dodge(state: &mut LuaState) -> LuaResult<u32> {
     let stats = stats_for(state);
@@ -754,9 +723,10 @@ const UNIT_STAT_GLOBALS: &[(&str, RustFn)] = &[
     ("UnitAttackBothHands", weapon_skill::unit_attack_both_hands),
     ("UnitAttackSpeed", unit_attack_speed),
     ("UnitRangedAttack", unit_ranged_attack),
-    ("UnitDefense", unit_defense),
-    #[cfg(feature = "client-wowforever")]
-    ("UnitDefenseSkill", unit_defense_skill),
+    #[cfg(not(modern_retail_api))]
+    ("UnitDefense", weapon_skill::unit_defense),
+    #[cfg(ptr_forever_api)]
+    ("UnitDefenseSkill", defense_skill::unit_defense_skill),
     ("UnitDodge", unit_dodge),
     ("UnitParry", unit_parry),
     ("UnitReaction", unit_reaction),
@@ -764,6 +734,8 @@ const UNIT_STAT_GLOBALS: &[(&str, RustFn)] = &[
     ("UnitXPMax", unit_xp_max),
     ("UnitStat", unit_stat),
     ("UnitResistance", unit_resistance),
+    #[cfg(any(modern_retail_api, classic_client_api))]
+    ("ResistancePercent", resistance_percent::resistance_percent),
 ];
 
 pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {

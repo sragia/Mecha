@@ -10,17 +10,10 @@ mod tooltip_full_env_helpers;
 
 use std::collections::HashMap;
 
-use wow_ui_sim::c_api::c_tooltip_info_currency::{CurrencyTooltipInputs, CurrencyTooltipTextRange};
-use wow_ui_sim::client_profile::{ACTIVE, ClientProfile};
+use wow_ui_sim::c_api::c_tooltip_info_currency::CurrencyTooltipInputs;
+#[cfg(feature = "client-retail")]
+use wow_ui_sim::c_api::c_tooltip_info_currency::CurrencyTooltipTextRange;
 use wow_ui_sim::lua_api::WowLuaEnv;
-
-fn retail_env() -> Option<WowLuaEnv> {
-    (ACTIVE == ClientProfile::Retail).then(tooltip_full_env_helpers::setup_full_env)
-}
-
-fn forever_env() -> Option<WowLuaEnv> {
-    (ACTIVE == ClientProfile::WowForever).then(tooltip_full_env_helpers::setup_full_env)
-}
 
 fn xp_inputs(local_currency_record: bool) -> CurrencyTooltipInputs {
     CurrencyTooltipInputs {
@@ -41,6 +34,7 @@ fn xp_inputs(local_currency_record: bool) -> CurrencyTooltipInputs {
     }
 }
 
+#[cfg(feature = "client-retail")]
 fn seed_currency_tooltip_inputs(env: &WowLuaEnv, inputs: CurrencyTooltipInputs) {
     env.state()
         .borrow_mut()
@@ -49,11 +43,10 @@ fn seed_currency_tooltip_inputs(env: &WowLuaEnv, inputs: CurrencyTooltipInputs) 
 }
 
 /// `UIPanelTemplates.lua:176` calls this method; `TooltipDataHandler.lua:556` selects its getter.
+#[cfg(feature = "client-retail")]
 #[test]
 fn set_currency_by_id_preserves_amount_and_defaults_absent_to_zero() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     seed_currency_tooltip_inputs(&env, xp_inputs(true));
     env.exec(
         r#"
@@ -91,11 +84,10 @@ fn set_currency_by_id_preserves_amount_and_defaults_absent_to_zero() {
 }
 
 /// `TooltipDataHandler.lua:590` maps SetHyperlink to GetHyperlink. No native currency-link caller was found.
+#[cfg(feature = "client-retail")]
 #[test]
 fn set_hyperlink_resolves_currency_links() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     let mut inputs = xp_inputs(false);
     inputs.text_ranges.push(CurrencyTooltipTextRange {
         min_quantity: 99,
@@ -137,6 +129,7 @@ fn quest_currency_row(id: i32, amount: i32) -> wow_ui_sim::lua_api::state::Quest
     }
 }
 
+#[cfg(feature = "client-retail")]
 fn seed_quest_amount(env: &WowLuaEnv, quest_id: i32, amount: i32) {
     let mut state = env.state().borrow_mut();
     state
@@ -149,6 +142,7 @@ fn seed_quest_amount(env: &WowLuaEnv, quest_id: i32, amount: i32) {
         .total_reward_amount = amount;
 }
 
+#[cfg(feature = "client-retail")]
 fn seed_quest_log_entries(env: &WowLuaEnv, quest_id: i32) {
     env.exec(&format!(
         "A_Admin.SetQuestLogEntry({quest_id}, 'Supplied source quest', false); A_Admin.SetQuestLogEntry({}, 'Supplied next quest', false)",
@@ -157,6 +151,7 @@ fn seed_quest_log_entries(env: &WowLuaEnv, quest_id: i32) {
     .unwrap();
 }
 
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
 fn find_quest_entry<'a>(
     entries: &'a mut [wow_ui_sim::lua_api::state::QuestLogEntry],
     quest_id: i32,
@@ -168,6 +163,7 @@ fn find_quest_entry<'a>(
         .expect(message)
 }
 
+#[cfg(feature = "client-retail")]
 fn seed_quest_log_currency_rows(env: &WowLuaEnv, quest_id: i32) {
     let mut state = env.state().borrow_mut();
     state.selected_quest_log_id = Some(quest_id as u32);
@@ -194,11 +190,13 @@ fn seed_quest_log_currency_rows(env: &WowLuaEnv, quest_id: i32) {
         .insert((quest_id, 1), quest_currency_row(2245, 9_900));
 }
 
+#[cfg(feature = "client-retail")]
 fn seed_quest_log_currency_case(env: &WowLuaEnv, quest_id: i32) {
     seed_quest_log_entries(env, quest_id);
     seed_quest_log_currency_rows(env, quest_id);
 }
 
+#[cfg(feature = "client-retail")]
 const QUEST_LOG_CURRENCY_SELECTION_LUA: &str = r#"
         GameTooltip:SetQuestLogCurrency('ReWaRd', 1.9)
         local info = GameTooltip:GetPrimaryTooltipInfo()
@@ -224,6 +222,7 @@ const QUEST_LOG_CURRENCY_SELECTION_LUA: &str = r#"
         assert(data.lines[3].leftText == XP .. ': 99', 'choice must select its canonical source type')
         "#;
 
+#[cfg(feature = "client-retail")]
 fn assert_quest_log_currency_amount(env: &WowLuaEnv, left_text: &str, message: &str) {
     env.exec(&format!(
         "GameTooltip:SetQuestLogCurrency('reward', 1); local data = GameTooltip:GetPrimaryTooltipData(); assert(data.lines[3].leftText == XP .. ': {left_text}', '{message}')"
@@ -231,6 +230,7 @@ fn assert_quest_log_currency_amount(env: &WowLuaEnv, left_text: &str, message: &
     .unwrap();
 }
 
+#[cfg(feature = "client-retail")]
 fn clear_quest_currency_scale_flag(env: &WowLuaEnv) {
     let mut state = env.state().borrow_mut();
     state
@@ -240,6 +240,7 @@ fn clear_quest_currency_scale_flag(env: &WowLuaEnv) {
         .flags_0 = Some(0);
 }
 
+#[cfg(feature = "client-retail")]
 fn assert_quest_log_currency_normalization(env: &WowLuaEnv, quest_id: i32) {
     seed_quest_amount(env, quest_id, -999);
     assert_quest_log_currency_amount(env, "-9", "signed division must truncate toward zero");
@@ -251,20 +252,20 @@ fn assert_quest_log_currency_normalization(env: &WowLuaEnv, quest_id: i32) {
 
 /// AlertFrameSystems.lua:125 calls the original consumer. The selected quest's
 /// entry records are the single source (quest-currency-323).
+#[cfg(feature = "client-retail")]
 #[test]
 fn set_quest_log_currency_uses_selected_quest_and_normalizes_supplied_amount() {
-    let Some(env) = retail_env() else { return };
+    let env = tooltip_full_env_helpers::setup_full_env();
     let quest_id = 81_234;
     seed_quest_log_currency_case(&env, quest_id);
     env.exec(QUEST_LOG_CURRENCY_SELECTION_LUA).unwrap();
     assert_quest_log_currency_normalization(&env, quest_id);
 }
 
+#[cfg(feature = "client-wowforever")]
 #[test]
 fn forever_set_quest_log_currency_publishes_a_currency_line() {
-    let Some(env) = forever_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     let quest_id = { env.state().borrow().quest_log_entries.entries[0].quest_id };
     {
         let mut state = env.state().borrow_mut();
@@ -293,11 +294,10 @@ fn forever_set_quest_log_currency_publishes_a_currency_line() {
 #[path = "tooltip_currency_r84/npc.rs"]
 mod npc;
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_by_id_selects_the_first_matching_text_range() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     let mut inputs = CurrencyTooltipInputs::default();
     inputs.text_ranges = vec![
         CurrencyTooltipTextRange {
@@ -334,6 +334,7 @@ fn currency_by_id_selects_the_first_matching_text_range() {
     .unwrap();
 }
 
+#[cfg(feature = "client-retail")]
 fn currency_cap_inputs() -> CurrencyTooltipInputs {
     CurrencyTooltipInputs {
         flags_0: Some(0),
@@ -364,11 +365,10 @@ fn currency_cap_inputs() -> CurrencyTooltipInputs {
     }
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn quest_currency_index_uses_the_verified_usage_and_range_errors() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     let range_error: String = env
         .eval(
             r#"
@@ -399,11 +399,11 @@ fn quest_currency_index_uses_the_verified_usage_and_range_errors() {
     );
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_weekly_cap_uses_verified_override_and_color_gates() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
+    // Changed globals: the prefix comes from the client rows (clean-room answer 177).
     env.exec(
         "CURRENCY_WEEKLY_CAP = 'weekly:%s:%s/%s'; HIGHLIGHT_FONT_COLOR = CreateColor(0.25, 0.5, 0.75); ERROR_COLOR = CreateColor(1, 0, 0)",
     )
@@ -421,7 +421,7 @@ fn currency_weekly_cap_uses_verified_override_and_color_gates() {
         local data = GameTooltip:GetPrimaryTooltipData()
         assert(#data.lines == 4, 'positive weekly maximum must append one row after the spacer')
         assert(data.lines[4].type == 14, 'weekly cap line type')
-        assert(data.lines[4].leftText == 'weekly:|cffff0000:9/9', 'override normalization and at-cap error prefix')
+        assert(data.lines[4].leftText == 'weekly:|cffff2020:9/9', 'override normalization and at-cap error prefix')
         assert(data.lines[4].wrapText == nil, 'weekly cap must not wrap')
         "#,
     )
@@ -431,7 +431,7 @@ fn currency_weekly_cap_uses_verified_override_and_color_gates() {
         ERROR_COLOR = false
         GameTooltip:SetCurrencyByID(2245, 0)
         local data = GameTooltip:GetPrimaryTooltipData()
-        assert(data.lines[4].leftText == 'weekly:|cffff00ff:9/9', 'missing runtime color must use the verified magenta prefix')
+        assert(data.lines[4].leftText == 'weekly:|cffff2020:9/9', 'a replaced global does not change the prefix')
         "#,
     )
     .unwrap();
@@ -447,7 +447,7 @@ fn currency_weekly_cap_uses_verified_override_and_color_gates() {
         r#"
         GameTooltip:SetCurrencyByID(2245, 0)
         local data = GameTooltip:GetPrimaryTooltipData()
-        assert(data.lines[4].leftText == 'weekly:|cff3f7fbf:0/2', 'field 7 maximum and below-cap highlight prefix')
+        assert(data.lines[4].leftText == 'weekly:|cffffffff:0/2', 'field 7 maximum and below-cap highlight prefix')
         "#,
     )
     .unwrap();
@@ -464,11 +464,10 @@ fn currency_weekly_cap_uses_verified_override_and_color_gates() {
     .unwrap();
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_total_rows_follow_local_overrides_and_seasonal_exclusivity() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     env.exec(
         r#"
         CURRENCY_WEEKLY_CAP = 'weekly:%s:%s/%s'
@@ -517,7 +516,21 @@ fn currency_total_rows_follow_local_overrides_and_seasonal_exclusivity() {
         r#"
         GameTooltip:SetCurrencyByID(2245, 0)
         local data = GameTooltip:GetPrimaryTooltipData()
-        assert(data.lines[4].leftText == 'totalcap:|cFF112233:25:900', 'positive maximum without seasonal flag selects total cap')
+        assert(data.lines[4].leftText == 'totalcap:|cffffffff:25:900', 'total cap below the maximum is HIGHLIGHT_FONT_COLOR')
+        "#,
+    )
+    .unwrap();
+
+    let mut inputs = currency_cap_inputs();
+    inputs.flags_0 = Some(1 << 3);
+    inputs.flags_1 = Some(1 << 7);
+    inputs.local_total_maximum_override = Some(25);
+    seed_currency_tooltip_inputs(&env, inputs);
+    env.exec(
+        r#"
+        GameTooltip:SetCurrencyByID(2245, 0)
+        local data = GameTooltip:GetPrimaryTooltipData()
+        assert(data.lines[4].leftText == 'totalcap:|cffff2020:25:25', 'total cap at the maximum is ERROR_COLOR')
         "#,
     )
     .unwrap();
@@ -550,7 +563,7 @@ fn currency_total_rows_follow_local_overrides_and_seasonal_exclusivity() {
         r#"
         GameTooltip:SetCurrencyByID(2245, 0)
         local data = GameTooltip:GetPrimaryTooltipData()
-        assert(data.lines[4].leftText == 'totalcap:|cFF112233:25:9', 'field 6 fallback maximum divides by 100')
+        assert(data.lines[4].leftText == 'totalcap:|cffff2020:25:9', 'field 6 fallback maximum divides by 100; above it is ERROR_COLOR')
         "#,
     )
     .unwrap();
@@ -580,6 +593,7 @@ fn currency_total_rows_follow_local_overrides_and_seasonal_exclusivity() {
     .unwrap();
 }
 
+#[cfg(feature = "client-retail")]
 fn check_account_label(
     env: &WowLuaEnv,
     inputs: CurrencyTooltipInputs,
@@ -609,11 +623,10 @@ fn check_account_label(
     .unwrap();
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_account_label_priority_flags_1() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     check_account_label(
         &env,
         CurrencyTooltipInputs {
@@ -629,11 +642,10 @@ fn currency_account_label_priority_flags_1() {
     );
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_account_label_priority_transfer() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     check_account_label(
         &env,
         CurrencyTooltipInputs {
@@ -648,11 +660,10 @@ fn currency_account_label_priority_transfer() {
     );
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_account_label_priority_flags_0() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     check_account_label(
         &env,
         CurrencyTooltipInputs {
@@ -667,11 +678,10 @@ fn currency_account_label_priority_flags_0() {
     );
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_account_label_reputation_or_none() {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     check_account_label(
         &env,
         CurrencyTooltipInputs {
@@ -695,10 +705,9 @@ fn currency_account_label_reputation_or_none() {
     );
 }
 
+#[cfg(feature = "client-retail")]
 fn check_base_transfer_label(id: i32) {
-    let Some(env) = retail_env() else {
-        return;
-    };
+    let env = tooltip_full_env_helpers::setup_full_env();
     env.exec(&format!(
         r#"
         GameTooltip:SetCurrencyByID({id}, 0)
@@ -716,18 +725,16 @@ fn check_base_transfer_label(id: i32) {
     .unwrap();
 }
 
-fn mixed_choice_env(profile: ClientProfile) -> Option<WowLuaEnv> {
+fn startup_env() -> WowLuaEnv {
     // The real map opener needs the production startup inventory (WorldMap
     // and its RequiredDep addons loaded in order), which the tooltip addon
     // list does not provide.
-    (ACTIVE == profile).then(|| {
-        let env = WowLuaEnv::new().expect("create mixed-choice Lua environment");
-        crate::common::load_game_startup_inventory(&env);
-        env.sync_addon_names_to_lua();
-        env.apply_post_load_workarounds();
-        wow_ui_sim::startup::settle_headless_startup(&env);
-        env
-    })
+    let env = WowLuaEnv::new().expect("create startup Lua environment");
+    crate::common::load_game_startup_inventory(&env);
+    env.sync_addon_names_to_lua();
+    env.apply_post_load_workarounds();
+    wow_ui_sim::startup::settle_headless_startup(&env);
+    env
 }
 
 fn mixed_quest_id(env: &WowLuaEnv) -> i32 {
@@ -991,9 +998,7 @@ fn assert_best_quality_choices(env: &WowLuaEnv, quest_id: i32) {
 #[cfg(feature = "client-wowforever")]
 #[test]
 fn forever_best_quality_item_reward_ignores_currency_choices() {
-    let Some(env) = mixed_choice_env(ClientProfile::WowForever) else {
-        return;
-    };
+    let env = startup_env();
     let quest_id = mixed_quest_id(&env);
     seed_best_quality_case(&env, quest_id);
     seed_mixed_currency_inputs(&env);
@@ -1003,9 +1008,7 @@ fn forever_best_quality_item_reward_ignores_currency_choices() {
 #[cfg(feature = "client-retail")]
 #[test]
 fn mixed_choice_hover_uses_currency_only_button_ids() {
-    let Some(env) = mixed_choice_env(ClientProfile::Retail) else {
-        return;
-    };
+    let env = startup_env();
     let quest_id = mixed_quest_id(&env);
     seed_mixed_choices(&env, quest_id);
     install_hover_helper(&env);
@@ -1017,9 +1020,7 @@ fn mixed_choice_hover_uses_currency_only_button_ids() {
 #[cfg(feature = "client-wowforever")]
 #[test]
 fn forever_mixed_choice_hover_uses_currency_only_button_ids() {
-    let Some(env) = mixed_choice_env(ClientProfile::WowForever) else {
-        return;
-    };
+    let env = startup_env();
     let quest_id = mixed_quest_id(&env);
     seed_mixed_choices(&env, quest_id);
     seed_active_dialog(&env, quest_id);
@@ -1059,9 +1060,7 @@ fn clear_log_currencies(env: &WowLuaEnv, quest_id: i32) {
 #[cfg(feature = "client-retail")]
 #[test]
 fn quest_log_currency_absent_records_return_no_values() {
-    let Some(env) = mixed_choice_env(ClientProfile::Retail) else {
-        return;
-    };
+    let env = startup_env();
     let quest_id = mixed_quest_id(&env);
     seed_single_log_currency(&env, quest_id);
     env.exec(&format!(
@@ -1081,11 +1080,13 @@ fn quest_log_currency_absent_records_return_no_values() {
     .unwrap();
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_base_honor_transfer_label() {
     check_base_transfer_label(1792);
 }
 
+#[cfg(feature = "client-retail")]
 #[test]
 fn currency_base_valorstones_transfer_label() {
     check_base_transfer_label(3008);

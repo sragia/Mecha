@@ -319,7 +319,9 @@ fn issue90_line_outside_the_clip_asks_for_no_texture() {
 }
 
 /// The end cap of a talent arrow reaches 2.5 past the end at y = 301.2, so the
-/// line is drawn although both ends are below the clip.
+/// line is drawn although both ends are below the clip. Mists, Era and Anniversary
+/// have no talent arrow atlas.
+#[cfg(not(classic_client_api))]
 #[test]
 fn issue90_arrow_cap_keeps_a_line_that_reaches_the_clip() {
     let batch = draw_below_clip("SetAtlas('talents-arrow-line-gray')", 301.2);
@@ -664,8 +666,13 @@ fn issue90_plain_translation_and_scale_act_on_a_line() {
 #[test]
 fn issue90_diagonal_line_mask_is_in_screen_space_and_limited_to_three() {
     let env = env_with(ANIMATED_LINE);
+    // The simulator has no method list of Wrath.
+    #[cfg(not(feature = "client-wrath"))]
+    env.exec("assert(Owner.Fill.AddMaskTexture == nil and Owner:CreateMaskTexture().AddMaskTexture == nil)")
+        .unwrap();
     env.exec(
         r#"
+        local texture, line = Owner:CreateTexture(), Owner.Fill
         Owner.Fill:SetStartPoint("TOPLEFT", Owner, 20, -90)
         Owner.Fill:SetEndPoint("TOPLEFT", Owner, 220, -10)
         local texture = Owner:CreateTexture()
@@ -674,12 +681,21 @@ fn issue90_diagonal_line_mask_is_in_screen_space_and_limited_to_three() {
             mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "REPEAT", "REPEAT")
             mask:SetSize(100, 100)
             mask:SetPoint("TOPLEFT", Owner, "TOPLEFT", 50, 0)
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             texture.AddMaskTexture(Owner.Fill, mask)
         end
         local extra = Owner:CreateMaskTexture()
         local ok, message = pcall(texture.AddMaskTexture, Owner.Fill, extra)
         assert(not ok and message:find("maximum number of mask textures (3)", 1, true), message)
         assert(texture.GetNumMaskTextures(Owner.Fill) == 3)
+=======
+            texture.AddMaskTexture(line, mask)
+        end
+        local extra = Owner:CreateMaskTexture()
+        local ok, message = pcall(texture.AddMaskTexture, line, extra)
+        assert(not ok and message:find("maximum number of mask textures (3)", 1, true), message)
+        assert(texture.GetNumMaskTextures(line) == 3)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         "#,
     )
     .unwrap();
@@ -989,8 +1005,8 @@ fn issue90_line_with_one_end_takes_its_size_from_atlas_or_file() {
         Near({ 70, 276, 16, 8 }, Line:GetRect())
         Line:SetColorTexture(0.25, 0.6, 1, 1)
         Near({}, Line:GetRect())
-        Line:SetAtlas("talents-arrow-line-gray", true)
-        local info = C_Texture.GetAtlasInfo("talents-arrow-line-gray")
+        Line:SetAtlas("checkbox-minimal", true)
+        local info = C_Texture.GetAtlasInfo("checkbox-minimal")
         Near({ 70, 284 - info.height, info.width, info.height }, Line:GetRect())
         "#,
     )

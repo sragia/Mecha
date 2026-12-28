@@ -294,7 +294,7 @@ fn no_assignment_and_missing_provider_have_distinct_zero_and_empty_domains() {
     let env = fixture(false);
     positive(&env);
     env.state().borrow_mut().action_use_counts.remove(&17);
-    for slot in ["17", "18", "4294967295"] {
+    for slot in ["17", "18", "228"] {
         use_count(&env, slot, 0, false);
         display(&env, slot, "", false);
     }
@@ -339,26 +339,28 @@ fn binding_and_provider_clears_are_live_without_consumption() {
 }
 
 #[test]
-fn valid_charges_override_display_only_separate_use_seven_display_three() {
+fn the_count_of_a_consumable_action_is_shown_before_its_spell_charges() {
     let env = fixture(false);
     positive(&env);
     set_charge(&env, 3, 5);
     use_count(&env, "17", 7, false);
-    display(&env, "17", "3", false);
+    display(&env, "17", "7", false);
     display(&env, "19", "2", false);
 }
 
 #[test]
-fn zero_max_charges_are_ignored_and_live_charge_updates_are_visible() {
+fn spell_charges_are_shown_only_without_a_count() {
     let env = fixture(false);
-    set_charge(&env, 3, 0);
-    display(&env, "17", "7", false);
+    for (current, max) in [(3, 0), (0, 5), (4, 5)] {
+        set_charge(&env, current, max);
+        display(&env, "17", "7", false);
+    }
+    env.state().borrow_mut().action_use_counts.remove(&17);
+    display(&env, "17", "4", false);
     set_charge(&env, 0, 5);
     display(&env, "17", "0", false);
-    set_charge(&env, 4, 5);
-    display(&env, "17", "4", false);
     env.state().borrow_mut().spell_charges.clear();
-    display(&env, "17", "7", false);
+    display(&env, "17", "", false);
 }
 
 #[test]
@@ -445,11 +447,11 @@ fn reads_aliases_and_result_replacement_preserve_maps_and_environment_isolation(
         local display = C_ActionBar.GetActionDisplayCount
         local use = C_ActionBar.GetActionUseCount
         for index = 1, 8 do
-            assert(display(17) == '3')
+            assert(display(17) == '7')
             assert(use(17) == 7)
         end
         ACResult = 'changed'
-        assert(display(17) == '3')
+        assert(display(17) == '7')
         "#,
     )
     .unwrap();
@@ -464,7 +466,7 @@ fn reads_aliases_and_result_replacement_preserve_maps_and_environment_isolation(
 }
 
 #[test]
-fn strict_slot_domain_rejects_invalid_public_inputs_in_both_caller_frames() {
+fn slot_errors_and_slots_without_a_value_are_the_same_in_both_caller_frames() {
     let env = fixture(false);
     positive(&env);
     env.exec(r#"
@@ -472,13 +474,15 @@ fn strict_slot_domain_rejects_invalid_public_inputs_in_both_caller_frames() {
             for _,api in ipairs({'GetActionDisplayCount','GetActionUseCount'}) do
                 ACReject(api,1,false)
                 ACReject(api,1,false,nil)
-                for _,v in ipairs({false,'17',{},ACFrame,-1,17.5,0/0,math.huge,-math.huge,4294967296}) do
+                for _,v in ipairs({false,'text',{},ACFrame,-1,0/0,math.huge,-math.huge,4294967296}) do
                     ACReject(api,1,false,v)
                 end
             end
             -- The stock Forever buttons without an action ask for slot 0.
-            assert(C_ActionBar.GetActionUseCount(0) == 0)
-            assert(C_ActionBar.GetActionDisplayCount(0) == '')
+            assert(select('#', C_ActionBar.GetActionUseCount(0)) == 0)
+            assert(select('#', C_ActionBar.GetActionDisplayCount(0)) == 0)
+            assert(C_ActionBar.GetActionUseCount(17.5) == 7)
+            assert(C_ActionBar.GetActionDisplayCount('17') == '7')
         end
         probe()
         ACTainted(probe)
@@ -538,8 +542,6 @@ fn secure_authenticated_wrong_types_report_argument_positions() {
     let env = secret_fixture();
     env.exec(
         r#"
-        ACReject('GetActionUseCount',1,false,ACMax)
-        ACReject('GetActionDisplayCount',1,false,ACMax)
         for _,v in ipairs({ACNil,ACBool,ACString,ACSecretTable,ACSecretFrame}) do
             ACReject('GetActionUseCount',1,false,v)
             ACReject('GetActionDisplayCount',1,false,v)
@@ -641,12 +643,12 @@ fn rooted_secret_inputs_retain_metadata_identity_after_denial_copy_and_gc() {
 }
 
 #[test]
-fn restricted_outputs_are_actual_typed_string_and_number_with_charge_priority() {
+fn restricted_outputs_are_actual_typed_string_and_number_with_count_priority() {
     let env = fixture(false);
     restrict_after_positive(&env);
     set_charge(&env, 3, 5);
     use_count(&env, "17", 7, true);
-    display(&env, "17", "3", true);
+    display(&env, "17", "7", true);
     display(&env, "17,2,'é雪'", "é雪", true);
 }
 

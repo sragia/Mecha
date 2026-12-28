@@ -7,13 +7,49 @@ use crate::lua_bridge::{FromStack, IntoStack, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val};
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// The index of a command for `GetBinding`.
+=======
+use super::get_binding_by_key;
+
+fn ensure_namespace_table(state: &mut LuaState, namespace: &'static str) -> GcRef<Table> {
+    let key = state.gc.intern_string_static(namespace.as_bytes());
+    let global = state.global;
+    let existing = state
+        .gc
+        .tables
+        .get(global)
+        .map(|table| table.get_str(key, &state.gc.string_arena));
+    if let Some(Val::Table(table_ref)) = existing {
+        return table_ref;
+    }
+
+    let table = create_table(state);
+    let Val::Table(table_ref) = table else {
+        unreachable!("create_table must return a table");
+    };
+    if let Some(global_table) = state.gc.tables.get_mut(global) {
+        let _ = global_table.raw_set(Val::Str(key), table, &state.gc.string_arena);
+    }
+    state.gc.barrier_back(global);
+    table_ref
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn get_binding_index(state: &mut LuaState) -> LuaResult<u32> {
     let action = String::from_stack(state, 1)?;
     let index = {
         let sim = borrow_state(state)?;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         let rows = binding_rows(&sim.keybindings);
         rows.iter().position(|(existing, _)| *existing == action)
+=======
+        sim.keybindings
+            .listed_rows()
+            .iter()
+            .position(|(existing, _)| *existing == action)
+            .map(|index| index + 1)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     };
     state.push(index.map_or(Val::Nil, |index| Val::Num(index as f64 + 1.0)));
     Ok(1)

@@ -10,17 +10,18 @@ pub(crate) mod button;
 pub(crate) mod bytecode;
 pub(crate) mod bytecode_cache;
 pub(crate) mod chunk_cache;
-pub(crate) mod editbox_font;
 mod error;
 mod file_diagnostics;
 pub(crate) mod helpers;
 pub(crate) mod helpers_anim;
 mod load_addon_trace;
 pub(crate) mod lua_file;
+pub(crate) mod own_text;
 pub(crate) mod precompiled;
 pub(crate) mod region_templates;
 pub(crate) mod stack_taint;
 mod startup_addons;
+pub(crate) mod xml_color;
 mod xml_file;
 mod xml_fontstring;
 mod xml_frame;
@@ -61,13 +62,18 @@ pub(crate) type TocEntry = (PathBuf, Rc<TocFile>);
 
 pub use startup_addons::{
     StartupAddon, StartupAddonLoadKind, discover_blizzard_startup_addons_for_screen,
-    discover_blizzard_startup_addons_with_tocs, load_blizzard_startup_addons_for_screen,
-    load_startup_addon, register_load_with_addons, register_load_with_declarations,
-    resolves_load_with_children, startup_bootstrap_eligible, uses_verified_load_with_semantics,
+    discover_blizzard_startup_addons_with_tocs, fires_addon_loaded_before_followers,
+    load_blizzard_startup_addons_for_screen, load_startup_addon, load_startup_addon_without_event,
+    register_load_with_addons, register_load_with_declarations, resolves_load_with_children,
+    startup_bootstrap_eligible, uses_verified_load_with_semantics,
 };
 pub(crate) mod simple_html;
 pub use xml_frame::create_frame_from_xml;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 pub(crate) use xml_frame::registered_intrinsic_tag;
+=======
+pub(crate) use xml_frame::frame_element_to_type;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 pub use xml_frame::{fast_create_frame_profile_body_report, fast_create_frame_profile_report};
 pub(crate) use xml_frame_codegen::append_xml_attributes_code;
 

@@ -180,7 +180,23 @@ These are the variables a player normally sets:
 
 ## Native development
 
-Normal builds and runs use the shared desktop/local host selection:
+Build and run with Cargo. On x86-64 Linux, `.cargo/config.toml` needs `clang` and `mold`:
+
+```sh
+cargo build --bin wow-sim
+cargo run --bin wow-sim
+cargo test --test integration FILTER -- --nocapture
+```
+
+Another client needs its profile, for example Forever:
+
+```sh
+cargo build --bin wow-sim --no-default-features --features sound,gui,casc,client-wowforever
+```
+
+### Maintainer build hosts
+
+`scripts/build-host.py` selects the shared desktop or local host. It needs scripts from a private repository, so it works only for maintainers:
 
 ```sh
 python3 scripts/build-host.py --run
@@ -315,16 +331,6 @@ Build before using bare `wow-cli` commands; do not pass `--features tools` to th
 See [the build contract](docs/specs/integration-bin-selection.md).
 
 Historical replay: add `--features tools` before `--` to the recorded Cargo utility commands in [patch audit milestone tests](docs/specs/patch-api-audit-manifest.md), [Mists world-map startup](docs/wiki/investigations/mists-world-map-startup.md), and [Windows port builds](docs/wiki/investigations/windows-port-build.md); original evidence is unchanged.
-
-### Attribute-only spell regeneration
-
-`wow-cli generate spells --augment-attributes` adds or refreshes only
-`SpellInfo.attributes_9` in the committed formatted spell table. It reads
-`SpellMisc.csv` from the normal WoW data directory, selects DifficultyID=0 like
-the full generator, and records the input hash and build 12.1.5.70391 in the
-output header. Existing spell IDs and all other bytes remain unchanged. This
-mode does not need `Spell.csv`; full `wow-cli generate spells` still requires
-all original CSV inputs and writes the same attribute field.
 
 ### Retail and Forever UiMap help-position regeneration
 

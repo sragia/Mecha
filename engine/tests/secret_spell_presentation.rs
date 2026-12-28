@@ -21,6 +21,7 @@ fn read_blizzard_source(relative: &str) -> String {
 // VERIFIED — Blizzard_SharedXML.toc:26 loads TimeUtil.lua, the SecondsFormatter owner.
 fn fixture() -> WowLuaEnv {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::load_color_globals(&env);
     let time_util = read_blizzard_source("Blizzard_SharedXML/TimeUtil.lua");
     env.exec(&time_util)
         .expect("original SharedXML SecondsFormatter provider");
@@ -215,8 +216,7 @@ fn presentation_miss_and_invalid_numeric_secret_controls() {
         invoke(
             &env,
             r#"
-            assert(select('#', C_Spell.GetSpellInfo(Missing)) == 1)
-            assert(C_Spell.GetSpellInfo(Missing) == nil)
+            assert(select('#', C_Spell.GetSpellInfo(Missing)) == 0)
             assert(select('#', C_Spell.GetSpellTexture(Missing)) == 0)
             assert(select('#', C_Spell.GetSpellName(Missing)) == 0)
             assert(C_Spell.GetSpellName(Missing) == nil)
@@ -229,6 +229,7 @@ fn presentation_miss_and_invalid_numeric_secret_controls() {
             check(fractionalInfo.name, 'Flash of Light', true)
             check(fractionalInfo.spellID, 19750, true, 'resolved identity, not original fractional payload')
             assert(not pcall(C_Spell.GetSpellName, Fraction), 'typed name rejects fractional selector')
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             -- A secret numeric string resolves like the plain string "19750".
             assert(C_Spell.GetSpellInfo("19750").spellID == 19750)
             check(C_Spell.GetSpellInfo(SecretString).spellID, 19750, true)
@@ -236,6 +237,10 @@ fn presentation_miss_and_invalid_numeric_secret_controls() {
             for _, value in ipairs({Negative, Infinite, Nan, Overflow, SecretBool}) do
                 assert(select('#', C_Spell.GetSpellInfo(value)) == 1)
                 assert(C_Spell.GetSpellInfo(value) == nil)
+=======
+            for _, value in ipairs({Negative, Infinite, Nan, Overflow, SecretString, SecretBool}) do
+                assert(select('#', C_Spell.GetSpellInfo(value)) == 0)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
                 assert(select('#', C_Spell.GetSpellTexture(value)) == 0)
                 assert(not pcall(C_Spell.GetSpellName, value), 'invalid typed name selector')
                 assert(issecretvalue(value), 'invalid wrapper unchanged')
@@ -289,6 +294,7 @@ fn contribution_tooltip_numeric_secret_description(tainted: bool) {
     for selector in ["19750", "Selector"] {
         invoke(
             &env,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             &format!(
                 r#"
                 local secret = issecretvalue({selector})
@@ -320,6 +326,10 @@ fn contribution_tooltip_numeric_secret_description(tainted: bool) {
         r#"
             assert(select('#', C_Spell.GetSpellDescription(Missing)) == 1)
             check(C_Spell.GetSpellDescription(Missing), '', true)
+=======
+            r#"
+            assert(select('#', C_Spell.GetSpellDescription(Missing)) == 0)
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             for _, invalid in ipairs({Fraction,Negative,Overflow,Nan,Infinite,SecretString,SecretBool}) do
                 assert(not pcall(C_Spell.GetSpellDescription, invalid))
             end

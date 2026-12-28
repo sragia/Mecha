@@ -30,6 +30,9 @@ use super::loading_overlay::LoadingOverlay;
 use super::mouse_links::PressedLink;
 use super::state::InspectorState;
 
+/// Active cooldown widgets and, in Unix mode, the elapsed step that was drawn.
+type ActiveCooldownSteps = FxHashMap<u64, Option<u64>>;
+
 type RenderResources = (
     Rc<RefCell<TextureManager>>,
     Rc<RefCell<WowFontSystem>>,
@@ -124,8 +127,18 @@ pub struct App {
     pub(crate) font_system: Rc<RefCell<WowFontSystem>>,
     pub(crate) glyph_atlas: Rc<RefCell<GlyphAtlas>>,
     pub(crate) hovered_frame: Option<u64>,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     pub(super) hovered_link: Option<LinkArea>,
     pub(super) pressed_link: Option<PressedLink>,
+=======
+    /// The hyperlink under the pointer.
+    pub(crate) hovered_link: Option<super::hyperlink_input::PointedLink>,
+    /// The link each button went down on: left, right.
+    pub(crate) pressed_links: [Option<super::hyperlink_input::ClickKey>; 2],
+    pub(crate) html_layout: std::cell::RefCell<super::hyperlink_input::LastHtmlLayout>,
+    /// Something drawn changed since the last test of the link under the pointer.
+    pub(crate) links_stale: std::cell::Cell<bool>,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     pub(crate) pressed_frame: Option<u64>,
     pub(crate) mouse_down_frame: Option<u64>,
     pub(super) other_presses: super::mouse_buttons::OtherPresses,
@@ -181,6 +194,10 @@ pub struct App {
     /// Dirty frame IDs from the last timer tick. `None` means full rebuild needed.
     pub(crate) pending_dirty_ids: RefCell<Option<rustc_hash::FxHashSet<u64>>>,
     /// Cooldown widgets that were visually active on the previous timer tick.
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+    pub(crate) previous_active_cooldowns: RefCell<ActiveCooldownSteps>,
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     /// Spatial grid for fast hit testing (rebuilt when layout changes).
     pub(crate) cached_hittable: RefCell<Option<super::hit_grid::HitGrid>>,
     /// Per-strata dirty bitmask — bit `i` means strata index `i` needs re-emit.
@@ -321,7 +338,13 @@ macro_rules! app_from_initial_state {
             glyph_atlas: $init.glyph_atlas,
             hovered_frame: None,
             hovered_link: None,
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
             pressed_link: None,
+=======
+            pressed_links: [None; 2],
+            html_layout: Default::default(),
+            links_stale: std::cell::Cell::new(false),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             pressed_frame: None,
             mouse_down_frame: None,
             other_presses: super::mouse_buttons::OtherPresses::default(),
@@ -354,6 +377,10 @@ macro_rules! app_from_initial_state {
             cached_strata_quads: RefCell::new(std::array::from_fn(|_| None)),
             cached_frame_snapshots: RefCell::new(std::array::from_fn(|_| None)),
             pending_dirty_ids: RefCell::new(None),
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+            previous_active_cooldowns: RefCell::new(FxHashMap::default()),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
             cached_hittable: RefCell::new(None),
             strata_dirty: std::cell::Cell::new(
                 (1u16 << wow_ui_sim::widget::FrameStrata::COUNT) - 1,
@@ -464,6 +491,7 @@ impl App {
     pub(crate) fn build_app(init: AppInit) -> Self {
         {
             let env = init.env.borrow();
+            env.set_screenshot_host();
             let mut state = env.state().borrow_mut();
             state.addon_base_paths = init.texture_manager.borrow().source_roots().to_vec();
             state.texture_manager = init.texture_manager.clone();
@@ -542,6 +570,7 @@ impl App {
     }
 
     fn reset_reloaded_ui(&mut self) {
+        self.env.borrow().set_screenshot_host();
         self.clear_frame_input();
         self.clear_render_caches();
         self.clear_pending_textures();
@@ -558,7 +587,11 @@ impl App {
     fn clear_frame_input(&mut self) {
         self.hovered_frame = None;
         self.hovered_link = None;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         self.pressed_link = None;
+=======
+        self.pressed_links = [None; 2];
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         self.pressed_frame = None;
         self.mouse_down_frame = None;
         self.other_presses = super::mouse_buttons::OtherPresses::default();
@@ -578,6 +611,10 @@ impl App {
         *self.cached_strata_quads.borrow_mut() = std::array::from_fn(|_| None);
         *self.cached_frame_snapshots.borrow_mut() = std::array::from_fn(|_| None);
         *self.pending_dirty_ids.borrow_mut() = None;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+        self.previous_active_cooldowns.borrow_mut().clear();
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
         *self.cached_hittable.borrow_mut() = None;
     }
 
@@ -893,12 +930,16 @@ impl App {
     /// Mark specific strata as dirty (need quad re-emit + GPU re-upload).
     pub(crate) fn mark_strata_dirty(&self, mask: u16) {
         self.strata_dirty.set(self.strata_dirty.get() | mask);
+        if mask != 0 {
+            self.links_stale.set(true);
+        }
     }
 
     /// Mark ALL strata as dirty (full rebuild).
     /// Also clears per-frame snapshot caches so the next rebuild is non-incremental.
     pub(crate) fn mark_all_strata_dirty(&self) {
         self.strata_dirty.set(ALL_STRATA_MASK);
+        self.links_stale.set(true);
         *self.cached_frame_snapshots.borrow_mut() = std::array::from_fn(|_| None);
         *self.pending_dirty_ids.borrow_mut() = None;
     }
@@ -906,9 +947,24 @@ impl App {
     pub(crate) fn mark_active_cooldown_widgets_dirty(&self) {
         let env = self.env.borrow();
         let state = env.state().borrow();
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         for id in active_cooldown_widget_ids(&state) {
             state.widgets.mark_visual_dirty(id);
         }
+=======
+        let active = active_cooldown_steps(&state);
+        let mut previous = self.previous_active_cooldowns.borrow_mut();
+        for id in active.keys().chain(previous.keys()) {
+            let same_step = matches!(
+                (active.get(id), previous.get(id)),
+                (Some(Some(step)), Some(Some(drawn))) if step == drawn
+            );
+            if !same_step {
+                state.widgets.mark_visual_dirty(*id);
+            }
+        }
+        *previous = active;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 
     /// How often the timer subscription ticks: as often as the UI needs it, but in the game
@@ -1158,11 +1214,23 @@ pub(super) fn active_cooldown_widget_ids(state: &wow_ui_sim::lua_api::SimState) 
         .collect()
 }
 
+/// Whether a cooldown needs the fast tick. Unix mode moves once per second,
+/// so the idle heartbeat is enough for it.
 fn has_active_cooldown_widget(state: &wow_ui_sim::lua_api::SimState, now: f64) -> bool {
-    state
-        .widgets
-        .cooldown_ids()
-        .any(|id| is_visible_active_cooldown_widget(state, id, now))
+    state.widgets.cooldown_ids().any(|id| {
+        is_visible_active_cooldown_widget(state, id, now)
+            && !state.widgets.get(id).is_some_and(|f| f.cooldown_unix)
+    })
+}
+
+fn active_cooldown_steps(state: &wow_ui_sim::lua_api::SimState) -> ActiveCooldownSteps {
+    let now = state.clock_elapsed().as_secs_f64();
+    let step = |id| {
+        let frame = state.widgets.get(id).filter(|f| f.cooldown_unix)?;
+        Some(frame.cooldown_elapsed_since_start(now).to_bits())
+    };
+    let ids = active_cooldown_widget_ids(state).into_iter();
+    ids.map(|id| (id, step(id))).collect()
 }
 
 fn is_visible_active_cooldown_widget(
@@ -1178,9 +1246,20 @@ fn is_visible_active_cooldown_widget(
 }
 
 fn is_active_cooldown_widget(frame: &Frame, now: f64) -> bool {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     // A paused one that is over still ends in the next tick.
     let changes = || frame.cooldown_paused_at.is_none() || frame.cooldown_progress(now).is_none();
     frame.cooldown_active && changes()
+=======
+    // A bling ends with a hide, so it needs the next update soon.
+    if frame.cooldown_bling_end.is_some() {
+        return true;
+    }
+    matches!(frame.widget_type, WidgetType::Cooldown)
+        && !frame.cooldown_paused
+        && frame.cooldown_duration > 0.0
+        && frame.cooldown_elapsed_since_start(now) < frame.cooldown_duration
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 impl App {

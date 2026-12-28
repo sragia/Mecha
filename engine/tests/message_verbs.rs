@@ -19,6 +19,16 @@ fn listen_in_party(env: &WowLuaEnv, prefix: &str) {
     event_log::install(env);
 }
 
+/// Send an addon message with the function of the client. `arguments` is Lua text.
+fn send_addon_message(env: &WowLuaEnv, arguments: &str) {
+    let function = if cfg!(modern_retail_api) {
+        "C_ChatInfo.SendAddonMessage"
+    } else {
+        "SendAddonMessage"
+    };
+    env.exec(&format!("{function}({arguments})")).unwrap();
+}
+
 /// The `CHAT_MSG_ADDON` line for a message the player sent to `channel`.
 fn own_addon_line(env: &WowLuaEnv, text: &str, channel: &str) -> String {
     let player: String = env.eval("return UnitName('player')").unwrap();
@@ -31,48 +41,12 @@ fn own_addon_line(env: &WowLuaEnv, text: &str, channel: &str) -> String {
     format!("CHAT_MSG_ADDON|MYADDON|{text}|{channel}|{sender}|{target}|0|0||0")
 }
 
-// ── CancelAuction ─────────────────────────────────────────────────────────────
-// The classic clients replace this verb with the auction house model
-// (tests/classic_auction_house.rs).
-
-#[test]
-#[cfg(not(any(
-    feature = "client-wrath",
-    feature = "client-mists",
-    feature = "client-era",
-    feature = "client-anniversary"
-)))]
-fn cancel_auction_delivers_the_event_with_the_index_arg() {
-    let env = env();
-    event_log::install(&env);
-    env.exec("CancelAuction(42)").unwrap();
-    env.process_timers().unwrap();
-    assert_eq!(event_log::take(&env), ["AUCTION_CANCELED|42"]);
-}
-
-#[test]
-#[cfg(not(any(
-    feature = "client-wrath",
-    feature = "client-mists",
-    feature = "client-era",
-    feature = "client-anniversary"
-)))]
-fn cancel_auction_without_index_still_delivers() {
-    let env = env();
-    event_log::install(&env);
-    env.exec("CancelAuction()").unwrap();
-    env.process_timers().unwrap();
-    assert_eq!(event_log::take(&env), ["AUCTION_CANCELED"]);
-}
-
 // ── SendAddonMessage ──────────────────────────────────────────────────────────
-
 #[test]
 fn send_addon_message_logs_entry_and_returns_to_the_party() {
     let env = env();
     listen_in_party(&env, "MYADDON");
-    env.exec(r#"SendAddonMessage("MYADDON", "hello", "PARTY", "")"#)
-        .unwrap();
+    send_addon_message(&env, r#""MYADDON", "hello", "PARTY", """#);
     {
         let st = env.state().borrow();
         let entry = st
@@ -97,8 +71,7 @@ fn send_addon_message_logs_entry_and_returns_to_the_party() {
 fn a_whisper_to_another_player_does_not_return() {
     let env = env();
     listen_in_party(&env, "MYADDON");
-    env.exec(r#"SendAddonMessage("MYADDON", "ping", "WHISPER", "Bob")"#)
-        .unwrap();
+    send_addon_message(&env, r#""MYADDON", "ping", "WHISPER", "Bob""#);
     assert_eq!(
         env.state().borrow().message_log.last().unwrap().target,
         "Bob"
@@ -110,8 +83,7 @@ fn a_whisper_to_another_player_does_not_return() {
 fn a_whisper_to_oneself_returns() {
     let env = env();
     listen_in_party(&env, "MYADDON");
-    env.exec(r#"SendAddonMessage("MYADDON", "me", "WHISPER", UnitName("player"))"#)
-        .unwrap();
+    send_addon_message(&env, r#""MYADDON", "me", "WHISPER", UnitName("player")"#);
     env.process_timers().unwrap();
     assert_eq!(
         event_log::take(&env),
@@ -128,11 +100,8 @@ fn party_and_guild_messages_need_membership() {
         sim.party_group_active = false;
         sim.world.guild_name = None;
     }
-    env.exec(
-        r#"SendAddonMessage("MYADDON", "a", "PARTY")
-           SendAddonMessage("MYADDON", "b", "GUILD")"#,
-    )
-    .unwrap();
+    send_addon_message(&env, r#""MYADDON", "a", "PARTY""#);
+    send_addon_message(&env, r#""MYADDON", "b", "GUILD""#);
     assert_eq!(event_log::count_after_pass(&env, "CHAT_MSG_ADDON"), 0);
 }
 
@@ -140,8 +109,7 @@ fn party_and_guild_messages_need_membership() {
 fn an_unregistered_prefix_is_delivered_only_without_subscriptions() {
     let env = env();
     listen_in_party(&env, "MYADDON");
-    env.exec(r#"SendAddonMessage("OTHER", "x", "PARTY")"#)
-        .unwrap();
+    send_addon_message(&env, r#""OTHER", "x", "PARTY""#);
     let expected = usize::from(client_profile::ACTIVE == ClientProfile::Wrath);
     assert_eq!(
         event_log::count_after_pass(&env, "CHAT_MSG_ADDON"),
@@ -184,16 +152,126 @@ fn send_chat_message_whisper_preserves_target() {
 #[test]
 fn multiple_messages_append_in_order() {
     let env = env();
+    env.state().borrow_mut().party_group_active = true;
     env.exec(
         r#"SendChatMessage("one", "SAY")
-           SendChatMessage("two", "SAY")
-           SendAddonMessage("X", "three", "PARTY")"#,
+           SendChatMessage("two", "SAY")"#,
     )
     .unwrap();
+    send_addon_message(&env, r#""X", "three", "PARTY""#);
     let st = env.state().borrow();
     assert_eq!(st.message_log.len(), 3);
     assert_eq!(st.message_log[0].message, "one");
     assert_eq!(st.message_log[1].message, "two");
     assert_eq!(st.message_log[2].message, "three");
     assert_eq!(st.message_log[2].kind, "addon");
+}
+
+// ── Away and Busy status ─────────────────────────────────────────────────────
+
+/// The status events since the last call, as `NAME|first argument`.
+fn status_events(env: &WowLuaEnv) -> Vec<String> {
+    event_log::take(env)
+        .iter()
+        .filter(|line| {
+            line.starts_with("CHAT_MSG_SYSTEM|") || line.starts_with("PLAYER_FLAGS_CHANGED|")
+        })
+        .map(|line| line.split('|').take(2).collect::<Vec<_>>().join("|"))
+        .collect()
+}
+
+/// The system line of the GlobalStrings row `key`, with `text` (a Lua expression).
+fn system_line(env: &WowLuaEnv, key: &str, text: &str) -> String {
+    env.eval(&format!(
+        "return 'CHAT_MSG_SYSTEM|' .. string.format({key}, {text})"
+    ))
+    .unwrap()
+}
+
+fn assert_status(env: &WowLuaEnv, send: &str, lines: &[(&str, &str)], units: &[&str]) {
+    env.exec(send).unwrap();
+    let mut expected: Vec<String> = lines
+        .iter()
+        .map(|(key, text)| system_line(env, key, text))
+        .collect();
+    expected.extend(
+        units
+            .iter()
+            .map(|unit| format!("PLAYER_FLAGS_CHANGED|{unit}")),
+    );
+    assert_eq!(status_events(env), expected, "{send}");
+}
+
+#[test]
+fn a_dnd_message_turns_busy_on_and_an_empty_one_turns_it_off() {
+    let env = env();
+    env.exec("Echoed = 0; ChatFrame1 = { AddMessage = function() Echoed = Echoed + 1 end }")
+        .unwrap();
+    event_log::install(&env);
+    assert_status(
+        &env,
+        "SendChatMessage('raiding', 'DND')",
+        &[("MARKED_DND", "'raiding'")],
+        &["player"],
+    );
+    env.exec("assert(UnitIsDND('player') and not UnitIsDND('party1') and not UnitIsDND('npc'))")
+        .unwrap();
+    if cfg!(not(feature = "client-wrath")) {
+        env.exec("assert(IsChatDND() and not IsChatAFK())").unwrap();
+    }
+    assert_status(
+        &env,
+        "SendChatMessage('still raiding', 'DND')",
+        &[("MARKED_DND", "'still raiding'")],
+        &[],
+    );
+    assert_status(
+        &env,
+        "SendChatMessage('', 'DND')",
+        &[("CLEARED_DND", "nil")],
+        &["player"],
+    );
+    env.exec("assert(not UnitIsDND('player') and Echoed == 0)")
+        .unwrap();
+    assert_status(
+        &env,
+        "SendChatMessage('', 'DND')",
+        &[("MARKED_DND", "DEFAULT_DND_MESSAGE")],
+        &["player"],
+    );
+}
+
+#[test]
+fn away_and_busy_exclude_each_other_and_report_each_own_unit() {
+    let env = env();
+    env.exec("SetCVar('autoClearAFK', '1'); TargetUnit('player'); SendChatMessage('', 'DND')")
+        .unwrap();
+    event_log::install(&env);
+    let own = ["player", "target"];
+    assert_status(
+        &env,
+        "SendChatMessage('lunch', 'AFK')",
+        &[("CLEARED_DND", "nil"), ("MARKED_AFK_MESSAGE", "'lunch'")],
+        &own,
+    );
+    assert_status(&env, "SendChatMessage('dinner', 'AFK')", &[], &[]);
+    assert_status(
+        &env,
+        "SendChatMessage('pull', 'DND')",
+        &[("CLEARED_AFK", "nil"), ("MARKED_DND", "'pull'")],
+        &own,
+    );
+    env.exec(
+        "SetCVar('autoClearAFK', '0'); SendChatMessage('', 'DND'); SendChatMessage('', 'AFK')",
+    )
+    .unwrap();
+    status_events(&env);
+    assert_status(
+        &env,
+        "SendChatMessage('pull', 'DND')",
+        &[("MARKED_DND", "'pull'")],
+        &own,
+    );
+    env.exec("assert(UnitIsAFK('target') and UnitIsDND('target'))")
+        .unwrap();
 }

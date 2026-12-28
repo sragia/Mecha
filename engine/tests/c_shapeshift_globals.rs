@@ -6,6 +6,7 @@
 //! `state.shapeshift_cooldowns`. `GetNumShapeshiftForms` is exercised by
 //! `tests/social_probes.rs`.
 
+use wow_ui_sim::client_profile::LEARNS_FROM_CLASS_DATA;
 use wow_ui_sim::lua_api::WowLuaEnv;
 use wow_ui_sim::lua_api::state::{ShapeshiftForm, SpellCooldownState};
 
@@ -36,17 +37,21 @@ fn env_with_druid_forms() -> WowLuaEnv {
 }
 
 #[test]
-fn seeded_paladin_exposes_three_aura_forms() {
+fn seeded_paladin_exposes_its_forms() {
     let env = WowLuaEnv::new().expect("WowLuaEnv init");
-    env.exec("A_Admin.SetPlayerLevel(22); A_Admin.SetPlayerClass(2)").unwrap();
-    let expected = if cfg!(feature = "client-wowforever") {
+    env.exec("A_Admin.SetPlayerLevel(22); A_Admin.SetPlayerClass(2)")
+        .unwrap();
+    let (count, names): (i32, String) = env.eval(PALADIN_AURA_NAMES).unwrap();
+    if cfg!(feature = "client-mists") {
+        assert_eq!((count, names.as_str()), (1, "Seal of Command"));
+        return;
+    }
+    let expected = if LEARNS_FROM_CLASS_DATA {
         "Devotion Aura,Retribution Aura,Concentration Aura"
     } else {
         "Devotion Aura,Crusader Aura,Retribution Aura"
     };
-    let (count, names): (i32, String) = env.eval(PALADIN_AURA_NAMES).unwrap();
-    assert_eq!(count, 3);
-    assert_eq!(names, expected);
+    assert_eq!((count, names.as_str()), (3, expected));
 }
 
 const PALADIN_AURA_NAMES: &str = if WRATH_INFO {
@@ -87,7 +92,7 @@ fn get_shapeshift_form_info_reports_all_four_fields() {
             r#"
             local texture, name, active, castable = GetShapeshiftFormInfo(1)
             assert(select('#', GetShapeshiftFormInfo(1)) == 4)
-            assert(texture == 'Interface/Icons/Ability_Racial_BearForm' and name == 'Bear Form')
+            assert(texture == [[Interface\Icons\Ability_Racial_BearForm]] and name == 'Bear Form')
             assert(active == nil and castable == 1)
         "#,
         )
@@ -138,7 +143,10 @@ fn get_shapeshift_form_cooldown_reads_state_entry() {
     let env = env_with_druid_forms();
     {
         let mut state = env.state().borrow_mut();
-        let cooldown = SpellCooldownState { start: 100.0, duration: 30.0 };
+        let cooldown = SpellCooldownState {
+            start: 100.0,
+            duration: 30.0,
+        };
         if cfg!(feature = "client-wowforever") {
             state.spell_cooldowns.insert(768, cooldown);
         } else {

@@ -120,10 +120,18 @@ fn seeded_missing_c_namespace_tables_exist_with_representative_methods() {
 // C_FriendList.SendWho, so those namespaces have no method to require here.
 fn documented_extra_c_namespace_tables_exist_with_representative_methods() {
     let env = env();
-    let source = EXTRA_NAMESPACE_PROBE.replace(
-        "SECURE_PUBLICATION",
-        &cfg!(all(feature = "profile-retail", feature = "retail-12-1-5")).to_string(),
-    );
+    // No file of the 3.3.5 client names C_MacOptions.
+    let source = EXTRA_NAMESPACE_PROBE
+        .replace(
+            "SECURE_PUBLICATION",
+            &cfg!(all(feature = "profile-retail", feature = "retail-12-1-5")).to_string(),
+        )
+        // VERIFIED on Retail, PTR and Forever (clean room answer 311, C).
+        .replace("COMBAT_LOG_IS_SECURE", &cfg!(modern_retail_api).to_string())
+        .replace(
+            "MAC_OPTIONS",
+            &cfg!(not(feature = "client-wrath")).to_string(),
+        );
     let result: String = env.eval(&source).unwrap();
     assert_eq!(
         result, "ok",
@@ -137,12 +145,17 @@ const EXTRA_NAMESPACE_PROBE: &str = r#"
                 { "C_CinematicList", "GetUICinematicList" },
                 { "C_CombatLogSecure", "GetEntryCount", true },
                 { "C_Login", "GetState" },
-                { "C_MacOptions", "GetGameBundleName" },
                 { "C_UnitAurasPrivate", "GetAllPrivateAuras", true },
             }
+            if MAC_OPTIONS then
+                table.insert(expectations, { "C_MacOptions", "GetGameBundleName" })
+            elseif C_MacOptions ~= nil then
+                return "C_MacOptions:unexpected_namespace"
+            end
 
             for _, expectation in ipairs(expectations) do
                 local secureOnly = expectation[3] and SECURE_PUBLICATION
+                if expectation[1] == "C_CombatLogSecure" then secureOnly = COMBAT_LOG_IS_SECURE end
                 local root = secureOnly and __secureenv or _G
                 local namespace = root[expectation[1]]
                 if secureOnly and _G[expectation[1]] and type(_G[expectation[1]][expectation[2]]) == "function" then
@@ -160,16 +173,17 @@ const EXTRA_NAMESPACE_PROBE: &str = r#"
             "#;
 
 fn assert_ping_secure_publication(env: &WowLuaEnv) {
-    // Retail 12.1.5 exposes this namespace only in the secure environment.
+    // Retail 12.1.5, PTR and WoW Forever expose this namespace only in the secure environment.
     // See docs/specs/ping-secure-publication.md and PingManagerSecureDocumentation.lua:3-6.
+    use wow_ui_sim::client_profile::{ACTIVE, ClientProfile};
+    let secure = ACTIVE.uses_retail_model() && cfg!(feature = "retail-12-1-5")
+        || ACTIVE == ClientProfile::WowForever;
     let ping: String = env
-        .eval(
-            if cfg!(all(feature = "profile-retail", feature = "retail-12-1-5")) {
-                "return type(__secureenv.C_PingSecure and __secureenv.C_PingSecure.CreateFrame)"
-            } else {
-                "return type(C_PingSecure and C_PingSecure.CreateFrame)"
-            },
-        )
+        .eval(if secure {
+            "return type(__secureenv.C_PingSecure and __secureenv.C_PingSecure.CreateFrame)"
+        } else {
+            "return type(C_PingSecure and C_PingSecure.CreateFrame)"
+        })
         .unwrap();
     assert_eq!(ping, "function", "C_PingSecure.CreateFrame");
 }

@@ -2,6 +2,8 @@
 //! Retail 12.1.5 C_PingSecure restrictions, callback slots and radial frame
 //! creation (WM38, WM38F; PingManagerSecureDocumentation.lua).
 
+use rilua::LuaApiMut;
+use rilua::table_security::{wrap_host_secret_number, wrap_secret};
 use wow_ui_sim::lua_api::WowLuaEnv;
 
 const SETTERS: &str = r#"{
@@ -92,6 +94,45 @@ fn secure_setters_require_a_function_callback() {
         "#
     ))
     .expect("secure setters store functions and reject missing or other values");
+}
+
+fn install_secret_callback(env: &WowLuaEnv) {
+    env.exec("SecretOriginal = function() end").unwrap();
+    let loader = env.loader_env();
+    let mut lua = loader.rilua_mut();
+    let original = lua.get_global_val("SecretOriginal");
+    lua.state_mut().push(original);
+    let wrapper = wrap_secret(lua.state_mut(), original).expect("authentic function secret");
+    lua.state_mut().push(wrapper);
+    lua.set_global_val("PendingSecretFunction", wrapper)
+        .unwrap();
+    lua.state_mut().pop();
+    lua.state_mut().pop();
+    let number = wrap_host_secret_number(lua.state_mut(), 23.0);
+    lua.state_mut().push(number);
+    lua.set_global_val("PendingSecretNumber", number).unwrap();
+    lua.state_mut().pop();
+}
+
+/// Every setter argument is read through the secret-aware converter.
+#[test]
+fn secure_setter_unwraps_a_secret_function_and_refuses_a_secret_number() {
+    let env = WowLuaEnv::new().unwrap();
+    install_secret_callback(&env);
+    env.exec(
+        r#"
+        local set = __secureenv.C_PingSecure.SetPendingPingOffScreenCallback
+        local function stored() return __wow_ping_secure_callbacks.pendingPingOffScreen end
+        assert(issecure() and issecretvalue(PendingSecretFunction))
+        set(PendingSecretFunction)
+        assert(stored() == SecretOriginal)
+        assert(not pcall(set, PendingSecretNumber))
+        collectgarbage('collect')
+        assert(issecretvalue(PendingSecretFunction) and issecretvalue(PendingSecretNumber))
+        assert(stored() == SecretOriginal)
+        "#,
+    )
+    .expect("a secret function is stored by identity");
 }
 
 #[test]
@@ -209,4 +250,24 @@ fn display_error_reaches_ui_errors_frame(env: &WowLuaEnv) {
     )
     .expect("PING_SYSTEM_ERROR reaches the original error frame consumer");
 }
+}
+
+#[test]
+fn a_reload_lets_create_frame_build_the_radial_frame_again() {
+    let mut env = WowLuaEnv::new().unwrap();
+    env.exec("__secureenv.C_PingSecure.CreateFrame()").unwrap();
+
+    env.exec("ReloadUI()").unwrap();
+    assert!(env.service_reload(&mut None).unwrap());
+
+    env.exec(
+        r#"
+        local created
+        local Ping = __secureenv.C_PingSecure
+        Ping.SetPingRadialWheelCreatedCallback(function(frame) created = frame end)
+        Ping.CreateFrame()
+        assert(created and created:GetObjectType() == 'Frame')
+        "#,
+    )
+    .expect("the new environment gets its own radial frame");
 }

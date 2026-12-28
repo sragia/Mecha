@@ -2,12 +2,26 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::lua_api::frame::methods::text_attribute_event::script_input::ScriptInput;
+use crate::lua_api::script_helpers::ScriptBinding;
 pub use crate::paths::find_case_insensitive;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use crate::widget::AnchorPoint;
 use sim_addon_source::{SET_SCRIPT_BINDING_GLOBAL, normalize_virtual_path};
+=======
+use sim_addon_source::normalize_virtual_path;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 
 /// Local name under which host chunks receive the evaluate helper.
 const EVALUATE_SCRIPT_LOCAL: &str = "__wow_evaluate_xml_wrapper";
+/// Local name of the helper that tells whether an object takes a script.
+const ACCEPT_SCRIPT_LOCAL: &str = "__wow_accept_xml_script";
+/// Local name of the helper that installs a script in a binding slot.
+const SET_SCRIPT_BINDING_LOCAL: &str = "__wow_set_script_binding";
+/// The locals of each chunk that contains `<Scripts>`, after the argument of the chunk. The
+/// values come from `loader_script_bindings::xml_helper_values`.
+pub(crate) const XML_HELPER_LOCALS: &str =
+    "__wow_evaluate_xml_wrapper, __wow_accept_xml_script, __wow_set_script_binding";
 
 /// Normalize Windows-style paths (backslashes) to Unix-style (forward slashes).
 pub fn normalize_path(path: &str) -> String {
@@ -338,11 +352,13 @@ pub(crate) fn resolve_region_name(
     Some(resolve_child_name(name, parent, prefix))
 }
 
-/// Resolve a child widget name, replacing $parent with parent name.
+/// Resolve a child widget name, replacing a leading `$parent` with parent name.
 /// Returns the resolved name, or generates a random one with the given prefix.
 pub fn resolve_child_name(name: Option<&str>, parent_name: &str, prefix: &str) -> String {
-    name.map(|n| n.replace("$parent", parent_name))
-        .unwrap_or_else(|| format!("{}{}", prefix, rand_id()))
+    name.map(|n| {
+        crate::lua_api::globals::create_frame::replace_parent_prefix(n, parent_name).into_owned()
+    })
+    .unwrap_or_else(|| format!("{}{}", prefix, rand_id()))
 }
 
 /// Get the x/y offset from an anchor element.
@@ -429,6 +445,7 @@ fn strip_parent_prefix(segment: &str) -> Option<&str> {
         .or_else(|| segment.strip_prefix("$Parent"))
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Resolve the relative target for an anchor.
 ///
 /// - `parent_expr`: Lua expression for $parent in relativeKey (e.g. `"parent"` or a frame name)
@@ -537,6 +554,8 @@ pub(super) fn generate_set_point_code_with_refs(
     code
 }
 
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn append_script_handler_with_options(
     code: &mut String,
     target: &str,
@@ -559,7 +578,8 @@ fn append_script_handler_with_options(
         && script.auto_enable_input != Some(false)
         && binding.is_none()
     {
-        emit_handler_with_compile_marker(code, target, handler_name, &new_handler);
+        let setter = script_setter(target, handler_name, script);
+        emit_handler_with_compile_marker(code, target, handler_name, &setter, &new_handler);
         return;
     }
     if let Some(binding) = binding {
@@ -569,16 +589,33 @@ fn append_script_handler_with_options(
     }
 }
 
+/// The start of the call that installs a handler of `script`, up to the
+/// handler argument. `SetScript` switches input on, so an
+/// `autoEnableInput="false"` script of a frame goes through the binding helper.
+/// Regions keep `SetScript`: the simulator does not read their mouse attributes.
+fn script_setter(target: &str, handler_name: &str, script: &crate::xml::ScriptBodyXml) -> String {
+    let quiet = target == "frame"
+        && script.auto_enable_input == Some(false)
+        && ScriptInput::of_handler(handler_name).is_some();
+    if quiet {
+        let normal = ScriptBinding::Normal as u8;
+        format!("{SET_SCRIPT_BINDING_LOCAL}({target}, \"{handler_name}\", {normal}, ")
+    } else {
+        format!("{target}:SetScript(\"{handler_name}\", ")
+    }
+}
+
 fn emit_handler_with_compile_marker(
     code: &mut String,
     target: &str,
     handler_name: &str,
+    setter: &str,
     new_handler: &str,
 ) {
     let failed_key = format!("__wow_failed_{handler_name}");
     // Assign fields directly: a `scriptsUseGivenEnv` chunk may see no globals.
     code.push_str(&format!(
-        "\n        do local __wow_handler = {new_handler}\n        if __wow_handler ~= nil then {target}.{failed_key} = nil; {target}:SetScript(\"{handler_name}\", __wow_handler) else {target}.{failed_key} = true; {target}:SetScript(\"{handler_name}\", nil) end end\n        "
+        "\n        do local __wow_handler = {new_handler}\n        if __wow_handler ~= nil then {target}.{failed_key} = nil; {setter}__wow_handler) else {target}.{failed_key} = true; {target}:SetScript(\"{handler_name}\", nil) end end\n        "
     ));
 }
 
@@ -599,7 +636,11 @@ fn emit_ordinary(
     code: &mut String,
     new_handler: &str,
 ) {
+    let setter = script_setter(target, handler_name, script);
+    let chain =
+        |new_first| chained_handler_lua(target, handler_name, &setter, new_handler, new_first);
     match script.inherit.as_deref() {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         Some("prepend") => emit_chained_handler(code, target, handler_name, new_handler, false),
         Some("append") => emit_chained_handler(code, target, handler_name, new_handler, true),
         // `SetScript` would switch on the input of the script.
@@ -609,6 +650,11 @@ fn emit_ordinary(
         _ => code.push_str(&format!(
             "\n        {target}:SetScript(\"{handler_name}\", {new_handler})\n        "
         )),
+=======
+        Some("prepend") => code.push_str(&chain(false)),
+        Some("append") => code.push_str(&chain(true)),
+        _ => code.push_str(&format!("\n        {setter}{new_handler})\n        ")),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 }
 
@@ -630,46 +676,27 @@ fn emit_set_script_binding(
     binding: u8,
     handler_expr: &str,
 ) {
-    let helper = SET_SCRIPT_BINDING_GLOBAL;
     code.push_str(&format!(
-        "\n        {helper}({target}, \"{handler_name}\", {binding}, {handler_expr})\n        "
+        "\n        {SET_SCRIPT_BINDING_LOCAL}({target}, \"{handler_name}\", {binding}, {handler_expr})\n        "
     ));
 }
 
-/// Emit a chained handler that wraps the existing handler (new_first=true → new runs first).
+/// Lua for a handler that wraps the existing one.
 /// WoW semantics: "prepend"/"append" describe the INHERITED handler's position:
 ///   inherit="prepend" → inherited (old) runs first, instance (new) second → new_first=false
 ///   inherit="append"  → instance (new) runs first, inherited (old) second → new_first=true
-fn emit_chained_handler(
-    code: &mut String,
-    target: &str,
-    handler_name: &str,
-    new_handler: &str,
-    prepend: bool,
-) {
-    let order = chained_handler_order(prepend);
-    code.push_str(&chained_handler_lua(
-        target,
-        handler_name,
-        new_handler,
-        order,
-    ));
-}
-
-fn chained_handler_order(prepend: bool) -> (&'static str, &'static str) {
-    if prepend {
-        ("__new", "__old")
-    } else {
-        ("__old", "__new")
-    }
-}
-
 fn chained_handler_lua(
     target: &str,
     handler_name: &str,
+    setter: &str,
     new_handler: &str,
-    (first, second): (&str, &str),
+    new_first: bool,
 ) -> String {
+    let (first, second) = if new_first {
+        ("__new", "__old")
+    } else {
+        ("__old", "__new")
+    };
     format!(
         r#"
         do
@@ -678,9 +705,9 @@ fn chained_handler_lua(
             local __registry = GetGlobalEnvironment().debug.getregistry()
             if __old then
                 local __chain = __registry["__wow_chain_scripts"]
-                {target}:SetScript("{handler_name}", __chain({first}, {second}))
+                {setter}__chain({first}, {second}))
             else
-                {target}:SetScript("{handler_name}", __new)
+                {setter}__new)
             end
         end
         "#
@@ -701,12 +728,14 @@ pub(crate) fn script_clears_handler(script: &crate::xml::ScriptBodyXml) -> bool 
         .unwrap_or(true)
 }
 
-/// WoW implicit parameter names for inline XML script bodies.
+/// WoW implicit parameter names for inline XML script bodies, from the
+/// handler table that also drives the parser (`sim_xml::handler_signature`).
 ///
 /// W13 (VERIFIED, Retail + Forever): native arg lists are per-handler,
-/// never a generic `function(self, ...)`; see `native_handler_params`.
-/// PTR (uncovered) and legacy profiles keep `legacy_handler_params`.
+/// never a generic `function(self, ...)`. W13 verified only the
+/// `OnSizeChanged` names on top of the table.
 pub(crate) fn handler_params(handler_name: &str) -> &'static str {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     if uses_native_xml_wrapper_text() {
         native_handler_params(handler_name)
     } else {
@@ -741,7 +770,12 @@ fn native_handler_params(handler_name: &str) -> &'static str {
         "OnAttributeChanged" => "self, name, value",
         "OnSizeChanged" => "self, w, h",
         _ => legacy_handler_params(handler_name),
+=======
+    if uses_native_xml_wrapper_text() && handler_name == "OnSizeChanged" {
+        return "self, w, h";
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
+    crate::xml::handler_signature(handler_name).0
 }
 
 /// Retail and Forever use the native single-line wrapper text (W13).
@@ -756,6 +790,7 @@ pub(crate) fn uses_native_xml_wrapper_text() -> bool {
 /// `offset`, `delta`, `x`, `y`, `w` and `h`. INFERRED: the other names, which are those of
 /// the handlers in Blizzard's Lua code.
 pub(crate) fn inline_argument_locals(handler_name: &str) -> &'static str {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
     match handler_name {
         "OnHyperlinkClick" => {
             "local link, text, button, region, left, bottom, width, height = ...;"
@@ -778,6 +813,9 @@ pub(crate) fn inline_argument_locals(handler_name: &str) -> &'static str {
         "OnLoop" => "local loopState = ...;",
         _ => "",
     }
+=======
+    crate::xml::handler_signature(handler_name).1
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// Build the Lua expression for a script handler (without setting it).
@@ -851,35 +889,26 @@ pub(crate) fn inline_wrapper_source(handler_name: &str, body: &str) -> String {
     }
 }
 
-/// Apply a list of (handler_name, optional_script) pairs to a target.
-pub fn apply_script_handlers(
-    target: &str,
-    handlers: &[(&'static str, Option<&crate::xml::ScriptBodyXml>)],
-) -> String {
-    apply_script_handlers_with_options(target, handlers, None)
-}
-
-fn apply_script_handlers_with_options(
-    target: &str,
-    handlers: &[(&'static str, Option<&crate::xml::ScriptBodyXml>)],
-    default_binding: Option<u8>,
-) -> String {
-    let mut code = String::new();
-    for (name, script) in handlers {
-        if let Some(s) = script {
-            append_script_handler_with_options(&mut code, target, name, s, default_binding);
-        }
-    }
-    code
-}
-
 /// Generate Lua code for setting script handlers.
 pub fn generate_scripts_code(scripts: &crate::xml::ScriptsXml) -> String {
     generate_scripts_code_for_target("frame", scripts)
 }
 
+/// As [`generate_scripts_code`] for an XML element that is a frame.
+pub(crate) fn generate_frame_scripts_code(scripts: &crate::xml::ScriptsXml) -> String {
+    use crate::lua_api::frame::methods::text_attribute_event::every_frame_accepts_xml_script;
+    generate_checked_scripts_code("frame", scripts, None, every_frame_accepts_xml_script)
+}
+
 pub fn generate_intrinsic_scripts_code(scripts: &crate::xml::ScriptsXml) -> String {
     generate_scripts_code_for_target_with_options("frame", scripts, Some(0))
+}
+
+/// As [`generate_scripts_code`] for an object without `SetScript`: the client
+/// installs the scripts of an `<Actor>` with no Lua method (clean-room answer 249).
+pub fn generate_methodless_scripts_code(scripts: &crate::xml::ScriptsXml) -> String {
+    let normal = crate::lua_api::script_helpers::ScriptBinding::Normal as u8;
+    generate_scripts_code_for_target_with_options("frame", scripts, Some(normal))
 }
 
 /// Generate Lua code for setting script handlers on a named Lua variable.
@@ -892,192 +921,62 @@ fn generate_scripts_code_for_target_with_options(
     scripts: &crate::xml::ScriptsXml,
     default_binding: Option<u8>,
 ) -> String {
+    generate_checked_scripts_code(target, scripts, default_binding, |_| false)
+}
+
+/// `accepted` names the scripts that install without a test of the object.
+fn generate_checked_scripts_code(
+    target: &str,
+    scripts: &crate::xml::ScriptsXml,
+    default_binding: Option<u8>,
+    accepted: fn(&str) -> bool,
+) -> String {
     let mut code = String::new();
     for (handler_name, script) in &scripts.precompile {
         if let Some(expr) = build_handler_expr(target, handler_name, script) {
             code.push_str(&format!("\n        do local _ = {expr} end\n        "));
         }
     }
-    code.push_str(&lifecycle_handlers_with_options(
-        target,
-        scripts,
-        default_binding,
-    ));
-    code.push_str(&input_handlers_with_options(
-        target,
-        scripts,
-        default_binding,
-    ));
-    code
-}
-
-fn lifecycle_handlers_with_options(
-    target: &str,
-    scripts: &crate::xml::ScriptsXml,
-    default_binding: Option<u8>,
-) -> String {
-    let mut code = build_base_lifecycle_handlers(target, scripts, default_binding);
-    code.push_str(&build_pointer_lifecycle_handlers(
-        target,
-        scripts,
-        default_binding,
-    ));
-    code.push_str(&build_ui_map_changed_handler(
-        target,
-        scripts,
-        default_binding,
-    ));
-    code.push_str(&build_drag_lifecycle_handlers(
-        target,
-        scripts,
-        default_binding,
-    ));
-    code
-}
-
-fn build_base_lifecycle_handlers(
-    target: &str,
-    scripts: &crate::xml::ScriptsXml,
-    default_binding: Option<u8>,
-) -> String {
-    let movie_finished = mists_movie_finished_script(scripts);
-    apply_script_handlers_with_options(
-        target,
-        &[
-            ("OnLoad", scripts.on_load.last()),
-            ("OnEvent", scripts.on_event.last()),
-            ("OnUpdate", scripts.on_update.last()),
-            ("OnAnimFinished", scripts.on_anim_finished.last()),
-            ("OnModelCleared", scripts.on_model_cleared.last()),
-            ("OnModelLoaded", scripts.on_model_loaded.last()),
-            ("OnModelLoading", scripts.on_model_loading.last()),
-            ("OnMovieFinished", movie_finished),
-            ("OnClick", scripts.on_click.last()),
-            ("OnDoubleClick", scripts.on_double_click.last()),
-            ("PreClick", scripts.pre_click.last()),
-            ("PostClick", scripts.post_click.last()),
-            ("OnShow", scripts.on_show.last()),
-            ("OnHide", scripts.on_hide.last()),
-        ],
-        default_binding,
-    )
-}
-
-fn mists_movie_finished_script(
-    scripts: &crate::xml::ScriptsXml,
-) -> Option<&crate::xml::ScriptBodyXml> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
-    if ACTIVE == ClientProfile::Mists {
-        scripts.on_movie_finished.last()
-    } else {
-        None
+    for (handler_name, script) in installed_scripts(scripts) {
+        let mut install = String::new();
+        append_script_handler_with_options(
+            &mut install,
+            target,
+            handler_name,
+            script,
+            default_binding,
+        );
+        if accepted(handler_name) {
+            code.push_str(&install);
+        } else {
+            push_script_install(&mut code, target, handler_name, &install);
+        }
     }
+    code
 }
 
-fn build_pointer_lifecycle_handlers(
-    target: &str,
-    scripts: &crate::xml::ScriptsXml,
-    default_binding: Option<u8>,
-) -> String {
-    apply_script_handlers_with_options(
-        target,
-        &[
-            ("OnEnter", scripts.on_enter.last()),
-            ("OnLeave", scripts.on_leave.last()),
-            ("OnMouseDown", scripts.on_mouse_down.last()),
-            ("OnMouseUp", scripts.on_mouse_up.last()),
-            ("OnMouseWheel", scripts.on_mouse_wheel.last()),
-        ],
-        default_binding,
-    )
+/// A script installs only on an object that takes it.
+fn push_script_install(code: &mut String, target: &str, handler_name: &str, install: &str) {
+    code.push_str(&format!(
+        "\n        if {ACCEPT_SCRIPT_LOCAL}({target}, \"{handler_name}\") then {install} end\n        "
+    ));
 }
 
-fn build_ui_map_changed_handler(
-    target: &str,
+/// The handlers XML installs from one `<Scripts>`: every tag of the handler
+/// table. Both the generated chunk and the template fast path read this.
+pub(crate) fn installed_scripts(
     scripts: &crate::xml::ScriptsXml,
-    default_binding: Option<u8>,
-) -> String {
-    let handler = if crate::client_profile::ACTIVE.uses_native_map_canvas_pin_refresh() {
-        scripts.on_ui_map_changed.last()
-    } else {
-        None
-    };
-    apply_script_handlers_with_options(target, &[("OnUiMapChanged", handler)], default_binding)
-}
-
-fn build_drag_lifecycle_handlers(
-    target: &str,
-    scripts: &crate::xml::ScriptsXml,
-    default_binding: Option<u8>,
-) -> String {
-    apply_script_handlers_with_options(
-        target,
-        &[
-            ("OnDragStart", scripts.on_drag_start.last()),
-            ("OnDragStop", scripts.on_drag_stop.last()),
-            ("OnReceiveDrag", scripts.on_receive_drag.last()),
-        ],
-        default_binding,
-    )
-}
-
-fn input_handlers_with_options(
-    target: &str,
-    scripts: &crate::xml::ScriptsXml,
-    default_binding: Option<u8>,
-) -> String {
-    apply_script_handlers_with_options(
-        target,
-        &[
-            ("OnEnterPressed", scripts.on_enter_pressed.last()),
-            ("OnEscapePressed", scripts.on_escape_pressed.last()),
-            ("OnTabPressed", scripts.on_tab_pressed.last()),
-            ("OnSpacePressed", scripts.on_space_pressed.last()),
-            ("OnArrowPressed", scripts.on_arrow_pressed.last()),
-            ("OnCursorChanged", scripts.on_cursor_changed.last()),
-            ("OnTextChanged", scripts.on_text_changed.last()),
-            ("OnTextSet", scripts.on_text_set.last()),
-            ("OnChar", scripts.on_char.last()),
-            ("OnEditFocusGained", scripts.on_edit_focus_gained.last()),
-            ("OnEditFocusLost", scripts.on_edit_focus_lost.last()),
-            (
-                "OnInputLanguageChanged",
-                scripts.on_input_language_changed.last(),
-            ),
-            ("OnKeyDown", scripts.on_key_down.last()),
-            ("OnGamePadStick", scripts.on_game_pad_stick.last()),
-            ("OnKeyUp", scripts.on_key_up.last()),
-            ("OnValueChanged", scripts.on_value_changed.last()),
-            ("OnHorizontalScroll", scripts.on_horizontal_scroll.last()),
-            ("OnVerticalScroll", scripts.on_vertical_scroll.last()),
-            (
-                "OnScrollRangeChanged",
-                scripts.on_scroll_range_changed.last(),
-            ),
-            ("OnEnable", scripts.on_enable.last()),
-            ("OnDisable", scripts.on_disable.last()),
-            ("OnSizeChanged", scripts.on_size_changed.last()),
-            ("OnAttributeChanged", scripts.on_attribute_changed.last()),
-            ("OnHyperlinkClick", scripts.on_hyperlink_click.last()),
-            ("OnHyperlinkEnter", scripts.on_hyperlink_enter.last()),
-            ("OnHyperlinkLeave", scripts.on_hyperlink_leave.last()),
-            ("OnTooltipCleared", scripts.on_tooltip_cleared.last()),
-            ("OnTooltipAddMoney", scripts.on_tooltip_add_money.last()),
-            (
-                "OnTooltipSetDefaultAnchor",
-                scripts.on_tooltip_set_default_anchor.last(),
-            ),
-            (
-                "OnTooltipSetFramestack",
-                scripts.on_tooltip_set_framestack.last(),
-            ),
-            ("OnTooltipSetQuest", scripts.on_tooltip_set_quest.last()),
-            ("OnTooltipSetSpell", scripts.on_tooltip_set_spell.last()),
-            ("OnTooltipSetItem", scripts.on_tooltip_set_item.last()),
-            ("OnTooltipSetUnit", scripts.on_tooltip_set_unit.last()),
-        ],
-        default_binding,
-    )
+) -> Vec<(&'static str, &crate::xml::ScriptBodyXml)> {
+    let mut entries = scripts.installable_entries();
+    // PTR keeps the Fog of War pin repair in place of this script.
+    if !crate::client_profile::ACTIVE.uses_native_map_canvas_pin_refresh() {
+        entries.retain(|(name, _)| *name != "OnUiMapChanged");
+    }
+    // A name the client does not have is dropped without a warning.
+    entries.retain(|(name, _)| {
+        crate::lua_api::frame::methods::text_attribute_event::client_has_script(name)
+    });
+    entries
 }
 
 #[cfg(test)]

@@ -7,6 +7,13 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 /// Two owner frames, and `F9` bound to a click of `Base`.
 fn env() -> WowLuaEnv {
     let env = WowLuaEnv::new().expect("WowLuaEnv init");
+    create_buttons(&env);
+    env.exec("SetBindingClick('F9', 'Base'); SaveBindings(1)")
+        .expect("bind F9 and save it");
+    env
+}
+
+fn create_buttons(env: &WowLuaEnv) {
     env.exec(
         r#"
         clicked = {}
@@ -18,11 +25,15 @@ fn env() -> WowLuaEnv {
         end
         ownerA = CreateFrame("Frame")
         ownerB = CreateFrame("Frame")
-        SetBindingClick("F9", "Base")
         "#,
     )
     .expect("create buttons and owners");
-    env
+}
+
+fn reload(env: &mut WowLuaEnv) {
+    env.exec("ReloadUI()").expect("request the reload");
+    assert!(env.service_reload(&mut None).expect("reload"));
+    create_buttons(env);
 }
 
 /// Press `F9`; return the clicked button and the reported override action.
@@ -126,6 +137,7 @@ fn every_override_setter_belongs_to_its_owner() {
         ),
     ];
     let env = env();
+    crate::common::declare_bindings(&env, r#"<Binding name="JUMP">return</Binding>"#);
     for (setter, expected) in setters {
         env.exec(&format!("{setter}; ClearOverrideBindings(ownerB)"))
             .unwrap();
@@ -137,15 +149,22 @@ fn every_override_setter_belongs_to_its_owner() {
     }
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// Action bar addons (Dominos, Bartender4) bind the keys of a command to their own buttons and ask
 /// for the keys of the command again after that, for the texts on the buttons.
 #[test]
 fn get_binding_key_knows_the_normal_bindings_only() {
+=======
+/// VERIFIED (request 185). Before it, an override key was reported and a masked key was not.
+#[test]
+fn get_binding_key_reads_the_normal_bindings_only() {
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     let env = env();
     env.exec(
         r##"
         assert(SetBinding("F10", "JUMP"))
         SetOverrideBindingClick(ownerA, false, "F10", "First")
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         assert(GetBindingAction("F10", true) == "CLICK First:LeftButton")
         assert(GetBindingKey("CLICK First:LeftButton") == nil)
         for index = 1, select("#", GetBindingKey("JUMP")) do
@@ -153,6 +172,81 @@ fn get_binding_key_knows_the_normal_bindings_only() {
         end
         error("F10 still belongs to JUMP")
         "##,
+    )
+    .unwrap();
+=======
+        SetOverrideBindingClick(ownerA, true, "F9", "Second")
+        assert(GetBindingKey("CLICK First:LeftButton") == nil, "an override key")
+        assert(GetBindingKey("CLICK Second:LeftButton") == nil, "a masking override key")
+        assert(GetBindingKey("CLICK Base:LeftButton") == "F9", "the masked normal key")
+        assert(GetBindingAction("F9") == "CLICK Base:LeftButton")
+        assert(GetBindingAction("F9", true) == "CLICK Second:LeftButton")
+        "#,
+    )
+    .unwrap();
+    assert_eq!(press(&env), click_of("Second"), "the override still wins");
+}
+
+/// VERIFIED on Retail and Mists (request 182 part B); Wrath treats each command as declared.
+#[cfg(not(feature = "client-wrath"))]
+#[test]
+fn an_override_of_an_undeclared_command_masks_the_key_and_runs_nothing() {
+    let env = env();
+    env.exec(
+        r#"
+        assert(select('#', SetOverrideBinding(ownerA, false, "F9", "ABSENT")) == 0)
+        assert(GetBindingAction("F9") == "CLICK Base:LeftButton")
+        assert(GetBindingKey("ABSENT") == nil)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(press(&env), (String::new(), String::new()));
+    // SHIFT-F9 has nothing, so the lookup goes on to F9, where the override still wins.
+    env.send_key_down("LSHIFT", None).expect("hold SHIFT");
+    assert_eq!(press(&env), (String::new(), String::new()));
+
+    // Without the override, SHIFT-F9 falls back to F9.
+    env.exec("ClearOverrideBindings(ownerA)").unwrap();
+    assert_eq!(press(&env), click_of("Base"));
+}
+
+/// VERIFIED (request 185): the lookup goes on with fewer modifiers. This spec said "nothing".
+#[cfg(not(feature = "client-wrath"))]
+#[test]
+fn an_undeclared_override_of_a_modified_chord_lets_the_plain_key_run() {
+    let env = env();
+    env.exec(
+        r#"
+        SetBindingClick("SHIFT-F9", "First")
+        SetOverrideBinding(ownerA, false, "SHIFT-F9", "ABSENT")
+        "#,
+    )
+    .unwrap();
+    env.send_key_down("LSHIFT", None).expect("hold SHIFT");
+
+    assert_eq!(
+        press(&env),
+        click_of("Base"),
+        "not First, under the override"
+    );
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
+}
+
+#[test]
+fn the_override_setters_return_no_value() {
+    let env = env();
+    env.exec(
+        r#"
+        local results = {
+            select('#', SetOverrideBinding(ownerA, false, "F9", "JUMP")),
+            select('#', SetOverrideBinding(ownerA, false, "F9")),
+            select('#', SetOverrideBindingClick(ownerA, false, "F9", "First")),
+            select('#', SetOverrideBindingSpell(ownerA, false, "F9", "Fireball")),
+            select('#', SetOverrideBindingItem(ownerA, false, "F9", 6948)),
+            select('#', SetOverrideBindingMacro(ownerA, false, "F9", 1)),
+        }
+        assert(table.concat(results) == "000000", table.concat(results))
+        "#,
     )
     .unwrap();
 }
@@ -209,4 +303,30 @@ fn spell_item_and_macro_setters_store_numbers_as_lua_text() {
         .unwrap();
     let stored: String = env.eval("return GetBindingAction('F9')").unwrap();
     assert_eq!(stored, "SPELL 0.3");
+}
+
+/// VERIFIED (request 182 part C, Retail and Mists; INFERRED for the other clients): the
+/// client empties the override table on a reload.
+#[test]
+fn reload_removes_overrides_and_keeps_the_normal_binding() {
+    let mut env = env();
+    env.exec(r#"SetOverrideBindingClick(ownerA, true, "F9", "First")"#)
+        .unwrap();
+    assert_eq!(press(&env), click_of("First"));
+
+    reload(&mut env);
+
+    assert_eq!(press(&env), click_of("Base"));
+}
+
+#[test]
+fn a_key_held_over_a_reload_has_no_release_in_the_new_environment() {
+    let mut env = env();
+    env.send_key_down("F9", None).expect("hold F9");
+
+    reload(&mut env);
+    env.send_key_up("F9");
+
+    assert_eq!(env.eval::<i32>("return #clicked").unwrap(), 0);
+    assert_eq!(press(&env), click_of("Base"), "the next press works");
 }

@@ -9,9 +9,10 @@ use super::builders::{
     RetailSellPriceRequest, empty_tooltip, push_plain_line, push_tooltip_line, stamp_data_instance,
     tooltip_for_item_id, tooltip_for_item_id_with_request, tooltip_for_socket_description,
 };
+use super::resolved_action::push_resolved_action_tooltip;
 use super::sources::{
     inbox_attachment_item_id, merchant_item_id, parse_spell_source, recipe_output_item,
-    tooltip_for_bag_item, tooltip_for_currency, tooltip_for_item_source,
+    tooltip_for_bag_item, tooltip_for_currency, tooltip_for_equipped_item, tooltip_for_item_source,
     tooltip_for_send_mail_item, tooltip_for_trade_player_item, trade_skill_item_id,
     trade_slot_item_id,
 };
@@ -25,11 +26,10 @@ use super::spell::lookup_player_aura_by_instance_id;
     feature = "client-anniversary"
 )))]
 use super::spell::spell_id_for_talent_id;
-use super::spell::{tooltip_for_spell_id, tooltip_for_toy_item_id, tooltip_for_unit_aura};
+use super::spell::{
+    tooltip_for_button_spell, tooltip_for_spell_id, tooltip_for_toy_item_id, tooltip_for_unit_aura,
+};
 use super::unit::{tooltip_for_unit, tooltip_for_world_cursor, tooltip_for_world_loot};
-#[cfg(feature = "retail-12-1-5")]
-use crate::c_api::action_macros::macro_tooltip_directive;
-use crate::c_api::action_macros::macro_tooltip_spell;
 use crate::c_api::c_tooltip_info_equipment_set::push_equipment_set_tooltip;
 #[cfg(any(feature = "retail-12-0-5", feature = "client-wowforever"))]
 use crate::c_api::tooltip_info_retail_epoch_and_forever::c_tooltip_info_outfit::push_action_outfit;
@@ -65,6 +65,9 @@ pub(super) fn c_tooltip_get_action(state: &mut LuaState) -> LuaResult<u32> {
     if push_action_outfit(state, slot)? {
         return Ok(1);
     }
+    if push_resolved_action_tooltip(state, slot)? {
+        return Ok(1);
+    }
     let (collection, action_spell) = {
         let sim = borrow_state(state)?;
         (
@@ -77,34 +80,24 @@ pub(super) fn c_tooltip_get_action(state: &mut LuaState) -> LuaResult<u32> {
     {
         return push_equipment_set_tooltip(state, id);
     }
-    let tooltip = project_action_tooltip(state, slot, collection, action_spell)?;
+    let tooltip = project_action_tooltip(state, collection, action_spell);
     state.push(tooltip);
     Ok(1)
 }
 
 fn project_action_tooltip(
     state: &mut LuaState,
-    slot: u32,
     collection: Option<CollectionAction>,
     action_spell: Option<u32>,
-) -> LuaResult<Val> {
-    use crate::client_profile::{ACTIVE, ClientProfile};
+) -> Val {
     if let Some(tooltip) = shared_collection_tooltip(state, collection.as_ref()) {
-        return Ok(tooltip);
+        return tooltip;
     }
-    Ok(
-        if let Some(CollectionAction::Mount { spell_id, .. }) = collection {
-            super::spell::tooltip_for_mount_spell_id(state, spell_id)
-        } else if let Some(id) = action_spell {
-            tooltip_for_spell_id(state, id)
-        } else if ACTIVE.uses_retail_model() {
-            tooltip_for_retail_macro(state, slot)?
-        } else if ACTIVE == ClientProfile::WowForever {
-            tooltip_for_forever_nonspell_action(state, slot)?
-        } else {
-            Val::Nil
-        },
-    )
+    if let Some(CollectionAction::Mount { spell_id, .. }) = collection {
+        super::spell::tooltip_for_mount_spell_id(state, spell_id)
+    } else {
+        action_spell.map_or(Val::Nil, |id| tooltip_for_button_spell(state, id))
+    }
 }
 
 fn shared_collection_tooltip(
@@ -278,7 +271,7 @@ fn owned_guid_tooltip(state: &mut LuaState, guid: &str) -> Option<Val> {
         };
         return Some(match slot {
             ItemSlot::Bag(bag, index) => tooltip_for_bag_item(state, bag, index),
-            ItemSlot::Equipment(slot) => super::sources::tooltip_for_equipped_item(state, slot, id),
+            ItemSlot::Equipment(slot) => tooltip_for_equipped_item(state, slot, id),
         });
     }
     #[cfg(not(feature = "retail-12-1-5"))]
@@ -315,20 +308,10 @@ fn owned_item_tooltip(state: &mut LuaState, item_id: u32) -> LuaResult<Val> {
     drop(sim);
     Ok(match (bag, equipped, known) {
         (Some((bag, slot)), _, _) => tooltip_for_bag_item(state, bag, slot),
-        (None, Some(slot), _) => owned_equipped_tooltip(state, slot, item_id),
+        (None, Some(slot), _) => tooltip_for_equipped_item(state, slot, item_id),
         (None, None, true) => tooltip_for_item_id(state, item_id),
         (None, None, false) => empty_tooltip(state, TOOLTIP_TYPE_ITEM),
     })
-}
-
-#[cfg(feature = "retail-12-1-5")]
-fn owned_equipped_tooltip(state: &mut LuaState, slot: i32, item_id: u32) -> Val {
-    super::sources::tooltip_for_equipped_item(state, slot, item_id)
-}
-
-#[cfg(not(feature = "retail-12-1-5"))]
-fn owned_equipped_tooltip(state: &mut LuaState, _slot: i32, item_id: u32) -> Val {
-    tooltip_for_item_id(state, item_id)
 }
 
 pub(super) fn c_tooltip_get_recipe_reagent_item(state: &mut LuaState) -> LuaResult<u32> {
@@ -366,11 +349,21 @@ pub(super) fn c_tooltip_get_recipe_result_item_for_order(state: &mut LuaState) -
 pub(super) fn c_tooltip_get_trade_skill_item(state: &mut LuaState) -> LuaResult<u32> {
     let recipe_id = i32::from_stack(state, 1)?;
     let reagent_index = Option::<i32>::from_stack(state, 2)?;
-    let tooltip = trade_skill_tooltip_item(state, recipe_id, reagent_index)?
-        .map(|item_id| tooltip_for_item_id(state, item_id))
-        .unwrap_or_else(|| empty_tooltip(state, TOOLTIP_TYPE_ITEM));
+    let tooltip = trade_skill_item_tooltip(state, recipe_id, reagent_index)?;
     state.push(tooltip);
     Ok(1)
+}
+
+pub(crate) fn trade_skill_item_tooltip(
+    state: &mut LuaState,
+    recipe_id: i32,
+    reagent_index: Option<i32>,
+) -> LuaResult<Val> {
+    let item_id = trade_skill_tooltip_item(state, recipe_id, reagent_index)?;
+    Ok(match item_id {
+        Some(item_id) => tooltip_for_item_id(state, item_id),
+        None => empty_tooltip(state, TOOLTIP_TYPE_ITEM),
+    })
 }
 
 /// Vanilla, TBC and Wrath pass a TradeSkillFrame row, not a recipe ID.
@@ -642,10 +635,7 @@ pub(super) fn c_tooltip_get_inventory_item(state: &mut LuaState) -> LuaResult<u3
     else {
         return Ok(0);
     };
-    #[cfg(feature = "retail-12-1-5")]
-    let tooltip = super::sources::tooltip_for_equipped_item(state, slot, item_id);
-    #[cfg(not(feature = "retail-12-1-5"))]
-    let tooltip = tooltip_for_item_id(state, item_id);
+    let tooltip = tooltip_for_equipped_item(state, slot, item_id);
     #[cfg(feature = "retail-12-1-5")]
     {
         let cost = {
@@ -698,7 +688,11 @@ pub(super) fn c_tooltip_get_spell_by_id(state: &mut LuaState) -> LuaResult<u32> 
     let spell_id = u32::from_stack(state, 1)?;
     let dont_override = stack_val(state, 4).is_truthy();
     let is_link = stack_val(state, 6).is_truthy();
-    let tooltip = super::spell::tooltip_for_spell_options(state, spell_id, dont_override, is_link);
+    let Some(tooltip) =
+        super::spell::tooltip_for_spell_query(state, spell_id, dont_override, is_link)
+    else {
+        return Ok(0);
+    };
     state.push(tooltip);
     Ok(1)
 }
@@ -826,23 +820,27 @@ pub(super) fn c_tooltip_get_world_loot_object(state: &mut LuaState) -> LuaResult
 
 pub(super) fn c_tooltip_get_unit(state: &mut LuaState) -> LuaResult<u32> {
     let unit = String::from_stack(state, 1)?;
-    let tooltip = tooltip_for_unit(state, &unit);
+    let Some(tooltip) = tooltip_for_unit(state, &unit) else {
+        return Ok(0);
+    };
     state.push(tooltip);
     Ok(1)
 }
 
 fn achievement_payload_enabled() -> bool {
     // VERIFIED (tooltip-326): Retail, PTR and Forever declare this
-    // getter identically (number argument); other profiles keep the
-    // prior placeholder. On Forever/PTR this is accessor-level
-    // (TooltipDataHandler) with no selected opener: Forever loads
-    // Classic PetCollection (no SetAchievementByID caller), and the
-    // Shared opener is not selected by this fixture on PTR.
+    // getter identically (number argument). On Forever/PTR this is
+    // accessor-level (TooltipDataHandler) with no selected opener:
+    // Forever loads Classic PetCollection (no SetAchievementByID
+    // caller), and the Shared opener is not selected by this fixture
+    // on PTR. INFERRED: the Mists `SetAchievementByID` method shows
+    // the same rows. Other profiles keep the prior placeholder.
     matches!(
         crate::client_profile::ACTIVE,
         crate::client_profile::ClientProfile::Retail
             | crate::client_profile::ClientProfile::Ptr
             | crate::client_profile::ClientProfile::WowForever
+            | crate::client_profile::ClientProfile::Mists
     )
 }
 
@@ -850,12 +848,14 @@ fn achievement_id_from_stack(state: &mut LuaState) -> LuaResult<i32> {
     // VERIFIED (tooltip-320): the pinned Retail Pet Journal consumer
     // stores achievement ids as digit strings
     // (Blizzard_PetCollection.lua:9-10) and passes them to
-    // SetAchievementByID. Only pure ASCII-digit strings are accepted
-    // on Retail (no trim, no sign); Forever/PTR declare number and
-    // have no selected digit-string consumer, so strings keep the
-    // strict FromStack error there. Native acceptance for other
-    // inputs remains UNKNOWN.
-    if crate::client_profile::ACTIVE.uses_retail_model() {
+    // SetAchievementByID; the Mists consumer does the same
+    // (Blizzard_PetCollection.lua:9-10, :568, :753). Only pure
+    // ASCII-digit strings are accepted on Retail, PTR and Mists (no
+    // trim, no sign); Forever declares number and has no selected
+    // digit-string consumer, so strings keep the strict FromStack
+    // error there. Native acceptance for other inputs remains UNKNOWN.
+    let active = crate::client_profile::ACTIVE;
+    if active.uses_retail_model() || active == crate::client_profile::ClientProfile::Mists {
         if let Val::Str(_) = stack_val(state, 1) {
             let text = String::from_stack(state, 1)?;
             let is_pure_ascii_digits =
@@ -1027,79 +1027,4 @@ pub(super) fn c_tooltip_get_shapeshift(state: &mut LuaState) -> LuaResult<u32> {
         table_set(state, tooltip, "id", Val::Num(form.spell_id as f64));
     }
     Ok(1)
-}
-
-// VERIFIED R88h220: Retail Macro type and token identity survive spell composition.
-// INFERRED: resolve explicit spell then item names; native ambiguity is UNKNOWN.
-// Bare and unresolved directives retain the macro name.
-fn tooltip_for_retail_macro(state: &mut LuaState, slot: u32) -> LuaResult<Val> {
-    let entry = {
-        let sim = borrow_state(state)?;
-        sim.action_macros.get(&slot).and_then(|&id| {
-            let index = id.checked_sub(1)? as usize;
-            sim.macros.get(index).map(|entry| (id, entry.clone()))
-        })
-    };
-    let Some((id, entry)) = entry else {
-        return Ok(Val::Nil);
-    };
-    let tooltip = if let Some(tooltip) = explicit_retail_macro_tooltip(state, &entry.body) {
-        tooltip
-    } else {
-        let tooltip = super::compose_tooltip(state, 25.0, Some(f64::from(id)));
-        super::append_line(state, tooltip, 0.0, &entry.name, None);
-        return Ok(tooltip);
-    };
-    table_set(state, tooltip, "type", Val::Num(25.0));
-    table_set(state, tooltip, "id", Val::Num(f64::from(id)));
-    Ok(tooltip)
-}
-
-fn tooltip_for_forever_nonspell_action(state: &mut LuaState, slot: u32) -> LuaResult<Val> {
-    let (collection, macro_entry) = {
-        let sim = borrow_state(state)?;
-        let entry = sim
-            .action_macros
-            .get(&slot)
-            .and_then(|id| id.checked_sub(1))
-            .and_then(|index| sim.macros.get(index as usize))
-            .map(|entry| (entry.name.clone(), entry.body.clone()));
-        (sim.action_collections.get(&slot).cloned(), entry)
-    };
-    Ok(match (collection, macro_entry) {
-        (Some(CollectionAction::Item(id)), _) => tooltip_for_item_id(state, id),
-        (_, Some((name, body))) => tooltip_for_macro(state, &name, &body),
-        _ => Val::Nil,
-    })
-}
-
-fn tooltip_for_macro(state: &mut LuaState, name: &str, body: &str) -> Val {
-    if let Some(id) = macro_tooltip_spell(state, body) {
-        return tooltip_for_spell_id(state, id);
-    }
-    // Forever TooltipInfoSharedDocumentation.lua:121 identifies Macro as 25.
-    let saved_top = state.top;
-    let tooltip = empty_tooltip(state, 25.0);
-    state.push(tooltip);
-    stamp_data_instance(state, tooltip);
-    let lines = table_get(state, tooltip, "lines");
-    push_plain_line(state, lines, 1, name);
-    state.top = saved_top;
-    tooltip
-}
-
-fn explicit_retail_macro_tooltip(state: &mut LuaState, body: &str) -> Option<Val> {
-    if let Some(spell) = macro_tooltip_spell(state, body) {
-        return Some(tooltip_for_spell_id(state, spell));
-    }
-    #[cfg(feature = "retail-12-1-5")]
-    {
-        let name = macro_tooltip_directive(body)?;
-        // INFERRED: the name search of `GetItemInfo`, which finds only items of the player.
-        let id =
-            crate::c_api::item_spell::owned_item_id_by_name(&*borrow_state(state).ok()?, name)?;
-        return Some(tooltip_for_item_id(state, id));
-    }
-    #[cfg(not(feature = "retail-12-1-5"))]
-    None
 }

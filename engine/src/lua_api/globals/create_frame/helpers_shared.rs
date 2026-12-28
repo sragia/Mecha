@@ -1,13 +1,19 @@
 //! Minimal CreateFrame helpers kept alive while the implementation moves to rilua.
 
 use crate::lua_api::SimState;
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 use crate::lua_api::frame::methods::widgets::ensure_named_child_texture;
+=======
+use crate::lua_api::frame::methods::core_state::identity::is_internal_generated_name;
+use crate::lua_api::globals::template::direct::starts_with_parent_key;
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, frame_ref, get_or_create_frame_fields,
 };
 use crate::widget::{EditBoxRegions, Frame, NativeRegions, WidgetType};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
+use std::borrow::Cow;
 
 fn build_initial_frame(
     state: &mut LuaState,
@@ -19,7 +25,8 @@ fn build_initial_frame(
 ) -> LuaResult<Frame> {
     let mut frame = Frame::new(widget_type, name, parent_id);
     if should_preserve_object_type_name(widget_type, frame_type) {
-        frame.object_type_name = Some(frame_type.to_string());
+        let native = crate::xml::native_type_spelling(frame_type);
+        frame.object_type_name = Some(native.unwrap_or(frame_type).to_string());
     }
     frame.apply_client_type_name_defaults();
     apply_addon_ownership(state, parent_id, &mut frame)?;
@@ -35,17 +42,7 @@ fn initialize_created_frame(
     frame_id: u64,
 ) -> LuaResult<()> {
     install_default_children(state, widget_type, frame_id)?;
-    crate::lua_api::frame::methods::misc::group_timer::install_scenario_blob_methods(
-        state, frame_id,
-    )?;
     mark_loading_forbidden_object_table_scope(state, frame_id)?;
-    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
-    crate::lua_api::globals::real::tabard_vendor::install_for_tabard_model(state, frame_id)?;
-    if widget_type == WidgetType::MessageFrame {
-        crate::lua_api::frame::methods::widgets::message_frame::install_message_frame_fields(
-            state, frame_id,
-        )?;
-    }
     Ok(())
 }
 
@@ -58,7 +55,9 @@ pub fn create_frame_instance(
     parent_explicit: bool,
     id: Option<i32>,
 ) -> LuaResult<u64> {
-    let frame = build_initial_frame(state, widget_type, frame_type, name.clone(), parent_id, id)?;
+    let mut frame =
+        build_initial_frame(state, widget_type, frame_type, name.clone(), parent_id, id)?;
+    frame.default_parent = parent_id.is_some() && !parent_explicit;
 
     let preserve_existing_name_binding = should_preserve_existing_frame_name(state, &name)?;
     let (frame_id, replaced_placeholder) = register_new_frame_instance(
@@ -608,6 +607,7 @@ fn global_value(state: &mut LuaState, name: &str) -> Val {
         })
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
 /// `$parent` at the start of a name is the nearest ancestor that has one, or "Top". MEASURED on
 /// Retail (wowless, `addon/Wowless/uiobjects.lua`). INFERRED: UIParent is one like the others.
 pub(crate) fn apply_parent_sub(name: &str, parent_id: Option<u64>, state: &SimState) -> String {
@@ -624,9 +624,47 @@ pub(crate) fn apply_parent_sub(name: &str, parent_id: Option<u64>, state: &SimSt
             && !frame_name.is_empty()
         {
             return format!("{frame_name}{}", &name[7..]);
-        }
-        current_id = frame.parent_id;
-    }
+=======
+/// The name of an object that `$parent` and an error message can show.
+pub(crate) fn public_name(frame: &Frame) -> Option<&str> {
+    let name = frame.name.as_deref()?;
+    (!name.is_empty() && !is_internal_generated_name(name)).then_some(name)
+}
 
-    format!("Top{}", &name[7..])
+/// The parent that names an object. `UIParent` as the default for a missing parent is a rule of
+/// the simulator, thus it is no ancestor here.
+pub(crate) fn naming_parent(sim: &SimState, id: u64) -> Option<u64> {
+    let frame = sim.widgets.get(id)?;
+    frame.parent_id.filter(|_| !frame.default_parent)
+}
+
+/// Replace a leading `$parent` with the name of the nearest named ancestor, `parent_id` included,
+/// or with `Top`. VERIFIED for Retail and Mists (clean-room 184): object names and anchor targets
+/// have the same rule, and `UIParent` is not special.
+pub(crate) fn expand_parent_name<'a>(
+    sim: &SimState,
+    parent_id: Option<u64>,
+    name: &'a str,
+) -> Cow<'a, str> {
+    if !starts_with_parent_key(name) {
+        return Cow::Borrowed(name);
+    }
+    let mut ancestor = parent_id;
+    while let Some(id) = ancestor {
+        if let Some(ancestor_name) = sim.widgets.get(id).and_then(public_name) {
+            return replace_parent_prefix(name, ancestor_name);
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
+        }
+        ancestor = naming_parent(sim, id);
+    }
+    replace_parent_prefix(name, "Top")
+}
+
+/// Replace a leading `$parent`, in any case, with `parent_name`. The rest stays as written.
+pub(crate) fn replace_parent_prefix<'a>(name: &'a str, parent_name: &str) -> Cow<'a, str> {
+    if starts_with_parent_key(name) {
+        Cow::Owned(format!("{parent_name}{}", &name["$parent".len()..]))
+    } else {
+        Cow::Borrowed(name)
+    }
 }

@@ -7,7 +7,7 @@ const ROOT: &str = "Blizzard_ArtifactUI";
 const ARTIFACT_ICON: &str = "Interface/Icons/inv_sword_2h_artifactashbringer_d_01";
 
 // ArtifactUI vendor handlers/templates do not ship in Wrath; modeled API probes stay enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn artifact_close_event_hides_panel_and_clears_viewed_artifact() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {
@@ -87,7 +87,7 @@ expect(showOk, "ShowUIPanel error:" .. tostring(showError))
 expect(ArtifactFrame:IsShown(), "ArtifactFrame should be shown before ARTIFACT_CLOSE")
 
 local closeOk, closeError = pcall(function()
-    FireEvent("ARTIFACT_CLOSE")
+    A_Admin.FireEvent("ARTIFACT_CLOSE")
 end)
 ArtifactFrame.PerksTab.OnUIOpened = originalPerksOnUIOpened
 

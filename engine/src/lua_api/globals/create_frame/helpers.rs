@@ -434,7 +434,7 @@ fn copy_secure_mixin_entries_into_frame(
         .map(|table| table.array_slice().to_vec())
         .unwrap_or_default();
     let source = Val::Table(source_ref);
-    let hash_entries: Vec<_> = collect_filtered_hash_entries(state, source_ref)
+    let hash_entries: Vec<_> = collect_hash_entries(state, source_ref)
         .into_iter()
         .map(|(key, value)| (key, secure_mixin_applied_value(state, source, key, value)))
         .collect();
@@ -554,7 +554,7 @@ fn copy_table_entries_into_frame(
         .get(source_ref)
         .map(|table| table.array_slice().to_vec())
         .unwrap_or_default();
-    let hash_entries = collect_filtered_hash_entries(state, source_ref);
+    let hash_entries = collect_hash_entries(state, source_ref);
     write_frame_entries(state, frame_ref, source_ref, array_values, hash_entries);
 }
 
@@ -588,7 +588,7 @@ fn write_frame_entries(
     state.gc.barrier_back(frame_ref);
 }
 
-fn collect_filtered_hash_entries(
+fn collect_hash_entries(
     state: &LuaState,
     source_ref: rilua::vm::gc::arena::GcRef<rilua::vm::table::Table>,
 ) -> Vec<(Val, Val)> {
@@ -598,6 +598,7 @@ fn collect_filtered_hash_entries(
         .get(source_ref)
         .map(|table| table.hash_entries())
         .unwrap_or_default()
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         .into_iter()
         .filter(|(key, _)| {
             let Val::Str(str_ref) = key else { return true };
@@ -609,6 +610,8 @@ fn collect_filtered_hash_entries(
                 .is_some_and(is_engine_callback_method)
         })
         .collect()
+=======
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 }
 
 /// `CallbackRegistryMixin` supplies these methods. Clients without an observed method list

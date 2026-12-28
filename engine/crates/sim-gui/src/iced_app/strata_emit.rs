@@ -493,6 +493,102 @@ fn emit_cached_strata(
     }
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn append_hover_highlight(
+    batch: &mut QuadBatch,
+    params: &RegistryQuadBatchParams<'_, '_>,
+    visible_ids: &Option<FxHashSet<u64>>,
+) {
+    let hovered_id = params
+        .hovered_frame
+        .filter(|id| visible_ids.as_ref().is_none_or(|ids| ids.contains(id)));
+    let Some(frame) = hovered_id.and_then(|id| params.registry.get(id)) else {
+        return;
+    };
+    if !matches!(
+        frame.widget_type,
+        WidgetType::Button | WidgetType::CheckButton
+    ) {
+        return;
+    }
+    if !super::button_vis::should_append_hover_highlight(params.registry, frame) {
+        return;
+    }
+
+    append_hover_highlight_from_frame(batch, params.registry, frame);
+}
+
+fn append_hover_highlight_from_frame(
+    batch: &mut QuadBatch,
+    registry: &WidgetRegistry,
+    frame: &wow_ui_sim::widget::Frame,
+) {
+    if !frame.children_keys.contains_key("HighlightTexture") {
+        if let Some(rect) = frame.layout_rect {
+            let rect = wow_ui_sim::layout::apply_scroll_offsets(registry, frame.id, rect);
+            let before = batch.vertices.len();
+            emit_button_highlight(batch, layout_rect_to_screen_rect(rect), frame, frame.alpha);
+            let bounds = layout_rect_to_screen_rect(rect);
+            animate_region_quads(batch, registry, frame.id, bounds, before);
+            clip_hover_highlight(batch, before, frame.id, bounds, registry);
+        }
+        return;
+    }
+
+    let Some(&highlight_id) = frame.children_keys.get("HighlightTexture") else {
+        return;
+    };
+    let Some(highlight) = registry.get(highlight_id).filter(|region| region.visible) else {
+        return;
+    };
+    append_texture_hover_highlight(batch, registry, highlight);
+}
+
+fn append_texture_hover_highlight(
+    batch: &mut QuadBatch,
+    registry: &WidgetRegistry,
+    highlight: &wow_ui_sim::widget::Frame,
+) {
+    let highlight_id = highlight.id;
+    if let Some(rect) = highlight.layout_rect {
+        let rect = wow_ui_sim::layout::apply_scroll_offsets(registry, highlight_id, rect);
+        let before = batch.vertices.len();
+        build_texture_quads(
+            batch,
+            layout_rect_to_screen_rect(rect),
+            highlight,
+            None,
+            super::quad_builders::texture_render_alpha(highlight, registry, highlight.alpha),
+        );
+        let bounds = layout_rect_to_screen_rect(rect);
+        animate_region_quads(batch, registry, highlight_id, bounds, before);
+        clip_hover_highlight(batch, before, highlight_id, bounds, registry);
+    }
+}
+
+fn clip_hover_highlight(
+    batch: &mut QuadBatch,
+    before: usize,
+    id: u64,
+    bounds: iced::Rectangle,
+    registry: &WidgetRegistry,
+) {
+    if let Some(clip) = resolve_clip_rect(id, registry, &mut Default::default()) {
+        let clip = layout_rect_to_screen_rect(clip);
+        let map = region_transform(registry, id, bounds);
+        if registry
+            .get(id)
+            .is_some_and(|region| draws_deformed(region, map.as_ref()))
+        {
+            super::quad_builders::clip_deformed_texture(batch, before, clip);
+        } else {
+            super::quad_builders::clip_recent_quads(batch, before, clip);
+        }
+    }
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 #[cfg(test)]
 mod tests {
     use super::build_render_list;

@@ -36,6 +36,7 @@ use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
 use sim_input::{NearestCategory, TargetInfo};
+use std::borrow::Cow;
 
 // ── Token resolution ──────────────────────────────────────────────────────────
 
@@ -53,6 +54,14 @@ pub(crate) fn resolve_unit_snapshot(
     st: &crate::lua_api::state::SimState,
     token: &str,
 ) -> Option<TargetInfo> {
+    unit_record(st, token).map(Cow::into_owned)
+}
+
+/// The unit of the token, without a copy if the state holds its record.
+pub(crate) fn unit_record<'a>(
+    st: &'a crate::lua_api::state::SimState,
+    token: &str,
+) -> Option<Cow<'a, TargetInfo>> {
     let token = token.to_ascii_lowercase();
     let token = if token == "softinteract" {
         st.soft_interact_target.as_deref()?
@@ -60,12 +69,21 @@ pub(crate) fn resolve_unit_snapshot(
         &token
     };
     match super::unit_api::canonical_unit(st, token) {
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
         "player" | "self" => Some(player_target_info(&st)),
         "target" => st.current_target.clone(),
         "focus" => st.current_focus.clone(),
         other => resolve_party_token(&st, other)
             .or_else(|| st.world_units.by_key(other).map(|unit| unit.info.clone()))
             .or_else(|| resolve_enemy_token(&st, other)),
+=======
+        "player" | "self" => Some(Cow::Owned(player_target_info(st))),
+        "target" => st.current_target.as_ref().map(Cow::Borrowed),
+        "focus" => st.current_focus.as_ref().map(Cow::Borrowed),
+        other => resolve_party_token(st, other)
+            .map(Cow::Owned)
+            .or_else(|| resolve_enemy_token(st, other)),
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
     }
 }
 
@@ -135,15 +153,18 @@ fn member_target_info(st: &SimState, index: usize) -> TargetInfo {
     party_member_to_target_info(&st.party_members[index], guid)
 }
 
-fn resolve_enemy_token(st: &crate::lua_api::state::SimState, token: &str) -> Option<TargetInfo> {
+fn resolve_enemy_token<'a>(
+    st: &'a crate::lua_api::state::SimState,
+    token: &str,
+) -> Option<Cow<'a, TargetInfo>> {
     let idx = token
         .strip_prefix("enemy")
         .and_then(|rest| rest.parse::<usize>().ok())
         .and_then(|n| n.checked_sub(1))?;
     if let Some(enemy) = st.enemy_pool.get(idx) {
-        return Some(enemy.clone());
+        return Some(Cow::Borrowed(enemy));
     }
-    (idx == 0).then(default_enemy_target_info)
+    (idx == 0).then(|| Cow::Owned(default_enemy_target_info()))
 }
 
 fn default_enemy_target_info() -> TargetInfo {
@@ -205,6 +226,32 @@ fn push_focus_changed(state: &mut LuaState) -> LuaResult<()> {
     Ok(())
 }
 
+<<<<<<< ce63f9166c312ce47db5a1c9aeb37959fedffe5d
+=======
+fn fire_event_now(state: &mut LuaState, event_name: &str, args: &[rilua::Val]) {
+    for widget_id in get_event_listeners(state, event_name) {
+        let Some(handler) = get_dispatch_script(state, widget_id, "OnEvent") else {
+            continue;
+        };
+        if !matches!(handler.handler, rilua::Val::Function(_)) {
+            continue;
+        }
+        let Ok(frame) = frame_ref(state, widget_id) else {
+            continue;
+        };
+        let event_name_val = create_string(state, event_name);
+        let mut call_args = Vec::with_capacity(args.len() + 2);
+        call_args.push(frame);
+        call_args.push(event_name_val);
+        call_args.extend_from_slice(args);
+        if let Err(error) = run_script_entry(state, &handler, &call_args, protected_lua_pcall_state)
+        {
+            call_error_handler_state(state, &error);
+        }
+    }
+}
+
+>>>>>>> 93e99daa8cfe8803d7dfdef9794b9b8b6307e151
 fn sync_target_frame_visibility(state: &mut LuaState) -> LuaResult<()> {
     let show_target_frame = borrow_state(state)?.current_target.is_some();
     let mut sim = borrow_state_mut(state)?;
