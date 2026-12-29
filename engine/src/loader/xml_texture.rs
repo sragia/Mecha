@@ -64,14 +64,13 @@ fn emit_tex_coords_code(texture: &crate::xml::TextureXml) -> String {
 fn generate_texture_source_code(
     texture: &crate::xml::TextureXml,
     is_mask: bool,
-    args: &mut XmlLuaArgs,
 ) -> String {
     let mut code = String::new();
     code.push_str(&emit_file_code(texture));
     code.push_str(&emit_atlas_code(texture, is_mask));
     code.push_str(&emit_tex_coords_code(texture));
     code.push_str(&emit_region_size("tex", texture.size.as_ref()));
-    code.push_str(&intrinsic_file_size_code(texture, args));
+    code.push_str(&intrinsic_file_size_code(texture));
     code
 }
 
@@ -84,7 +83,7 @@ fn unsized_texture_has_free_axis(texture: &crate::xml::TextureXml) -> bool {
         })
 }
 
-fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaArgs) -> String {
+fn intrinsic_file_size_code(texture: &crate::xml::TextureXml) -> String {
     // The layout takes the size of the file itself, also when the file changes later.
     if crate::client_profile::ACTIVE.sizes_textures_from_their_source()
         || texture.file.is_none()
@@ -98,21 +97,21 @@ fn intrinsic_file_size_code(texture: &crate::xml::TextureXml, args: &mut XmlLuaA
     let Some(anchors) = &texture.anchors else {
         return String::new();
     };
-    let (width, height) = intrinsic_texture_axes(anchors);
-    let mut code = String::new();
-    if width {
-        let file_width = args.bind_file_dimension("GetFileWidth");
-        code.push_str(&format!(
-            "\n        tex:SetWidth({file_width}(tex))\n        "
-        ));
-    }
-    if height {
-        let file_height = args.bind_file_dimension("GetFileHeight");
-        code.push_str(&format!(
-            "\n        tex:SetHeight({file_height}(tex))\n        "
-        ));
-    }
-    code
+    let set_size = match intrinsic_texture_axes(anchors) {
+        (true, true) => "tex:SetSize(width, height)",
+        (true, false) => "tex:SetWidth(width)",
+        (false, true) => "tex:SetHeight(height)",
+        (false, false) => return String::new(),
+    };
+    format!(
+        r#"
+        do
+            local __registry = GetGlobalEnvironment().debug.getregistry()
+            local width, height = __registry["__wow_texture_file_size"](tex)
+            {set_size}
+        end
+        "#
+    )
 }
 
 fn intrinsic_texture_axes(anchors: &crate::xml::AnchorsXml) -> (bool, bool) {
@@ -132,7 +131,7 @@ fn intrinsic_texture_axes(anchors: &crate::xml::AnchorsXml) -> (bool, bool) {
     })
 }
 
-fn texture_color_method(texture: &crate::xml::TextureXml) -> &'static str {
+pub(super) fn texture_color_method(texture: &crate::xml::TextureXml) -> &'static str {
     if texture.file.is_some() || texture.atlas.is_some() {
         "SetVertexColor"
     } else {
@@ -147,7 +146,7 @@ fn emit_color_code(texture: &crate::xml::TextureXml) -> String {
     format!(
         "\n        tex:{}({})\n        ",
         texture_color_method(texture),
-        color.lua_values()
+        crate::loader::xml_color::lua_values(color)
     )
 }
 
@@ -157,7 +156,7 @@ fn emit_gradient_code(texture: &crate::xml::TextureXml) -> String {
     };
     let orientation = gradient.orientation.as_deref().unwrap_or("HORIZONTAL");
     let end = |color: &Option<crate::xml::ColorXml>| {
-        let values = color.as_ref().map(crate::xml::ColorXml::lua_values);
+        let values = color.as_ref().map(crate::loader::xml_color::lua_values);
         format!(
             "(function(r, g, b, a) return {{ r = r, g = g, b = b, a = a }} end)({})",
             values.as_deref().unwrap_or("1, 1, 1, 1")
@@ -297,14 +296,13 @@ fn emit_masked_textures(
         .filter_map(|entry| entry.child_key.as_deref())
     {
         let path = resolve_masked_texture_key(key);
-        let warn = args.bind_unresolved_mask_warning();
+        let mask = args.bind_texture_masker();
         let key = escape_lua_string(key);
         code.push_str(&format!(
             r#"
         do
             local __found, __masked = pcall(function() return {path} end)
-            if __found and __masked then __masked:AddMaskTexture(tex)
-            else {warn}(tex, "{key}") end
+            {mask}(tex, __found and __masked or nil, "{key}")
         end
         "#,
         ));
@@ -352,7 +350,7 @@ fn append_texture_properties(
 ) {
     code.push_str(&generate_mixin_code(texture, args));
     code.push_str(&emit_line_thickness(texture, is_line));
-    code.push_str(&generate_texture_source_code(texture, is_mask, args));
+    code.push_str(&generate_texture_source_code(texture, is_mask));
     if let Some(scale) = texture.scale {
         code.push_str(&format!("tex:SetScale({scale})\n"));
     }
@@ -416,7 +414,9 @@ const IMMEDIATE_TEXTURE_ONLOAD_LUA: &str = r#"
         end
         "#;
 
-/// Append anchor or SetAllPoints code for a texture.
+/// VERIFIED (clean-room 227): a layer Texture or MaskTexture without a point
+/// after its XML load fills its parent, with any size, atlas or parentKey.
+/// `setAllPoints="true"` is already emitted with the tiling flags.
 fn append_texture_anchors(
     code: &mut String,
     texture: &crate::xml::TextureXml,
@@ -492,9 +492,8 @@ fn line_end_code(
     // A bare `$parent` is the parent, named or not.
     let relative_to = end.relative_to.as_deref().map(|name| match name {
         "$parent" => name.to_string(),
-        _ => name
-            .replace("$parent", parent_name)
-            .replace("$Parent", parent_name),
+        _ => crate::lua_api::globals::create_frame::replace_parent_prefix(name, parent_name)
+            .into_owned(),
     });
     let relative_to = args.bind_region_name(relative_to.as_deref());
     let relative_key = args.bind_region_name(end.relative_key.as_deref());

@@ -2,6 +2,13 @@
 
 use wow_ui_sim::lua_api::WowLuaEnv;
 
+/// `SetSpellByID` and `GetSpell` are native methods of a GameTooltip.
+const NATIVE_SPELL_TOOLTIP: bool = !cfg!(any(
+    feature = "client-retail",
+    feature = "client-ptr",
+    feature = "client-wowforever"
+));
+
 #[test]
 fn test_gametooltip_exists_and_has_correct_type() {
     let env = WowLuaEnv::new().unwrap();
@@ -40,11 +47,17 @@ fn test_addline_and_numlines() {
 
 #[test]
 fn test_set_shapeshift_populates_spell_tooltip() {
-    let env = WowLuaEnv::new().unwrap();
+    let env = crate::common::env_with_tooltip_data();
+    if cfg!(feature = "client-mists") {
+        env.exec("A_Admin.SetPlayerLevel(22); A_Admin.SetPlayerClass(2)")
+            .unwrap();
+        assert_form_tooltip(&env, 1, 105361, "Seal of Command");
+        return;
+    }
     env.exec("A_Admin.SetPlayerLevel(1); A_Admin.SetPlayerClass(2)")
         .unwrap();
     assert_form_tooltip(&env, 1, 465, "Devotion Aura");
-    if cfg!(feature = "client-wowforever") {
+    if wow_ui_sim::client_profile::LEARNS_FROM_CLASS_DATA {
         env.exec("A_Admin.SetPlayerLevel(22)").unwrap();
         assert_form_tooltip(&env, 1, 643, "Devotion Aura");
         assert_form_tooltip(&env, 2, 7294, "Retribution Aura");
@@ -62,7 +75,8 @@ fn assert_form_tooltip(env: &WowLuaEnv, slot: i32, id: i32, name: &str) {
                 SetCVar('UberTooltips', '{mode}')
                 local data = C_TooltipInfo.GetShapeshift({slot})
                 GameTooltip:SetShapeshift({slot})
-                local name, spellID = GameTooltip:GetSpell()
+                local name, spellID =
+                    (GameTooltip.GetSpell or TooltipUtil.GetDisplayedSpell)(GameTooltip)
                 return name, spellID, data.id, #data.lines, GameTooltip:NumLines()
             "#
             ))
@@ -95,6 +109,43 @@ fn test_adddoubleline_and_numlines() {
 
     let count: i32 = env.eval("return GameTooltip:NumLines()").unwrap();
     assert_eq!(count, 2);
+}
+
+/// Clean room answer 245: a row needs text on one side. VERIFIED on Forever, Retail and PTR,
+/// INFERRED on the other clients.
+#[test]
+fn rows_without_text_on_both_sides_are_not_added() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        local function Rows(count, label)
+            assert(GameTooltip:NumLines() == count, label .. ": " .. GameTooltip:NumLines())
+        end
+        GameTooltip:ClearLines()
+        GameTooltip:AddLine("")
+        GameTooltip:AddLine(nil)
+        GameTooltip:AddLine()
+        GameTooltip:AddLine(false)
+        GameTooltip:AddLine({})
+        GameTooltip:AddDoubleLine("", "")
+        GameTooltip:AddDoubleLine(nil, nil)
+        GameTooltip:AddDoubleLine("", nil)
+        GameTooltip:AddDoubleLine(nil, "")
+        Rows(0, "no text")
+        GameTooltip:AddLine(" ")
+        Rows(1, "one space")
+        GameTooltip:AddLine(5)
+        Rows(2, "number")
+        assert(GameTooltipTextLeft2:GetText() == "5", tostring(GameTooltipTextLeft2:GetText()))
+        GameTooltip:AddDoubleLine("", "x")
+        GameTooltip:AddDoubleLine(nil, "x")
+        GameTooltip:AddDoubleLine("x", "")
+        Rows(5, "text on one side")
+        assert(GameTooltipTextRight3:GetText() == "x" and GameTooltipTextRight4:GetText() == "x")
+        assert(GameTooltipTextLeft5:GetText() == "x")
+    "#,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -315,6 +366,7 @@ fn test_on_tooltip_cleared_fires_on_setowner() {
         wow_ui_sim::client_profile::ACTIVE,
         wow_ui_sim::client_profile::ClientProfile::Retail
             | wow_ui_sim::client_profile::ClientProfile::Ptr
+            | wow_ui_sim::client_profile::ClientProfile::WowForever
     ) {
         0
     } else {
@@ -332,9 +384,11 @@ fn test_set_frame_stack_populates_lines_returns_frame_and_fires_script() {
         local parent = CreateFrame("Frame", "FrameStackParent", UIParent)
         local child = CreateFrame("Frame", "FrameStackChild", parent)
         _G.frame_stack_highlight = nil
-        GameTooltip:SetScript("OnTooltipSetFramestack", function(self, highlightFrame)
-            _G.frame_stack_highlight = highlightFrame and highlightFrame:GetDebugName() or nil
-        end)
+        if GameTooltip:HasScript("OnTooltipSetFramestack") then
+            GameTooltip:SetScript("OnTooltipSetFramestack", function(self, highlightFrame)
+                _G.frame_stack_highlight = highlightFrame and highlightFrame:GetDebugName() or nil
+            end)
+        end
     "#,
     )
     .unwrap();
@@ -357,7 +411,13 @@ fn test_set_frame_stack_populates_lines_returns_frame_and_fires_script() {
     let num_lines: i32 = env.eval("return GameTooltip:NumLines()").unwrap();
 
     assert_eq!(returned_name, "FrameStackChild");
-    assert_eq!(script_name, "FrameStackChild");
+    // Wrath has no OnTooltipSetFramestack script.
+    let expected_script_name = if cfg!(feature = "client-wrath") {
+        ""
+    } else {
+        "FrameStackChild"
+    };
+    assert_eq!(script_name, expected_script_name);
     assert!(
         num_lines >= 2,
         "SetFrameStack should populate tooltip lines for the highlighted frame stack"
@@ -506,7 +566,7 @@ fn test_appendtext() {
 
 #[test]
 fn tooltip_content_lifecycle_setowner_hides_clears_and_retains_new_owner() {
-    let env = WowLuaEnv::new().unwrap();
+    let env = crate::common::env_with_tooltip_data();
     let (shown, lines, owned): (bool, i32, bool) = env
         .eval(
             r#"
@@ -574,7 +634,7 @@ fn tooltip_content_lifecycle_settext_shows_owned_populated_tooltip() {
 
 #[test]
 fn tooltip_content_lifecycle_spell_payload_still_shows_after_setowner() {
-    let env = WowLuaEnv::new().unwrap();
+    let env = crate::common::env_with_tooltip_data();
     let (shown, owned, count): (bool, bool, i32) = env
         .eval(
             r#"
@@ -617,7 +677,7 @@ fn tooltip_content_lifecycle_explicit_hide_releases_owner_when_already_hidden() 
 
 #[test]
 fn test_repeated_identical_tooltip_refresh_keeps_cached_strata_buckets() {
-    let env = WowLuaEnv::new().unwrap();
+    let env = crate::common::env_with_tooltip_data();
 
     env.exec(
         r#"
@@ -697,7 +757,7 @@ fn test_other_tooltip_frames_exist() {
 
 #[test]
 fn test_copy_tooltip_copies_lines_and_spell_data_without_reowning() {
-    let env = WowLuaEnv::new().unwrap();
+    let env = crate::common::env_with_tooltip_data();
     // R81 Q2: keep the original copied-row count with a supplied final cast result.
     env.state()
         .borrow_mut()
@@ -722,23 +782,21 @@ fn test_copy_tooltip_copies_lines_and_spell_data_without_reowning() {
         "CopyTooltip should copy the source tooltip lines into ShoppingTooltip1"
     );
 
-    let copied_spell_name: String = env
-        .eval("local name = ShoppingTooltip1:GetSpell(); return name or ''")
-        .unwrap();
-    let copied_spell_id: i32 = env
-        .eval("local _, id = ShoppingTooltip1:GetSpell(); return id or 0")
-        .unwrap();
     let owner_name: String = env
         .eval("return ShoppingTooltip1:GetOwner():GetName()")
         .unwrap();
 
-    assert_eq!(copied_spell_name, "Flash of Light");
-    assert_eq!(copied_spell_id, 19750);
     assert_eq!(owner_name, "CopyTooltipOwner");
 
     let state = env.state().borrow();
     let shopping_id = state.widgets.get_id_by_name("ShoppingTooltip1").unwrap();
     let td = state.tooltips.get(&shopping_id).unwrap();
     assert_eq!(td.lines[0].left_text, "Flash of Light");
-    assert_eq!(td.spell_id, Some(19750));
+    // Without a native setter the tooltip has only lines; its data is in the original Lua handler.
+    if NATIVE_SPELL_TOOLTIP {
+        assert_eq!(td.spell_id, Some(19750));
+        drop(state);
+        let copied: (String, i32) = env.eval("return ShoppingTooltip1:GetSpell()").unwrap();
+        assert_eq!(copied, ("Flash of Light".to_string(), 19750));
+    }
 }

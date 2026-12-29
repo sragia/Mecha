@@ -2,7 +2,7 @@
 
 use super::drops::{Refusal, refuse, store_in_bag};
 use crate::c_api::classic_bag_slots::{
-    self, BagChange, bag_capacity, equip_bag, is_bag, slot_bag_item, take_bag,
+    self, BagChange, bag_capacity, equip_bag, is_bag, is_empty_bag, slot_bag_item, take_bag,
 };
 use crate::c_api::item_location::ItemSlot;
 use crate::c_api::item_spell::cursor_slot_compatibility::bag_fits_container;
@@ -61,20 +61,12 @@ fn wrong_slot(bag: i32) -> Refusal {
 }
 
 fn change_places(state: &mut LuaState, from: i32, to: i32) -> LuaResult<()> {
-    let refusal = {
-        let mut sim = borrow_state_mut(state)?;
-        let back = slot_bag_item(&sim, to);
-        if back.is_some_and(|bag| !bag_fits_container(bag.item_id, from)) {
-            Some(wrong_slot(from))
-        } else {
-            swap_bags(&mut sim, from, to);
-            None
-        }
-    };
-    if let Some(refusal) = refusal {
-        return refuse(state, refusal);
+    let back = slot_bag_item(&*borrow_state(state)?, to);
+    if back.is_some_and(|bag| !bag_fits_container(bag.item_id, from)) {
+        return refuse(state, wrong_slot(from));
     }
     cancel_cursor_payload(state)?;
+    swap_bags(&mut *borrow_state_mut(state)?, from, to);
     for bag in [from, to] {
         let added = slot_bag_item(&*borrow_state(state)?, bag).is_some();
         let change = BagChange {
@@ -124,26 +116,22 @@ fn swap_bags(sim: &mut SimState, a: i32, b: i32) {
 /// A bag of the inventory goes into the slot, and the one there takes its place. What is inside
 /// stays, so the new bag needs a slot for each item.
 fn replace(state: &mut LuaState, source: (i32, i32), bag: i32) -> LuaResult<()> {
-    let replaced = {
-        let mut sim = borrow_state_mut(state)?;
-        if has_room_for_contents(&sim, source, bag) {
-            let old = slot_bag_item(&sim, bag);
-            let new = sim.inventory_mut().remove_bag_item(source);
-            if let Some(old) = &old {
-                sim.bag_items.insert(source, old.clone());
-            }
-            if let Some(new) = new {
-                equip_bag(&mut sim, bag, new);
-            }
-            Some(old.is_some())
-        } else {
-            None
-        }
-    };
-    let Some(removed) = replaced else {
+    if !has_room_for_contents(&*borrow_state(state)?, source, bag) {
         return refuse(state, "DESTROY_NONEMPTY_BAG");
-    };
+    }
     cancel_cursor_payload(state)?;
+    let removed = {
+        let mut sim = borrow_state_mut(state)?;
+        let old = slot_bag_item(&sim, bag);
+        let new = sim.inventory_mut().remove_bag_item(source);
+        if let Some(old) = &old {
+            sim.bag_items.insert(source, old.clone());
+        }
+        if let Some(new) = new {
+            equip_bag(&mut sim, bag, new);
+        }
+        old.is_some()
+    };
     let change = BagChange {
         removed,
         added: true,
@@ -179,16 +167,15 @@ pub(super) fn unequip(state: &mut LuaState, bag: i32, target: (i32, i32)) -> Lua
         }
         return replace(state, target, bag);
     }
-    let taken = if target.0 == bag {
-        None
-    } else {
-        take_bag(&mut *borrow_state_mut(state)?, bag)
-    };
-    let Some(item) = taken else {
+    // A bag with contents does not leave its slot, and no bag goes into itself.
+    if target.0 == bag || !is_empty_bag(&*borrow_state(state)?, bag) {
         return refuse(state, "BAG_IN_BAG");
+    }
+    cancel_cursor_payload(state)?;
+    let Some(item) = take_bag(&mut *borrow_state_mut(state)?, bag) else {
+        return Ok(());
     };
     borrow_state_mut(state)?.bag_items.insert(target, item);
-    cancel_cursor_payload(state)?;
     let change = BagChange {
         removed: true,
         added: false,

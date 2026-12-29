@@ -52,6 +52,7 @@ fn validate_talent_index(state: &mut LuaState, query: Val, field: &str) -> LuaRe
     }
 }
 
+#[cfg(not(modern_retail_api))]
 const LEGACY_TALENT_ROW_DEFAULTS_LUA: &str = r#"
 if rawget(_G, "GetNumTalentTabs") == nil then
     function GetNumTalentTabs()
@@ -60,7 +61,7 @@ if rawget(_G, "GetNumTalentTabs") == nil then
 end
 "#;
 
-#[cfg(not(feature = "retail-12-1-5"))]
+#[cfg(not(modern_retail_api))]
 const LEGACY_TALENT_INFO_DEFAULT_LUA: &str = r#"
 if rawget(_G, "GetTalentInfo") == nil then
     function GetTalentInfo(_tabIndex, _talentIndex)
@@ -78,6 +79,7 @@ end
 
 "#;
 
+#[cfg(not(modern_retail_api))]
 const LEGACY_PVP_TALENT_SLOT_INFO_DEFAULT_LUA: &str = r#"
 local function numberArgument(value)
     if type(value) == "number" then
@@ -108,11 +110,7 @@ if rawget(_G, "GetPvpTalentSlotInfo") == nil then
 end
 "#;
 
-#[cfg(not(any(
-    feature = "client-wrath",
-    feature = "client-era",
-    feature = "client-anniversary"
-)))]
+#[cfg(feature = "client-mists")]
 const LEGACY_SKILL_DEFAULTS_LUA: &str = r#"
 if rawget(_G, "GetNumSkillLines") == nil then
     function GetNumSkillLines()
@@ -134,21 +132,21 @@ end
 "#;
 
 pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
+    lua.exec(LEGACY_TALENT_SKILL_DEFAULTS_LUA)?;
+    #[cfg(not(modern_retail_api))]
+    apply_classic_defaults(lua)?;
+    Ok(())
+}
+
+/// Retail, PTR and Forever have none of these globals.
+#[cfg(not(modern_retail_api))]
+fn apply_classic_defaults(lua: &mut rilua::Lua) -> crate::Result<()> {
     if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath {
         lua.exec(LEGACY_TALENT_ROW_DEFAULTS_LUA)?;
-        #[cfg(not(feature = "retail-12-1-5"))]
         lua.exec(LEGACY_TALENT_INFO_DEFAULT_LUA)?;
     }
-    lua.exec(LEGACY_TALENT_SKILL_DEFAULTS_LUA)?;
-    if !crate::client_profile::ACTIVE.uses_retail_model() {
-        // Retail registers no legacy global alias for this slot query.
-        lua.exec(LEGACY_PVP_TALENT_SLOT_INFO_DEFAULT_LUA)?;
-    }
-    #[cfg(not(any(
-        feature = "client-wrath",
-        feature = "client-era",
-        feature = "client-anniversary"
-    )))]
+    lua.exec(LEGACY_PVP_TALENT_SLOT_INFO_DEFAULT_LUA)?;
+    #[cfg(feature = "client-mists")]
     lua.exec(LEGACY_SKILL_DEFAULTS_LUA)?;
     Ok(())
 }

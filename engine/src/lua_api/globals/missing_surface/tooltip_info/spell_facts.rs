@@ -3,10 +3,10 @@
 //! INFERRED: which of them share a line, and that the charges come after them.
 
 use super::{format_global_numeric, format_global_pair, format_global_text, global_text};
-use crate::c_api::spell_affordability::{cost_applies, min_cost_points};
+use crate::c_api::spell_affordability::{cost_applies, min_cost_points, points_per_second};
 use crate::lua_api::methods::borrow_state;
 use crate::spell_description_resolver::grouped;
-use crate::spell_power::{get_spell_power, power_type_name, units_per_point};
+use crate::spell_power::{get_spell_power, power_type_name};
 use crate::spell_recovery::{base_cooldown_ms, charges_of};
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
@@ -67,12 +67,15 @@ fn line(line_type: f64, left: Option<String>, right: Option<String>) -> Option<F
 fn costs(state: &mut LuaState, spell_id: u32) -> LuaResult<Option<String>> {
     let mut texts = Vec::new();
     for cost in get_spell_power(spell_id).unwrap_or_default() {
-        let (applies, amount) = {
+        let (applies, amount, per_second) = {
             let sim = borrow_state(state)?;
-            (cost_applies(&sim, cost), min_cost_points(&sim, cost))
+            (
+                cost_applies(&sim, cost),
+                min_cost_points(&sim, cost),
+                points_per_second(&sim, cost),
+            )
         };
-        let per_second = cost.cost_per_sec / units_per_point(cost.power_type) as f32;
-        if !applies || (amount == 0 && per_second == 0.0) {
+        if !applies || (amount == 0 && per_second == 0) {
             continue;
         }
         let kind = match power_type_name(cost.power_type) {

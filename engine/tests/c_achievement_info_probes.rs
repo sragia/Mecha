@@ -37,6 +37,8 @@ fn is_valid_achievement_returns_true_for_seeded_ids() {
     assert!(!invalid);
 }
 
+// The 3.3.5 client has no C_AchievementInfo, and its achievement 558 is another record.
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn get_reward_item_id_returns_seeded_reward_or_nil() {
     let env = env();
@@ -47,8 +49,8 @@ fn get_reward_item_id_returns_seeded_reward_or_nil() {
             r#"
             assert(C_AchievementInfo.IsValidAchievement(64030))
             assert(C_AchievementInfo.IsValidAchievement(776))
-            local _, _, points = C_AchievementInfo.GetAchievementInfo(64030)
-            local _, _, explorationPoints = C_AchievementInfo.GetAchievementInfo(776)
+            local _, _, points = GetAchievementInfo(64030)
+            local _, _, explorationPoints = GetAchievementInfo(776)
             assert(points == 1 and explorationPoints == 0)
             assert(C_AchievementInfo.GetRewardItemID(64030) == nil)
             assert(C_AchievementInfo.GetRewardItemID(776) == nil)
@@ -79,8 +81,8 @@ fn get_achievement_info_returns_full_fifteen_tuple() {
     if cfg!(feature = "client-wowforever") {
         env.exec(r#"
             for _,row in ipairs({{64030,'Conqueror of the Lair',1,'Defeat Onyxia.',254650},{776,'Explore Elwynn Forest',0,'Explore Elwynn Forest, revealing the covered areas of the world map.',236761}}) do
-                assert(select('#',C_AchievementInfo.GetAchievementInfo(row[1]))==15)
-                local id,name,pts,complete,_,_,_,description,_,icon,_,guild,_,_,statistic=C_AchievementInfo.GetAchievementInfo(row[1])
+                assert(select('#',GetAchievementInfo(row[1]))==15)
+                local id,name,pts,complete,_,_,_,description,_,icon,_,guild,_,_,statistic=GetAchievementInfo(row[1])
                 assert(id==row[1] and name==row[2] and pts==row[3] and not complete)
                 assert(description==row[4] and icon==row[5] and not guild and not statistic)
             end
@@ -93,7 +95,7 @@ fn get_achievement_info_returns_full_fifteen_tuple() {
         i32,
         bool,
         String,
-        i32,
+        String,
         bool,
         bool,
     ) = env
@@ -101,8 +103,8 @@ fn get_achievement_info_returns_full_fifteen_tuple() {
             r#"
             local id, name, points, completed, _, _, _, description,
                   _, icon, _, isGuild, _, _, isStatistic =
-                C_AchievementInfo.GetAchievementInfo(6)
-            return id, name, points, completed, description, icon,
+                GetAchievementInfo(6)
+            return id, name, points, completed, description, tostring(icon),
                    isGuild, isStatistic
             "#,
         )
@@ -111,8 +113,11 @@ fn get_achievement_info_returns_full_fifteen_tuple() {
     assert_eq!(name, "Level 10");
     assert_eq!(points, 10);
     assert!(!completed, "not earned by default");
-    assert_eq!(description, "Reach Level 10.");
-    assert_eq!(icon, 236562);
+    assert_eq!(description, "Reach level 10.");
+    assert_eq!(
+        icon,
+        crate::common::texture_text(236562, r"Icons\Achievement_Level_10")
+    );
     assert!(!is_guild);
     assert!(!is_statistic);
 }
@@ -121,13 +126,16 @@ fn get_achievement_info_returns_full_fifteen_tuple() {
 fn get_achievement_info_reflects_earned_flag() {
     let env = env();
     if cfg!(feature = "client-wowforever") {
-        env.exec(r#"
+        env.exec(
+            r#"
             for _, id in ipairs({64030,776}) do
                 A_Admin.SetAchievementEarned(id,true)
-                local _,_,_,complete,_,_,_,_,_,_,_,_,earned,who=C_AchievementInfo.GetAchievementInfo(id)
+                local _,_,_,complete,_,_,_,_,_,_,_,_,earned,who=GetAchievementInfo(id)
                 assert(complete and earned and who=='player')
             end
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
         return;
     }
     {
@@ -139,7 +147,7 @@ fn get_achievement_info_reflects_earned_flag() {
         .eval(
             r#"
             local _, _, _, completed, _, _, _, _, _, _, _, _, wasEarned,
-                  earnedBy, _ = C_AchievementInfo.GetAchievementInfo(6)
+                  earnedBy, _ = GetAchievementInfo(6)
             return completed, wasEarned, earnedBy
             "#,
         )
@@ -150,6 +158,7 @@ fn get_achievement_info_reflects_earned_flag() {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_achievement_info_returns_nothing_for_unknown_id() {
     let env = env();
     let nret: i32 = env
@@ -185,7 +194,7 @@ fn is_valid_achievement_reflects_sim_state_mutation() {
             r#"
             return C_AchievementInfo.IsValidAchievement(777),
                    C_AchievementInfo.GetRewardItemID(777),
-                   (select(2, C_AchievementInfo.GetAchievementInfo(777)))
+                   (select(2, GetAchievementInfo(777)))
             "#,
         )
         .unwrap();

@@ -35,6 +35,7 @@ use crate::lua_api::game_data::{AuraIcon, AuraInfo};
 use crate::lua_api::globals::font_strings_collection::colors::{
     debuff_type_color, make_rilua_color_table,
 };
+use crate::lua_api::globals::real::texture_result::texture_value;
 use crate::lua_api::methods::{
     borrow_state, call_passing_errors, create_string, create_table, create_table_with_capacity,
     registry_get, registry_set, table_get, table_set, table_set_num,
@@ -909,11 +910,14 @@ fn aura_util_find_aura(state: &mut LuaState) -> LuaResult<u32> {
             break;
         }
         let aura_table = build_aura_table(state, &aura, &unit);
+        // The predicate can drop the aura and collect garbage: the Lua stack keeps it.
+        let saved_top = state.top;
+        state.push(aura_table);
         let results = call_passing_errors(state, predicate, &[aura_table])?;
         if results.first().copied().is_some_and(is_truthy) {
-            state.push(aura_table);
             return Ok(1);
         }
+        state.top = saved_top;
     }
 
     state.push(Val::Nil);
@@ -969,14 +973,7 @@ fn write_wrath_legacy_aura_fields(state: &mut LuaState, table: Val, aura: &AuraI
     let party_fallback = super::unit_api::parse_party_index(unit).is_some();
     let icon = match &aura.icon {
         AuraIcon::Path(path) => create_string(state, path),
-        AuraIcon::FileId(file_id) => {
-            crate::manifest_interface_data::get_texture_path(*file_id as u32)
-                .map(|path| {
-                    let filename = format!("Interface\\{}", path.replace('/', "\\"));
-                    create_string(state, &filename)
-                })
-                .unwrap_or(Val::Nil)
-        }
+        AuraIcon::FileId(file_id) => texture_value(state, *file_id as u32),
     };
     // INFERRED: an aura absent from the shared catalog has unspecified rank metadata.
     let rank_text =
@@ -1149,19 +1146,13 @@ pub(crate) fn removal_info(state: &mut LuaState, instance_ids: &[i32]) -> Val {
 /// R88h156: removal before HUD refresh is modeled; native timing is UNKNOWN.
 #[cfg(feature = "client-wowforever")]
 pub(crate) fn expire_player_auras(state: &mut LuaState) -> LuaResult<()> {
-    let removed = {
-        let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
+    let removed = super::real::shapeshift::change_form(state, |sim| {
         let now = sim.clock_elapsed().as_secs_f64();
-        let mut removed = Vec::new();
-        sim.player.buffs.retain(|aura| {
-            let expired = aura.expiration_time > 0.0 && aura.expiration_time <= now;
-            if expired {
-                removed.push(aura.aura_instance_id);
-            }
-            !expired
-        });
-        removed
-    };
+        let auras = &mut sim.player.buffs;
+        auras.retain(|aura| aura.expiration_time <= 0.0 || aura.expiration_time > now);
+        sim.follow_form_buffs();
+    })?
+    .removed;
     if !removed.is_empty() {
         let unit = create_string(state, "player");
         state.push(unit);

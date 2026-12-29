@@ -47,6 +47,9 @@ pub struct AttributeCall {
 #[derive(Default)]
 struct Calls(Vec<AttributeCall>);
 
+/// The Lua arguments of a colour element. The loader of the engine resolves names.
+pub type ColorArgs = fn(&ColorXml) -> String;
+
 impl Calls {
     fn push(&mut self, method: &'static str, args: AttributeArgs) {
         self.0.push(AttributeCall { method, args });
@@ -282,7 +285,7 @@ impl TextureXml {
 
 impl FontStringXml {
     /// Calls on the Lua variable `var` for the attributes that set one property.
-    pub fn attribute_lua_calls(&self, var: &str) -> Vec<String> {
+    pub fn attribute_lua_calls(&self, var: &str, color: ColorArgs) -> Vec<String> {
         let mut calls = RegionFlags {
             collapses_layout: self.collapses_layout,
             ignore_parent_alpha: self.ignore_parent_alpha,
@@ -296,12 +299,12 @@ impl FontStringXml {
         if let Some(degrees) = self.degrees {
             calls.push(format!("{var}:SetRotation({})", degrees.to_radians()));
         }
-        calls.extend(self.font_lua_calls(var));
+        calls.extend(self.font_lua_calls(var, color));
         calls
     }
 
     /// The calls for spacing, indentation and shadow, which every text widget has.
-    pub fn font_lua_calls(&self, var: &str) -> Vec<String> {
+    pub fn font_lua_calls(&self, var: &str, color: ColorArgs) -> Vec<String> {
         let mut calls = Vec::new();
         if let Some(spacing) = self.spacing {
             calls.push(format!("{var}:SetSpacing({spacing})"));
@@ -309,11 +312,11 @@ impl FontStringXml {
         if let Some(indented) = self.indented {
             calls.push(format!("{var}:SetIndentedWordWrap({indented})"));
         }
-        calls.extend(self.shadow_lua_calls(var));
+        calls.extend(self.shadow_lua_calls(var, color));
         calls
     }
 
-    fn shadow_lua_calls(&self, var: &str) -> Vec<String> {
+    fn shadow_lua_calls(&self, var: &str, color_args: ColorArgs) -> Vec<String> {
         let Some(shadow) = &self.shadow else {
             return Vec::new();
         };
@@ -322,7 +325,7 @@ impl FontStringXml {
             calls.push(format!("{var}:SetShadowOffset({}, {})", offset.x(), offset.y()));
         }
         if let Some(color) = &shadow.color {
-            calls.push(format!("{var}:SetShadowColor({})", color.lua_values()));
+            calls.push(format!("{var}:SetShadowColor({})", color_args(color)));
         }
         calls
     }

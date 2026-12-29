@@ -122,9 +122,11 @@ fn runner_manifest_accepts_addon_mode() {
 }
 
 #[test]
-fn addon_panel_matrix_validates_installed_mists_addons() {
+fn addon_panel_matrix_validates_mists_addon_fixtures() {
+    let no_addons = tempfile::tempdir().expect("create empty addon folder");
     let output = Command::new(repo_root().join("scripts/test-mists-addon-panels.sh"))
         .arg("--validate-only")
+        .env("MISTS_ADDON_ROOT", no_addons.path())
         .current_dir(repo_root())
         .output()
         .expect("failed to run Mists addon panel matrix");
@@ -256,8 +258,10 @@ fn live_gui_smoke_runner_accepts_focused_button_validation() {
 
 #[test]
 fn release_proof_command_validates_required_mists_lanes() {
+    let no_addons = tempfile::tempdir().expect("create empty addon folder");
     let output = Command::new(repo_root().join("scripts/ci-mists-release-proof.sh"))
         .arg("--validate-only")
+        .env("MISTS_ADDON_ROOT", no_addons.path())
         .current_dir(repo_root())
         .output()
         .expect("failed to run Mists release proof validation");
@@ -362,7 +366,7 @@ fn lod_audit_documents_every_mists_load_on_demand_addon() {
     let audit_path = repo_root().join("docs/baselines/mists-lod-audit.md");
     let audit = std::fs::read_to_string(&audit_path).expect("failed to read Mists LoD audit");
     let audited_addons = audited_lod_addons(&audit);
-    let addon_root = repo_root().join("Interface/BlizzardUI/Mists/AddOns");
+    let addon_root = wow_ui_sim::client_profile::blizzard_ui_addons_dir();
     let addon_entries =
         std::fs::read_dir(&addon_root).expect("failed to read Mists Blizzard addons");
     let missing: Vec<_> = addon_entries
@@ -429,7 +433,8 @@ fn panel_baseline_references_retained_runner_artifacts() {
 
 #[test]
 fn panel_baseline_artifacts_exist_under_latest_local_tree() {
-    let artifacts = mists_panel_artifact_checks::retained_panel_artifacts(&repo_root());
+    let fixture = panel_run_fixture();
+    let artifacts = mists_panel_artifact_checks::retained_panel_artifacts(fixture.path());
 
     assert_eq!(
         artifacts.len(),
@@ -443,7 +448,7 @@ fn panel_baseline_artifacts_exist_under_latest_local_tree() {
             "panel artifact should use the latest local panel parity output tree: {artifact}"
         );
         assert!(
-            repo_root().join(&artifact).is_file(),
+            fixture.path().join(&artifact).is_file(),
             "panel artifact path should exist locally: {artifact}"
         );
     }
@@ -469,82 +474,133 @@ fn panel_watch_or_fail_rows_have_plan_remediation() {
 
 #[test]
 fn latest_local_panel_lua_error_artifacts_are_empty() {
-    let lua_error_artifacts = mists_panel_artifact_checks::retained_lua_error_artifacts(
-        &repo_root(),
+    let fixture = panel_run_fixture();
+    let check = |root: &std::path::Path| {
+        let artifacts = mists_panel_artifact_checks::retained_lua_error_artifacts(
+            root,
+            LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        );
+        assert_eq!(
+            artifacts.len(),
+            mists_panel_slugs().len(),
+            "each panel row should have one retained lua-errors artifact"
+        );
+        for artifact in artifacts {
+            mists_panel_artifact_checks::assert_empty_lua_error_artifact(root, &artifact);
+        }
+    };
+
+    check(fixture.path());
+    mists_panel_artifact_checks::assert_rejects(
+        &fixture,
         LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        ("lua-errors.json", r#"[{"message": "fault"}]"#),
+        check,
     );
-
-    assert_eq!(
-        lua_error_artifacts.len(),
-        mists_panel_slugs().len(),
-        "each panel row should have one retained lua-errors artifact"
-    );
-
-    for artifact in lua_error_artifacts {
-        mists_panel_artifact_checks::assert_empty_lua_error_artifact(&repo_root(), &artifact);
-    }
 }
 
 #[test]
 fn latest_local_panel_frame_dumps_have_visible_roots() {
-    let dump_artifacts = mists_panel_artifact_checks::retained_frame_dump_artifacts(
-        &repo_root(),
+    let fixture = panel_run_fixture();
+    let check = |root: &std::path::Path| {
+        let artifacts = mists_panel_artifact_checks::retained_frame_dump_artifacts(
+            root,
+            LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        );
+        assert_eq!(
+            artifacts.len(),
+            mists_panel_slugs().len(),
+            "each panel row should have one retained frame dump"
+        );
+        for artifact in artifacts {
+            mists_panel_artifact_checks::assert_frame_dump_has_visible_root(root, &artifact);
+        }
+    };
+
+    check(fixture.path());
+    mists_panel_artifact_checks::assert_rejects(
+        &fixture,
         LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        ("dump-tree.txt", "PanelFrame [Frame] (10x10) hidden\n"),
+        check,
     );
-
-    assert_eq!(
-        dump_artifacts.len(),
-        mists_panel_slugs().len(),
-        "each panel row should have one retained frame dump"
-    );
-
-    for artifact in dump_artifacts {
-        mists_panel_artifact_checks::assert_frame_dump_has_visible_root(&repo_root(), &artifact);
-    }
 }
 
 #[test]
 fn latest_local_panel_screenshots_are_non_empty() {
-    let screenshots = mists_panel_artifact_checks::retained_screenshot_artifacts(
-        &repo_root(),
+    let fixture = panel_run_fixture();
+    let check = |root: &std::path::Path| {
+        let artifacts = mists_panel_artifact_checks::retained_screenshot_artifacts(
+            root,
+            LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        );
+        assert_eq!(
+            artifacts.len(),
+            mists_panel_slugs().len(),
+            "each panel row should have one retained screenshot"
+        );
+        for artifact in artifacts {
+            mists_panel_artifact_checks::assert_non_empty_screenshot_artifact(root, &artifact);
+        }
+    };
+
+    check(fixture.path());
+    mists_panel_artifact_checks::assert_rejects(
+        &fixture,
         LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        ("screenshot.webp", ""),
+        check,
     );
-
-    assert_eq!(
-        screenshots.len(),
-        mists_panel_slugs().len(),
-        "each panel row should have one retained screenshot"
-    );
-
-    for artifact in screenshots {
-        mists_panel_artifact_checks::assert_non_empty_screenshot_artifact(&repo_root(), &artifact);
-    }
 }
 
 #[test]
 fn latest_local_panel_screenshots_have_webp_headers() {
-    let screenshots = mists_panel_artifact_checks::retained_screenshot_artifacts(
-        &repo_root(),
+    let fixture = panel_run_fixture();
+    let check = |root: &std::path::Path| {
+        let artifacts = mists_panel_artifact_checks::retained_screenshot_artifacts(
+            root,
+            LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        );
+        assert_eq!(
+            artifacts.len(),
+            mists_panel_slugs().len(),
+            "each panel row should have one retained screenshot"
+        );
+        for artifact in artifacts {
+            mists_panel_artifact_checks::assert_webp_screenshot_artifact(root, &artifact);
+        }
+    };
+
+    check(fixture.path());
+    mists_panel_artifact_checks::assert_rejects(
+        &fixture,
         LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        ("screenshot.webp", "RIFF\u{4}\0\0\0WAVE"),
+        check,
     );
-
-    assert_eq!(
-        screenshots.len(),
-        mists_panel_slugs().len(),
-        "each panel row should have one retained screenshot"
-    );
-
-    for artifact in screenshots {
-        mists_panel_artifact_checks::assert_webp_screenshot_artifact(&repo_root(), &artifact);
-    }
 }
 
 #[test]
 fn latest_local_panel_artifact_slug_sets_match() {
-    mists_panel_artifact_checks::assert_panel_artifact_slug_sets_match(
-        &repo_root(),
-        LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+    let fixture = panel_run_fixture();
+    let check = || {
+        mists_panel_artifact_checks::assert_panel_artifact_slug_sets_match(
+            fixture.path(),
+            LATEST_LOCAL_PANEL_ARTIFACT_ROOT,
+        );
+    };
+
+    check();
+    let root = fixture.path().join(LATEST_LOCAL_PANEL_ARTIFACT_ROOT);
+    std::fs::rename(root.join("character"), root.join("no-panel")).expect("rename panel");
+    assert!(
+        std::panic::catch_unwind(check).is_err(),
+        "a panel directory that the baseline does not name must be rejected"
     );
+}
+
+fn panel_run_fixture() -> tempfile::TempDir {
+    mists_panel_artifact_checks::panel_run_fixture(&repo_root(), LATEST_LOCAL_PANEL_ARTIFACT_ROOT)
 }
 
 fn release_proof_artifact_test_dir(name: &str) -> PathBuf {
@@ -598,16 +654,10 @@ fn create_release_proof_artifact_fixture(out_dir: &std::path::Path) {
     write_file(out_dir.join("mists-release-lua-errors.json"), "[]\n");
 
     let slugs = mists_panel_slugs();
-    create_panel_matrix_fixture(&out_dir.join("panel-parity"), &slugs);
-    create_panel_matrix_fixture(&out_dir.join("panel-parity-with-saved-vars"), &slugs);
+    mists_panel_artifact_checks::write_panel_artifacts(&out_dir.join("panel-parity"), &slugs);
 
     let addons = mists_addon_names();
     create_addon_panel_matrix_fixture(&out_dir.join("addon-panel-parity"), &addons, &slugs);
-    create_addon_panel_matrix_fixture(
-        &out_dir.join("addon-panel-parity-with-saved-vars"),
-        &addons,
-        &slugs,
-    );
 }
 
 fn create_required_lane_logs(out_dir: &std::path::Path) {
@@ -617,8 +667,6 @@ fn create_required_lane_logs(out_dir: &std::path::Path) {
         "installed-addon-matrix.log",
         "panel-parity-and-visual-comparison.log",
         "installed-addon-panel-matrix.log",
-        "panel-parity-with-saved-vars.log",
-        "installed-addon-panel-matrix-with-saved-vars.log",
         "live-gui-smoke.log",
         "interaction-audit.log",
         "artifact-completeness.log",
@@ -629,16 +677,7 @@ fn create_required_lane_logs(out_dir: &std::path::Path) {
 
 fn create_addon_panel_matrix_fixture(root: &std::path::Path, addons: &[String], slugs: &[String]) {
     for addon in addons {
-        create_panel_matrix_fixture(&root.join(addon), slugs);
-    }
-}
-
-fn create_panel_matrix_fixture(root: &std::path::Path, slugs: &[String]) {
-    for slug in slugs {
-        let panel_dir = root.join(slug);
-        write_file(panel_dir.join("screenshot.webp"), "webp");
-        write_file(panel_dir.join("dump-tree.txt"), "frame tree\n");
-        write_file(panel_dir.join("lua-errors.json"), "[]\n");
+        mists_panel_artifact_checks::write_panel_artifacts(&root.join(addon), slugs);
     }
 }
 

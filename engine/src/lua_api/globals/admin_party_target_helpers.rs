@@ -56,15 +56,17 @@ pub(super) fn next_unit_guid(sim: &mut SimState) -> u32 {
 }
 
 /// Build a default `PartyMember` for padding when admin grows the
-/// party beyond the seeded roster.
-pub(super) fn default_party_member(level: i32) -> PartyMember {
+/// party beyond the seeded roster. `slot` is the one-based party slot; it
+/// gives each member its own name, because group code keys members by name
+/// (Wrath `FrameXML/SecureTemplates.lua:938-939`).
+pub(super) fn default_party_member(slot: usize, level: i32) -> PartyMember {
     PartyMember {
         raid_subgroup: None,
         map_position: None,
         faction_group: None,
         #[cfg(feature = "retail-12-1-5")]
         pvp: None,
-        name: "Unknown".to_string(),
+        name: format!("Member{slot}"),
         name_cached: true,
         connected: true,
         race_index: None,
@@ -281,7 +283,7 @@ pub(super) fn set_party_size(state: &mut LuaState) -> LuaResult<u32> {
             let demo = crate::lua_api::game_data::default_party(level, now);
             let member = demo.into_iter().nth(slot);
             st.party_members
-                .push(member.unwrap_or_else(|| default_party_member(level)));
+                .push(member.unwrap_or_else(|| default_party_member(slot + 1, level)));
         }
         st.party_members.truncate(size);
         crate::lua_api::raid_roster::forget_members(&mut st, size);

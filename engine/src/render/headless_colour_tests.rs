@@ -125,7 +125,8 @@ fn render_to_format(
         height,
     };
     pipeline.render(&mut encoder, &view, &clip, [0.0, 0.0, 0.0, 1.0]);
-    let mut image = read_back_pixels(device, queue, encoder, &target, width, height);
+    let mut image =
+        read_back_pixels(device, queue, encoder, &target, width, height).expect("colour readback");
     if matches!(
         format,
         wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb

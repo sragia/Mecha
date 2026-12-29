@@ -93,7 +93,7 @@ const CREATE_FIXTURE: &str = r#"
     end)
 
     function AssertCursorPending(count, byte, scalar)
-        assert(#CursorRecords == count, 'cursor callback must wait for layout tick')
+        assert(#CursorRecords == count, 'a cursor movement alone must wait for the layout tick')
         assert(CursorBox:GetCursorPosition() == byte, 'public byte cursor committed')
         assert(CursorBox:GetUTF8CursorPosition() == scalar, 'public scalar cursor committed')
         assert(CursorBox:GetText() == 'é\n猫z')
@@ -135,8 +135,12 @@ const CREATE_FIXTURE: &str = r#"
 #[test]
 fn a_moved_cursor_is_reported_once_before_onupdate() {
     let env = create_env_with_installed_fonts();
-    env.exec("AssertCursorPending(1, 0, 0); assert(#CursorUpdateObservations == 0)")
-        .unwrap();
+    env.exec(&format!(
+        "AssertCursorPending({CURSORS_BEFORE_UPDATE}, 0, 0); assert(#CursorUpdateObservations == 0)"
+    ))
+    .unwrap();
+
+    // The first layout delivery must already be visible to the first OnUpdate.
     env.fire_on_update(TICK_SECONDS).unwrap();
     env.exec("AssertCursorDelivery(1, 0, 0, 0, 0); assert(#CursorUpdateObservations == 1)")
         .unwrap();
@@ -159,13 +163,16 @@ fn a_moved_cursor_is_reported_once_before_onupdate() {
     env.exec("assert(#CursorUpdateObservations == 4)").unwrap();
 }
 
-/// The cursor comes before the change. Build 12340 sends both with the next frame; other profiles
-/// send them when the outermost Lua call returns.
-const EXPECTED_TRACE: &str = if cfg!(feature = "client-wrath") {
-    "ExpectedTrace = { atReturn = 'set,returned', cursorsAtReturn = 0 }"
+/// Every client sends the cursor, then the change. Wrath sends them from the next update;
+/// the simulator sends them on the others when the outermost Lua call returns.
+const EXPECTED_AT_RETURN: &str = if cfg!(feature = "client-wrath") {
+    "ExpectedAtReturn, ExpectedCursorsAtReturn = 'set,returned', 0"
 } else {
-    "ExpectedTrace = { atReturn = 'set,returned,cursor,changed', cursorsAtReturn = 1 }"
+    "ExpectedAtReturn, ExpectedCursorsAtReturn = 'set,returned,cursor,changed', 1"
 };
+
+/// The cursor deliveries of a visible box with text before the first update.
+const CURSORS_BEFORE_UPDATE: usize = if cfg!(feature = "client-wrath") { 0 } else { 1 };
 
 #[test]
 fn programmatic_text_lifecycle_dispatches_changed_in_profile_order() {
@@ -181,7 +188,7 @@ fn programmatic_text_lifecycle_dispatches_changed_in_profile_order() {
     };
     for assignment in &assignments[..count] {
         let env = create_env_with_installed_fonts();
-        env.exec(EXPECTED_TRACE).unwrap();
+        env.exec(EXPECTED_AT_RETURN).unwrap();
         env.exec("CursorBox:SetCursorPosition(3)").unwrap();
         env.fire_on_update(TICK_SECONDS).unwrap();
         assert!(
@@ -274,9 +281,9 @@ fn programmatic_text_lifecycle_dispatches_changed_in_profile_order() {
         assignment_result.unwrap();
         env.exec(
             r#"
-            assert(table.concat(LifecycleTrace, ',') == ExpectedTrace.atReturn,
+            assert(table.concat(LifecycleTrace, ',') == ExpectedAtReturn,
                 table.concat(LifecycleTrace, ','))
-            assert(#CursorRecords == ExpectedTrace.cursorsAtReturn and #CursorUpdateObservations == 0)
+            assert(#CursorRecords == ExpectedCursorsAtReturn and #CursorUpdateObservations == 0)
             "#,
         )
         .unwrap();
@@ -306,9 +313,10 @@ fn programmatic_text_lifecycle_dispatches_changed_in_profile_order() {
 #[test]
 fn keyboard_cursor_layout_crosses_multibyte_and_newline_boundaries_on_real_ticks() {
     let env = create_env_with_installed_fonts();
-    // The focus reports the cursor once more, and so does every key that moves it.
-    env.exec("CursorBox:SetFocus(); AssertCursorPending(1, 0, 0)")
-        .unwrap();
+    env.exec(&format!(
+        "CursorBox:SetFocus(); AssertCursorPending({CURSORS_BEFORE_UPDATE}, 0, 0)"
+    ))
+    .unwrap();
     env.fire_on_update(TICK_SECONDS).unwrap();
     env.exec("AssertCursorDelivery(2, 0, 0, 0, 0); assert(#CursorUpdateObservations == 1)")
         .unwrap();
@@ -341,6 +349,42 @@ fn keyboard_cursor_layout_crosses_multibyte_and_newline_boundaries_on_real_ticks
         env.exec("AssertCursorDelivery(8, 0, 0, 0, 0)").unwrap();
     }
     env.exec("assert(#CursorUpdateObservations == 9)").unwrap();
+}
+
+// `ScrollingEdit_OnTextChanged` calculates with the cursor fields that only
+// `ScrollingEdit_OnCursorChanged` writes. `wrath_scrolling_cursor` has the Wrath test.
+#[cfg(not(feature = "client-wrath"))]
+#[test]
+fn stock_scrolling_edit_gets_its_cursor_before_the_text_change_of_the_same_call() {
+    let env = crate::common::env_with_shared_xml();
+    let fonts = WowFontSystem::new_without_casc();
+    env.set_font_system(Rc::new(RefCell::new(fonts)));
+    env.state().borrow_mut().lua_errors.clear();
+    env.exec(
+        r#"
+        ScrollTrace = {}
+        local scroll = CreateFrame('ScrollFrame', nil, UIParent, 'InputScrollFrameTemplate')
+        scroll:SetSize(200, 48)
+        scroll:SetPoint('CENTER')
+        local box = scroll.EditBox
+        assert(box:IsMultiLine() and box:IsVisible())
+        assert(box:GetScript('OnCursorChanged') == ScrollingEdit_OnCursorChanged)
+        assert(box:GetScript('OnTextChanged') == InputScrollFrame_OnTextChanged)
+        box:HookScript('OnCursorChanged', function() ScrollTrace[#ScrollTrace + 1] = 'cursor' end)
+        box:HookScript('OnTextChanged', function() ScrollTrace[#ScrollTrace + 1] = 'text' end)
+        assert(box:SetFont('Fonts\\FRIZQT__.TTF', 14))
+        box:SetSize(180, 240)
+        assert(scroll:GetVerticalScrollRange() > 0, 'the handler returns early without a range')
+        assert(box.cursorOffset == nil and #ScrollTrace == 0)
+        box:SetText(('line\n'):rep(20))
+        assert(#ScrollTrace == 0, 'no event before the call returns')
+        "#,
+    )
+    .expect("write a long text in the stock scrolling box");
+    let errors = env.state().borrow().lua_errors.clone();
+    assert!(errors.is_empty(), "{errors:?}");
+    let trace: String = env.eval("return table.concat(ScrollTrace, ',')").unwrap();
+    assert_eq!(trace, "cursor,text");
 }
 
 // Append after the existing cursor-layout tests. This is a public lifecycle
@@ -711,7 +755,7 @@ mod visible_text_publication {
     }
 
     #[test]
-    fn a_changed_text_shows_like_that_of_a_fontstring() {
+    fn changed_settext_publishes_glyphs_with_the_change_and_matches_fontstring() {
         let env = create_env_with_installed_fonts();
         // Replace the fixture's font handle before any tick or batch; retain and
         // use this exact shared system for both environment layout and rendering.
@@ -755,6 +799,15 @@ mod visible_text_publication {
 
         env.exec("CursorBox:SetText('WWWWWW'); assert(CursorBox:GetText() == 'WWWWWW')")
             .unwrap();
+        // Building a real batch must not publish the newly committed logical text: Wrath
+        // does it in the next update, the others when the outermost Lua call returns.
+        let at_return = render_glyph_positions(&env, &fonts, &mut atlas, "C2CursorLayoutBox");
+        assert_eq!(
+            at_return == before,
+            cfg!(feature = "client-wrath"),
+            "only Wrath keeps the old glyphs until the update"
+        );
+
         env.fire_on_update(TICK_SECONDS).unwrap();
         assert!(
             env.state().borrow().lua_errors.is_empty(),
@@ -765,6 +818,9 @@ mod visible_text_publication {
             flushed, before,
             "actual tick must publish changed visible glyphs"
         );
+        if cfg!(not(feature = "client-wrath")) {
+            assert_eq!(flushed, at_return, "the update has nothing new to publish");
+        }
         let flushed_normalized = normalize_glyph_positions(&flushed);
         assert_eq!(
             flushed_normalized.len(),
@@ -779,5 +835,168 @@ mod visible_text_publication {
                 );
             }
         }
+    }
+}
+
+// Public full-content alignment oracle using actual ScrollFrame clipping.
+#[cfg(feature = "gui")]
+mod overflow_vertical_alignment {
+    use super::*;
+    use sim_gui::iced_app::{RegistryQuadBatchParams, build_quad_batch_for_registry};
+    use wow_ui_sim::render::glyph::GlyphAtlas;
+
+    fn render_visible_absolute_glyph_positions(
+        env: &WowLuaEnv,
+        fonts: &Rc<RefCell<WowFontSystem>>,
+        atlas: &mut GlyphAtlas,
+        root: &str,
+    ) -> Vec<[f32; 2]> {
+        let buckets = {
+            let mut state = env.state().borrow_mut();
+            state.ensure_layout_rects();
+            let _ = state.get_strata_buckets();
+            state.strata_buckets.as_ref().unwrap().clone()
+        };
+        let state = env.state().borrow();
+        let mut fonts = fonts.borrow_mut();
+        let batch = build_quad_batch_for_registry(
+            RegistryQuadBatchParams::new(&state.widgets, (1024.0, 768.0), &buckets)
+                .root_name(Some(root))
+                .text_ctx(Some((&mut fonts, atlas))),
+        );
+        // Clipping retains fully excluded vertices with alpha zero. Exclude
+        // those, but retain partially clipped glyph edges at absolute positions.
+        batch
+            .vertices
+            .iter()
+            .filter(|vertex| {
+                vertex.tex_index == wow_ui_sim::render::shader::GLYPH_ATLAS_TEX_INDEX
+                    && vertex.color[3] > 0.0
+            })
+            .map(|vertex| vertex.position)
+            .collect()
+    }
+
+    #[test]
+    fn multiline_overflow_center_and_bottom_match_full_content_scroll_viewport() {
+        let outcomes = ["CENTER", "BOTTOM"].map(|alignment| {
+            let env = create_env_with_installed_fonts();
+            let fonts = Rc::new(RefCell::new(WowFontSystem::new_without_casc()));
+            assert!(fonts.borrow().font_system.db().faces().next().is_some());
+            assert!(fonts.borrow().family_name(Some(DEFAULT_WOW_FONT)).is_some());
+            env.set_font_system(Rc::clone(&fonts));
+            env.set_screen_size(1024.0, 768.0);
+            env.exec(&format!(
+                r#"
+                local alignment = '{alignment}'
+                local text = table.concat({{
+                    'A', 'BB', 'CCC', 'DDDD', 'EEEEE',
+                    'FFFFFF', 'GGGGGGG', 'HHHHHHHH', 'IIIIIIIII', 'JJJJJJJJJJ',
+                }}, '\n')
+                CursorBox:SetSize(400, 72)
+                CursorBox:SetJustifyH('LEFT')
+                CursorBox:SetJustifyV(alignment == 'CENTER' and 'MIDDLE' or alignment)
+                CursorBox:SetText(text)
+                CursorBox:SetCursorPosition(0)
+                CursorBox:ClearFocus()
+                CursorBox:SetScript('OnCursorChanged', nil)
+                CursorBox:SetScript('OnUpdate', nil)
+
+                OverflowViewport = CreateFrame('ScrollFrame', 'C2OverflowViewport', UIParent)
+                OverflowViewport:SetPoint('TOPLEFT', CursorBox, 'TOPLEFT', 5, -3)
+                OverflowViewport:SetSize(388, 65)
+                OverflowViewport:Show()
+                OverflowContent = CreateFrame('Frame', nil, OverflowViewport)
+                -- A line of font 20 is its face height, 20 pixels, at 1 pixel per unit.
+                OverflowContent:SetSize(388, 10 * 20)
+                OverflowContent:SetPoint(alignment, OverflowViewport, alignment, 0, 0)
+                OverflowViewport:SetScrollChild(OverflowContent)
+                assert(OverflowContent:GetPoint(1) == alignment,
+                    'SETUP FAILURE: SetScrollChild changed explicit alignment anchor')
+                OverflowViewport:SetHorizontalScroll(0)
+                OverflowViewport:SetVerticalScroll(0)
+                OverflowContent:Show()
+                local reference = OverflowContent:CreateFontString(nil, 'ARTWORK')
+                reference:SetAllPoints(OverflowContent)
+                assert(reference:SetFont('Fonts\\FRIZQT__.TTF', 20))
+                reference:SetJustifyH('LEFT')
+                reference:SetJustifyV('TOP')
+                reference:SetText(text)
+                reference:Show()
+                assert(CursorBox:GetText() == reference:GetText())
+                "#,
+            ))
+            .expect("SETUP FAILURE: create public overflow fixtures");
+            env.fire_on_update(TICK_SECONDS).unwrap();
+            assert!(
+                env.state().borrow().lua_errors.is_empty(),
+                "SETUP FAILURE: {alignment} layout tick Lua errors: {:?}",
+                env.state().borrow().lua_errors
+            );
+            env.exec(&format!(
+                r#"
+                local function near(a, b)
+                    assert(math.abs(a - b) < 0.001, 'SETUP FAILURE: public fixture bounds')
+                end
+                near(OverflowViewport:GetLeft(), CursorBox:GetLeft() + 5)
+                near(OverflowViewport:GetTop(), CursorBox:GetTop() - 3)
+                near(OverflowViewport:GetWidth(), CursorBox:GetWidth() - 5 - 7)
+                near(OverflowViewport:GetHeight(), CursorBox:GetHeight() - 3 - 4)
+                near(OverflowContent:GetHeight(), 200)
+                near(OverflowContent:GetLeft(), OverflowViewport:GetLeft())
+                local offset = '{alignment}' == 'CENTER' and (200 - 65) / 2 or 200 - 65
+                near(OverflowContent:GetTop(), OverflowViewport:GetTop() + offset)
+                near(OverflowViewport:GetHorizontalScroll(), 0)
+                near(OverflowViewport:GetVerticalScroll(), 0)
+                "#,
+            ))
+            .expect("SETUP FAILURE: independent public viewport geometry");
+
+            let mut atlas = GlyphAtlas::new();
+            let actual = render_visible_absolute_glyph_positions(
+                &env,
+                &fonts,
+                &mut atlas,
+                "C2CursorLayoutBox",
+            );
+            let expected = render_visible_absolute_glyph_positions(
+                &env,
+                &fonts,
+                &mut atlas,
+                "C2OverflowViewport",
+            );
+            assert!(
+                !actual.is_empty() && !expected.is_empty(),
+                "SETUP FAILURE: {alignment} missing visible glyph output"
+            );
+            assert!(
+                actual
+                    .iter()
+                    .chain(&expected)
+                    .flatten()
+                    .all(|value| value.is_finite()),
+                "SETUP FAILURE: {alignment} nonfinite emitted position"
+            );
+            let first_difference = actual.iter().zip(&expected).position(|(actual, expected)| {
+                (actual[0] - expected[0]).abs() >= 0.001 || (actual[1] - expected[1]).abs() >= 0.001
+            });
+            let matching = actual.len() == expected.len() && first_difference.is_none();
+            let differing_positions =
+                first_difference.map(|index| (actual[index], expected[index]));
+            (
+                alignment,
+                matching,
+                actual.len(),
+                expected.len(),
+                differing_positions,
+            )
+        });
+        // Collect both cases before failing, without normalizing either origin.
+        assert!(
+            outcomes.iter().all(|outcome| outcome.1),
+            "overflow glyph alignment != full-content viewport: \
+             (alignment, matches, actual vertices, expected vertices, first differing positions) \
+             {outcomes:?}"
+        );
     }
 }

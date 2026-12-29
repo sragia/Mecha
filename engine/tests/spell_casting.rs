@@ -8,12 +8,19 @@ use crate::common;
 
 use wow_ui_sim::lua_api::WowLuaEnv;
 
+/// Slot 1 holds another spell on Wrath, Era, Anniversary and Mists.
+fn place_flash_of_light(env: &WowLuaEnv) {
+    env.exec("A_Admin.SetActionSlot(1, 19750)")
+        .expect("place Flash of Light");
+}
+
 /// Lightweight environment — no Blizzard addons, just the Lua API.
 fn env_with_friendly_target() -> WowLuaEnv {
     let env = WowLuaEnv::new().expect("create env");
     env.state().borrow_mut().party_group_active = true;
     // Target a friendly party member so the heal has somewhere to land.
     env.exec("TargetUnit('party1')").expect("target party1");
+    place_flash_of_light(&env);
     env
 }
 
@@ -22,7 +29,7 @@ fn use_action_starts_cast_for_flash_of_light() {
     test_timeout! {
         let env = env_with_friendly_target();
 
-        // Slot 1 = Flash of Light (1.5s cast)
+        // Flash of Light has a cast time of 1.5 s.
         let casting_before: bool = env
             .eval("return UnitCastingInfo('player') ~= nil")
             .unwrap();
@@ -143,10 +150,11 @@ fn cast_completes_and_heals_target() {
 fn instant_spell_does_not_show_cast_bar() {
     test_timeout! {
         let env = WowLuaEnv::new().expect("create env");
-        // Avenger's Shield is harmful — needs hostile target
+        // Hammer of Justice is harmful — needs hostile target
         env.exec("TargetUnit('enemy1')").expect("target enemy1");
 
-        // Slot 2 = Avenger's Shield (instant cast)
+        // Hammer of Justice is an instant cast.
+        env.exec("A_Admin.LearnSpell(853); A_Admin.SetActionSlot(2, 853)").expect("place Hammer of Justice");
         env.exec("UseAction(2)").expect("UseAction(2)");
 
         let casting: bool = env
@@ -322,7 +330,10 @@ fn cast_bar_times_are_in_milliseconds() {
         env.exec("UseAction(1)").expect("UseAction(1)");
 
         let (start_ms, end_ms): (f64, f64) = env
-            .eval("local _, _, _, s, e = UnitCastingInfo('player'); return s, e")
+            .eval(&format!(
+                "{} local _, s, e, _, trade = playerCast(); assert(trade == false); return s, e",
+                common::player_cast::PLAYER_CAST_LUA
+            ))
             .unwrap();
 
         // GetTime() returns seconds; UnitCastingInfo returns milliseconds.
@@ -360,6 +371,7 @@ fn use_action_with_blizzard_ui_no_errors(env: &WowLuaEnv) {
         env.exec("TargetUnit('party1')").expect("target party1");
         install_test_error_handler(&env);
 
+        place_flash_of_light(env);
         // UseAction(1) = Flash of Light (cast time spell) — should fire
         // UNIT_SPELLCAST_START which Blizzard's UnitFrame handles.
         env.exec("UseAction(1)").expect("UseAction(1)");
@@ -499,6 +511,7 @@ fn cast_bar_visible_during_cast(env: &WowLuaEnv) {
             .unwrap();
         assert!(registered, "cast bar should be registered for UNIT_SPELLCAST_START");
 
+        place_flash_of_light(env);
         env.exec("UseAction(1)").expect("UseAction(1)");
         assert_cast_bar_shows(&env);
 
@@ -582,8 +595,14 @@ fn cast_bar_respects_edit_mode_lock_setting_after_startup_fix(env: &WowLuaEnv) {
                 "hidden Mists cast bar should not belong to showingFrames"
             );
         } else {
+            // `Classic/UIParent.xml:44` names the container of the Classic clients.
+            let container = if cfg!(vanilla_client_api) {
+                "UIParentBottomManagedFrameContainer"
+            } else {
+                "BottomManagedFrameContainer"
+            };
             assert_eq!(
-                parent_after_post_event, "BottomManagedFrameContainer",
+                parent_after_post_event, container,
                 "shown unlocked cast bar should be frame-manager parented"
             );
         }
@@ -659,11 +678,15 @@ fn harmful_spell_blocked_with_no_target() {
     test_timeout! {
         let env = WowLuaEnv::new().expect("create env");
         // No target set — harmful spell should not cast
-        env.exec("CastSpellByID(275779)").expect("CastSpellByID");
+        env.exec("CastSpellByID(853)").expect("CastSpellByID");
         let casting: bool = env
             .eval("return UnitCastingInfo('player') ~= nil")
             .unwrap();
         assert!(!casting, "harmful spell with no target should not cast");
+        let cooldown: f64 = env
+            .eval("return C_Spell.GetSpellCooldown(853).duration")
+            .unwrap();
+        assert_eq!(cooldown, 0.0, "harmful spell with no target starts no cooldown");
     }
 }
 
@@ -671,12 +694,16 @@ fn harmful_spell_blocked_with_no_target() {
 fn harmful_spell_blocked_on_friendly_target() {
     test_timeout! {
         let env = env_with_friendly_target();
-        // Judgment (harmful) on a friendly target should be blocked
-        env.exec("CastSpellByID(275779)").expect("CastSpellByID");
+        // Hammer of Justice (harmful) on a friendly target should be blocked
+        env.exec("CastSpellByID(853)").expect("CastSpellByID");
         let casting: bool = env
             .eval("return UnitCastingInfo('player') ~= nil")
             .unwrap();
         assert!(!casting, "harmful spell on friendly target should not cast");
+        let cooldown: f64 = env
+            .eval("return C_Spell.GetSpellCooldown(853).duration")
+            .unwrap();
+        assert_eq!(cooldown, 0.0, "harmful spell on friendly target starts no cooldown");
     }
 }
 
@@ -701,6 +728,7 @@ fn helpful_spell_succeeds_on_hostile_target() {
         let env = WowLuaEnv::new().expect("create env");
         env.exec("TargetUnit('enemy1')").expect("target enemy1");
         // Flash of Light (helpful) on hostile target — should still cast (auto-target self)
+        place_flash_of_light(&env);
         env.exec("UseAction(1)").expect("UseAction(1)");
         let casting: bool = env
             .eval("return UnitCastingInfo('player') ~= nil")
@@ -723,28 +751,47 @@ fn self_only_spell_succeeds_with_no_target() {
     }
 }
 
+/// Two spells that show a buff and replace each other. Mists has no paladin auras, so it uses
+/// two hunter aspects.
+const FORM_BUFFS: [(i32, &str); 2] = if cfg!(feature = "client-mists") {
+    [(13165, "Aspect of the Hawk"), (13159, "Aspect of the Pack")]
+} else if cfg!(any(
+    feature = "client-era",
+    feature = "client-anniversary",
+    feature = "client-wowforever"
+)) {
+    [(465, "Devotion Aura"), (7294, "Retribution Aura")]
+} else {
+    [(465, "Devotion Aura"), (32223, "Crusader Aura")]
+};
+
+fn cast_form_buff(env: &WowLuaEnv, spell: i32) {
+    // The first cast started the global cooldown.
+    env.exec(&format!(
+        "A_Admin.LearnSpell({spell}); A_Admin.SetGCD(0); CastSpellByID({spell})"
+    ))
+    .expect("cast a form buff");
+}
+
+fn player_buff_name(env: &WowLuaEnv, spell: i32) -> Option<String> {
+    env.eval(&format!(
+        "local aura = C_UnitAuras.GetPlayerAuraBySpellID({spell}); return aura and aura.name or nil"
+    ))
+    .unwrap()
+}
+
 #[test]
 fn paladin_aura_spell_applies_player_buff() {
     test_timeout! {
         let env = WowLuaEnv::new().expect("create env");
         env.exec("A_Admin.ClearBuffs()").expect("clear seeded buffs");
+        let (spell, name) = FORM_BUFFS[0];
 
-        env.exec("CastSpellByID(465)").expect("cast Devotion Aura");
+        cast_form_buff(&env, spell);
 
-        let (is_casting, aura_name, aura_spell_id): (bool, Option<String>, Option<i32>) = env
-            .eval(
-                r#"
-                local aura = C_UnitAuras.GetPlayerAuraBySpellID(465)
-                return UnitCastingInfo("player") ~= nil,
-                    aura and aura.name or nil,
-                    aura and aura.spellId or nil
-                "#,
-            )
-            .unwrap();
-
+        let is_casting: bool = env.eval("return UnitCastingInfo('player') ~= nil").unwrap();
         assert!(!is_casting, "Paladin aura should be instant, not a cast bar spell");
-        assert_eq!(aura_name.as_deref(), Some("Devotion Aura"));
-        assert_eq!(aura_spell_id, Some(465));
+        assert_eq!(player_buff_name(&env, spell).as_deref(), Some(name));
     }
 }
 
@@ -753,31 +800,32 @@ fn paladin_aura_spell_replaces_previous_paladin_aura() {
     test_timeout! {
         let env = WowLuaEnv::new().expect("create env");
         env.exec("A_Admin.ClearBuffs()").expect("clear seeded buffs");
+        let [(first, _), (second, name)] = FORM_BUFFS;
 
-        env.exec("CastSpellByID(465)").expect("cast Devotion Aura");
-        // Devotion Aura started the global cooldown.
-        env.exec("A_Admin.SetGCD(0); CastSpellByID(32223)").expect("cast Crusader Aura");
+        env.exec("A_Admin.SetManualClock(100)").expect("stop the clock");
+        cast_form_buff(&env, first);
+        // The two aspects of Mists share a category cooldown of one second.
+        env.exec("A_Admin.AdvanceTime(1.5)").expect("wait for the category");
+        cast_form_buff(&env, second);
 
-        let (devotion_present, crusader_name, helpful_count): (bool, Option<String>, i32) = env
+        let helpful_count: i32 = env
             .eval(
                 r#"
-                local devotion = C_UnitAuras.GetPlayerAuraBySpellID(465) ~= nil
-                local crusader = C_UnitAuras.GetPlayerAuraBySpellID(32223)
                 local count = 0
                 AuraUtil.ForEachAura("player", "HELPFUL", nil, function()
                     count = count + 1
                 end)
-                return devotion, crusader and crusader.name or nil, count
+                return count
                 "#,
             )
             .unwrap();
-
-        assert!(!devotion_present, "new Paladin aura should replace the previous aura");
-        assert_eq!(crusader_name.as_deref(), Some("Crusader Aura"));
+        assert_eq!(player_buff_name(&env, first), None);
+        assert_eq!(player_buff_name(&env, second).as_deref(), Some(name));
         assert_eq!(helpful_count, 1);
     }
 }
 
+#[cfg(not(feature = "client-mists"))]
 prefork_full_ui_case! {
 fn paladin_aura_cast_refreshes_blizzard_buff_frame(env: &WowLuaEnv) {
     wrath_action_case!(callbacks::aura_cast_refresh);
@@ -789,24 +837,27 @@ fn paladin_aura_cast_refreshes_blizzard_buff_frame(env: &WowLuaEnv) {
             if BuffFrame then
                 BuffFrame:Update()
             end
-            CastSpellByID(465)
             "#,
         )
-        .expect("cast Devotion Aura through Blizzard UI");
+        .expect("clear the buffs through Blizzard UI");
+        let (spell, _) = FORM_BUFFS[0];
+        cast_form_buff(env, spell);
 
-        let (aura_present, buff_frame_count, first_button_shown): (bool, i32, bool) = env
+        let (buff_frame_count, first_button_shown): (i32, bool) = env
             .eval(
                 r#"
-                local aura = C_UnitAuras.GetPlayerAuraBySpellID(465)
                 local count = BuffFrame and BuffFrame.auraInfo and #BuffFrame.auraInfo or -1
                 local first = BuffFrame and BuffFrame.auraFrames and BuffFrame.auraFrames[1]
-                return aura ~= nil, count, first and first:IsShown() or false
+                return count, first and first:IsShown() or false
                 "#,
             )
             .unwrap();
         let errors = drain_test_errors(&env);
 
-        assert!(aura_present, "cast should add Devotion Aura to player auras");
+        assert!(
+            player_buff_name(env, spell).is_some(),
+            "the cast should add the buff to the player auras"
+        );
         assert!(
             errors.is_empty(),
             "no Lua errors expected while updating BuffFrame: {errors:?}"
@@ -823,7 +874,7 @@ fn paladin_aura_cast_refreshes_blizzard_buff_frame(env: &WowLuaEnv) {
 }
 }
 
-#[cfg(not(feature = "client-retail"))]
+#[cfg(not(any(feature = "client-retail", feature = "client-mists")))]
 #[test]
 fn paladin_aura_cast_refreshes_blizzard_buff_frame() {
     wrath_action_case!(callbacks::aura_cast_refresh);
@@ -844,7 +895,7 @@ fn ui_error_message_wired_with_blizzard_ui(env: &WowLuaEnv) {
         assert!(exists, "UIErrorsFrame should exist");
 
         // Cast harmful spell on friendly target — should fire UI_ERROR_MESSAGE
-        env.exec("CastSpellByID(275779)").expect("CastSpellByID");
+        env.exec("A_Admin.LearnSpell(853); CastSpellByID(853)").expect("CastSpellByID");
 
         let errors = drain_test_errors(&env);
         assert!(

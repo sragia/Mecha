@@ -65,12 +65,7 @@ fn backdrop_from_xml(element: &BackdropXml) -> Backdrop {
             .unwrap_or(0.0)
     };
     let color = |color: &Option<crate::xml::ColorXml>| {
-        color.as_ref().map(|color| Color {
-            r: color.r.unwrap_or(0.0),
-            g: color.g.unwrap_or(0.0),
-            b: color.b.unwrap_or(0.0),
-            a: color.a.unwrap_or(1.0),
-        })
+        color.as_ref().map(crate::loader::xml_color::widget_color)
     };
     let insets = element
         .background_insets

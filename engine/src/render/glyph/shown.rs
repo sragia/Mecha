@@ -3,10 +3,11 @@
 
 use std::borrow::Cow;
 
-use super::inline_emit::{InlineLine, InlineText, InlineTextRun, inline_text, layout_inline_runs};
+use super::inline_emit::inline_text;
 use super::text_emit::{DrawnText, shape_as_drawn};
-use super::{GlyphStyle, TextLayoutCacheRequest};
-use crate::render::font::{WowFontSystem, line_height_for_font_size};
+use super::{GlyphStyle, InlineTextRun, TextLayoutCacheRequest};
+use crate::render::font::{LineRule, WowFontSystem, line_height};
+use crate::render::inline_layout::{InlineBlock, InlineLine, layout_inline_runs, line_box_heights};
 use crate::render::inline_markup::has_inline_icons;
 use crate::render::widget_text::WidgetTextLayout;
 use crate::widget::{Frame, TextOutline};
@@ -34,7 +35,7 @@ impl Letters<'_> {
         if let Letters::Fonts(fonts) = &mut self
             && !has_inline_icons(&text.text)
         {
-            return with_visible_text(frame, text, |shape| {
+            return with_visible_text(frame, text, fonts.raster_scale(), |shape| {
                 let drawn = shape_as_drawn(fonts, shape);
                 ShownText {
                     truncated: drawn.is_truncated(),
@@ -44,7 +45,7 @@ impl Letters<'_> {
                 }
             });
         }
-        let Some((shown, line_height, outline)) = self.lines_with_icons(frame, text) else {
+        let Some((shown, outline)) = self.lines_with_icons(frame, text) else {
             return ShownText::default();
         };
         let widest = shown.lines.iter().map(|line| line.width);
@@ -52,7 +53,7 @@ impl Letters<'_> {
             truncated: shown.truncated,
             lines: shown.lines.len(),
             width: widest.fold(0.0, f32::max) + outline,
-            height: shown.height(line_height, frame.text_line_spacing * text.scale),
+            height: shown.total_height(frame.text_line_spacing * text.scale),
         }
     }
 
@@ -61,7 +62,7 @@ impl Letters<'_> {
         if let Letters::Fonts(fonts) = &mut self
             && !has_inline_icons(&text.text)
         {
-            return with_visible_text(frame, text, |shape| {
+            return with_visible_text(frame, text, fonts.raster_scale(), |shape| {
                 let shown = match shape.truncate {
                     Some(_) => shape_as_drawn(fonts, shape).text,
                     None => Cow::Borrowed(shape.text),
@@ -77,7 +78,7 @@ impl Letters<'_> {
                 widest_line(fonts, &drawn, frame.font_outline)
             });
         }
-        let Some((shown, _, outline)) = self.lines_with_icons(frame, text) else {
+        let Some((shown, outline)) = self.lines_with_icons(frame, text) else {
             return 0.0;
         };
         let mut width = 0.0;
@@ -93,12 +94,12 @@ impl Letters<'_> {
         widths.fold(0.0, f32::max) + outline
     }
 
-    /// The lines of any text, the height of one and the room for the outline.
+    /// The lines of any text and the room for the outline.
     fn lines_with_icons(
         self,
         frame: &Frame,
         text: &WidgetTextLayout<'_>,
-    ) -> Option<(InlineText, f32, f32)> {
+    ) -> Option<(InlineBlock, f32)> {
         if text.text.is_empty() {
             return None;
         }
@@ -106,21 +107,31 @@ impl Letters<'_> {
             text: &text.text,
             color: [1.0; 4],
         }];
-        let mut request = text.inline(frame, &runs, None);
         match self {
             Letters::Fonts(fonts) => {
-                let line_height = fonts.line_height(request.font_size, request.smooth_scaling)?;
-                let outline = frame.font_outline.width_in_pixels() / fonts.raster_scale();
-                Some((inline_text(fonts, &request), line_height, outline))
+                let pixels = fonts.raster_scale();
+                let request = text.inline(frame, &runs, None, pixels);
+                let outline = frame.font_outline.width_in_pixels() / pixels;
+                Some((inline_text(fonts, &request)?, outline))
             }
             Letters::Estimated => {
+                let mut request = text.inline(frame, &runs, None, 1.0);
                 request.glyph_style = GlyphStyle::default();
                 let letter = estimated_letter_width(frame.font_size) * text.scale;
-                let line_height = line_height_for_font_size(frame.font_size)? * text.scale;
-                let lines = layout_inline_runs(&request, line_height, 1.0, |text| {
-                    text.chars().count() as f32 * letter
-                });
-                Some((lines, line_height, 0.0))
+                let height = line_height(frame.font_size, LineRule::Exact)? * text.scale;
+                let (lines, truncated) = layout_inline_runs(
+                    &request.layout_spec(1.0),
+                    &Default::default(),
+                    height,
+                    |text| text.chars().count() as f32 * letter,
+                );
+                let block = InlineBlock {
+                    heights: line_box_heights(&lines, height),
+                    lines,
+                    truncated,
+                    line_height: height,
+                };
+                Some((block, 0.0))
             }
         }
     }
@@ -134,12 +145,13 @@ fn estimated_letter_width(font_size: f32) -> f32 {
 fn with_visible_text<T: Default>(
     frame: &Frame,
     text: &WidgetTextLayout<'_>,
+    pixels: f32,
     measure: impl FnOnce(&TextLayoutCacheRequest<'_>) -> T,
 ) -> T {
     let visible = crate::render::strip_wow_markup(&text.text);
     let shape = TextLayoutCacheRequest {
         text: &visible,
-        ..text.shape(frame)
+        ..text.shape(frame, pixels)
     };
     if visible.is_empty() || !shape.font_size.is_finite() || shape.font_size <= 0.0 {
         return T::default();

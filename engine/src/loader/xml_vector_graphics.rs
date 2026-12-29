@@ -56,6 +56,6 @@ fn append_child_colors(code: &mut String, graphics: &VectorGraphicsXml) {
         return;
     }
     for color in &graphics.colors {
-        code.push_str(&format!("vg:SetVertexColor({})\n", color.lua_values()));
+        code.push_str(&format!("vg:SetVertexColor({})\n", crate::loader::xml_color::lua_values(color)));
     }
 }

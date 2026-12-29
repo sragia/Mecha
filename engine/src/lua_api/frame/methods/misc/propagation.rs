@@ -92,6 +92,7 @@ pub fn set_hyperlink_propagate_to_parent(state: &mut LuaState) -> LuaResult<u32>
     forbidden_aspects::ensure_forbidden_aspect_absent(state, id, "UntrustedScriptExecution")?;
     let enabled = bool::from_stack(state, 2)?;
     let mut sim = borrow_state_mut(state)?;
+    sim.change_hit_grid_input(id, |frame| frame.propagate_hyperlinks_to_parent = enabled);
     sim.widgets.set_hyperlink_propagation(id, enabled);
     Ok(0)
 }

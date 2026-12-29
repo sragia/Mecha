@@ -1,6 +1,18 @@
 //! Profile-aware spell description lookup.
+use crate::item_effect_texts;
+
+/// The description of the spell; the shared Retail extract is the last source.
 pub fn get_spell_description(id: u32) -> Option<&'static str> {
-    // The client's own table; the shared catalog has only a part of an older one.
+    // The client's own table has every spell; the shared extract only a part of an older one.
+    #[cfg(feature = "retail-12-2-0")]
+    if crate::spells::get_spell(id).is_some() {
+        return client_spell_description(id);
+    }
+    client_spell_description(id).or_else(|| sim_data::spell_descriptions::get_spell_description(id))
+}
+
+/// The description in the data of this client.
+pub fn client_spell_description(id: u32) -> Option<&'static str> {
     #[cfg(feature = "retail-12-2-0")]
     if crate::spells::get_spell(id).is_some() {
         let spell = sim_data::client_spell_texts::get(id)?;
@@ -32,5 +44,5 @@ pub fn get_spell_description(id: u32) -> Option<&'static str> {
             return Some(description);
         }
     }
-    sim_data::spell_descriptions::get_spell_description(id)
+    item_effect_texts::spell_description(id)
 }

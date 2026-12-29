@@ -146,7 +146,7 @@ pub(super) fn unit_is_owner_or_controller_of_unit(state: &mut LuaState) -> LuaRe
     finish_identity_restricted(state, &[&controlling, &controlled], 1)
 }
 
-/// `UnitIsPVP(unit)` reads supplied Retail roster or Forever player PvP state.
+/// `UnitIsPVP(unit)` reads the PvP flag of the player and, on Retail, the supplied roster.
 pub(super) fn unit_is_pvp(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let is_pvp = is_flagged_for_pvp(&*borrow_state(state)?, &unit);
@@ -155,24 +155,17 @@ pub(super) fn unit_is_pvp(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(in crate::lua_api::globals) fn is_flagged_for_pvp(sim: &SimState, unit: &str) -> bool {
-    #[cfg(feature = "retail-12-1-5")]
-    let is_pvp = visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
-    #[cfg(feature = "client-wowforever")]
-    let is_pvp = unit == "player" && sim.player.pvp_actual;
     // The Wrath player frame shows the flag that `SetPVP` controls.
-    #[cfg(feature = "client-wrath")]
-    let is_pvp = unit == "player" && sim.player.pvp_enabled;
-    #[cfg(not(any(
-        feature = "retail-12-1-5",
-        feature = "client-wowforever",
-        feature = "client-wrath"
-    )))]
-    let is_pvp = {
-        let _ = (sim, unit);
-        false
-    };
+    if cfg!(feature = "client-wrath") {
+        return unit == "player" && sim.player.pvp_enabled;
+    }
+    let is_pvp = unit == "player" && sim.player.pvp_actual;
+    #[cfg(feature = "retail-12-1-5")]
+    let is_pvp = is_pvp
+        || visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
     is_pvp
 }
+
 
 /// The value of `LE_REALM_RELATION_SAME`.
 pub(super) const SAME_REALM: f64 = 1.0;
@@ -592,7 +585,7 @@ pub(super) fn unit_is_dead(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let dead = {
         let st = borrow_state(state)?;
-        is_unit_dead(&st, &unit) && !(unit == "player" && player_is_ghost(&st))
+        is_unit_dead(&st, &unit) && !(unit == "player" && st.death_release.is_ghost)
     };
     state.push(Val::Bool(dead));
     Ok(1)
@@ -601,19 +594,9 @@ pub(super) fn unit_is_dead(state: &mut LuaState) -> LuaResult<u32> {
 /// `UnitIsGhost(unit)` — only the player's released-spirit form is modeled.
 pub(super) fn unit_is_ghost(state: &mut LuaState) -> LuaResult<u32> {
     let unit = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
-    let ghost = unit == "player" && player_is_ghost(&*borrow_state(state)?);
+    let ghost = unit == "player" && borrow_state(state)?.death_release.is_ghost;
     state.push(Val::Bool(ghost));
     Ok(1)
-}
-
-#[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
-fn player_is_ghost(st: &SimState) -> bool {
-    st.death_release.is_ghost
-}
-
-#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
-fn player_is_ghost(_st: &SimState) -> bool {
-    false
 }
 
 /// `UnitIsConnected(unit)` — party tokens read modeled connection state;

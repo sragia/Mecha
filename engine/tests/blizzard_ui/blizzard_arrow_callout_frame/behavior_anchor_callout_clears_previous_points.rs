@@ -19,7 +19,7 @@ anchor:SetSize(100, 40)
 anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 200, -200)
 
 local function showCallout(direction, offsetX, offsetY, text)
-    return C_ArrowCalloutManager.ShowCallout({
+    A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
         calloutID = 50,
         calloutFrame = "AnchorReuseCalloutAnchor",
         calloutDirection = direction,
@@ -30,16 +30,16 @@ local function showCallout(direction, offsetX, offsetY, text)
     })
 end
 
-expect(showCallout(Enum.ArrowCalloutDirection.Up, 0, 0, "First"), "first ShowCallout should accept payload")
+showCallout(Enum.ArrowCalloutDirection.Up, 0, 0, "First")
 
 local manager = ArrowCalloutFrameManager
 local firstCallout = manager.currentCallouts[50]
 expect(type(firstCallout) == "table", "first show should allocate a callout frame")
 
-C_ArrowCalloutManager.HideCallout(50)
+A_Admin.FireEvent("HIDE_ARROW_CALLOUT", 50)
 expect(manager.currentCallouts[50] == nil, "hide should clear the first callout")
 
-expect(showCallout(Enum.ArrowCalloutDirection.Down, 7, -9, "Second"), "second ShowCallout should accept payload")
+showCallout(Enum.ArrowCalloutDirection.Down, 7, -9, "Second")
 local secondCallout = manager.currentCallouts[50]
 expect(secondCallout == firstCallout, "second show should reuse the released callout frame")
 expect(secondCallout:GetNumPoints() == 1, "AnchorCallout should leave exactly one anchor after reuse")
@@ -55,7 +55,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn anchor_callout_clears_previous_points_before_reanchoring_reused_frame() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

@@ -12,8 +12,8 @@ use crate::lua_api::methods::{
     val_to_string,
 };
 use crate::lua_api::script_helpers::{
-    ScriptSource, get_scripts_for_dispatch, run_script_entry, run_script_entry_from,
-    run_script_state,
+    ScriptSource, for_each_dispatch_script, get_scripts_for_dispatch, run_script_entry,
+    run_script_entry_from, run_script_state,
 };
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
@@ -98,12 +98,10 @@ fn fire_enable_disable_script(state: &mut LuaState, id: u64, enabled: bool) -> L
         return Ok(());
     }
     let frame = frame_ref(state, id)?;
-    for handler in handlers {
-        run_script_entry(state, &handler, |state, handler| {
-            run_script_state(state, handler, &[frame]);
-        });
-    }
-    Ok(())
+    for_each_dispatch_script(state, &handlers, &[frame], |state, handler| {
+        run_script_entry(state, handler, &[frame], run_script_state);
+        Ok(())
+    })
 }
 
 pub(super) fn set_enabled(state: &mut LuaState) -> LuaResult<u32> {
@@ -370,22 +368,23 @@ fn dispatch_click_scripts(
     } else {
         None
     };
-    dispatch_button_handlers(state, id, &args);
+    dispatch_button_handlers(state, id, &args)?;
     if let Some(previous) = previous {
         borrow_state_mut(state)?.mouse_buttons.script_button = previous;
     }
     Ok(())
 }
 
-fn dispatch_button_handlers(state: &mut LuaState, id: u64, args: &[Val]) {
+fn dispatch_button_handlers(state: &mut LuaState, id: u64, args: &[Val]) -> LuaResult<()> {
     for script in ["PreClick", "OnClick", "PostClick"] {
-        for handler in get_scripts_for_dispatch(state, id, script) {
+        let handlers = get_scripts_for_dispatch(state, id, script);
+        for_each_dispatch_script(state, &handlers, args, |state, handler| {
             let source = ScriptSource::CallerOrStored;
-            run_script_entry_from(state, source, &handler, |state, handler| {
-                run_script_state(state, handler, args);
-            });
-        }
+            run_script_entry_from(state, source, handler, args, run_script_state);
+            Ok(())
+        })?;
     }
+    Ok(())
 }
 
 fn begin_click(state: &mut LuaState, id: u64) -> LuaResult<bool> {

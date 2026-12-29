@@ -58,7 +58,8 @@ fn item_setters_report_stored_ids_and_clears_zero_them() {
 #[test]
 fn typed_setters_clear_first_and_report_the_previous_mode() {
     let env = env();
-    env.exec("A_Admin.SetPetActionSlot(1, 'Claw', 'icon', 16827)").unwrap();
+    env.exec("A_Admin.SetPetActionSlot(1, 'Claw', 'icon', 16827)")
+        .unwrap();
     env.exec(
         r#"
         -- WM54 Q1/Q2: typed pickups run the shared clear, then report
@@ -134,25 +135,13 @@ fn same_mode_replacement_reports_only_the_clear() {
         local log = record(function() C_Spell.PickupSpell(642) end)
         assert(log == 'ACTIONBAR_HIDEGRID;CURSOR_CHANGED,true,0,3,0;ACTIONBAR_SHOWGRID', log)
         assert(CursorHasSpell())
-    "#,
-    )
-    .unwrap();
-}
-
-/// Not on 12.2, where the two items change places at once.
-#[cfg(not(feature = "retail-12-2-0"))]
-#[test]
-fn an_owned_item_that_replaces_another_reports_both() {
-    let env = env();
-    env.exec(
-        r#"
-        -- Owned Item-to-Item still fires: its previous mode is read after the
-        -- clear. Default backpack: Hearthstone in slot 1, water in slot 2.
+        ClearCursor()
+        -- A swap clears the cursor; the displaced item goes to the source slot
+        -- (clean room 172). Default backpack: Hearthstone in slot 1, water in slot 2.
         C_Container.PickupContainerItem(0, 1)
-        local log = record(function() C_Container.PickupContainerItem(0, 2) end)
-        assert(log == 'ACTIONBAR_HIDEGRID;CURSOR_CHANGED,true,0,1,0;ACTIONBAR_SHOWGRID;CURSOR_CHANGED,false,1,0,0', log)
-        local kind, item = GetCursorInfo()
-        assert(kind == 'item' and item == 159, tostring(item))
+        log = record(function() C_Container.PickupContainerItem(0, 2) end)
+        assert(log == 'ACTIONBAR_HIDEGRID;CURSOR_CHANGED,true,0,1,0', log)
+        assert(GetCursorInfo() == nil and C_Container.GetContainerItemID(0, 1) == 159)
         assert(C_Container.GetContainerItemID(0, 2) == 6948)
     "#,
     )

@@ -6,9 +6,10 @@
 use std::collections::BTreeSet;
 
 use super::equipped_bags;
-use super::{held_slot, hold};
+use super::held_slot;
 use crate::c_api::classic_bag_slots::bag_of_slot;
-use crate::c_api::container_inventory::{matching_stack_room, read_cursor_bag_item};
+use crate::c_api::container_inventory::matching_stack_room;
+use crate::c_api::cursor_hold::held_item;
 use crate::c_api::item_location::ItemSlot;
 use crate::c_api::item_spell::cursor_slot_compatibility::{auto_equip_slot, equipment_slots};
 use crate::c_api::item_spell::item_equip::{self, is_locked_at};
@@ -26,30 +27,16 @@ use sim_inventory::BagItem;
 /// The name of a game error without `ERR_`.
 pub(super) type Refusal = &'static str;
 
-/// `PickupContainerItem`. `false`: the cursor holds an item that has no slot of its own, such as
-/// one of the guild bank, which the shared transfer drops.
-pub(crate) fn click_bag_slot(state: &mut LuaState, target: (i32, i32)) -> LuaResult<bool> {
-    let slot = ItemSlot::Bag(target.0, target.1);
-    match held_or_shared(state)? {
-        Cursor::Shared => return Ok(false),
-        Cursor::Free => hold(state, slot, None)?,
-        Cursor::Holds(source) => drop_in_bag(state, source, target)?,
+/// Drop the item that the cursor holds in `source` on another slot, or back on its own.
+pub(crate) fn drop_held(state: &mut LuaState, source: ItemSlot, target: ItemSlot) -> LuaResult<()> {
+    match target {
+        ItemSlot::Bag(bag, slot) => drop_in_bag(state, source, (bag, slot)),
+        ItemSlot::Equipment(slot) => drop_on_equipment_slot(state, source, slot),
     }
-    Ok(true)
-}
-
-/// `PickupInventoryItem` and `PickupBagFromSlot`; the result is that of [`click_bag_slot`].
-pub(crate) fn click_equipment_slot(state: &mut LuaState, slot: i32) -> LuaResult<bool> {
-    match held_or_shared(state)? {
-        Cursor::Shared => return Ok(false),
-        Cursor::Free => hold(state, ItemSlot::Equipment(slot), None)?,
-        Cursor::Holds(source) => drop_on_equipment_slot(state, source, slot)?,
-    }
-    Ok(true)
 }
 
 /// `EquipCursorItem`; without a slot `AutoEquipCursorItem`. The result is that of
-/// [`click_bag_slot`].
+/// `false`: the cursor holds an item that has no slot of its own, such as one of the guild bank.
 pub(crate) fn equip_held(state: &mut LuaState, slot: Option<i32>) -> LuaResult<bool> {
     let source = match held_or_shared(state)? {
         Cursor::Shared => return Ok(false),
@@ -68,7 +55,7 @@ pub(crate) fn equip_held(state: &mut LuaState, slot: Option<i32>) -> LuaResult<b
 }
 
 /// `PutItemInBackpack` and `PutItemInBag` for an item that is not a bag: the first free slot.
-/// `None` is the result of [`click_bag_slot`] that the shared verb does it.
+/// `None`: the shared verb does it.
 pub(crate) fn store_held(state: &mut LuaState, bag: i32) -> LuaResult<Option<bool>> {
     match held_or_shared(state)? {
         Cursor::Shared => Ok(None),
@@ -91,20 +78,6 @@ pub(crate) fn put_in_bag_slot(state: &mut LuaState, slot: i32) -> LuaResult<Opti
     Ok(Some(true))
 }
 
-/// `SplitContainerItem`: the slot shows the whole stack until the part has another place.
-/// Always `true`: the shared verb has nothing left to do.
-pub(crate) fn split(state: &mut LuaState, source: (i32, i32), amount: i32) -> LuaResult<bool> {
-    let splits = {
-        let sim = borrow_state(state)?;
-        let count = sim.bag_items.get(&source).map(|item| item.stack_count);
-        sim.cursor_item.is_none() && count.is_some_and(|count| (1..count).contains(&amount))
-    };
-    if splits {
-        hold(state, ItemSlot::Bag(source.0, source.1), Some(amount))?;
-    }
-    Ok(true)
-}
-
 enum Cursor {
     Free,
     Holds(ItemSlot),
@@ -116,7 +89,7 @@ fn held_or_shared(state: &LuaState) -> LuaResult<Cursor> {
     let sim = borrow_state(state)?;
     Ok(match held_slot(&sim) {
         Some(slot) => Cursor::Holds(slot),
-        None if read_cursor_bag_item(&sim).is_some() => Cursor::Shared,
+        None if held_item(&sim).is_some() => Cursor::Shared,
         None => Cursor::Free,
     })
 }
@@ -165,18 +138,16 @@ fn move_between_bags(
     source: (i32, i32),
     target: (i32, i32),
 ) -> LuaResult<()> {
-    let moved = {
-        let mut sim = borrow_state_mut(state)?;
-        let count = match sim.cursor_item {
-            Some(CursorInfo::Item { stack_count, .. }) => stack_count,
-            _ => return Ok(()),
-        };
-        move_stack(&mut sim, source, count, target)
+    let count = match borrow_state(state)?.cursor_item {
+        Some(CursorInfo::Item { stack_count, .. }) => stack_count,
+        _ => return Ok(()),
     };
+    // The cursor lets go first: the lock ends while the item is still in its slot.
+    cancel_cursor_payload(state)?;
+    let moved = move_stack(&mut *borrow_state_mut(state)?, source, count, target);
     if let Err(refusal) = moved {
         return refuse(state, refusal);
     }
-    cancel_cursor_payload(state)?;
     publish_bag_receipts(state, BTreeSet::from([source.0, target.0]))
 }
 
@@ -285,6 +256,7 @@ fn take_off(state: &mut LuaState, worn: i32, target: (i32, i32)) -> LuaResult<()
         return refuse(state, refusal);
     }
     if other.is_none() {
+        cancel_cursor_payload(state)?;
         return item_equip::unequip(state, worn, target);
     }
     cancel_cursor_payload(state)?;
@@ -323,7 +295,7 @@ fn drop_on_equipment_slot(state: &mut LuaState, source: ItemSlot, slot: i32) -> 
 }
 
 /// INFERRED from `EquipmentManager_PutItemInInventory`: the first free slot.
-pub(super) fn store_in_bag(state: &mut LuaState, source: ItemSlot, bag: i32) -> LuaResult<()> {
+pub(crate) fn store_in_bag(state: &mut LuaState, source: ItemSlot, bag: i32) -> LuaResult<()> {
     let free = {
         let sim = borrow_state(state)?;
         (1..=sim.inventory().bag_num_slots(bag))

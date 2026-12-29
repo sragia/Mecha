@@ -41,6 +41,7 @@ sin = sin or function(x) return math.sin(math.rad(x)) end
 sqrt = sqrt or math.sqrt
 tan = tan or function(x) return math.tan(math.rad(x)) end
 if rawget(_G, "PI") == nil then PI = math.pi end
+if table.unpack == nil then table.unpack = unpack end
 
 -- Math aliases with the semantics of later clients' `Compat.lua`: angles are degrees.
 local math = math
@@ -115,24 +116,6 @@ if FCF_DockUpdate == nil then
   end
 end
 
-if FillLocalizedClassList == nil then
-  function FillLocalizedClassList(classTable)
-    if type(classTable) ~= "table" then
-      return
-    end
-    -- Populate with minimal wrath class stubs so iterators don't crash.
-    local classes = {
-      "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST",
-      "SHAMAN", "MAGE", "WARLOCK", "DRUID", "DEATHKNIGHT",
-    }
-    for _, class in ipairs(classes) do
-      if classTable[class] == nil then
-        classTable[class] = class
-      end
-    end
-  end
-end
-
 if GetActionBarPage == nil then
   function GetActionBarPage()
     return 1
@@ -148,12 +131,6 @@ end
 if GetAvailableRoles == nil then
   function GetAvailableRoles()
     return false, false, false
-  end
-end
-
-if GetCompanionInfo == nil then
-  function GetCompanionInfo()
-    return nil
   end
 end
 
@@ -195,12 +172,6 @@ end
 
 if GetNumBattlegroundTypes == nil then
   function GetNumBattlegroundTypes()
-    return 0
-  end
-end
-
-if GetNumTrackingTypes == nil then
-  function GetNumTrackingTypes()
     return 0
   end
 end
@@ -247,12 +218,6 @@ end
 if GetTextHeight == nil then
   function GetTextHeight()
     return 12
-  end
-end
-
-if GetTrackingTexture == nil then
-  function GetTrackingTexture()
-    return nil
   end
 end
 
@@ -407,12 +372,6 @@ if InitWorldMapPing == nil then
   end
 end
 
-if IsEquippedAction == nil then
-  function IsEquippedAction()
-    return false
-  end
-end
-
 if IsRaidOfficer == nil then
   function IsRaidOfficer()
     return false
@@ -464,12 +423,6 @@ if rawget(_G, "GetPVPRankInfo") == nil then
   end
 end
 
-if rawget(_G, "IsConsumableAction") == nil then
-  function IsConsumableAction(slot)
-    return false
-  end
-end
-
 if rawget(_G, "UnitCharacterPoints") == nil then
   function UnitCharacterPoints(unit)
     return 0, 0
@@ -507,12 +460,6 @@ if rawget(_G, "GetVideoCaps") == nil then
   -- fallback — callers do `caps.foo` lookups that all return nil.
   function GetVideoCaps()
     return {}
-  end
-end
-
-if rawget(_G, "IsStackableAction") == nil then
-  function IsStackableAction(slot)
-    return false
   end
 end
 
@@ -569,15 +516,7 @@ if type(SetCVar) == "function" and (GetCVar == nil or GetCVar("voiceChatMode") =
   SetCVar("voiceChatMode", "0")
 end
 
--- Battle.net character blocks and guild members' last-online time are not modeled.
-if rawget(_G, "BNGetNumBlockedToons") == nil then
-  function BNGetNumBlockedToons() return 0 end
-end
-
-if rawget(_G, "BNGetSelectedToonBlock") == nil then
-  function BNGetSelectedToonBlock() return 0 end
-end
-
+-- Guild members' last-online time is not modeled.
 if rawget(_G, "GetGuildRosterLastOnline") == nil then
   -- years, months, days, hours; the panel then shows "< an hour".
   function GetGuildRosterLastOnline() return 0, 0, 0, 0 end

@@ -12,6 +12,7 @@ fn load_source(env: &WowLuaEnv, relative: &str) {
 #[test]
 fn forever_paper_doll_initializes_real_equipment_buttons() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::load_color_globals(&env);
     load_source(&env, "Blizzard_FrameXML/Camelot/EquipmentFlyout.lua");
     load_source(&env, "Blizzard_ItemButton/Shared/ItemButtonTemplate.lua");
     load_source(&env, "Blizzard_ItemButton/Mainline/ItemButtonTemplate.lua");
@@ -43,6 +44,7 @@ fn forever_paper_doll_initializes_real_equipment_buttons() {
 #[test]
 fn forever_ammo_visibility_uses_character_requirement() {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::load_color_globals(&env);
     env.state().borrow_mut().forever_startup.ammo_required = Some(false);
     load_source(&env, "Blizzard_FrameXML/Camelot/EquipmentFlyout.lua");
     load_source(&env, "Blizzard_ItemButton/Shared/ItemButtonTemplate.lua");
@@ -134,7 +136,7 @@ const EMPTY_EQUIPMENT_HOVER: &str = r#"
     CharacterMainHandSlot:GetScript('OnEnter')(CharacterMainHandSlot)
     A_Admin.AdvanceTime(.3)
     assert(GameTooltip:IsVisible() and GameTooltip:NumLines() > 1)
-    assert(GameTooltip:GetLeftLine(1):GetText() == GetItemInfo(19168))
+    assert(GameTooltip:GetLeftLine(1):GetText() == C_Item.GetItemInfo(19168))
 "#;
 
 fn start_forever_raid_name_error_capture(env: &WowLuaEnv) {
@@ -192,7 +194,7 @@ const BAG_BUTTON_HOVERS: &str = r#"
         assert(id~=20 and id~=21 and id~=22, 'bag aliases profession equipment')
         A_Admin.EquipItem(id,item)
         GameTooltip:Hide(); A_Admin.SetMouseOverFrame(button); button:GetScript('OnEnter')(button)
-        assert(GameTooltip:IsVisible() and GameTooltip:GetLeftLine(1):GetText():find(GetItemInfo(item),1,true))
+        assert(GameTooltip:IsVisible() and GameTooltip:GetLeftLine(1):GetText():find(C_Item.GetItemInfo(item),1,true))
         assert(GetInventoryItemID('player',id)==item)
     end
 "#;

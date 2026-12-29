@@ -7,6 +7,7 @@
 //!
 //! `register_all` registers all globals on a rilua Lua state.
 
+mod client_types;
 mod dropdown_api;
 mod dropdown_children;
 mod helpers;
@@ -16,19 +17,21 @@ mod options;
 mod simple_window;
 mod template_chain;
 
+pub(crate) use client_types::log_uncreatable_xml_type;
 pub(crate) use helpers::{
     append_parent_array_entry, apply_frame_mixin, apply_frame_mixins,
     move_children_to_forbidden_partition,
 };
 pub(crate) use helpers_shared::{
-    apply_parent_sub, create_frame_instance, mark_frame_uses_forbidden_object_table,
+    create_frame_instance, expand_parent_name, mark_frame_uses_forbidden_object_table,
+    naming_parent, replace_parent_prefix,
 };
 
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, extract_frame_id, frame_ref, val_to_string,
 };
 use crate::lua_api::script_helpers::{
-    get_scripts_for_dispatch, run_script_entry, run_script_state,
+    for_each_dispatch_script, get_scripts_for_dispatch, run_script_entry, run_script_state,
 };
 use crate::lua_bridge::FromStack;
 use crate::lua_bridge::stack_val;
@@ -139,15 +142,33 @@ fn create_frame_from_args_inner(state: &mut LuaState, mut args: CreateFrameArgs)
     Ok(1)
 }
 
-pub fn enumerate_frames(state: &mut LuaState) -> LuaResult<u32> {
+/// The frame after which `EnumerateFrames` goes on, or 0 for the first frame.
+/// The client ignores an argument that is not a table (clean-room answer 249).
+fn enumeration_start(state: &LuaState) -> LuaResult<u64> {
     let current = stack_val(state, 1);
-    let after_id = if current == Val::Nil {
-        0
-    } else {
-        extract_frame_id(state, current)
-            .ok_or_else(|| runtime_error("bad argument #1 to 'EnumerateFrames' (Frame expected)"))?
+    if !matches!(current, Val::Table(_)) {
+        return Ok(0);
+    }
+    let object = match extract_frame_id(state, current) {
+        Some(id) => borrow_state(state)?
+            .widgets
+            .is_frame(id)
+            .map(|frame| (id, frame)),
+        None => None,
     };
+    match object {
+        Some((id, true)) => Ok(id),
+        Some((_, false)) => Err(runtime_error(
+            "EnumerateFrames: Wrong current object type, expected frame",
+        )),
+        None => Err(runtime_error(
+            "EnumerateFrames: Couldn't find 'this' in current object",
+        )),
+    }
+}
 
+pub fn enumerate_frames(state: &mut LuaState) -> LuaResult<u32> {
+    let after_id = enumeration_start(state)?;
     let next_id = {
         let sim = borrow_state(state)?;
         sim.widgets.next_enumerable_id_after(after_id)
@@ -163,7 +184,7 @@ pub fn enumerate_frames(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(crate) use template_chain::{
-    apply_child_object_template, apply_runtime_template_chain,
+    apply_actor_scripts, apply_child_object_template, apply_runtime_template_chain,
     apply_runtime_template_chain_with_frame_overrides, apply_template_scripts, declaration_source,
     fire_template_on_load, first_fast_install_miss, has_child_template, has_named_font_global,
     is_actor_script_handler, replay_runtime_template_parent_links, scripts_support_fast_install,
@@ -231,12 +252,11 @@ fn fire_options_initial_on_show(state: &mut LuaState, frame_id: u64) -> LuaResul
         return Ok(());
     }
     let frame = frame_ref(state, frame_id)?;
-    for handler in get_scripts_for_dispatch(state, frame_id, "OnShow") {
-        run_script_entry(state, &handler, |state, handler| {
-            run_script_state(state, handler, &[frame]);
-        });
-    }
-    Ok(())
+    let handlers = get_scripts_for_dispatch(state, frame_id, "OnShow");
+    for_each_dispatch_script(state, &handlers, &[frame], |state, handler| {
+        run_script_entry(state, handler, &[frame], run_script_state);
+        Ok(())
+    })
 }
 
 fn register_runtime_frame(
@@ -393,7 +413,11 @@ fn parse_template_initializer(state: &LuaState, value: Val) -> LuaResult<Val> {
 }
 
 fn resolve_runtime_widget_type(state: &LuaState, frame_type: &str) -> LuaResult<WidgetType> {
-    resolve_runtime_widget_type_for_name(frame_type).map_err(|_| {
+    let screen = borrow_state(state)?.screen_kind;
+    let widget_type = client_types::client_creates_type(frame_type, screen)
+        .then(|| resolve_runtime_widget_type_for_name(frame_type).ok())
+        .flatten();
+    widget_type.ok_or_else(|| {
         let reason = format!("Unknown frame type '{frame_type}'");
         template_chain::create_frame_error(state, &reason)
     })
@@ -433,6 +457,18 @@ fn is_non_createable_frame_type(frame_type: &str) -> bool {
             frame_type.to_ascii_lowercase().as_str(),
             "fontstring" | "texture" | "line"
         )
+        || is_blob_type_of_another_client(frame_type)
+}
+
+/// VERIFIED (wowless product data): Era has the XML tags of the map blob frames, but no such
+/// widget types, and warns about them as unknown.
+fn is_blob_type_of_another_client(frame_type: &str) -> bool {
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    matches!(ACTIVE, ClientProfile::Era | ClientProfile::Anniversary)
+        && matches!(
+            frame_type.to_ascii_lowercase().as_str(),
+            "archaeologydigsiteframe" | "questpoiframe" | "scenariopoiframe"
+        )
 }
 
 fn resolve_frame_name(
@@ -444,11 +480,9 @@ fn resolve_frame_name(
     let Some(name) = name else {
         return Ok(None);
     };
-    let parent_for_name_sub = (parent_explicit && parent_id != 0).then_some(parent_id);
+    let named_by = (parent_explicit && parent_id != 0).then_some(parent_id);
     let sim = borrow_state(state)?;
-    Ok(Some(
-        crate::lua_api::globals::create_frame::apply_parent_sub(&name, parent_for_name_sub, &sim),
-    ))
+    Ok(Some(expand_parent_name(&sim, named_by, &name).into_owned()))
 }
 
 /// Without a parent the frame has none, with or without a name.

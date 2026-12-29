@@ -80,7 +80,6 @@ fn reset_font_style(state: &mut LuaState, font: Val) {
         "__b",
         "__spacing",
         "__indentedWordWrap",
-        "__maxLines",
     ] {
         table_set_static(state, font, key, Val::Nil);
     }

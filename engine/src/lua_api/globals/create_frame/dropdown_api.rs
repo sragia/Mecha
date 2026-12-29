@@ -345,6 +345,7 @@ pub fn ui_dropdown_menu_set_text(state: &mut LuaState) -> LuaResult<u32> {
         let mut sim = borrow_state_mut(state)?;
         if let Some(f) = sim.widgets.get_mut_visual(id) {
             f.text = text;
+            f.clear_string_height();
         }
     }
     Ok(0)

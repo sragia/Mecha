@@ -17,9 +17,10 @@ pub mod texture;
 
 /// Strip WoW markup from text: textures (`|T...|t`), atlases (`|A...|a`),
 /// colors (`|cXXXXXXXX`/`|r`), and hyperlinks (`|H...|h`/`|h`).
-/// Preserves plain text content visible to the player.
+/// Preserves plain text content visible to the player. A rejected `|cn` escape
+/// stays.
 pub fn strip_wow_markup(text: &str) -> String {
-    wow_markup::strip_markup(text, None)
+    wow_markup::strip_markup(text, &Default::default(), None)
 }
 
 /// Select English singular/plural grammar after `|` using the preceding visible number.

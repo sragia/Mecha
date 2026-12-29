@@ -1,8 +1,12 @@
 use super::pet_actions::{
     find_pet_action_buttons, get_pet_action_pet_bar_indices, has_pet_action_buttons,
-    has_pet_action_pet_bar_indices,
+    has_pet_action_pet_bar_indices, is_auto_cast_pet_action, is_enabled_auto_cast_pet_action,
+    toggle_auto_cast_pet_action,
 };
+use super::targeting::{is_harmful_action, is_helpful_action};
 use super::*;
+#[cfg(not(feature = "client-wrath"))]
+use crate::c_api::action_range_check::enable_action_range_check;
 use crate::lua_bridge::table_set_rust_fn_static;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::table::Table;
@@ -11,16 +15,14 @@ use rilua::{LuaApiMut, LuaResult, RustFn, Val};
 type ActionBarMethod = (&'static str, RustFn);
 
 const GENERAL_METHODS: &[ActionBarMethod] = &[
+    #[cfg(modern_retail_api)]
     ("GetBonusBarIndexForSlot", get_bonus_bar_index_for_slot),
-    #[cfg(not(feature = "retail-12-0-5"))]
-    ("IsOnBarOrSpecialBar", is_on_bar_or_special_bar),
-    #[cfg(all(not(feature = "retail-12-0-5"), not(feature = "client-wowforever")))]
-    ("FindSpellActionButtons", find_spell_action_buttons),
     (
         "GetCurrentActionBarByClass",
         get_current_action_bar_by_class,
     ),
     ("HasFlyoutActionButtons", has_flyout_action_buttons),
+    #[cfg(not(feature = "client-wrath"))]
     ("EnableActionRangeCheck", enable_action_range_check),
     ("IsAssistedCombatAction", is_assisted_combat_action),
     (
@@ -100,6 +102,16 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
         "IsAttackAction",
         crate::lua_api::workarounds::wrath_attack_action::query_non_attack,
     )?;
+    // The original Wrath button shows the count of an item through these globals.
+    #[cfg(feature = "client-wrath")]
+    for (name, query) in [
+        ("GetActionCount", get_action_count as RustFn),
+        ("IsConsumableAction", is_consumable_action),
+        ("IsStackableAction", is_stackable_action),
+        ("IsEquippedAction", is_equipped_action),
+    ] {
+        LuaApiMut::register_function(state, name, query)?;
+    }
     // These approved legacy consumers share the namespaced state-backed query.
     if matches!(
         crate::client_profile::ACTIVE,
@@ -109,7 +121,8 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     }
     if cfg!(any(
         feature = "retail-12-0-0",
-        feature = "client-wowforever"
+        feature = "client-wowforever",
+        classic_client_api
     )) {
         table_set_rust_fn_static(
             state,
@@ -118,15 +131,14 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
             crate::c_api::c_action_bar::unregister_action_ui_button,
         )?;
     }
-    #[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
+    #[cfg(any(
+        feature = "retail-12-0-0",
+        feature = "client-wowforever",
+        classic_client_api
+    ))]
     crate::c_api::c_action_bar_queries::register(state, table_ref)?;
     crate::c_api::action_macros::register(state, table_ref)?;
-    #[cfg(feature = "retail-12-0-5")]
     crate::c_api::c_action_bar_spell_slots::register(state, table_ref)?;
-    // VERIFIED: Forever ActionBarFrameDocumentation.lua:74–88 declares a spell ID and set argument.
-    // INFERRED: reuse Retail's state-backed direct-spell slot model.
-    #[cfg(feature = "client-wowforever")]
-    crate::c_api::c_action_bar_spell_slots::register_find_spell_action_buttons(state, table_ref)?;
     Ok(())
 }
 

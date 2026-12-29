@@ -1,7 +1,8 @@
 #![cfg(any(
     feature = "client-retail",
     feature = "client-ptr",
-    feature = "client-wowforever"
+    feature = "client-wowforever",
+    feature = "client-mists"
 ))]
 use std::path::PathBuf;
 
@@ -84,23 +85,6 @@ fn black_market_global_strings_exist() {
         strings_present,
         "BLACK_MARKET_* and AUCTION_TIME_LEFT* global strings should be defined"
     );
-}
-
-/// Retail and Forever return no values outside a market interaction (f7b7549d57,
-/// INFERRED R88em); tests/black_market_model.rs covers that model.
-#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
-#[test]
-fn black_market_defaults_match_view_only_empty_state() {
-    let env = WowLuaEnv::new().expect("Failed to create Lua environment");
-    let view_only: bool = env
-        .eval("return C_BlackMarket.IsViewOnly()")
-        .expect("IsViewOnly should return a value");
-    assert!(!view_only, "IsViewOnly default should report false");
-
-    let num_items: f64 = env
-        .eval("return C_BlackMarket.GetNumItems()")
-        .expect("GetNumItems should return a number");
-    assert_eq!(num_items, 0.0, "GetNumItems default should report 0");
 }
 
 prefork_full_ui_case! {
@@ -217,4 +201,46 @@ fn mainline_black_market_bootstrap_hide_wrapper_hides_the_open_frame() {
         )
         .expect("selected BlackMarket bootstrap hide wrapper should run");
     assert_eq!(result, ("function".to_string(), true));
+}
+
+#[cfg(feature = "client-mists")]
+const ONE_LISTING: &str = r#"{"items":[{"marketID":701,"itemID":19019,"name":"Supplied Relic",
+    "texture":"Interface\\Icons\\INV_Misc_Gem_01","quantity":1,"itemType":"Armor","usable":true,
+    "level":80,"levelType":"item level","sellerName":"Seller One","minBid":10000,
+    "minIncrement":10000,"currBid":20000,"youHaveHighBid":false,"numBids":1,"timeLeft":2,
+    "link":"item:19019","quality":4}],"hotItemMarketID":701,"viewOnly":false}"#;
+
+/// `PlayerInteractionFrameManager.lua:122` loads and shows the panel at the interaction event. No stock
+/// file registers `BLACK_MARKET_OPEN`, so the branch in `Mists/UIParent.lua:1181` does not run.
+#[cfg(feature = "client-mists")]
+#[test]
+fn the_mists_interaction_event_loads_and_shows_the_stock_panel() {
+    let env = load_full_game_ui();
+    let loaded_before: bool = env.eval("return BlackMarketFrame ~= nil").unwrap();
+    assert!(!loaded_before, "the panel must load on demand");
+    env.state().borrow_mut().lua_errors.clear();
+
+    env.exec(&format!(
+        "A_Admin.SetBlackMarketState([[{ONE_LISTING}]])
+         A_Admin.FireEvent('PLAYER_INTERACTION_MANAGER_FRAME_SHOW', Enum.PlayerInteractionType.BlackMarketAuctioneer)"
+    ))
+    .expect("the host opens the black market");
+    let open: (bool, String, String, i64) = env
+        .eval(
+            "local rows = {}
+             BlackMarketFrame.ScrollBox:ForEachFrame(function(row) rows[#rows + 1] = row.Name:GetText() end)
+             return BlackMarketFrame:IsVisible(), table.concat(rows, '|'),
+                 BlackMarketFrame.HotDeal.Name:GetText(), C_BlackMarket.GetNumItems()",
+        )
+        .expect("the open panel");
+    let relic = "Supplied Relic".to_string();
+    assert_eq!(open, (true, relic.clone(), relic, 1));
+
+    env.exec("HideUIPanel(BlackMarketFrame)").unwrap();
+    let closed: (bool, i64) = env
+        .eval("return BlackMarketFrame:IsShown(), select('#', C_BlackMarket.GetNumItems())")
+        .unwrap();
+    assert_eq!(closed, (false, 0));
+    let errors = env.state().borrow().lua_errors.clone();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }

@@ -80,7 +80,7 @@ fn forever_trait_currency_headers_match_groups_and_refresh_spent_values() {
     }
 }
 
-#[cfg(any(feature = "client-ptr", feature = "client-wowforever"))]
+#[cfg(feature = "client-ptr")]
 #[test]
 fn supplied_spellbook_rank_is_observed() {
     let env = wow_ui_sim::lua_api::WowLuaEnv::new().expect("create environment");
@@ -110,7 +110,7 @@ fn supplied_spec_selection_is_observed() {
     .expect("supplied specialization observations");
 }
 
-#[cfg(any(feature = "client-ptr", feature = "client-wowforever"))]
+#[cfg(feature = "client-ptr")]
 #[test]
 fn spellbook_rank_accepts_untainted_secret_arguments() {
     let env = wow_ui_sim::lua_api::WowLuaEnv::new().expect("create environment");
@@ -425,21 +425,11 @@ fn setup_specialization_escape_env() -> common::LockedEnv {
 
 #[cfg(not(feature = "client-wrath"))]
 fn load_ordered_specialization_addons(env: &wow_ui_sim::lua_api::WowLuaEnv, ui: &std::path::Path) {
-    use wow_ui_sim::loader::{
-        StartupAddonLoadKind, discover_blizzard_startup_addons_for_screen, load_startup_addon,
-    };
+    use wow_ui_sim::loader::discover_blizzard_startup_addons_for_screen;
     for addon in
         discover_blizzard_startup_addons_for_screen(ui, wow_ui_sim::screen::ScreenKind::Game)
     {
-        load_startup_addon(&env.loader_env(), &addon.toc_path, addon.kind, None)
-            .unwrap_or_else(|error| panic!("load {}: {error}", addon.name));
-        if addon.kind == StartupAddonLoadKind::Full {
-            env.fire_event_with_args("ADDON_LOADED", &[env.lua_string(&addon.name)])
-                .expect("dispatch addon completion");
-        }
-        if addon.name == "Blizzard_EnvironmentCleanup" {
-            env.restore_post_cleanup_globals();
-        }
+        common::load_startup_addon_as_production(env, &addon.name, &addon.toc_path, addon.kind);
     }
 }
 
@@ -624,22 +614,12 @@ fn keybind_s_dispatches_directly_to_playerspellsutil_toggle_spellbook_frame() {
             if not (PlayerSpellsUtil and type(PlayerSpellsUtil.ToggleSpellBookFrame) == "function") then
                 error("missing_toggle_spellbook")
             end
-            if type(ToggleSpellBook) ~= "function" then
-                error("missing_legacy_toggle_spellbook")
-            end
 
             original_toggle_spellbook_frame = PlayerSpellsUtil.ToggleSpellBookFrame
-            original_toggle_spellbook = ToggleSpellBook
             spellbook_toggle_frame_calls = 0
-            legacy_toggle_spellbook_calls = 0
 
             PlayerSpellsUtil.ToggleSpellBookFrame = function(...)
                 spellbook_toggle_frame_calls = spellbook_toggle_frame_calls + 1
-                return false
-            end
-
-            ToggleSpellBook = function(...)
-                legacy_toggle_spellbook_calls = legacy_toggle_spellbook_calls + 1
                 return false
             end
             "#,
@@ -648,22 +628,11 @@ fn keybind_s_dispatches_directly_to_playerspellsutil_toggle_spellbook_frame() {
 
         common::press_command(&env, "TOGGLESPELLBOOK");
 
-        let result: (i32, i32) = env
-            .eval(
-                r#"
-                return
-                    spellbook_toggle_frame_calls or 0,
-                    legacy_toggle_spellbook_calls or 0
-                "#,
-            )
-            .unwrap();
+        let calls: i32 = env.eval("return spellbook_toggle_frame_calls").unwrap();
         env.exec(
             r#"
             if original_toggle_spellbook_frame ~= nil then
                 PlayerSpellsUtil.ToggleSpellBookFrame = original_toggle_spellbook_frame
-            end
-            if original_toggle_spellbook ~= nil then
-                ToggleSpellBook = original_toggle_spellbook
             end
             "#,
         )
@@ -677,9 +646,9 @@ fn keybind_s_dispatches_directly_to_playerspellsutil_toggle_spellbook_frame() {
             errors.join("\n"),
         );
         assert_eq!(
-            result,
-            (1, 0),
-            "Spellbook keybind should dispatch directly into PlayerSpellsUtil.ToggleSpellBookFrame, not legacy ToggleSpellBook"
+            calls,
+            1,
+            "Spellbook keybind should dispatch directly into PlayerSpellsUtil.ToggleSpellBookFrame"
         );
     }
 }

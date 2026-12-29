@@ -4,8 +4,9 @@ use std::borrow::Cow;
 
 use iced::{Point, Rectangle, Size};
 
-use super::font::WowFontSystem;
+use super::font::{WowFontSystem, line_height};
 use super::glyph::{GlyphStyle, InlineTextRequest, InlineTextRun, TextLayoutCacheRequest};
+use super::indented_wrap::indent_in_units;
 use super::shader::GLYPH_ATLAS_TEX_INDEX;
 use crate::widget::{Frame, TextJustify, TextSegment, WidgetType};
 
@@ -93,7 +94,8 @@ impl<'a> WidgetTextLayout<'a> {
         self
     }
 
-    pub fn shape<'s>(&'s self, frame: &'s Frame) -> TextLayoutCacheRequest<'s> {
+    /// `px_per_unit` is the screen pixels per unit of the bounds.
+    pub fn shape<'s>(&'s self, frame: &'s Frame, px_per_unit: f32) -> TextLayoutCacheRequest<'s> {
         TextLayoutCacheRequest {
             text: &self.text,
             bounds: self.bounds,
@@ -102,7 +104,8 @@ impl<'a> WidgetTextLayout<'a> {
             word_wrap: self.word_wrap,
             max_lines: self.max_lines,
             spacing: frame.text_line_spacing * self.scale,
-            smooth_scaling: frame.font_string_smooth_scaling,
+            rule: frame.line_rule(px_per_unit),
+            indent: indent_in_units(frame.indented_word_wrap, px_per_unit),
             truncate: self.truncate.then_some(frame.font_outline),
         }
     }
@@ -113,6 +116,7 @@ impl<'a> WidgetTextLayout<'a> {
         frame: &'s Frame,
         runs: &'s [InlineTextRun<'s>],
         shadow_color: Option<[f32; 4]>,
+        px_per_unit: f32,
     ) -> InlineTextRequest<'s> {
         InlineTextRequest {
             runs,
@@ -127,7 +131,8 @@ impl<'a> WidgetTextLayout<'a> {
             truncate: self.truncate,
             snap_icon_edge: true,
             spacing: frame.text_line_spacing * self.scale,
-            smooth_scaling: frame.font_string_smooth_scaling,
+            rule: frame.line_rule(px_per_unit),
+            indent: indent_in_units(frame.indented_word_wrap, px_per_unit),
             glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
             shadow_color,
             shadow_offset: shadow_offset_in_pixels(frame),
@@ -161,7 +166,8 @@ fn one_line_at_least(
     scale: f32,
 ) -> Rectangle {
     let font_size = frame.font_size * scale;
-    let Some(line_height) = fonts.line_height(font_size, frame.font_string_smooth_scaling) else {
+    let rule = frame.line_rule(fonts.raster_scale());
+    let Some(line_height) = line_height(font_size, rule) else {
         return bounds;
     };
     if bounds.height <= 0.0 || bounds.height >= line_height {

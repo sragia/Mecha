@@ -12,7 +12,7 @@ Every WoW XML file has a `<Ui>` root deserializing into `UiXml { elements: Vec<X
 
 ## Registered intrinsic-tag declarations
 
-[Owning contract](../../specs/xml-intrinsic-tags.md) covers same-name cached intrinsic declarations at top-level and nested XML tag sites. Previously, `UIThemeContainerFrame` was mapped to plain Frame without inheriting its cached mixin/preload; original GossipFrame consequently lacked `UpdateTheme`. Tag resolution now consults the declaration and uses the existing inheritance pipeline. Owning contract records focused original-cache RED→GREEN, 170 template preservation PASS with one pre-existing ignored TODO, and separate clean Retail startup at saved `f963b6b18`. No vendor behavior was patched.
+[Owning contract](../../specs/xml-intrinsic-tags.md) covers same-name cached intrinsic declarations at top-level and nested XML tag sites. Previously, `UIThemeContainerFrame` was mapped to plain Frame without inheriting its cached mixin/preload; original GossipFrame consequently lacked `UpdateTheme`. Tag resolution now consults the declaration and uses the existing inheritance pipeline. Owning contract records focused original-cache RED→GREEN, 170 template preservation PASS with one pre-existing ignored TODO, and separate clean Retail startup at saved `f963b6b18`. No vendor behavior was patched. Children of a runtime template use the same tag resolution (`frame_element_to_type`); before, a runtime `<EventFrame>` child had no `EventFrameMixin`, and the XML mixin copy hid this because it left out the three callback functions.
 
 ## XML widget ranges and default values
 
@@ -209,7 +209,7 @@ The existing ignored XML case is the color-table `AddLine` expansion TODO; no ne
 
 ## Name Substitution and parentKey
 
-`$parent` in frame names resolves to the actual parent name. `$parent.ScrollBox` in `relativeKey` resolves to `parent["ScrollBox"]`; `$parent.$parent.X` chains via `GetParent()`.
+`$parent` in frame names resolves to the actual parent name. `$parent.ScrollBox` in `relativeKey` resolves to `parent["ScrollBox"]`; `$parent.$parent.X` chains via `GetParent()`. XML anchors resolve once ([rule](../../specs/xml-load-order.md)).
 
 `parentKey="Title"` produces `parent.Title = frame`. `parentArray="Buttons"` appends to `parent.Buttons`. Both resolved via template inheritance.
 

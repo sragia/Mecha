@@ -5,21 +5,34 @@ use std::collections::HashMap;
 use crate::c_api::c_challenge_mode::KeystoneLocation;
 use crate::c_api::item_location::ItemSlot;
 use crate::lua_api::SimState;
-use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
-use crate::lua_api::methods::borrow_state_mut;
+use crate::lua_api::globals::state_backed_queries::dispatch_named_game_error;
+use crate::lua_api::methods::{borrow_state, borrow_state_mut};
 use crate::lua_bridge::FromStack;
-use rilua::{LuaResult, Val, vm::state::LuaState};
+use rilua::{LuaResult, vm::state::LuaState};
 
 use super::{BAG_SLOT_FLAG_DISABLE_AUTO_SORT, bag_slot_flag_is_set};
 
 type Slot = (i32, i32);
 
+/// VERIFIED (clean room 270, Retail 70688): one locked carried item refuses the whole sort.
+/// INFERRED: PTR and WoW Forever do the same.
 pub(super) fn sort_bags(state: &mut LuaState) -> LuaResult<u32> {
+    if has_locked_carried_item(&*borrow_state(state)?) {
+        dispatch_named_game_error(state, "LE_GAME_ERR_ITEM_LOCKED", "ERR_ITEM_LOCKED")?;
+        return Ok(0);
+    }
     // The carried bags; the modern clients include BagIndex.ReagentBag.
     let bags = sim_inventory::CARRIED_BAG_IDS
         .filter(|&bag| !bag_slot_flag_is_set(state, bag, BAG_SLOT_FLAG_DISABLE_AUTO_SORT))
         .collect::<Vec<_>>();
     sort_and_notify(state, bags)
+}
+
+fn has_locked_carried_item(sim: &SimState) -> bool {
+    sim.bag_items.keys().any(|&(bag, slot)| {
+        sim_inventory::CARRIED_BAG_IDS.contains(&bag)
+            && super::super::item_equip::is_locked_at(sim, ItemSlot::Bag(bag, slot))
+    })
 }
 
 pub(super) fn sort_bank(state: &mut LuaState) -> LuaResult<u32> {
@@ -89,11 +102,8 @@ fn purchased_bank_bags(sim: &SimState, bank: i32) -> Vec<i32> {
 
 fn sort_and_notify(state: &mut LuaState, bags: Vec<i32>) -> LuaResult<u32> {
     let changed = sort_selected_bags(&mut *borrow_state_mut(state)?, bags);
-    for bag in &changed {
-        dispatch_event_now(state, "BAG_UPDATE", &[Val::Num((*bag).into())])?;
-    }
     if !changed.is_empty() {
-        dispatch_event_now(state, "BAG_UPDATE_DELAYED", &[])?;
+        crate::c_api::new_items::publish_bag_receipts(state, changed)?;
     }
     Ok(0)
 }

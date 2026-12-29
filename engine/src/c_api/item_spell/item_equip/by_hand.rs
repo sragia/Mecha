@@ -11,16 +11,10 @@ use crate::c_api::item_spell::c_equipment_set::{
 };
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
-use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
+use crate::lua_api::methods::{borrow_state_mut, create_string};
 use crate::lua_api::state::{CursorInfo, SimState};
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
-
-/// Announce that an equipment slot has another item now, or none.
-pub(crate) fn announce_worn_change(state: &mut LuaState, slot: i32) -> LuaResult<()> {
-    recompute_equipment_stats(&mut *borrow_state_mut(state)?);
-    publish(state, slot, BTreeSet::new())
-}
 
 fn publish(state: &mut LuaState, slot: i32, bags: BTreeSet<i32>) -> LuaResult<()> {
     let changes = ChangedSlots {
@@ -73,9 +67,4 @@ pub(crate) fn equip_from(state: &mut LuaState, source: ItemSlot, slot: i32) -> L
         }
     };
     equip_or_confirm(state, staged, Some(slot))
-}
-
-/// Whether the cursor holds the item of this slot, which it locks.
-pub(super) fn is_held_at(state: &LuaState, slot: ItemSlot) -> LuaResult<bool> {
-    Ok(crate::c_api::held_item::held_slot(&*borrow_state(state)?) == Some(slot))
 }

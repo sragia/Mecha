@@ -6,7 +6,7 @@ use iced::{Point, Rectangle, Size};
 
 use wow_ui_sim::lua_api::SimState;
 use wow_ui_sim::render::QuadBatch;
-use wow_ui_sim::render::font::WowFontSystem;
+use wow_ui_sim::render::font::{LineRule, WowFontSystem, line_height};
 use wow_ui_sim::render::glyph::{
     GlyphAtlas, InlineTextRequest, InlineTextRun, emit_inline_markup_quads, emit_text_quads,
 };
@@ -15,7 +15,8 @@ use wow_ui_sim::widget::{TextJustify, TextOutline};
 
 use wow_ui_sim::tooltip_measure::{
     TOOLTIP_LINE_SPACING, legacy_line_height, measure_tooltip, measure_tooltip_text_width,
-    scaled_tooltip_text_insets, tooltip_column_gap, tooltip_line_font_size, tooltip_nine_slice,
+    scaled_tooltip_text_insets, tooltip_column_gap, tooltip_line_font_size, tooltip_line_rule,
+    tooltip_nine_slice,
 };
 
 /// Pre-collected tooltip render data for a single tooltip frame.
@@ -94,7 +95,8 @@ pub fn collect_tooltip_data(state: &SimState) -> HashMap<u64, TooltipRenderData>
         let lines = if wow_ui_sim::client_profile::ACTIVE.draws_tooltip_rows_as_font_strings() {
             Vec::new()
         } else {
-            collect_tooltip_lines(td, alpha)
+            let rule = tooltip_line_rule(state, id);
+            collect_tooltip_lines(td, (alpha, rule))
         };
         let line_spacing = td.line_spacing.unwrap_or(TOOLTIP_LINE_SPACING);
         result.insert(
@@ -131,17 +133,17 @@ fn tooltip_has_render_content(td: &wow_ui_sim::lua_api::tooltip::TooltipData) ->
 
 fn collect_tooltip_lines(
     td: &wow_ui_sim::lua_api::tooltip::TooltipData,
-    alpha: f32,
+    (alpha, rule): (f32, LineRule),
 ) -> Vec<TooltipLineRender> {
     td.lines
         .iter()
         .enumerate()
-        .map(|(index, line)| tooltip_line_render(index, line, alpha))
+        .map(|(index, line)| tooltip_line_render((index, rule), line, alpha))
         .collect()
 }
 
 fn tooltip_line_render(
-    index: usize,
+    (index, rule): (usize, LineRule),
     line: &wow_ui_sim::lua_api::tooltip::TooltipLine,
     alpha: f32,
 ) -> TooltipLineRender {
@@ -166,7 +168,7 @@ fn tooltip_line_render(
         right_segments: tooltip_text_segment_renders(&line.right_segments, alpha),
         font_size: tooltip_line_font_size(index),
         wrap: line.wrap,
-        measured_height: tooltip_line_font_size(index),
+        measured_height: line_height(tooltip_line_font_size(index), rule).unwrap_or(0.0),
     }
 }
 
@@ -232,10 +234,10 @@ fn emit_tooltip_center_fill(batch: &mut QuadBatch, bounds: Rectangle, alpha: f32
         return;
     };
 
-    let x = bounds.x + ns.corner_tl.width as f32;
-    let y = bounds.y + ns.corner_tl.height as f32;
-    let width = bounds.width - ns.corner_tl.width as f32 - ns.corner_tr.width as f32;
-    let height = bounds.height - ns.corner_tl.height as f32 - ns.corner_bl.height as f32;
+    let x = bounds.x + ns.corner_tl.width;
+    let y = bounds.y + ns.corner_tl.height;
+    let width = bounds.width - ns.corner_tl.width - ns.corner_tr.width;
+    let height = bounds.height - ns.corner_tl.height - ns.corner_bl.height;
     if width > 0.0 && height > 0.0 {
         batch.push_solid(
             Rectangle::new(Point::new(x, y), Size::new(width, height)),
@@ -265,14 +267,15 @@ fn emit_tooltip_lines(
                 font_size,
                 Some(content_width),
                 0.0,
-                false,
+                text_renderer.glyph_atlas.pixel_rule(),
             )
         } else {
+            let px_per_unit = text_renderer.glyph_atlas.line_px_per_unit() * eff_scale;
             legacy_line_height(
                 text_renderer.font_sys,
-                &line.left_text,
-                line.right_text.as_deref(),
+                (&line.left_text, line.right_text.as_deref()),
                 line.font_size,
+                LineRule::Pixel { px_per_unit },
             ) * eff_scale
         };
 
@@ -469,57 +472,65 @@ fn emit_inline_tooltip_text(
     tr: &mut TooltipTextRenderer<'_>,
     segment_run: TooltipTextSegments<'_>,
 ) {
-    let runs: Vec<InlineTextRun<'_>> = if segment_run.segments.is_empty() {
-        vec![InlineTextRun {
-            text: segment_run.text,
-            color: segment_run.color,
-        }]
-    } else {
-        segment_run
-            .segments
-            .iter()
-            .map(|segment| InlineTextRun {
-                text: &segment.text,
-                color: segment.color,
-            })
-            .collect()
-    };
-    let line_height = tr
-        .font_sys
-        .line_height(segment_run.font_size, false)
-        .unwrap_or(segment_run.font_size);
-    let bounds = Rectangle::new(
-        segment_run.bounds.position(),
-        Size::new(
-            segment_run.bounds.width,
-            line_height.max(segment_run.bounds.height),
-        ),
-    );
+    let runs = inline_tooltip_runs(&segment_run);
+    let rule = tr.glyph_atlas.pixel_rule();
     emit_inline_markup_quads(
         tr.batch,
         tr.font_sys,
         tr.glyph_atlas,
-        &InlineTextRequest {
-            runs: &runs,
-            bounds,
-            font_path: None,
-            font_size: segment_run.font_size,
-            icon_scale: segment_run.icon_scale,
-            justify_h: segment_run.justify,
-            justify_v: TextJustify::Left,
-            word_wrap: segment_run.wrap,
-            max_lines: 0,
-            truncate: false,
-            snap_icon_edge: false,
-            spacing: 0.0,
-            smooth_scaling: false,
-            glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
-            shadow_color: None,
-            shadow_offset: (0.0, 0.0),
-            glyph_style: TextOutline::None.into(),
-            alpha: segment_run.color[3],
-        },
+        &inline_tooltip_request(&segment_run, &runs, rule),
     );
+}
+
+/// The colored runs of a line: its segments, or its one text.
+fn inline_tooltip_runs<'a>(segment_run: &TooltipTextSegments<'a>) -> Vec<InlineTextRun<'a>> {
+    if segment_run.segments.is_empty() {
+        return vec![InlineTextRun {
+            text: segment_run.text,
+            color: segment_run.color,
+        }];
+    }
+    segment_run
+        .segments
+        .iter()
+        .map(|segment| InlineTextRun {
+            text: &segment.text,
+            color: segment.color,
+        })
+        .collect()
+}
+
+fn inline_tooltip_request<'a>(
+    segment_run: &TooltipTextSegments<'_>,
+    runs: &'a [InlineTextRun<'a>],
+    rule: LineRule,
+) -> InlineTextRequest<'a> {
+    let line_height = line_height(segment_run.font_size, rule).unwrap_or(0.0);
+    let size = Size::new(
+        segment_run.bounds.width,
+        line_height.max(segment_run.bounds.height),
+    );
+    InlineTextRequest {
+        runs,
+        bounds: Rectangle::new(segment_run.bounds.position(), size),
+        font_path: None,
+        font_size: segment_run.font_size,
+        icon_scale: segment_run.icon_scale,
+        justify_h: segment_run.justify,
+        justify_v: TextJustify::Left,
+        word_wrap: segment_run.wrap,
+        max_lines: 0,
+        truncate: false,
+        snap_icon_edge: false,
+        spacing: 0.0,
+        rule,
+        glyph_tex_index: GLYPH_ATLAS_TEX_INDEX,
+        shadow_color: None,
+        shadow_offset: (0.0, 0.0),
+        glyph_style: TextOutline::None.into(),
+        alpha: segment_run.color[3],
+        indent: 0.0,
+    }
 }
 
 fn emit_unsegmented_tooltip_text(
@@ -540,10 +551,8 @@ fn tooltip_segment_flow(
     tr: &mut TooltipTextRenderer<'_>,
     segment_run: TooltipTextSegments<'_>,
 ) -> TooltipSegmentFlow {
-    let line_height = tr
-        .font_sys
-        .line_height(segment_run.font_size, false)
-        .unwrap_or(segment_run.font_size);
+    let rule = tr.glyph_atlas.pixel_rule();
+    let line_height = line_height(segment_run.font_size, rule).unwrap_or(0.0);
     let total_width =
         measure_tooltip_segments_width(tr, segment_run.segments, segment_run.font_size);
     let x = tooltip_segment_start_x(
@@ -677,6 +686,7 @@ fn emit_tooltip_text_run(
     glyph_atlas: &mut GlyphAtlas,
     run: TooltipTextRun<'_>,
 ) {
+    let rule = glyph_atlas.pixel_rule();
     emit_text_quads(
         batch,
         font_sys,
@@ -690,22 +700,30 @@ fn emit_tooltip_text_run(
                 word_wrap: run.wrap,
                 max_lines: 0,
                 spacing: 0.0,
-                smooth_scaling: false,
+                rule,
+                indent: 0.0,
                 truncate: None,
             },
-            style: wow_ui_sim::render::glyph::TextStyle {
-                color: run.color,
-                justify_h: run.justify,
-                justify_v: TextJustify::Center,
-                shadow: None,
-                shadow_offset: (0.0, 0.0),
-                glyph_style: TextOutline::None.into(),
-                alpha_gradient: None,
-            },
+            style: tooltip_run_style(run.color, run.justify),
             pre_stripped: None,
         },
         GLYPH_ATLAS_TEX_INDEX,
     );
+}
+
+fn tooltip_run_style(
+    color: [f32; 4],
+    justify: TextJustify,
+) -> wow_ui_sim::render::glyph::TextStyle {
+    wow_ui_sim::render::glyph::TextStyle {
+        color,
+        justify_h: justify,
+        justify_v: TextJustify::Center,
+        shadow: None,
+        shadow_offset: (0.0, 0.0),
+        glyph_style: TextOutline::None.into(),
+        alpha_gradient: None,
+    }
 }
 
 #[cfg(test)]

@@ -5,37 +5,51 @@
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::SimState;
 
-/// (spell ID, own cooldown, category, cooldown of the category, global cooldown, haste changes the
-/// global cooldown, charges), sorted by spell ID. The global cooldown is -1 for a spell without the
-/// start recovery category of it.
-type RecoveryRow = (u32, u32, u32, u32, i32, bool, ChargeRow);
+// 12.2 reads its own class rows and takes only the row type from here.
+#[cfg_attr(feature = "retail-12-2-0", expect(dead_code))]
+mod table;
 
-/// (charge category, maximum charges, recovery of one charge), all 0 without charges.
-type ChargeRow = (u32, u32, u32);
+#[cfg(not(feature = "retail-12-2-0"))]
+use table::{row, rows};
 
-#[cfg(all(feature = "client-retail", not(feature = "retail-12-2-0")))]
-static ROWS: &[RecoveryRow] = include!("../data/spell_recovery/retail.rs");
-/// The spells of the classes. `catalog_times` knows those of all other spells.
+/// The spells of the classes of 12.2. `catalog_times` knows those of all other spells.
 #[cfg(feature = "retail-12-2-0")]
-static ROWS: &[RecoveryRow] = include!("../data/spell_recovery/retail_12_2.rs");
-#[cfg(feature = "client-ptr")]
-static ROWS: &[RecoveryRow] = include!("../data/spell_recovery/ptr.rs");
-#[cfg(feature = "client-wowforever")]
-static ROWS: &[RecoveryRow] = include!("../data/spell_recovery/wowforever.rs");
-#[cfg(feature = "client-wrath")]
-static ROWS: &[RecoveryRow] = include!("../data/spell_recovery/wrath.rs");
-#[cfg(feature = "client-mists")]
-static ROWS: &[RecoveryRow] = include!("../data/spell_recovery/mists.rs");
-#[cfg(any(feature = "client-era", feature = "client-anniversary"))]
-static ROWS: &[RecoveryRow] = include!("../data/spell_recovery/era.rs");
+use class_rows::{row, rows};
 
-/// The global cooldown of a spell that no table of the simulator has.
-const DEFAULT_GLOBAL_COOLDOWN_MS: u32 = 1500;
+#[cfg(feature = "retail-12-2-0")]
+mod class_rows {
+    use super::table::RecoveryRow;
 
-fn row(spell_id: u32) -> Option<&'static RecoveryRow> {
-    ROWS.binary_search_by_key(&spell_id, |row| row.0)
-        .ok()
-        .map(|index| &ROWS[index])
+    /// (spell, own time, category, category time, global cooldown or -1, hasted,
+    /// (charge category, maximum charges, recovery of one charge))
+    type ClassRow = (u32, u32, u32, u32, i32, bool, (u32, u32, u32));
+
+    static ROWS: &[ClassRow] = include!("../data/spell_recovery/retail_12_2.rs");
+
+    fn values(row: &ClassRow) -> RecoveryRow {
+        let &(_, own_ms, category, category_ms, global, is_hasted, charges) = row;
+        let (charge_category, max_charges, charge_ms) = charges;
+        RecoveryRow {
+            own_ms,
+            category,
+            category_ms,
+            global_ms: u32::try_from(global).ok(),
+            is_hasted,
+            charge_category,
+            max_charges,
+            charge_ms,
+        }
+    }
+
+    pub(super) fn row(spell_id: u32) -> Option<RecoveryRow> {
+        let found = ROWS.binary_search_by_key(&spell_id, |row| row.0);
+        found.ok().map(|index| values(&ROWS[index]))
+    }
+
+    /// By ascending ID.
+    pub(super) fn rows() -> impl Iterator<Item = (u32, RecoveryRow)> {
+        ROWS.iter().map(|row| (row.0, values(row)))
+    }
 }
 
 /// The cooldown and the global cooldown of a spell without a row, from the complete spell catalog
@@ -57,13 +71,11 @@ fn catalog_times(_spell_id: u32) -> Option<(u32, u32)> {
 /// The start recovery category decides: VERIFIED for the queries on Wrath, Retail, Mists and
 /// Forever (clean room answer 147, item 1). INFERRED on the other clients.
 pub fn global_cooldown_ms(spell_id: u32) -> Option<u32> {
-    if let Some(row) = row(spell_id) {
-        return u32::try_from(row.4).ok();
-    }
-    match catalog_times(spell_id) {
-        Some((_, global)) => (global > 0).then_some(global),
-        None if crate::spells::get_spell(spell_id).is_none() => Some(DEFAULT_GLOBAL_COOLDOWN_MS),
-        None => None,
+    match row(spell_id) {
+        Some(row) => row.global_ms,
+        None => {
+            catalog_times(spell_id).and_then(|(_, global)| (global > 0).then_some(global))
+        }
     }
 }
 
@@ -72,7 +84,7 @@ pub fn global_cooldown_ms(spell_id: u32) -> Option<u32> {
 /// The tables hold only the start recovery category of the global cooldown.
 pub fn cooldown_categories(spell_id: u32) -> (u32, u32) {
     const GLOBAL_RECOVERY_CATEGORY: u32 = 133;
-    let category = row(spell_id).map_or(0, |row| row.2);
+    let category = row(spell_id).map_or(0, |row| row.category);
     let waits_for_global = global_cooldown_ms(spell_id).is_some();
     (
         category,
@@ -97,7 +109,7 @@ fn haste_limits() -> Option<(f64, f64, f64)> {
 /// `global_cooldown_ms` with the spell haste of the player, in percent.
 pub fn hasted_global_cooldown_ms(spell_id: u32, haste_pct: f64) -> Option<f64> {
     let base = f64::from(global_cooldown_ms(spell_id)?);
-    let is_hasted = row(spell_id).is_some_and(|row| row.5);
+    let is_hasted = row(spell_id).is_some_and(|row| row.is_hasted);
     Some(match haste_limits() {
         Some((threshold, min, max)) if is_hasted && base > threshold => {
             (base / (1.0 + haste_pct / 100.0)).clamp(min, max)
@@ -115,11 +127,11 @@ pub struct ChargeRecovery {
 }
 
 pub fn charge_recovery(spell_id: u32) -> Option<ChargeRecovery> {
-    let (category, max_charges, millis) = row(spell_id)?.6;
-    (max_charges > 0 && millis > 0).then(|| ChargeRecovery {
-        category,
-        max_charges,
-        seconds: f64::from(millis) / 1000.0,
+    let row = row(spell_id)?;
+    (row.max_charges > 0).then(|| ChargeRecovery {
+        category: row.charge_category,
+        max_charges: row.max_charges,
+        seconds: f64::from(row.charge_ms) / 1000.0,
     })
 }
 
@@ -146,33 +158,45 @@ pub(crate) fn charges_of(_sim: &SimState, spell_id: u32) -> Option<ChargeRecover
 /// The spells that share the charges of the spell, with the spell itself.
 pub fn charge_category_spells(spell_id: u32) -> impl Iterator<Item = u32> {
     let category = charge_recovery(spell_id).map(|charges| charges.category);
-    ROWS.iter()
-        .filter(move |row| category == Some(row.6.0))
-        .map(|row| row.0)
+    category.into_iter().flat_map(|category| {
+        rows()
+            .filter(move |(_, row)| row.charge_category == category)
+            .map(|(spell, _)| spell)
+    })
 }
 
 /// The values of `GetSpellBaseCooldown`: the greater of the own time and the category time, also
 /// without a category (VERIFIED, clean room answer 147, item 3), then the global cooldown.
 pub fn base_cooldown_ms(spell_id: u32) -> (u32, u32) {
-    let of_row = row(spell_id).map(|row| (row.1.max(row.3), u32::try_from(row.4).unwrap_or(0)));
+    let of_row = row(spell_id).map(|row| {
+        (
+            row.own_ms.max(row.category_ms),
+            row.global_ms.unwrap_or(0),
+        )
+    });
     of_row.or_else(|| catalog_times(spell_id)).unwrap_or((0, 0))
 }
 
 /// The cooldown of the spell alone; 0 without one.
 pub fn own_cooldown_ms(spell_id: u32) -> u32 {
     match row(spell_id) {
-        Some(row) => row.1,
+        Some(row) => row.own_ms,
         None => catalog_times(spell_id).map_or(0, |(cooldown, _)| cooldown),
     }
 }
 
-/// The cooldown that a cast starts for its category, and the spells of the category.
+/// The category of the spell and the cooldown that a cast starts for it; 0 without one.
 ///
 /// A time without a category has no effect (INFERRED in clean room answer 147, item 3).
-pub fn category_cooldown(spell_id: u32) -> Option<(u32, impl Iterator<Item = u32>)> {
-    let &(_, _, category, millis, ..) = row(spell_id)?;
-    let members = ROWS.iter().filter(move |row| row.2 == category);
-    (category != 0 && millis != 0).then(|| (millis, members.map(|row| row.0)))
+pub fn category_cooldown_ms(spell_id: u32) -> (u32, u32) {
+    row(spell_id).map_or((0, 0), |row| (row.category, row.category_ms))
+}
+
+/// The spells that share the cooldown of the category.
+pub fn category_spells(category: u32) -> impl Iterator<Item = u32> {
+    rows()
+        .filter(move |(_, row)| category != 0 && row.category == category)
+        .map(|(spell, _)| spell)
 }
 
 #[cfg(test)]
@@ -181,7 +205,6 @@ mod tests {
 
     #[test]
     fn the_global_cooldown_follows_the_category() {
-        assert!(ROWS.is_sorted_by(|a, b| a.0 < b.0));
         assert_eq!(global_cooldown_ms(642), Some(1500), "Divine Shield");
         let shield_of_the_righteous = match ACTIVE {
             ClientProfile::Retail | ClientProfile::Ptr | ClientProfile::Mists => None,
@@ -224,7 +247,7 @@ mod tests {
     #[test]
     fn divine_shield_has_a_cooldown_of_five_minutes() {
         assert_eq!(base_cooldown_ms(642), (300_000, 1500));
-        let shared = category_cooldown(642).map_or(0, |(millis, _)| millis);
+        let (_, shared) = category_cooldown_ms(642);
         assert_eq!(own_cooldown_ms(642).max(shared), 300_000);
     }
 
@@ -236,8 +259,11 @@ mod tests {
     ))]
     #[test]
     fn earth_shock_and_flame_shock_share_a_cooldown() {
-        let (millis, mut members) = category_cooldown(8042).expect("Earth Shock has a category");
+        let (category, millis) = category_cooldown_ms(8042);
         assert_eq!(millis, 6000);
-        assert!(members.any(|spell| spell == 8050), "Flame Shock");
+        assert!(
+            category_spells(category).any(|spell| spell == 8050),
+            "Flame Shock"
+        );
     }
 }

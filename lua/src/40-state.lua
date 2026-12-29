@@ -16,6 +16,8 @@ local function setChatRestrictions(enabled)
 	-- The chat restriction only follows its context while this CVar is on.
 	if enabled then
 		if I.chatCVar == nil then
+			-- The CVar is not in the client's list, so SetCVar refuses it without a registration.
+			C_CVar.RegisterCVar("addonChatRestrictionsEnabled")
 			I.chatCVar = C_CVar.GetCVar("addonChatRestrictionsEnabled") or false
 		end
 		C_CVar.SetCVar("addonChatRestrictionsEnabled", "1")

@@ -2,6 +2,8 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 
 #[path = "editbox_stub_family/max_letters.rs"]
 mod max_letters;
+#[path = "editbox_stub_family/security_disable_set_text.rs"]
+mod security_disable_set_text;
 
 #[test]
 fn editbox_set_text_clamps_internal_positions_before_callbacks_and_keyboard_edits() {
@@ -166,6 +168,7 @@ fn non_editbox_set_text_does_not_dispatch_editbox_callbacks() {
             widget:SetText("new")
             assert(widget:GetText() == "new")
         end
+        CreateFrame("GameTooltip", nil, UIParent):SetText("new")
     "#,
         )
         .unwrap();
@@ -245,7 +248,6 @@ fn editbox_stub_family_methods_persist_runtime_state() {
             eb:SetAlphabeticOnly(true)
             eb:SetNumericFullRange(true)
             eb:SetSecureText(true)
-            eb:SetSecurityDisableSetText()
             eb:SetVisibleTextByteLimit(32)
             eb:SetSecurityDisablePaste()
             eb:SetCountInvisibleLetters(true)
@@ -308,6 +310,8 @@ fn editbox_stub_family_methods_persist_runtime_state() {
             eb:SetText("Visible text")
             -- MEASURED (12.2.0.71601, edit.cursor.*): empty in a plain edit box.
             local shown = select(4, GetBuildInfo()) >= 120200 and "" or "Visible text"
+            -- The flag blocks later SetText calls (clean-room 266).
+            eb:SetSecurityDisableSetText()
             if eb:GetDisplayText() ~= shown then
                 return "display_text_should_follow_the_client"
             end

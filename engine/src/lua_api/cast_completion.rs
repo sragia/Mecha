@@ -4,7 +4,7 @@ use super::SimState;
 use super::game_data::CastingState;
 use super::globals::combat_verbs::{self, recovery::CooldownNotice};
 use super::methods::{borrow_state, borrow_state_mut, create_string};
-use super::script_helpers::fire_named_event_state;
+use super::script_helpers::{fire_named_event_state, root_dispatch_values};
 use rilua::vm::state::LuaState;
 use rilua::{LuaApiMut, LuaResult, Val};
 
@@ -37,12 +37,15 @@ fn complete(state: &mut LuaState, cast: &CastingState) -> LuaResult<()> {
     publish_completed(state, cast.cast_id, cast.spell_id);
     // Some channeled spells have a cast time too (Mind Control).
     combat_verbs::start_spell_channel(state, cast)?;
-    update_cooldowns(state, Some(cast.spell_id))?;
+    update_cooldowns(state, Some(cast))?;
+    // Ghost Wolf has a cast time.
+    super::globals::real::shapeshift::cast_form_spell(state, cast.spell_id)?;
     // The action button of the spell is no longer the current one.
     #[cfg(feature = "retail-12-2-0")]
     fire_named_event_state(state, "ACTIONBAR_UPDATE_STATE", &[]);
     let recipient = cast.target.as_ref().map(|target| target.guid.as_str());
     combat_verbs::dispatch_spell_effect(state, cast.spell_id, recipient)?;
+    crate::c_api::mount_summon::finish_mount_spell(state, cast.spell_id)?;
     complete_spec_change(state)
 }
 
@@ -51,13 +54,13 @@ fn complete(state: &mut LuaState, cast: &CastingState) -> LuaResult<()> {
 ///
 /// INFERRED: the cooldown of a spell with a cast time starts when the cast is complete (clean room
 /// answer 147, item 6).
-fn update_cooldowns(state: &mut LuaState, completed_spell: Option<u32>) -> LuaResult<()> {
+fn update_cooldowns(state: &mut LuaState, completed: Option<&CastingState>) -> LuaResult<()> {
     let mut notice = CooldownNotice::default();
     {
         let mut sim = borrow_state_mut(state)?;
         notice.recover_charges(&mut sim);
-        if let Some(spell_id) = completed_spell {
-            notice.start_spell_cooldowns(&mut sim, spell_id);
+        if let Some(cast) = completed {
+            notice.finish_cast(&mut sim, cast.spell_id, cast.item.as_ref());
         }
     }
     notice.publish(state);
@@ -97,9 +100,12 @@ fn publish_completed(state: &mut LuaState, cast_id: u32, spell_id: u32) {
         spell_id,
         |text| create_string(state, text),
     );
+    // A listener can collect garbage: the Lua stack keeps the strings for the second event.
+    let saved_top = root_dispatch_values(state, &[], &args);
     for event in COMPLETION_EVENTS {
         fire_named_event_state(state, event, &args);
     }
+    state.top = saved_top;
     if super::globals::profession_data::get_recipe(spell_id as i32).is_some() {
         fire_named_event_state(state, "UPDATE_TRADESKILL_CAST_STOPPED", &[Val::Bool(false)]);
     }
@@ -116,9 +122,13 @@ pub(crate) fn fire_cast_complete_events(
 
 /// A specialization that was chosen becomes active with the end of its cast.
 fn complete_spec_change(state: &mut LuaState) -> LuaResult<()> {
-    if !take_spec_change(&mut *borrow_state_mut(state)?) {
+    let pending = borrow_state_mut(state)?.player.pending_spec_change.take();
+    let Some(index) = pending else {
         return Ok(());
-    }
+    };
+    #[cfg(all(feature = "retail-12-0-5", not(feature = "client-retail")))]
+    switch_spec_talents(&mut *borrow_state_mut(state)?, index);
+    super::globals::admin::change_specialization(state, index)?;
     let player = create_string(state, "player");
     fire_named_event_state(state, "PLAYER_SPECIALIZATION_CHANGED", &[player]);
     #[cfg(feature = "retail-12-0-5")]
@@ -133,22 +143,13 @@ fn complete_spec_change(state: &mut LuaState) -> LuaResult<()> {
     Ok(())
 }
 
-fn take_spec_change(sim: &mut SimState) -> bool {
-    let Some(index) = sim.player.pending_spec_change.take() else {
-        return false;
-    };
-    sim.player.active_spec_index = index;
-    #[cfg(feature = "client-retail")]
-    sim.sync_talents();
-    #[cfg(all(feature = "retail-12-0-5", not(feature = "client-retail")))]
-    {
-        let spec_id = crate::specializations::specs_for_class(sim.player.class_index as u32)
-            .nth((index - 1) as usize)
-            .expect("pending specialization was validated at cast initiation")
-            .id;
-        sim.talents.switch_to_spec(spec_id);
-    }
-    true
+#[cfg(all(feature = "retail-12-0-5", not(feature = "client-retail")))]
+fn switch_spec_talents(sim: &mut SimState, index: i32) {
+    let spec_id = crate::specializations::specs_for_class(sim.player.class_index as u32)
+        .nth((index - 1) as usize)
+        .expect("pending specialization was validated at cast initiation")
+        .id;
+    sim.talents.switch_to_spec(spec_id);
 }
 
 #[cfg(test)]

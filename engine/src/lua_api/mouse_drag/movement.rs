@@ -96,7 +96,7 @@ fn reanchor_moving_frame(
         );
     }
     if uses_retail_clamp_producers() {
-        state.widgets.resolve_named_anchor_targets_for_frame(id);
+        state.widgets.reindex_anchor_dependents_for_frame(id);
     }
     state.widgets.mark_rect_dirty(id);
 }
@@ -129,8 +129,12 @@ fn sizing_update(state: &SimState, id: u64, dx: f32, dy: f32) -> Option<(f32, f3
     let (min_width, min_height) = frame.resize_bounds_min;
     width = width.max(min_width.max(1.0));
     height = height.max(min_height.max(1.0));
-    if let Some((max_width, max_height)) = frame.resize_bounds_max {
+    // 0 is no maximum, for each side alone.
+    let (max_width, max_height) = frame.resize_bounds_max;
+    if max_width > 0.0 {
         width = width.min(max_width);
+    }
+    if max_height > 0.0 {
         height = height.min(max_height);
     }
     Some((width, height))

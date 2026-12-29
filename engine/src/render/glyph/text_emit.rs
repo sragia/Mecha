@@ -4,11 +4,13 @@ use std::collections::hash_map::Entry;
 use iced::Rectangle;
 
 use super::{
-    CachedLayoutRun, GlyphAtlas, GlyphCacheEmitRequest, GlyphStyle, ShapeCacheEntry,
+    CachedLayoutRun, GlyphAtlas, GlyphCacheEmitRequest, GlyphStyle, ShapeCacheEntry, ShapedText,
     TextShapeRequest, emit_glyphs_from_cache, extract_layout_runs, shape_cache_hash,
-    shape_text_to_runs, shape_width,
+    shape_text_to_runs,
 };
-use crate::render::font::{WowFontSystem, spaced_text_height};
+use crate::render::font::{LineRule, WowFontSystem, line_height, line_metrics, spaced_text_height};
+use crate::render::indented_wrap::{IndentedTail, placed_runs};
+use crate::render::inline_layout::lines_that_start_inside;
 use crate::render::shader::QuadBatch;
 use crate::widget::TextJustify;
 
@@ -23,58 +25,46 @@ pub fn emit_text_quads(
     request: StyledTextRequest<'_>,
     glyph_tex_index: i32,
 ) {
-    let shape = request.shape;
-    if !can_emit_text(shape.text, shape.bounds, shape.font_size) {
-        return;
-    }
-    let stripped = stripped_text(shape.text, request.pre_stripped);
-    if stripped.is_empty() {
-        return;
-    }
-    let bounds = shape.bounds;
-    let layout = cached_text_layout(
-        glyph_atlas,
+    emit_colored_text_quads(
+        batch,
         font_system,
-        TextLayoutCacheRequest {
-            text: &stripped,
-            ..shape
-        },
-    );
-    let style = &request.style;
-    let pass = TextPassContext {
-        runs: &layout.runs,
-        bounds,
-        y_offset: vertical_text_offset(style.justify_v, bounds.height, layout.total_height),
-        justify_h: style.justify_h,
-        glyph_style: style.glyph_style,
+        glyph_atlas,
+        request,
         glyph_tex_index,
-        alpha_gradient: style.alpha_gradient,
-    };
-    paint_plain_text(batch, glyph_atlas, font_system, &pass, style);
+        &[],
+    );
 }
 
-fn paint_plain_text(
+/// [`emit_text_quads`] for text whose color escapes the caller has already
+/// read into `colors`.
+pub(super) fn emit_colored_text_quads(
     batch: &mut QuadBatch,
-    glyph_atlas: &mut GlyphAtlas,
     font_system: &mut WowFontSystem,
-    pass: &TextPassContext<'_>,
-    style: &TextStyle,
+    glyph_atlas: &mut GlyphAtlas,
+    request: StyledTextRequest<'_>,
+    glyph_tex_index: i32,
+    colors: &[sim_render::wow_markup::InlineColorChange],
 ) {
-    emit_shadow_text_pass(
+    let Some(stripped) = paintable_text(&request.shape, request.pre_stripped) else {
+        return;
+    };
+    let bounds = request.shape.bounds;
+    let shape = TextLayoutCacheRequest {
+        text: &stripped,
+        ..request.shape
+    };
+    let layout = cached_text_layout(glyph_atlas, font_system, shape);
+    let pass = TextPassContext {
+        glyph_tex_index,
+        ..styled_text_pass(bounds, &layout, &request.style)
+    };
+    paint_styled_text(
         batch,
         glyph_atlas,
         font_system,
-        pass,
-        style.shadow,
-        style.shadow_offset,
-    );
-    emit_text_pass(
-        batch,
-        glyph_atlas,
-        font_system,
-        pass,
-        style.color,
-        (0.0, 0.0),
+        &pass,
+        &request.style,
+        colors,
     );
 }
 
@@ -101,37 +91,54 @@ pub fn emit_styled_text_quads(
     glyph_atlas: &mut GlyphAtlas,
     request: StyledTextRequest<'_>,
 ) {
-    let shape = request.shape;
+    let bounds = request.shape.bounds;
+    let (shape, style) = (request.shape, request.style);
+    let Some((layout, colors)) =
+        laid_out_styled_text(glyph_atlas, font_system, shape, request.pre_stripped)
+    else {
+        return;
+    };
+    let pass = styled_text_pass(bounds, &layout, &style);
+    paint_styled_text(batch, glyph_atlas, font_system, &pass, &style, &colors);
+}
+
+/// The layout of the text a styled request draws and its `|c` changes, or
+/// `None` when it draws nothing.
+pub(super) fn laid_out_styled_text(
+    glyph_atlas: &mut GlyphAtlas,
+    font_system: &mut WowFontSystem,
+    shape: TextLayoutCacheRequest<'_>,
+    pre_stripped: Option<&str>,
+) -> Option<(
+    CachedTextLayout,
+    Vec<sim_render::wow_markup::InlineColorChange>,
+)> {
     if !can_emit_text(shape.text, shape.bounds, shape.font_size) {
-        return;
+        return None;
     }
-    let (visible, colors) = styled_visible_text(shape.text, request.pre_stripped);
+    let (visible, colors) = styled_visible_text(
+        shape.text,
+        pre_stripped,
+        &glyph_atlas.item_quality_overrides,
+    );
     if visible.is_empty() {
-        return;
+        return None;
     }
-    let bounds = shape.bounds;
     let shape = TextLayoutCacheRequest {
         text: &visible,
         ..shape
     };
     let layout = cached_text_layout(glyph_atlas, font_system, shape);
-    let pass = styled_text_pass(bounds, &layout, &request.style);
-    paint_styled_text(
-        batch,
-        glyph_atlas,
-        font_system,
-        &pass,
-        &request.style,
-        &colors,
-    );
+    Some((layout, colors))
 }
 
 fn styled_visible_text<'a>(
     text: &'a str,
     pre_stripped: Option<&'a str>,
+    overrides: &sim_render::wow_markup::QualityOverrides,
 ) -> (Cow<'a, str>, Vec<sim_render::wow_markup::InlineColorChange>) {
     if text.contains("|c") {
-        let (visible, colors) = sim_render::wow_markup::strip_markup_with_colors(text);
+        let (visible, colors) = sim_render::wow_markup::strip_markup_with_colors(text, overrides);
         (Cow::Owned(visible), colors)
     } else {
         (stripped_text(text, pre_stripped), Vec::new())
@@ -174,8 +181,19 @@ fn paint_styled_text(
     emit_glyph_paint(batch, glyph_atlas, font_system, pass, paint);
 }
 
+/// The text to shape, or `None` when the request draws nothing.
+fn paintable_text<'a>(
+    shape: &TextLayoutCacheRequest<'a>,
+    pre_stripped: Option<&'a str>,
+) -> Option<Cow<'a, str>> {
+    if !can_emit_text(shape.text, shape.bounds, shape.font_size) {
+        return None;
+    }
+    Some(stripped_text(shape.text, pre_stripped)).filter(|text| !text.is_empty())
+}
+
 fn can_emit_text(text: &str, bounds: Rectangle, font_size: f32) -> bool {
-    !text.is_empty() && bounds.height > 0.0 && font_size.is_finite() && font_size > 0.0
+    !text.is_empty() && bounds.height > 0.0 && line_height(font_size, LineRule::Exact).is_some()
 }
 
 fn stripped_text<'a>(text: &'a str, pre_stripped: Option<&'a str>) -> Cow<'a, str> {
@@ -185,9 +203,9 @@ fn stripped_text<'a>(text: &'a str, pre_stripped: Option<&'a str>) -> Cow<'a, st
     }
 }
 
-struct CachedTextLayout {
-    runs: Vec<CachedLayoutRun>,
-    total_height: f32,
+pub(super) struct CachedTextLayout {
+    pub(super) runs: Vec<CachedLayoutRun>,
+    pub(super) total_height: f32,
 }
 
 pub struct TextLayoutCacheRequest<'a> {
@@ -198,10 +216,35 @@ pub struct TextLayoutCacheRequest<'a> {
     pub word_wrap: bool,
     pub max_lines: u32,
     pub spacing: f32,
-    pub smooth_scaling: bool,
+    pub rule: LineRule,
+    /// Indented-wrap offset in the units of `bounds`, or zero.
+    pub indent: f32,
     /// End text that does not fit the bounds with "..." instead of letting it
     /// overflow. Holds the outline, which takes room.
     pub truncate: Option<crate::widget::TextOutline>,
+}
+
+impl<'a> TextLayoutCacheRequest<'a> {
+    pub(super) fn shape(&self) -> TextShapeRequest<'a> {
+        TextShapeRequest {
+            text: self.text,
+            font_path: self.font_path,
+            font_size: self.font_size,
+            bounds_width: self.bounds.width,
+            bounds_height: self.bounds.height,
+            word_wrap: self.word_wrap,
+            max_lines: self.max_lines,
+            spacing: self.line_spacing(),
+            rule: self.rule,
+            indent: self.indent,
+            truncate: self.truncate,
+        }
+    }
+
+    /// The spacing between two lines under the line rule of the request.
+    pub(super) fn line_spacing(&self) -> f32 {
+        line_metrics(self.font_size, self.spacing, self.rule).map_or(0.0, |line| line.spacing)
+    }
 }
 
 fn cached_text_layout(
@@ -209,17 +252,7 @@ fn cached_text_layout(
     font_system: &mut WowFontSystem,
     request: TextLayoutCacheRequest<'_>,
 ) -> CachedTextLayout {
-    let key = shape_cache_hash(
-        request.text,
-        request.font_path,
-        request.font_size,
-        shape_width(request.word_wrap, request.bounds.width),
-        request.bounds.height,
-        request.max_lines,
-        request.spacing,
-        request.smooth_scaling,
-        request.truncate,
-    );
+    let key = shape_cache_hash(&request.shape());
     populate_text_layout_cache(glyph_atlas, font_system, key, request);
     let entry = glyph_atlas
         .shape_cache
@@ -247,8 +280,9 @@ fn populate_text_layout_cache(
         runs: extract_layout_runs(
             font_system,
             &drawn.buffer,
+            drawn.tail.as_ref(),
             drawn.lines,
-            request.spacing,
+            request.line_spacing(),
             glyph_atlas.raster_scale,
         ),
         total_height: drawn.height,
@@ -261,7 +295,9 @@ pub(super) struct DrawnText<'a> {
     /// Another text than the one asked for if it had to be shortened with "...".
     pub(super) text: Cow<'a, str>,
     pub(super) buffer: cosmic_text::Buffer,
-    /// How many lines of the buffer are drawn.
+    /// The lines after the first, when the text wraps indented.
+    pub(super) tail: Option<IndentedTail>,
+    /// How many lines are drawn.
     pub(super) lines: usize,
     /// Of these lines.
     pub(super) height: f32,
@@ -286,30 +322,35 @@ pub(super) fn shape_as_drawn<'a>(
             .map_or(0.0, |outline| outline.width_in_pixels())
             * tolerance;
     let mut text = Cow::Borrowed(request.text);
-    let mut buffer = shape_text(font_system, request, &text);
+    let mut shaped = shape_text(font_system, request, &text);
     if request.truncate.is_some()
-        && let Some(end) = first_text_that_does_not_fit(&buffer, request, width, tolerance)
+        && let Some(end) = first_text_that_does_not_fit(&shaped.head, request, width, tolerance)
     {
         // The client drops letters from the end until the rest and the three dots have room
         // (3.3.5: whoa, `CSimpleFontString::GetDisplayText`).
         let shorter = request.text[..end].char_indices().rev();
         for end in std::iter::once(end).chain(shorter.map(|(start, _)| start)) {
             text = Cow::Owned(format!("{}...", &request.text[..end]));
-            buffer = shape_text(font_system, request, &text);
-            if first_text_that_does_not_fit(&buffer, request, width, tolerance).is_none() {
+            shaped = shape_text(font_system, request, &text);
+            if first_text_that_does_not_fit(&shaped.head, request, width, tolerance).is_none() {
                 break;
             }
         }
     }
-    let line_height = font_system
-        .line_height(request.font_size, request.smooth_scaling)
-        .unwrap_or_default();
-    let lines = drawn_lines(&buffer, request, line_height);
+    let line_height = line_height(request.font_size, request.rule).unwrap_or_default();
+    let wrapped = placed_runs(&shaped.head, shaped.tail.as_ref()).len();
+    let lines = drawn_lines(wrapped, request, line_height);
+    let height = spaced_text_height(
+        lines.max(1) as f32 * line_height,
+        lines,
+        request.line_spacing(),
+    );
     DrawnText {
         text,
-        buffer,
+        buffer: shaped.head,
+        tail: shaped.tail,
         lines,
-        height: spaced_text_height(lines.max(1) as f32 * line_height, lines, request.spacing),
+        height,
     }
 }
 
@@ -317,33 +358,23 @@ fn shape_text(
     font_system: &mut WowFontSystem,
     request: &TextLayoutCacheRequest<'_>,
     text: &str,
-) -> cosmic_text::Buffer {
+) -> ShapedText {
+    let bounds_height = if request.truncate.is_some() {
+        f32::INFINITY
+    } else {
+        request.bounds.height
+    };
     let shape = TextShapeRequest {
         text,
-        font_path: request.font_path,
-        font_size: request.font_size,
-        bounds_width: request.bounds.width,
-        bounds_height: if request.truncate.is_some() {
-            f32::INFINITY
-        } else {
-            request.bounds.height
-        },
-        word_wrap: request.word_wrap,
-        max_lines: request.max_lines,
-        spacing: request.spacing,
-        smooth_scaling: request.smooth_scaling,
+        bounds_height,
+        ..request.shape()
     };
     shape_text_to_runs(font_system, shape).0
 }
 
 /// A line limit counts even if the region has no room for so many lines. Those that start
 /// outside are not drawn then (3.3.5: whoa, `CGxString::CreateGeometry`).
-fn drawn_lines(
-    buffer: &cosmic_text::Buffer,
-    request: &TextLayoutCacheRequest<'_>,
-    line_height: f32,
-) -> usize {
-    let lines = buffer.layout_runs().count();
+fn drawn_lines(lines: usize, request: &TextLayoutCacheRequest<'_>, line_height: f32) -> usize {
     if request.max_lines == 0 {
         return lines;
     }
@@ -352,25 +383,7 @@ fn drawn_lines(
         return lines;
     }
     let heights = std::iter::repeat_n(line_height, lines);
-    lines_that_start_inside(heights, request.spacing, request.bounds.height)
-}
-
-/// Lines from the first on that start inside a region of a height, at least one.
-pub(super) fn lines_that_start_inside(
-    heights: impl IntoIterator<Item = f32>,
-    spacing: f32,
-    height: f32,
-) -> usize {
-    const ROUNDING_ERROR: f32 = 0.01;
-    let mut start = 0.0;
-    heights
-        .into_iter()
-        .take_while(|line| {
-            let is_inside = start == 0.0 || start < height - ROUNDING_ERROR;
-            start += line + spacing;
-            is_inside
-        })
-        .count()
+    lines_that_start_inside(heights, request.line_spacing(), request.bounds.height)
 }
 
 /// Where the text leaves the bounds or the line limit, as a byte offset.
@@ -390,7 +403,7 @@ fn first_text_that_does_not_fit(
         }
         // A region lower than one line still shows one.
         let lines = (row + 1) as f32;
-        let needed = lines * run.line_height + row as f32 * request.spacing;
+        let needed = lines * run.line_height + row as f32 * request.line_spacing();
         let too_many = if request.max_lines > 0 {
             row >= request.max_lines as usize
         } else {

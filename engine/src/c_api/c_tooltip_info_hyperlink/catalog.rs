@@ -36,23 +36,11 @@ fn achievement_by_id(
     let Some(record) = record else {
         return Ok(None);
     };
+    let title_color = row_color(state, "HIGHLIGHT_FONT_COLOR");
     let tooltip = compose_tooltip(state, 12.0, Some(f64::from(link.id)));
-    append_line(state, tooltip, 0.0, &record.name, None);
-    if by_id_rows_enabled() {
-        append_retail_rows_to(state, tooltip, link, &record.description)?;
-    }
+    append_line(state, tooltip, 0.0, &record.name, title_color);
+    append_retail_rows_to(state, tooltip, link, &record.description)?;
     Ok(Some(tooltip))
-}
-
-fn by_id_rows_enabled() -> bool {
-    // VERIFIED (tooltip-326): by-ID payload on Retail, PTR and Forever
-    // (see probes.rs); accessor-level only on Forever/PTR.
-    matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::Ptr
-            | crate::client_profile::ClientProfile::WowForever
-    )
 }
 
 fn achievement_record(
@@ -76,6 +64,15 @@ fn append_retail_rows_to(
     let result = append_retail_achievement_rows(state, tooltip, link, description);
     state.top = saved_top;
     result
+}
+
+/// Mists 5.5.4 (clean room answer 195) names the row colors. The other clients keep the
+/// default color.
+fn row_color(state: &mut LuaState, key: &str) -> Option<(f64, f64, f64)> {
+    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Mists {
+        return None;
+    }
+    crate::lua_api::globals::missing_surface::tooltip_info::named_color(state, key)
 }
 
 fn local_player_achievement_link(
@@ -138,15 +135,18 @@ fn append_retail_achievement_rows(
     link: &super::parse::AchievementLink,
     description: &str,
 ) -> LuaResult<()> {
-    append_line(state, tooltip, 1.0, " ", None);
+    let space_color = row_color(state, "NORMAL_FONT_COLOR");
+    append_line(state, tooltip, 1.0, " ", space_color);
     // INFERRED (R88h272 pending, audit retail-visible-ui-63 rank 4): a
     // foreign/unknown GUID has no modeled character cache entry, so omit
     // the status row instead of publishing a permanent loading line.
     if let Some(status) = achievement_status(state, link)? {
-        append_line(state, tooltip, 0.0, &status, None);
+        let status_color = row_color(state, "FRIENDLY_STATUS_COLOR");
+        append_line(state, tooltip, 0.0, &status, status_color);
     }
-    append_line(state, tooltip, 1.0, " ", None);
-    let line = append_line(state, tooltip, 0.0, description, None);
+    append_line(state, tooltip, 1.0, " ", space_color);
+    let description_color = row_color(state, "HIGHLIGHT_FONT_COLOR");
+    let line = append_line(state, tooltip, 0.0, description, description_color);
     table_set(state, line, "wrapText", Val::Bool(true));
     Ok(())
 }
@@ -238,8 +238,8 @@ pub(super) fn artifact(
     // standalone getter's EMULATED Spell identity into this route.
     table_set(state, tooltip, "type", Val::Nil);
     let highlight = named_color(state, "HIGHLIGHT_FONT_COLOR");
-    if let Some(spell) = crate::spells::get_spell(spell_id) {
-        append_line(state, tooltip, 0.0, spell.name, highlight);
+    if let Some(name) = crate::spell_lookup::get_spell_name(spell_id) {
+        append_line(state, tooltip, 0.0, name, highlight);
     }
     if flags & (64 | 4) == 0 {
         let text = format_global_pair(
@@ -279,20 +279,14 @@ pub(super) fn conduit(state: &mut LuaState, id: u32, rank: i32) -> LuaResult<Opt
     state.push(tooltip);
     // R82 normal conduit path calls no identity setter.
     table_set(state, tooltip, "type", Val::Nil);
-    if let Some(spell) = crate::spells::get_spell(spell_id) {
+    if let Some(name) = crate::spell_lookup::get_spell_name(spell_id) {
         let Some(&(_, level, quality)) = CONDUIT_RANK_PROPERTIES
             .iter()
             .find(|row| i32::from(row.0) == rank)
         else {
             return Ok(None);
         };
-        append_line(
-            state,
-            tooltip,
-            0.0,
-            spell.name,
-            Some(item_quality_color(quality)),
-        );
+        append_line(state, tooltip, 0.0, name, Some(item_quality_color(quality)));
         let key = match conduit_type {
             0 => "CONDUIT_TYPE_FINESSE",
             1 => "CONDUIT_TYPE_POTENCY",

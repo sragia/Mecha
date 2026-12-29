@@ -1,6 +1,6 @@
 use super::{animation_group_total_duration, push_group_num, resolve_animation_group_id};
 use crate::lua_api::animation::AnimationTarget;
-use crate::lua_api::globals::create_frame::apply_parent_sub;
+use crate::lua_api::globals::create_frame::expand_parent_name;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack};
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
@@ -126,7 +126,7 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn set_animation
         let sim = borrow_state(state)?;
         let group_id = resolve_animation_group_id(&sim, animation_id);
         let owner = group_id.and_then(|id| Some(sim.animation_groups.get(&id)?.owner_frame_id));
-        let name = apply_parent_sub(&name, owner, &sim);
+        let name = expand_parent_name(&sim, owner, &name).into_owned();
         let found = sim.widgets.get_id_by_name(&name).is_some();
         (name, found)
     };

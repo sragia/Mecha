@@ -98,13 +98,20 @@ fn assert_no_lua_errors(env: &WowLuaEnv) {
 #[test]
 fn profession_items_have_item_info() {
     let env = WowLuaEnv::new().unwrap();
+    let location = if cfg!(feature = "client-wrath") {
+        ""
+    } else {
+        "INVTYPE_NON_EQUIP_IGNORE"
+    };
     run(
         &env,
-        r#"
+        &format!(
+            r#"
         local name, _, quality, level, required, _, _, stack, slot, _, price = GetItemInfo(2589)
         assert(name == "Linen Cloth" and quality == 1 and level == 5 and required == 0, name)
-        assert(stack == 20 and slot == "" and price == 13, tostring(price))
-        "#,
+        assert(stack == 20 and slot == "{location}" and price == 13, tostring(price))
+        "#
+        ),
     );
 }
 
@@ -227,6 +234,63 @@ fn a_crafted_item_does_not_stack_in_the_first_bank_bag() {
 }
 
 #[test]
+fn a_crafted_stack_respects_the_limit() {
+    const ROUGH_STONE: u32 = 2835;
+    let bags = [
+        (ROUGH_GRINDING_STONE, 1),
+        (ROUGH_STONE, 4),
+        (BLACKSMITH_HAMMER, 1),
+    ];
+    let env = open_window(BLACKSMITHING_SPELL, &bags);
+    let limit = {
+        let mut sim = env.state().borrow_mut();
+        let limit = sim.item_info(ROUGH_GRINDING_STONE).unwrap().stackable as i32;
+        sim.bag_items.get_mut(&(0, 1)).unwrap().stack_count = limit - 1;
+        limit
+    };
+    run(&env, r#"DoTradeSkill(tradeRow("Rough Grinding Stone"), 2)"#);
+    assert_eq!(env.state().borrow().bag_items[&(0, 1)].stack_count, limit);
+    assert_eq!(carried(&env, ROUGH_GRINDING_STONE), limit + 1);
+    assert_no_lua_errors(&env);
+}
+
+/// The refusal and its error are INFERRED (spec bag-placement).
+#[test]
+fn a_craft_without_room_shows_the_inventory_error() {
+    let mut bags = PANTS_REAGENTS.to_vec();
+    bags.push((BLACKSMITH_HAMMER, 1));
+    let env = open_window(BLACKSMITHING_SPELL, &bags);
+    {
+        let mut sim = env.state().borrow_mut();
+        let sim = &mut *sim;
+        for bag in 0..=4 {
+            let last_slot = sim.bag_info.get(&bag).map_or(0, |info| info.num_slots);
+            for slot in 1..=last_slot {
+                let filler = stack(BLACKSMITH_HAMMER, 1);
+                sim.bag_items.entry((bag, slot)).or_insert(filler);
+            }
+        }
+    }
+    run(
+        &env,
+        r##"
+        InventoryErrors = 0
+        local frame = CreateFrame("Frame")
+        frame:RegisterEvent("UI_ERROR_MESSAGE")
+        frame:SetScript("OnEvent", function(_, _, ...)
+            assert(select(select("#", ...), ...) == ERR_INV_FULL)
+            InventoryErrors = InventoryErrors + 1
+        end)
+        DoTradeSkill(tradeRow("Runed Copper Pants"))
+        "##,
+    );
+    assert_eq!(env.eval::<i32>("return InventoryErrors").unwrap(), 1);
+    assert_eq!(carried(&env, RUNED_COPPER_PANTS), 0);
+    assert_eq!(carried(&env, COPPER_BAR), 8);
+    assert_no_lua_errors(&env);
+}
+
+#[test]
 fn trade_skill_tooltips_show_the_product_and_its_reagents() {
     let env = open_window(BLACKSMITHING_SPELL, &[]);
     run(
@@ -320,6 +384,50 @@ fn open_trainer(env: &WowLuaEnv, money: i64) {
         end
     "#,
     );
+}
+
+/// The stock button asks with its legacy slot. General holds the profession spells there,
+/// `C_SpellBook` has them in tabs of their own.
+#[cfg(any(feature = "client-era", feature = "client-anniversary"))]
+#[test]
+fn the_open_profession_checks_only_its_spell_book_slot() {
+    let env = open_window(BLACKSMITHING_SPELL, &[]);
+    run(&env, "A_Admin.LearnSpell(2018); ToggleSpellBook('spell')");
+    run(
+        &env,
+        r#"
+        smithing = nil
+        local _, _, _, count = GetSpellTabInfo(1)
+        for slot = 1, count do
+            local own = GetSpellBookItemName(slot, "spell") == "Blacksmithing"
+            smithing = own and slot or smithing
+            assert(IsSelectedSpellBookItem(slot, "spell") == own, slot)
+        end
+        for _ = 2, math.ceil(assert(smithing) / SPELLS_PER_PAGE) do
+            SpellBookNextPageButton:Click()
+        end
+        function checked()
+            local names = {}
+            for index = 1, SPELLS_PER_PAGE do
+                if _G["SpellButton" .. index]:GetChecked() then
+                    table.insert(names, _G["SpellButton" .. index .. "SpellName"]:GetText())
+                end
+            end
+            return table.concat(names, ",")
+        end
+        assert(TradeSkillFrame:IsVisible(), "the window stays open")
+        assert(checked() == "Blacksmithing", checked())
+        for index = 1, SPELLS_PER_PAGE do
+            if _G["SpellButton" .. index .. "SpellName"]:GetText() == "Blacksmithing" then
+                _G["SpellButton" .. index]:Click()
+            end
+        end
+        assert(checked() == "Blacksmithing", checked())
+        CloseTradeSkill()
+        assert(checked() == "", checked())
+    "#,
+    );
+    assert_no_lua_errors(&env);
 }
 
 #[test]

@@ -155,7 +155,7 @@ fn layer2_atlas_db_returns_scroll_bar_entries() {
     assert!(up.is_some(), "Atlas DB should have scroll up button entry");
     let up = up.unwrap();
     assert!(
-        up.width() > 0 && up.height() > 0,
+        up.width() > 0.0 && up.height() > 0.0,
         "Atlas entry should have dimensions"
     );
     assert!(
@@ -387,12 +387,7 @@ fn layer4_texture_widget_with_file_data_id_emits_texture_request() {
     )
     .unwrap();
 
-    let expected_path = format!(
-        "Interface\\{}",
-        wow_ui_sim::manifest_interface_data::get_texture_path(136243)
-            .expect("default icon should exist in manifest")
-            .replace('/', "\\")
-    );
+    let expected_path = common::texture_file_path(136243);
 
     let buckets = build_strata_buckets(&env);
     let state = env.state().borrow();
@@ -491,7 +486,7 @@ fn layer5_additive_quads_preserve_destination_color_in_overlap() {
     );
 
     let mut tex_mgr = make_texture_manager();
-    let image = render_to_image(&batch, &mut tex_mgr, 64, 64, None);
+    let image = render_to_image(&batch, &mut tex_mgr, 64, 64, None).expect("headless render");
     let red_only = image.get_pixel(16, 16).0;
     let overlap = image.get_pixel(32, 16).0;
 

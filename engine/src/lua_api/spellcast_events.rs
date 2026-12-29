@@ -25,6 +25,14 @@ pub(crate) fn player_cast_args(
     ]
 }
 
+/// The name and rank that the 3.3.5 cast queries and events give. The rank is empty for a spell
+/// without a subtext.
+pub(crate) fn spell_name_and_rank(spell_id: u32) -> Option<(&'static str, &'static str)> {
+    let name = crate::spell_lookup::get_spell_name(spell_id)?;
+    let rank = crate::spells::get_spell(spell_id).map_or("", |spell| spell.subtext);
+    Some((name, rank))
+}
+
 pub(crate) fn build_player_cast_event_args(
     event: &str,
     cast_id: u32,
@@ -45,14 +53,14 @@ pub(crate) fn build_player_cast_event_args(
         }
         return args.to_vec();
     }
-    let Some(spell) = crate::spells::get_spell(spell_id) else {
+    let Some((name, rank)) = spell_name_and_rank(spell_id) else {
         return vec![lua_string("player")];
     };
     let cast_count = if channel_event { 0 } else { cast_id };
     vec![
         lua_string("player"),
-        lua_string(spell.name),
-        lua_string(spell.subtext),
+        lua_string(name),
+        lua_string(rank),
         Val::Num(cast_count as f64),
     ]
 }
@@ -119,6 +127,16 @@ pub(crate) fn fire_player_cast_event(
 ) {
     let args =
         build_player_cast_event_args(event, cast_id, spell_id, |text| create_string(state, text));
+    fire_named_event_state(state, event, &args);
+}
+
+/// The event of a cast of the pet. INFERRED: the payload is that of a player cast with the unit
+/// `pet`.
+#[cfg(not(feature = "client-wrath"))]
+pub(crate) fn fire_pet_cast_event(state: &mut LuaState, event: &str, cast_id: u32, spell_id: u32) {
+    let mut args =
+        build_player_cast_event_args(event, cast_id, spell_id, |text| create_string(state, text));
+    args[0] = create_string(state, "pet");
     fire_named_event_state(state, event, &args);
 }
 

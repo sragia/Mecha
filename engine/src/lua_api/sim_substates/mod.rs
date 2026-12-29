@@ -27,7 +27,7 @@ pub use quest_log::WrathQuestRow;
 pub(crate) use quest_log::WrathRow;
 pub use quest_log::{
     QuestBounty, QuestLogEntry, QuestLogState, QuestRewardCurrency, QuestRewardItem,
-    QuestRewardSpell,
+    QuestRewardSpell, QuestRewardValues,
 };
 pub use viewed_artifact::{
     ArtifactAppearanceInfo, ArtifactAppearanceSetInfo, ArtifactArtInfo, ArtifactPowerInfo,
@@ -661,6 +661,25 @@ pub struct GossipState {
     pub option_actions: crate::c_api::c_gossip_dialog::GossipOptionActions,
     #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
     pub pois: HashMap<i32, GossipPoiInfo>,
+    /// The quest of a `DeclineQuest` request that waits for the server answer.
+    #[cfg(not(feature = "client-wrath"))]
+    pub pending_decline: Option<i32>,
+}
+
+impl GossipState {
+    /// Ends the NPC interaction: no `questnpc` and no gossip or quest rows.
+    pub(crate) fn end_npc(&mut self) {
+        self.active = false;
+        self.presentation = Default::default();
+        self.option_actions.reset_dialog();
+        self.text.clear();
+        self.options.clear();
+        self.active_quests.clear();
+        self.available_quests.clear();
+        self.num_options = 0;
+        self.num_active_quests = 0;
+        self.num_available_quests = 0;
+    }
 }
 
 #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
@@ -686,7 +705,7 @@ pub struct TorghastState {
     pub floor: i32,
 }
 
-/// Single reputation-tab row. Drives `GetFactionInfoByID(id)` and the
+/// Single reputation-tab row. Drives the classic `GetFactionInfoByID(id)` and the
 /// broader reputation window. `standing` is the 1-8 reputation tier
 /// (1 Hated .. 8 Exalted). `bottom` / `top` bracket the current
 /// standing's value range; `earned` is how far through that bracket
@@ -740,6 +759,8 @@ impl Default for LootMethodState {
             method: match crate::client_profile::ACTIVE {
                 crate::client_profile::ClientProfile::Wrath => "freeforall",
                 crate::client_profile::ClientProfile::WowForever => "group",
+                // INFERRED: the classic unit menus offer no personal loot.
+                client if client.is_classic() => "group",
                 _ => "personalloot",
             }
             .into(),
@@ -818,21 +839,13 @@ pub struct ChatWindow {
 impl ChatWindow {
     /// INFERRED R88g4 (native evidence pending): first-login General and Combat Log windows are shown and docked.
     pub fn for_index(index: i32) -> Self {
-        // The profiles that read `initial_windows` from this model.
-        let (alpha, r, g, b) = if crate::client_profile::ACTIVE.shares_retail_12_api()
-            || crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Mists
-        {
-            (0.25, 0.0, 0.0, 0.0)
-        } else {
-            (1.0, 1.0, 1.0, 1.0)
-        };
         Self {
             shown: (1..=2).contains(&index),
             docked_index: (1..=2).contains(&index).then_some(index),
-            alpha,
-            r,
-            g,
-            b,
+            alpha: 0.25,
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
             ..Self::default()
         }
     }
@@ -901,11 +914,50 @@ pub struct BattlefieldQueue {
     pub status: BattlefieldStatus,
     pub index: i32,
     pub name: String,
+    /// End of the offer to enter in state `Confirm`, end of the match in state `Active`.
     pub expiration_deadline: Option<std::time::Duration>,
     pub assigned_spec: Option<i32>,
     pub queued_at: Option<std::time::Duration>,
     pub estimated_wait_ms: u32,
     pub suspended: bool,
+    /// The battleground instance that the player selected; 0 is the first available one.
+    pub instance_id: i32,
+}
+
+impl BattlefieldQueue {
+    pub(crate) fn time_to_expiration(&self, now: std::time::Duration) -> std::time::Duration {
+        self.expiration_deadline
+            .map_or(std::time::Duration::ZERO, |deadline| {
+                deadline.saturating_sub(now)
+            })
+    }
+
+    pub(crate) fn port_has_expired(&self, now: std::time::Duration) -> bool {
+        self.expiration_deadline
+            .is_some_and(|deadline| deadline <= now)
+    }
+}
+
+/// The battleground that a battlemaster offers in the stock battleground window of
+/// Classic. The host supplies it; without it the window lists no instance. On Wrath,
+/// `RequestBattlegroundInstanceInfo` selects the battleground.
+#[derive(Debug, Default, Clone)]
+pub struct BattlemasterOffer {
+    /// Row of `PvpCatalog::battlegrounds`, from zero.
+    pub battleground_row: Option<usize>,
+    pub instance_ids: Vec<i32>,
+    pub can_join_as_group: bool,
+    /// Selected line of the window, from zero. Line 0 is "First Available".
+    pub selected_line: usize,
+}
+
+impl BattlemasterOffer {
+    /// Instance of a window line, from zero; 0 for "First Available".
+    pub(crate) fn instance_on_line(&self, line: usize) -> i32 {
+        line.checked_sub(1)
+            .and_then(|row| self.instance_ids.get(row).copied())
+            .unwrap_or(0)
+    }
 }
 
 /// Battlefield-queue status machine. Mirrors retail's

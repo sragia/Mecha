@@ -78,7 +78,7 @@ fn append_font_code(
     }
     append_fontstring_font_code(code, font);
     generate_fontstring_justify_color(code, font);
-    for call in font.font_lua_calls("fs") {
+    for call in font.font_lua_calls("fs", crate::loader::xml_color::lua_values) {
         code.push_str(&call);
         code.push('\n');
     }

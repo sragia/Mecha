@@ -63,9 +63,6 @@ impl RenderLayouts {
         frame: &Frame,
         anchor: &Anchor,
     ) -> bool {
-        if anchor.relative_to_id.is_none() && anchor.relative_to.is_some() {
-            return false;
-        }
         let target = anchor.relative_to_id.map(|target_id| target_id as u64);
         target
             .or(frame.parent_id)

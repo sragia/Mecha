@@ -181,15 +181,9 @@ pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
 mod tests {
     use crate::lua_api::WowLuaEnv;
 
-    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
+    #[cfg(not(modern_retail_api))]
     #[test]
     fn installs_difficulty_and_pvp_defaults() {
-        if cfg!(any(
-            feature = "retail-12-1-5",
-            feature = "client-wowforever"
-        )) {
-            return;
-        }
         let env = WowLuaEnv::new().expect("lua env should initialize");
         env.exec("DifficultyUtil = nil; PVPUtil = nil; GetDifficultyInfo = nil")
             .expect("fixture should clear utility defaults");
@@ -204,15 +198,17 @@ mod tests {
                 r#"
                 if DifficultyUtil.ID.DungeonNormal ~= 1 then return "dungeon_id" end
                 if DifficultyUtil.ID.PrimaryRaidMythic ~= 16 then return "raid_id" end
-                if DifficultyUtil.GetDifficultyName(DifficultyUtil.ID.DungeonHeroic) ~= "Heroic" then return "name" end
+                -- Before the original DifficultyUtil.lua loads, only the default dungeon has a name and a size.
+                if DifficultyUtil.GetDifficultyName(DifficultyUtil.ID.DungeonNormal) ~= "Normal" then return "name" end
+                if DifficultyUtil.GetDifficultyName(DifficultyUtil.ID.DungeonHeroic) ~= nil then return "other_name" end
                 if DifficultyUtil.IsPrimaryRaid(DifficultyUtil.ID.PrimaryRaidHeroic) ~= true then return "primary_true" end
                 if DifficultyUtil.IsPrimaryRaid(DifficultyUtil.ID.DungeonMythic) ~= false then return "primary_false" end
                 if DifficultyUtil.GetMaxPlayers(DifficultyUtil.ID.DungeonNormal) ~= 5 then return "dungeon_players" end
-                if DifficultyUtil.GetMaxPlayers(DifficultyUtil.ID.Raid25Heroic) ~= 25 then return "raid_players" end
+                if DifficultyUtil.GetMaxPlayers(DifficultyUtil.ID.Raid25Heroic) ~= nil then return "raid_players" end
                 if GetDungeonDifficultyID() ~= DifficultyUtil.ID.DungeonNormal then return "current_dungeon_difficulty" end
                 local difficultyName, instanceType, isHeroic, isChallengeMode, displayHeroic, displayMythic =
-                    GetDifficultyInfo(DifficultyUtil.ID.DungeonHeroic)
-                if difficultyName ~= "Heroic" then return "difficulty_info_name" end
+                    GetDifficultyInfo(DifficultyUtil.ID.DungeonNormal)
+                if difficultyName ~= "Normal" then return "difficulty_info_name" end
                 if instanceType ~= 0 then return "difficulty_info_instance_type" end
                 if isHeroic ~= false or isChallengeMode ~= false then return "difficulty_info_flags" end
                 if displayHeroic ~= false or displayMythic ~= false then return "difficulty_info_display" end
@@ -238,14 +234,9 @@ mod tests {
         assert_eq!(result, "ok");
     }
 
+    #[cfg(not(modern_retail_api))]
     #[test]
     fn preserves_existing_utility_members() {
-        if cfg!(any(
-            feature = "retail-12-1-5",
-            feature = "client-wowforever"
-        )) {
-            return;
-        }
         let env = WowLuaEnv::new().expect("lua env should initialize");
         env.exec(
             r#"

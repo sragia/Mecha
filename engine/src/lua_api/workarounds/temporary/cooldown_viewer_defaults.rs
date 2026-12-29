@@ -2,7 +2,7 @@
 //!
 //! Category sets, group buff items and cooldown info are modeled in
 //! `c_api::c_cooldown_viewer`. The empty cooldown-ID default keeps the Blizzard
-//! cooldown-viewer UI loadable until that lookup has a real backend.
+//! cooldown-viewer UI loadable until that lookup has a real backend. Retail, PTR and Forever have no `GetCooldownID`.
 
 const COOLDOWN_VIEWER_DEFAULTS_LUA: &str = r#"
 C_CooldownViewer = C_CooldownViewer or __wow_namespace()
@@ -18,23 +18,8 @@ installCooldownViewerDefault("GetCooldownID", function()
 end)
 "#;
 
-#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
-const PTR_GROUP_BUFF_DEFAULT_LUA: &str = r#"
-if type(GetBuildInfo) == "function" and select(4, GetBuildInfo()) >= 120100 then
-    if rawget(C_CooldownViewer, "GetGroupBuffItems") == nil then
-        C_CooldownViewer.GetGroupBuffItems = function()
-            return {}
-        end
-    end
-end
-"#;
-
 pub(crate) fn apply_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
     lua.exec(COOLDOWN_VIEWER_DEFAULTS_LUA)?;
-    #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Ptr {
-        lua.exec(PTR_GROUP_BUFF_DEFAULT_LUA)?;
-    }
     Ok(())
 }
 

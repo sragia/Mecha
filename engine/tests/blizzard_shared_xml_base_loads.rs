@@ -29,6 +29,7 @@ return type(list), list:GetFrameStrata(), not list:IsShown(),
     type(DropDownList1Button1NormalText)
 "#;
 
+post_wrath_ui_fixture! {
 #[test]
 fn original_shared_xmlbase_callback_registry_dispatches_and_unregisters() {
     use crate::common::blizzard_addon_harness::with_blizzard_addon_closure;
@@ -41,13 +42,19 @@ fn original_shared_xmlbase_callback_registry_dispatches_and_unregisters() {
         assert_eq!(actual, (true, 2, "first".into(), "second".into()));
     });
 }
+}
 
 #[test]
 fn original_shared_xml_dropdown_template_creates_list_handlers() {
     use crate::common::blizzard_addon_harness::with_blizzard_addon_closure;
 
     with_blizzard_addon_closure(&["Blizzard_SharedXML"], &[], |env, loaded| {
-        assert!(loaded.iter().any(|name| name == "Blizzard_SharedXML"));
+        // Wrath loads the template from FrameXML.
+        crate::common::load_profile_framexml(env);
+        assert!(
+            cfg!(feature = "client-wrath")
+                || loaded.iter().any(|name| name == "Blizzard_SharedXML")
+        );
         let actual: (String, String, bool, bool, String, String) = env
             .eval(ORIGINAL_DROPDOWN_TEMPLATE_PROBE)
             .expect("original shared XML dropdown template should load");
@@ -65,6 +72,7 @@ fn original_shared_xml_dropdown_template_creates_list_handlers() {
     });
 }
 
+post_wrath_ui_fixture! {
 #[test]
 fn model_scene_control_frame_initializes_buttons_from_original_template() {
     use crate::common::blizzard_addon_harness::with_blizzard_addon_startup_shape;
@@ -86,6 +94,7 @@ fn model_scene_control_frame_initializes_buttons_from_original_template() {
             "original model-scene controls must initialize zoom and rotation buttons"
         );
     });
+}
 }
 
 fn blizzard_ui_dir() -> PathBuf {
@@ -471,10 +480,12 @@ fn xml_files_load_after_their_lua_companions() {
         .iter()
         .position(|p| p == "ColorSwatch.lua")
         .expect("ColorSwatch.lua present");
-    assert!(
+    // The template is virtual, so a client reads its mixin when it creates a frame. The TOC of
+    // the Classic clients lists the XML file first.
+    assert_eq!(
         swatch_lua < swatch_xml,
-        "ColorSwatch.lua must load before ColorSwatch.xml so the virtual \
-         ColorSwatchTemplate resolves ColorSwatchMixin at XML parse time. \
+        !cfg!(classic_client_api),
+        "ColorSwatch files must keep the order of the active TOC. \
          Got lua at {} xml at {}",
         swatch_lua,
         swatch_xml
@@ -950,11 +961,7 @@ fn forever_original_ui_error_requests_supplied_vocal_kits() {
             .extend([(1, 1875), (2, 1581)]);
         for (voice, kit) in [(1, 1875), (2, 1581)] {
             env.exec(&format!("UIErrorsFrame:Clear(); A_Admin.SetGameMessageInfo(LE_GAME_ERR_INV_FULL, 'ERR_INV_FULL', nil, {voice}); UIErrorsFrame:TryDisplayMessage(LE_GAME_ERR_INV_FULL, ERR_INV_FULL, 1, 0, 0)")).unwrap();
-            assert_eq!(
-                env.eval::<i32>("return UIErrorsFrame:GetNumMessages()")
-                    .unwrap(),
-                1
-            );
+            assert_eq!(crate::common::message_texts(env, "UIErrorsFrame").len(), 1);
             assert_eq!(env.state().borrow().last_sound_kit_requested, Some(kit));
         }
     });
@@ -979,14 +986,31 @@ fn forever_original_ui_error_uses_native_vocal_selectors() {
 }
 
 #[cfg(feature = "client-wowforever")]
-fn assert_stock_vocal_error(env: &WowLuaEnv, symbol: &str, index: i32, selector: i32, sex: i32, kit: u32) {
+fn assert_stock_vocal_error(
+    env: &WowLuaEnv,
+    symbol: &str,
+    index: i32,
+    selector: i32,
+    sex: i32,
+    kit: u32,
+) {
     env.state().borrow_mut().last_sound_kit_requested = None;
     env.exec(&format!("A_Admin.SetPlayerSex({sex}); UIErrorsFrame:Clear(); A_Admin.FireEvent('UI_ERROR_MESSAGE', {index}, {symbol})")).unwrap();
-    assert_eq!(env.eval::<i32>("return UIErrorsFrame:GetNumMessages()").unwrap(), 1);
-    assert_eq!(env.state().borrow().last_sound_kit_requested, Some(kit), "{symbol}, sex {sex}");
+    assert_eq!(crate::common::message_texts(env, "UIErrorsFrame").len(), 1);
+    assert_eq!(
+        env.state().borrow().last_sound_kit_requested,
+        Some(kit),
+        "{symbol}, sex {sex}"
+    );
     let (published, name, sound, voice): (i32, String, Option<i32>, i32) = env
-        .eval(&format!("return LE_GAME_{symbol}, GetGameMessageInfo({index})")).unwrap();
-    assert_eq!((published, name.as_str(), sound, voice), (index, symbol, None, selector));
+        .eval(&format!(
+            "return LE_GAME_{symbol}, GetGameMessageInfo({index})"
+        ))
+        .unwrap();
+    assert_eq!(
+        (published, name.as_str(), sound, voice),
+        (index, symbol, None, selector)
+    );
 }
 
 #[cfg(feature = "client-wowforever")]
@@ -1001,7 +1025,7 @@ fn forever_original_color_loader_uses_recovered_catalog() {
 #[cfg(feature = "client-wowforever")]
 const RECOVERED_COLORS: &str = r#"
     local colors = C_UIColor.GetColors()
-    assert(#colors == 337, 'missing recovered catalog')
+    assert(#colors == 330, 'one row per name of the recovered catalog')
     local function check(tag, expected)
         local row
         for _, v in ipairs(colors) do if v.baseTag == tag then row=v; break end end
@@ -1013,7 +1037,9 @@ const RECOVERED_COLORS: &str = r#"
     check('RED_FONT_COLOR','ffff2020')
     local red=0
     for _, row in ipairs(colors) do if row.baseTag=='PURE_RED_COLOR' then red=red+1 end end
-    assert(red==2)
+    assert(red==1)
+    check('PURE_RED_COLOR', 'ffcc0000')
+    check('COMPACT_UNIT_FRAME_FRIENDLY_HEALTH_COLOR', 'ff2b9305')
 "#;
 
 #[cfg(feature = "client-wowforever")]
@@ -1022,14 +1048,14 @@ fn forever_original_ui_error_uses_recovered_race_voice_catalog() {
     use crate::common::blizzard_addon_harness::with_blizzard_addon_closure;
     with_blizzard_addon_closure(&["Blizzard_UIErrorsFrame"], &[], |env, _| {
         env.exec("SetCVar('Sound_EnableAllSound', '1'); SetCVar('Sound_EnableDialog', '1'); SetCVar('Sound_EnableErrorSpeech', '1')").unwrap();
-        for (race, sex, kit) in [(0,2,1875), (2,3,1654)] {
+        for (race, sex, kit) in [(0, 2, 1875), (2, 3, 1654)] {
             let mut sim = env.state().borrow_mut();
-            sim.player.race_index=race;
-            sim.player.sex=sex;
-            sim.last_sound_kit_requested=None;
+            sim.player.race_index = race;
+            sim.player.sex = sex;
+            sim.last_sound_kit_requested = None;
             drop(sim);
             env.exec("UIErrorsFrame:Clear(); A_Admin.SetGameMessageInfo(LE_GAME_ERR_INV_FULL, 'ERR_INV_FULL', 9999, 0); UIErrorsFrame:TryDisplayMessage(LE_GAME_ERR_INV_FULL, ERR_INV_FULL, 1, 0, 0)").unwrap();
-            assert_eq!(env.eval::<i32>("return UIErrorsFrame:GetNumMessages()").unwrap(),1);
+            assert_eq!(crate::common::message_texts(env, "UIErrorsFrame").len(), 1);
             assert_eq!(env.state().borrow().last_sound_kit_requested, Some(kit));
         }
     });

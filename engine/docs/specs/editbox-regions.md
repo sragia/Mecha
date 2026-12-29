@@ -43,7 +43,7 @@ XML
 - `src/lua_api/editbox_update.rs` is the update.
 - `src/widget/editbox_places.rs` finds the place for the cursor, for keys and for the mouse.
 - `src/lua_api/edit_box_mouse.rs` is a press, the pointer while the button is down, and the release. The window and `A_Admin.PressEditBox` both use it.
-- `src/loader/editbox_font.rs` applies the `<FontString>` elements.
+- `src/loader/own_text.rs` applies the `<FontString>` elements.
 
 ## Tests asserting this spec
 

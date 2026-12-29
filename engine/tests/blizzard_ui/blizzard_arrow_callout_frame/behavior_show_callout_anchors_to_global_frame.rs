@@ -19,7 +19,7 @@ anchor:SetSize(100, 40)
 anchor:ClearAllPoints()
 anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 200, -200)
 
-local shown = C_ArrowCalloutManager.ShowCallout({
+A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
     calloutID = 1,
     calloutFrame = "TestCalloutAnchor",
     calloutDirection = Enum.ArrowCalloutDirection.Up,
@@ -28,7 +28,6 @@ local shown = C_ArrowCalloutManager.ShowCallout({
     offsetX = 0,
     offsetY = 0,
 })
-expect(shown == true, "ShowCallout should accept the seeded callout info")
 
 local manager = ArrowCalloutFrameManager
 local callout = manager and manager.currentCallouts and manager.currentCallouts[1]
@@ -59,7 +58,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn show_callout_anchors_generic_container_to_named_global_frame() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

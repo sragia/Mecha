@@ -16,12 +16,23 @@ fn item_r80_original_consumers_omit_unsupplied_stat_amounts() {
         end
         check(C_TooltipInfo.GetItemByID(17193))
         GameTooltip:SetOwner(UIParent, 'ANCHOR_NONE')
+        -- The Classic tooltip keeps no data: read its lines there.
+        local function checkTooltip(getter)
+            if GameTooltip.GetPrimaryTooltipData then
+                check(GameTooltip:GetPrimaryTooltipData())
+                assert(GameTooltip:GetPrimaryTooltipInfo().getterName == getter)
+                return
+            end
+            assert(GameTooltip:NumLines() > 0, getter)
+            for line = 1, GameTooltip:NumLines() do
+                local text = _G['GameTooltipTextLeft' .. line]:GetText() or ''
+                assert(not text:match('^%+%d+ '), getter .. ' ' .. text)
+            end
+        end
         GameTooltip:SetItemByID(17193)
-        check(GameTooltip:GetPrimaryTooltipData())
-        assert(GameTooltip:GetPrimaryTooltipInfo().getterName == 'GetItemByID')
+        checkTooltip('GetItemByID')
         GameTooltip:SetHyperlink('item:17193')
-        check(GameTooltip:GetPrimaryTooltipData())
-        assert(GameTooltip:GetPrimaryTooltipInfo().getterName == 'GetHyperlink')
+        checkTooltip('GetHyperlink')
         "#,
     )
     .unwrap();
@@ -55,8 +66,11 @@ fn item_r80_original_consumers_use_final_host_amounts_and_metadata() {
                 assert(data.guid == 'Item-1-00000080' and data.hyperlink == 'item:17193')
                 assert(data.overrideItemLevel == 700)
                 assert(data.isCorruptedItem == true and data.isAzeriteEmpoweredItem == false and data.isAzeriteItem == true)
-                local line = data.lines[#data.lines]
-                assert(line.leftText == expected, 'host amount, not level/class estimate')
+                local line
+                for _, entry in ipairs(data.lines) do
+                    if entry.leftText == expected then line = entry end
+                end
+                assert(line, 'host amount, not level/class estimate')
                 assert(line.wrapText == nil, 'R80 Q1: unwrapped lines omit wrapText')
                 assert(line.rightText == nil and line.rightColor == nil)
                 assert(line.guid == nil and line.isCorruptedItem == nil, 'metadata is top-level')
@@ -64,10 +78,19 @@ fn item_r80_original_consumers_use_final_host_amounts_and_metadata() {
             check(C_TooltipInfo.GetItemByID(17193))
             GameTooltip:SetOwner(UIParent, 'ANCHOR_NONE')
             GameTooltip:SetItemByID(17193)
-            check(GameTooltip:GetPrimaryTooltipData())
-            assert(GameTooltip:GetLeftLine(GameTooltip:NumLines()):GetText() == expected)
+            local function checkTooltip()
+                if GameTooltip.GetPrimaryTooltipData then
+                    check(GameTooltip:GetPrimaryTooltipData())
+                end
+                local found = false
+                for index = 1, GameTooltip:NumLines() do
+                    found = found or _G['GameTooltipTextLeft' .. index]:GetText() == expected
+                end
+                assert(found, 'stat line')
+            end
+            checkTooltip()
             GameTooltip:SetHyperlink('item:17193')
-            check(GameTooltip:GetPrimaryTooltipData())
+            checkTooltip()
         "#)).unwrap();
     }
     env.state().borrow_mut().item_tooltip_inputs.clear();

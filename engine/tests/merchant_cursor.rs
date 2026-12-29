@@ -1,5 +1,6 @@
 //! `PickupMerchantItem` and the targets of a held offer (answer 130, R37).
 
+use crate::common::event_log;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
 fn env_with_merchant_items(items: &[u32]) -> WowLuaEnv {
@@ -68,7 +69,7 @@ fn pickup_merchant_item_clears_for_invalid_inputs() {
         }
         for index, pickup in ipairs(invalidCalls) do
             ClearCursor()
-            PickupSpell(853)
+            C_Spell.PickupSpell(853)
             local ok, err = pcall(pickup)
             assert(ok, tostring(err))
             assert(select('#', GetCursorInfo()) == 0, 'invalid pickup ' .. index .. ' kept cursor')
@@ -140,7 +141,10 @@ fn place_action_leaves_normal_merchant_cursor_and_slot_unchanged() {
 
 const HEARTHSTONE: u32 = 6948;
 const BREAD: u32 = 4540;
+#[cfg(not(feature = "client-wowforever"))]
 const SWORD: u32 = 1728;
+#[cfg(feature = "client-wowforever")]
+const SWORD: u32 = 935;
 const MAIN_HAND: i32 = 16;
 
 /// An open merchant that sells each item for 100 copper, a purse of 1000 and empty bags.
@@ -241,6 +245,23 @@ fn a_bag_target_names_the_bag_of_the_purchase() {
     assert_eq!(money(&env), 800);
 }
 
+/// A moved item may go into each bag that the player chooses, and so may a purchase.
+#[test]
+fn a_purchase_dropped_on_a_profession_bag_goes_into_it() {
+    const HERB_BAG_FAMILY: i32 = 0x20;
+    let env = open_merchant(&[HEARTHSTONE]);
+    let bag_slot = {
+        let mut sim = env.state().borrow_mut();
+        let bag = sim.bag_info.get_mut(&2).unwrap();
+        bag.family = HERB_BAG_FAMILY;
+        bag.inventory_slot.unwrap()
+    };
+    env.exec(&format!("PickupMerchantItem(1); PutItemInBag({bag_slot})"))
+        .unwrap();
+    assert_eq!(bag_places(&env, HEARTHSTONE), [(2, 1)]);
+    assert_eq!(money(&env), 900);
+}
+
 /// INFERRED: a purchase needs an empty slot that fits the item.
 #[test]
 fn an_equipment_slot_wears_the_purchase() {
@@ -290,6 +311,69 @@ fn an_own_item_is_sold_before_the_index_is_read() {
     assert_eq!(worn(&env, MAIN_HAND), None);
 }
 
+/// VERIFIED (answer 260, Retail and Mists): the client clears the cursor also for an item without
+/// a price. The refusal without an error is simulator policy.
+#[test]
+fn an_item_without_a_price_leaves_the_cursor_and_stays_in_its_bag() {
+    let env = open_merchant(&[BREAD]);
+    let price = env
+        .state()
+        .borrow()
+        .item_info(HEARTHSTONE)
+        .unwrap()
+        .sell_price;
+    assert_eq!(price, 0, "the fixture has no price");
+    env.exec(&format!(
+        r#"
+        A_Admin.AddBagItem(0, 1, {HEARTHSTONE}, 1)
+        for _, sell in ipairs({{function() PickupMerchantItem(0) end, SellCursorItem}}) do
+            C_Container.PickupContainerItem(0, 1)
+            assert(CursorHasItem())
+            sell()
+            assert(GetCursorInfo() == nil, 'the cursor is clear')
+            local info = C_Container.GetContainerItemInfo(0, 1)
+            assert(info.itemID == {HEARTHSTONE} and not info.isLocked)
+            assert(GetNumBuybackItems() == 0 and GetMoney() == 1000)
+        end
+        "#
+    ))
+    .unwrap();
+}
+
+/// VERIFIED (answer 260, Retail and Mists): only `PickupMerchantItem` asks.
+#[cfg(not(feature = "client-wrath"))]
+#[test]
+fn a_bound_item_with_trade_time_left_asks_before_the_sale() {
+    use wow_ui_sim::c_api::item_spell::item_equip::OwnedItemEquipInputs;
+    let env = open_merchant(&[HEARTHSTONE]);
+    env.exec(&format!("A_Admin.AddBagItem(0, 1, {SWORD}, 1)"))
+        .unwrap();
+    {
+        let mut sim = env.state().borrow_mut();
+        sim.bag_items.get_mut(&(0, 1)).unwrap().owned_identity = Some(91);
+        let inputs = OwnedItemEquipInputs {
+            bound_marker: 1,
+            trade_flags: 256,
+            trade_timer_delta: Some(0),
+            ..Default::default()
+        };
+        sim.item_equip.inputs.insert(91, inputs);
+    }
+    env.exec("C_Container.PickupContainerItem(0, 1)").unwrap();
+    event_log::install(&env);
+    env.exec("PickupMerchantItem(0)").unwrap();
+    let events = event_log::take(&env);
+    assert_eq!(events.len(), 1, "{events:?}");
+    let question = "MERCHANT_CONFIRM_TRADE_TIMER_REMOVAL|";
+    assert!(events[0].starts_with(question), "{events:?}");
+    assert!(events[0].contains(&format!("item:{SWORD}")), "{events:?}");
+    env.exec("assert(CursorHasItem() and GetMoney() == 1000)")
+        .unwrap();
+    env.exec("SellCursorItem(); assert(not CursorHasItem() and GetNumBuybackItems() == 1)")
+        .unwrap();
+    assert!(money(&env) > 1000 && bag_places(&env, SWORD).is_empty());
+}
+
 #[test]
 fn a_part_of_a_stack_is_not_sold() {
     let env = open_merchant(&[HEARTHSTONE]);
@@ -323,4 +407,30 @@ fn the_repair_mode_ends_after_the_close_event() {
         "#,
     )
     .unwrap();
+}
+
+#[test]
+fn a_purchase_without_an_empty_slot_fills_a_stack_with_an_identity() {
+    let env = open_merchant(&[BREAD]);
+    env.exec(&format!(
+        r#"
+        for bag = 0, 4 do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                A_Admin.AddBagItem(bag, slot, {HEARTHSTONE}, 1)
+            end
+        end
+        A_Admin.AddBagItem(0, 2, {BREAD}, 5)
+        "#
+    ))
+    .unwrap();
+    {
+        let mut sim = env.state().borrow_mut();
+        sim.bag_items.get_mut(&(0, 2)).unwrap().owned_identity = Some(91);
+    }
+    env.exec("BuyMerchantItem(1)").unwrap();
+    assert_eq!(bag_places(&env, BREAD), [(0, 2)]);
+    let sim = env.state().borrow();
+    let stack = &sim.bag_items[&(0, 2)];
+    assert_eq!((stack.stack_count, stack.owned_identity), (6, Some(91)));
+    assert_eq!(sim.player.money, 900);
 }

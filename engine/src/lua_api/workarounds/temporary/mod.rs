@@ -45,8 +45,6 @@ pub(crate) mod auto_complete_defaults;
 pub(crate) mod battle_net_account_defaults;
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 pub(crate) mod behavioral_messaging_defaults;
-#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
-pub(crate) mod black_market_defaults;
 pub(crate) mod c_chat_info_defaults;
 pub(crate) mod calendar_defaults;
 pub(crate) mod callback_registry_defaults;
@@ -80,6 +78,7 @@ pub(crate) mod container_portrait_texture;
 pub(crate) mod content_tracking_defaults;
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 pub(crate) mod contribution_collector_defaults;
+#[cfg(not(modern_retail_api))]
 pub(crate) mod cooldown_viewer_defaults;
 pub(crate) mod cpp_mixin_stubs;
 pub(crate) mod damage_meter_scrollbox;
@@ -113,7 +112,6 @@ pub(crate) mod fog_of_war_pin;
 #[cfg(all(test, feature = "client-wowforever"))]
 pub(crate) mod forever_bank_capability_defaults;
 pub(crate) mod formatting_utility_defaults;
-pub(crate) mod frame_helper_defaults;
 pub(crate) mod game_rules_namespace_fallback;
 pub(crate) mod game_time_calendar_invites;
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
@@ -141,15 +139,14 @@ pub(crate) mod item_button_helper_defaults;
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 pub(crate) mod item_quality_color_data_methods;
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
-pub(crate) mod item_targeting_defaults;
-#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 pub(crate) mod item_upgrade_availability_defaults;
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 pub(crate) mod kiosk_namespace_defaults;
+pub(crate) mod layout_dirty_bridge;
 pub(crate) mod legacy_action_bar_globals;
 pub(crate) mod legacy_container_globals;
 pub(crate) mod legacy_spell_globals;
-#[cfg(not(feature = "retail-12-1-5"))]
+#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
 pub(crate) mod legacy_store_ui;
 pub(crate) mod legacy_talent_skill_defaults;
 #[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
@@ -200,8 +197,6 @@ pub(crate) mod perks_program_defaults;
 pub(crate) mod pet_battle_runtime_state;
 pub(crate) mod ping_defaults;
 pub(crate) mod player_location_defaults;
-#[cfg(not(any(feature = "retail-12-1-5", feature = "client-wowforever")))]
-pub(crate) mod possess_info_defaults;
 pub(crate) mod post_event_action_button_refresh;
 pub(crate) mod post_event_frame_layout;
 pub(crate) mod private_aura_state;
@@ -214,12 +209,6 @@ pub(crate) mod pvp_talent_defaults;
 pub(crate) mod quest_objective_defaults;
 #[cfg(feature = "client-wrath")]
 pub(crate) mod quest_progress_requirements;
-#[cfg(not(any(
-    feature = "retail-12-1-5",
-    feature = "client-wowforever",
-    vanilla_client_api
-)))]
-pub(crate) mod reputation_state;
 pub(crate) mod restricted_actions_protected;
 #[cfg(not(any(
     feature = "client-retail",

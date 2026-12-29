@@ -1,8 +1,8 @@
 //! Integration tests for the top-level quest-count globals routed through
 //! `src/lua_api/globals/quest_surface.rs`.
 //!
-//! Covers the three globals migrated off `GLOBAL_ZERO_STUBS`:
-//! - `GetNumQuestLogEntries`
+//! Covers the globals migrated off `GLOBAL_ZERO_STUBS`:
+//! - `GetNumQuestLogEntries` (Classic clients)
 //! - `QuestMapUpdateAllQuests`
 //! - `GetQuestLogTimeLeft`
 
@@ -13,6 +13,7 @@ fn env() -> WowLuaEnv {
 }
 
 #[test]
+#[cfg(not(modern_retail_api))]
 fn get_num_quest_log_entries_matches_c_quest_log_method() {
     let env = env();
     let (top_entries, top_quests, c_entries, c_quests): (i32, i32, i32, i32) = env
@@ -27,11 +28,9 @@ fn get_num_quest_log_entries_matches_c_quest_log_method() {
     if cfg!(feature = "client-wrath") {
         // Wrath `QuestLog_Update` draws `isHeader` rows: one for each of the three seeded zones.
         assert_eq!(top_entries, top_quests + 3);
-    } else if cfg!(classic_client_api) {
-        // The global counts the drawn rows, the zone header included.
-        assert_eq!(top_entries, c_entries);
     } else {
-        assert_eq!(top_entries + 1, c_entries);
+        // Both count the drawn rows, the header included.
+        assert_eq!(top_entries, c_entries);
     }
     assert_eq!(top_quests, c_quests);
     assert!(

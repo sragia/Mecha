@@ -71,21 +71,18 @@ fn accept(env: &WowLuaEnv) {
     );
 }
 
+/// Marks the selected quest, then removes it as the confirmation popup does.
+const ABANDON_LUA: &str = if cfg!(modern_retail_api) {
+    "C_QuestLog.SetAbandonQuest(); C_QuestLog.AbandonQuest()"
+} else {
+    "SetAbandonQuest(); AbandonQuest()"
+};
+
 fn abandon(env: &WowLuaEnv) {
     env.exec(&format!(
-        "QuestMapLogTitleButton_OnClick({QUEST_ID}); SetAbandonQuest()"
+        "QuestMapLogTitleButton_OnClick({QUEST_ID}); {ABANDON_LUA}"
     ))
     .expect("abandon supplied quest through existing verbs");
-    // Wrath QuestLogFrame.lua:615 marks; StaticPopup.lua:1692 confirms. Classic is equal.
-    if cfg!(any(
-        feature = "client-wrath",
-        feature = "client-mists",
-        feature = "client-era",
-        feature = "client-anniversary"
-    )) {
-        env.exec("AbandonQuest()")
-            .expect("confirm the marked quest abandonment");
-    }
     let sim = env.state().borrow();
     assert!(!sim.quest_log.contains(&(QUEST_ID as u32)));
     assert!(

@@ -137,6 +137,7 @@ fn start(state: &mut LuaState, guid: &str, spell: Spell) -> LuaResult<()> {
                     target,
                     empower: None,
                     delay_time: 0.0,
+                    item: None,
                 },
                 channel: spell.channel,
                 interruptible: spell.interruptible,

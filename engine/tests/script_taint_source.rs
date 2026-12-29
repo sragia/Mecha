@@ -143,20 +143,34 @@ fn hook_without_a_script_is_a_plain_installation() {
 #[test]
 fn values_created_on_first_read_do_not_take_the_reader_taint() {
     let env = env_with_helpers();
-    let secure: (bool, bool, bool, bool) = env
+    let secure: (bool, bool) = env
         .eval(
             r#"
             as_addon('ReadingAddon', function()
-                local _ = { ERR_FIRST_READ_PROBE, FIRST_READ_PROBE_COLOR, Constants.FirstReadProbe }
+                local _ = { ERR_FIRST_READ_PROBE, Constants.FirstReadProbe }
             end)
             return (issecurevariable(_G, 'ERR_FIRST_READ_PROBE')),
-                (issecurevariable(_G, 'FIRST_READ_PROBE_COLOR')),
-                (issecurevariable(FIRST_READ_PROBE_COLOR, 'r')),
                 (issecurevariable(Constants, 'FirstReadProbe'))
             "#,
         )
         .unwrap();
-    assert_eq!(secure, (true, true, true, true));
+    assert_eq!(secure, (true, true));
+}
+
+#[test]
+fn a_color_constant_does_not_take_the_reader_taint() {
+    let env = env_with_helpers();
+    crate::common::load_color_globals(&env);
+    let secure: (bool, bool) = env
+        .eval(
+            r#"
+            as_addon('ReadingAddon', function() local _ = NORMAL_FONT_COLOR end)
+            return (issecurevariable(_G, 'NORMAL_FONT_COLOR')),
+                (issecurevariable(NORMAL_FONT_COLOR, 'r'))
+            "#,
+        )
+        .unwrap();
+    assert_eq!(secure, (true, true));
 }
 
 #[test]
@@ -342,7 +356,7 @@ fn rawset_installed_by_an_addon_taints_the_slot_it_writes() {
             local observer = CreateFrame('Frame')
             observer:RegisterEvent('PLAYER_LOGIN')
             as_addon('InstallingAddon', function() observer:SetScript('OnEvent', rawset) end)
-            FireEvent('PLAYER_LOGIN', 1)
+            A_Admin.FireEvent('PLAYER_LOGIN', 1)
             return issecurevariable(observer, 'PLAYER_LOGIN')
             "#,
         )

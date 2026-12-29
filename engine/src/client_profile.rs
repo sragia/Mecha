@@ -113,6 +113,16 @@ pub const DEFAULT_MAX_PLAYER_LEVEL: i32 = match ACTIVE {
     ClientProfile::Era | ClientProfile::Anniversary | ClientProfile::WowForever => 60,
 };
 
+/// Classic and Forever players know the spells in `known_spells`, not a spellbook catalogue.
+pub const LEARNS_FROM_CLASS_DATA: bool = matches!(
+    ACTIVE,
+    ClientProfile::Wrath
+        | ClientProfile::Mists
+        | ClientProfile::Era
+        | ClientProfile::Anniversary
+        | ClientProfile::WowForever
+);
+
 /// Character level of a seeded row, lowered to the cap of the active client.
 pub(crate) const fn capped_character_level(level: i32) -> i32 {
     if level > DEFAULT_MAX_PLAYER_LEVEL {
@@ -261,9 +271,9 @@ impl ClientProfile {
         matches!(self, Self::Retail | Self::WowForever)
     }
 
-    /// Retail and PTR expose these item APIs through their C_ namespaces.
+    /// Retail, PTR and Forever have these item functions only in their `C_*` namespaces.
     pub const fn has_legacy_item_globals(self) -> bool {
-        !matches!(self, Self::Retail | Self::Ptr)
+        !self.shares_retail_12_api()
     }
 
     /// Disable Midnight secrets on the four official Classic profiles.
@@ -331,6 +341,21 @@ impl ClientProfile {
         matches!(self, Self::Era | Self::Anniversary)
     }
 
+    /// The client puts a learned spell on the action bars and has the global
+    /// `SetBarSlotFromIntro` (clean room answers 275 and 276). `data/auto_place` has these two.
+    /// The other clients were not checked.
+    pub const fn has_checked_learned_spell_rules(self) -> bool {
+        matches!(self, Self::Mists | Self::Retail)
+    }
+
+    /// The known set, the name list and the book list differ: a mount or a recipe is known and has
+    /// no book item, `CastSpellByID` casts a book item only, and a spell slot in `UseAction` casts
+    /// a known spell only (clean room answers 287, 300 and 303: VERIFIED on Retail and Mists,
+    /// INFERRED on PTR and Forever). The other clients were not checked.
+    pub const fn separates_known_and_book_spells(self) -> bool {
+        self.shares_retail_12_api() || matches!(self, Self::Mists)
+    }
+
     /// Wrath ships no Edit Mode; the other clients publish the layouts at world entry.
     pub const fn publishes_edit_mode_layouts(self) -> bool {
         !matches!(self, Self::Wrath)
@@ -355,12 +380,6 @@ impl ClientProfile {
         self.shares_retail_12_api()
     }
 
-    /// The simulator infers the `Use:` line from the selected trigger-0 spell.
-    /// Retail spell selection is VERIFIED; native line emission is UNKNOWN.
-    pub(crate) const fn publishes_item_use_line(self) -> bool {
-        matches!(self, Self::Retail | Self::WowForever)
-    }
-
     /// Retail and Forever dispatch native MapCanvas pin map-change handlers.
     pub(crate) const fn uses_native_map_canvas_pin_refresh(self) -> bool {
         matches!(self, Self::Retail | Self::WowForever)
@@ -371,9 +390,21 @@ impl ClientProfile {
         matches!(self, Self::Retail | Self::WowForever)
     }
 
+    /// Color constants come from the client's GlobalColor rows. Wrath has no such
+    /// table; its `FrameXML/Constants.lua` defines them.
+    pub const fn publishes_global_color_rows(self) -> bool {
+        !matches!(self, Self::Wrath)
+    }
+
     /// Mists, Era and Anniversary run the `Blizzard_GlueXML/Classic` screens.
     /// Wrath has no glue UI.
     pub(crate) const fn has_classic_glue(self) -> bool {
+        matches!(self, Self::Mists | Self::Era | Self::Anniversary)
+    }
+
+    /// Clients that take the tooltip rules of Mists 5.5.4 (clean room answer 195):
+    /// VERIFIED for Mists, INFERRED for Era and Anniversary. Wrath was not examined.
+    pub(crate) const fn follows_mists_tooltip_rules(self) -> bool {
         matches!(self, Self::Mists | Self::Era | Self::Anniversary)
     }
 
@@ -675,11 +706,9 @@ mod tests {
         }
     }
 
+    #[cfg(not(modern_retail_api))]
     #[test]
     fn classic_player_cap_is_the_cap_of_the_running_expansion() {
-        if ACTIVE.shares_retail_12_api() {
-            return;
-        }
         let running = (ACTIVE.current_expansion_level(), DEFAULT_MAX_PLAYER_LEVEL);
         assert!(EXPANSION_LEVEL_CAPS.contains(&running), "{running:?}");
     }
@@ -788,5 +817,77 @@ mod tests {
         assert_eq!(ACTIVE, ClientProfile::Ptr);
         assert_eq!(ACTIVE.interface_version(), 120107);
         assert_eq!(ACTIVE.cache_subdir(), "ptr");
+    }
+
+    #[cfg(any(
+        feature = "client-era",
+        feature = "client-anniversary",
+        feature = "client-mists"
+    ))]
+    mod classic_tables {
+        use super::*;
+
+        /// Each Classic table records the build of its client's UI files, in its
+        /// path or in its text (header or provenance file).
+        #[test]
+        fn classic_tables_record_the_client_build() {
+            let root = Path::new(env!("WOW_UI_SIM_SOURCE_ROOT"));
+            // Anniversary reads the Era tables.
+            let client = if cfg!(feature = "client-mists") {
+                "mists"
+            } else {
+                "era"
+            };
+            let mut recorded = Vec::new();
+            for dir in ["data", "crates/sim-data-profile/data"] {
+                collect_recorded_builds(root, &root.join(dir), client, &mut recorded);
+            }
+            assert!(!recorded.is_empty(), "no {client} table records a build");
+            recorded.retain(|(_, build)| build != CLIENT_BUILD);
+            assert!(
+                recorded.is_empty(),
+                "not build {CLIENT_BUILD}: {recorded:?}"
+            );
+        }
+
+        fn collect_recorded_builds(
+            root: &Path,
+            dir: &Path,
+            client: &str,
+            recorded: &mut Vec<(PathBuf, String)>,
+        ) {
+            for entry in std::fs::read_dir(dir).expect("data directory") {
+                let path = entry.expect("data directory entry").path();
+                if path.is_dir() {
+                    collect_recorded_builds(root, &path, client, recorded);
+                    continue;
+                }
+                let file = path.strip_prefix(root).expect("path under the source root");
+                let name = file.to_string_lossy();
+                if name.split(['/', '_', '.', '-']).any(|part| part == client) {
+                    let builds = recorded_builds(root, file);
+                    recorded.extend(builds.into_iter().map(|build| (file.into(), build)));
+                }
+            }
+        }
+
+        /// Builds of `CLIENT_VERSION` in the path and text of one file.
+        fn recorded_builds(root: &Path, file: &Path) -> Vec<String> {
+            let mut record = file.to_string_lossy().into_owned();
+            // CSV and binary tables record their build in the path and provenance file.
+            if !file.extension().is_some_and(|e| e == "csv" || e == "bin") {
+                record += &std::fs::read_to_string(root.join(file)).expect("text table");
+            }
+            record
+                .split(&format!("{CLIENT_VERSION}."))
+                .skip(1)
+                .map(|rest| {
+                    rest.chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                })
+                .filter(|build| !build.is_empty())
+                .collect()
+        }
     }
 }

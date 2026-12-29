@@ -431,7 +431,7 @@ impl CharacterSpells {
             .iter()
             .filter(|(spell, future_line)| *future_line == line && !is_hidden(*spell))
             .map(|&(spell, _)| SpellBookEntry {
-                is_future: true,
+                available_level: learn_level(spell).max(1) as i32,
                 ..entry(spell, spell)
             })
             .collect();
@@ -456,27 +456,13 @@ impl CharacterSpells {
         self.learned.contains_key(&spell)
     }
 
-    /// `C_SpellBook.IsSpellInSpellBook`. INFERRED: without overrides only what the book shows
-    /// and the character has learned; with them also the replaced spell and an aura's spell.
-    pub fn has_in_book(&self, spell: u32, include_overrides: bool) -> bool {
-        self.entries().any(|entry| {
-            if include_overrides {
-                entry.spell_id == spell
-                    || entry.action_id == spell
-                    || self.knows(spell) && self.shown(spell) == entry.spell_id
-            } else {
-                entry.spell_id == spell && self.knows(spell)
-            }
-        })
-    }
-
     /// What the character can use now, in the order of the book.
     fn entries(&self) -> impl Iterator<Item = &'static SpellBookEntry> + '_ {
         self.lines
             .iter()
             .filter(|line| line.off_spec_id.is_none())
             .flat_map(|line| line.spells)
-            .filter(|entry| !entry.is_future)
+            .filter(|entry| !entry.is_future())
     }
 
     pub fn is_talent(&self, spell: u32) -> bool {
@@ -557,7 +543,7 @@ impl CharacterSpells {
                 .filter(|line| line.off_spec_id.is_none());
             line.into_iter()
                 .flat_map(|line| line.spells)
-                .filter(|entry| !entry.is_passive && !entry.is_future)
+                .filter(|entry| !entry.is_passive && !entry.is_future())
                 .map(|entry| entry.spell_id)
                 .filter(|spell| *spell != SINGLE_BUTTON_ASSISTANT)
         };
@@ -603,7 +589,7 @@ fn entry(spell_id: u32, action_id: u32) -> SpellBookEntry {
         spell_id,
         action_id,
         is_passive: is_passive(spell_id),
-        is_future: false,
+        available_level: 0,
     }
 }
 

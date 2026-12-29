@@ -1,18 +1,18 @@
-//! Supplied-state container actions. No native stack/use-policy claim.
-use wow_ui_sim::c_api::container_actions::ContainerUseRequest;
+//! Container actions on supplied bags.
+use crate::common::item_use::take_used;
 use wow_ui_sim::lua_api::WowLuaEnv;
 use wow_ui_sim::lua_api::state::{CursorInfo, CursorItemOrigin};
 
 const ITEM: u32 = 6948;
-/// An item that no equipment slot takes: a right click leaves it in the bag.
-const CONTROL: u32 = 4540;
+/// Linen Cloth has no use spell and no equipment slot: a right click leaves it in the bag.
+const CONTROL: u32 = 2589;
 
 fn supplied_env() -> WowLuaEnv {
     let env = WowLuaEnv::new().unwrap();
     env.exec(
         "A_Admin.ClearBags(); ClearCursor(); \
          A_Admin.AddBagItem(0, 3, 6948, 5); \
-         A_Admin.AddBagItem(0, 4, 4540, 7)",
+         A_Admin.AddBagItem(0, 4, 2589, 7)",
     )
     .unwrap();
     env
@@ -69,13 +69,8 @@ fn cursor(env: &WowLuaEnv) -> Option<(u32, i32, CursorItemOrigin)> {
 }
 
 fn assert_split(env: &WowLuaEnv) {
-    // On 12.2 the stack stays whole until the part has another place.
-    let left = if cfg!(feature = "retail-12-2-0") {
-        5
-    } else {
-        3
-    };
-    assert_eq!(bag(env, 3), Some((ITEM, left)), "split reduces source");
+    // The source keeps its full count while the part is held (clean room 172).
+    assert_eq!(bag(env, 3), Some((ITEM, 5)));
     assert_eq!(bag(env, 4), Some((CONTROL, 7)));
     assert_eq!(
         cursor(env),
@@ -94,10 +89,10 @@ fn assert_split(env: &WowLuaEnv) {
         ))
         .unwrap();
     assert_eq!(projection, ("item".into(), i64::from(ITEM), true, true));
-    let remaining: i32 = env
-        .eval("return C_Container.GetContainerItemInfo(0, 3).stackCount")
+    let (count, locked): (i32, bool) = env
+        .eval("local info = C_Container.GetContainerItemInfo(0, 3); return info.stackCount, info.isLocked")
         .unwrap();
-    assert_eq!(remaining, left, "conserve supplied stack");
+    assert_eq!((count, locked), (5, true));
 }
 
 #[test]
@@ -118,7 +113,7 @@ fn b1_split_moves_supplied_quantity_and_reports_cursor_count() {
 fn b1_invalid_amounts_are_inert_then_valid_split_succeeds() {
     for action in split_actions() {
         let env = supplied_env();
-        for amount in ["0", "5", "6", "'two'", "'2'", "nil", "-1", "1.5"] {
+        for amount in ["0", "6", "'two'", "'2'", "nil", "-1", "1.5"] {
             attempt(&env, action, &format!("0, 3, {amount}"));
             assert_eq!(bag(&env, 3), Some((ITEM, 5)), "amount {amount}");
             assert_eq!(bag(&env, 4), Some((CONTROL, 7)));
@@ -127,6 +122,19 @@ fn b1_invalid_amounts_are_inert_then_valid_split_succeeds() {
         // Positive control prevents an all-no-op provider passing this case.
         attempt(&env, action, "0, 3, 2");
         assert_split(&env);
+    }
+}
+
+/// VERIFIED (clean room 172, Retail and Mists): the full count is a normal pickup.
+#[test]
+fn b1_a_split_of_the_full_count_holds_the_whole_stack() {
+    for action in split_actions() {
+        let env = supplied_env();
+        attempt(&env, action, "0, 3, 5");
+        let held = Some((ITEM, 5, CursorItemOrigin::Bag { bag: 0, slot: 3 }));
+        assert_eq!(cursor(&env), held);
+        env.exec("C_Container.PickupContainerItem(0, 6)").unwrap();
+        assert_eq!((bag(&env, 3), bag(&env, 6)), (None, Some((ITEM, 5))));
     }
 }
 
@@ -154,13 +162,8 @@ fn b1_occupied_cursor_and_missing_source_are_inert() {
 }
 
 #[test]
-fn b3_namespaced_and_legacy_use_record_the_same_supplied_request_model() {
+fn b3_namespaced_and_legacy_use_cast_the_item_and_leave_the_cursor() {
     let env = supplied_env();
-    env.state()
-        .borrow_mut()
-        .container_actions
-        .usable_items
-        .insert(ITEM);
     env.state().borrow_mut().cursor_item = Some(CursorInfo::Item {
         owned_identity: None,
         item_id: CONTROL,
@@ -168,76 +171,24 @@ fn b3_namespaced_and_legacy_use_record_the_same_supplied_request_model() {
         origin: CursorItemOrigin::Unknown,
         applied_transmog: None,
     });
-    for (index, action) in use_actions().iter().enumerate() {
+    for action in use_actions() {
         attempt(&env, action, "0, 3");
-        let requests = env.state().borrow().container_actions.use_requests.clone();
-        assert_eq!(
-            requests,
-            vec![
-                ContainerUseRequest {
-                    bag: 0,
-                    slot: 3,
-                    item_id: ITEM
-                };
-                index + 1
-            ],
-            "each accepted use is an observable dispatch, not item consumption"
-        );
+        assert_eq!(take_used(&env), Some((Some(0), 3)));
         assert_eq!(bag(&env, 3), Some((ITEM, 5)));
         assert_eq!(bag(&env, 4), Some((CONTROL, 7)));
         assert_eq!(cursor(&env), Some((CONTROL, 9, CursorItemOrigin::Unknown)));
     }
-    let other = supplied_env();
-    assert!(
-        other
-            .state()
-            .borrow()
-            .container_actions
-            .use_requests
-            .is_empty()
-    );
-    assert!(
-        other
-            .state()
-            .borrow()
-            .container_actions
-            .usable_items
-            .is_empty()
-    );
 }
 
 #[test]
-fn b3_unsupplied_and_empty_use_are_inert_then_eligible_use_records() {
+fn b3_a_use_of_an_empty_slot_or_of_an_item_without_a_spell_casts_nothing() {
     for action in use_actions() {
         let env = supplied_env();
-        attempt(&env, action, "0, 3");
-        env.state()
-            .borrow_mut()
-            .container_actions
-            .usable_items
-            .insert(ITEM);
         attempt(&env, action, "0, 16");
         attempt(&env, action, "0, 4");
-        assert!(
-            env.state()
-                .borrow()
-                .container_actions
-                .use_requests
-                .is_empty()
-        );
+        assert_eq!(take_used(&env), None);
         assert_eq!(bag(&env, 3), Some((ITEM, 5)));
         assert_eq!(bag(&env, 4), Some((CONTROL, 7)));
-        assert_eq!(cursor(&env), None);
-        attempt(&env, action, "0, 3");
-        assert_eq!(
-            env.state().borrow().container_actions.use_requests,
-            vec![ContainerUseRequest {
-                bag: 0,
-                slot: 3,
-                item_id: ITEM
-            }]
-        );
-        assert_eq!(bag(&env, 3), Some((ITEM, 5)));
         assert_eq!(cursor(&env), None);
     }
 }

@@ -195,11 +195,23 @@ fn apply_texture_path(
     let mut sim = borrow_state_mut(state)?;
 
     if texture_path_already_applied(&sim, button_id, place, &texture) {
+        reshow_highlight_texture(&mut sim, button_id, place);
         return Ok(());
     }
 
     apply_texture_path_to_widgets(&mut sim, button_id, place, texture, set_button_field);
     Ok(())
+}
+
+/// A file sets the highlight texture to shown, also when it is the same file.
+fn reshow_highlight_texture(sim: &mut crate::lua_api::SimState, button_id: u64, place: &str) {
+    if place != "HighlightTexture" {
+        return;
+    }
+    let button = sim.widgets.get(button_id);
+    if let Some(tex_id) = button.and_then(|button| button.native_regions.get(place)) {
+        sim.set_frame_visible(tex_id, true);
+    }
 }
 
 fn resolve_texture_path_value(state: &mut LuaState, texture_val: Val) -> ResolvedTexturePath {

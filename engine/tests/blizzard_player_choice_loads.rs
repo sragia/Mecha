@@ -219,7 +219,7 @@ fn blizzard_player_choice_toc_declares_load_on_demand_with_split_dependency_keys
          covering 6 distinct option-template variants (Normal / PowerChoice / Torghast / \
          Covenant / Cypher / GenericPowerChoice); lazy-loading defers the cost until the \
          server fires the START_PLAYER_CHOICE event and the engine triggers \
-         LoadAddOn('Blizzard_PlayerChoice')"
+         C_AddOns.LoadAddOn('Blizzard_PlayerChoice')"
     );
     assert!(!toc.is_load_first());
     assert!(!toc.is_secure_env());
@@ -363,7 +363,7 @@ fn blizzard_player_choice_does_not_appear_in_eager_discovery_for_any_screen() {
     }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn blizzard_player_choice_appears_in_full_addon_inventory() {
     let inventory = discover_all_blizzard_addons(&blizzard_ui_dir());
@@ -416,7 +416,7 @@ fn blizzard_player_choice_loads_without_addon_specific_lua_errors(env: &WowLuaEn
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[cfg(not(feature = "client-retail"))]
 #[test]
 fn blizzard_player_choice_loads_without_addon_specific_lua_errors() {
@@ -442,7 +442,7 @@ fn blizzard_player_choice_is_addon_loaded_after_explicit_load(env: &WowLuaEnv) {
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[cfg(not(feature = "client-retail"))]
 #[test]
 fn blizzard_player_choice_is_addon_loaded_after_explicit_load() {
@@ -479,7 +479,7 @@ fn blizzard_player_choice_publishes_twenty_six_mixin_tables(env: &WowLuaEnv) {
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[cfg(not(feature = "client-retail"))]
 #[test]
 fn blizzard_player_choice_publishes_twenty_six_mixin_tables() {
@@ -527,7 +527,7 @@ fn blizzard_player_choice_creates_named_non_virtual_frames(env: &WowLuaEnv) {
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[cfg(not(feature = "client-retail"))]
 #[test]
 fn blizzard_player_choice_creates_named_non_virtual_frames() {
@@ -576,7 +576,7 @@ fn blizzard_player_choice_does_not_leak_virtual_templates_to_globals(env: &WowLu
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[cfg(not(feature = "client-retail"))]
 #[test]
 fn blizzard_player_choice_does_not_leak_virtual_templates_to_globals() {
@@ -614,7 +614,7 @@ fn blizzard_player_choice_frame_renders_as_hidden_after_load(env: &WowLuaEnv) {
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[cfg(not(feature = "client-retail"))]
 #[test]
 fn blizzard_player_choice_frame_renders_as_hidden_after_load() {
@@ -660,7 +660,7 @@ fn blizzard_player_choice_uiwidgets_dep_loaded_via_eager_discovery(env: &WowLuaE
 }
 }
 
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[cfg(not(feature = "client-retail"))]
 #[test]
 fn blizzard_player_choice_uiwidgets_dep_loaded_via_eager_discovery() {

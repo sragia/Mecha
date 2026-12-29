@@ -6,7 +6,7 @@ use super::xml_fontstring::{self, resolve_fontstring_text};
 use super::xml_lua_args::XmlLuaArgs;
 use super::xml_texture;
 use crate::lua_api::LoaderEnv;
-use crate::lua_api::globals::create_frame::apply_parent_sub;
+use crate::lua_api::globals::create_frame::expand_parent_name;
 use crate::lua_api::globals::template::assign_parent_key;
 use crate::lua_api::methods::{borrow_lua, borrow_state, state_handle};
 use crate::widget::{Frame, WidgetType};
@@ -35,7 +35,7 @@ impl Target {
         Ok(Self {
             id,
             parent_id,
-            parent_name: apply_parent_sub("$parent", Some(parent_id), &sim),
+            parent_name: expand_parent_name(&sim, Some(parent_id), "$parent").into_owned(),
             code: format!("local {variable}, parent = {region}, {parent}\n"),
             args,
         })

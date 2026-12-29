@@ -1,25 +1,29 @@
 //! Event registration, script handlers, and hlist data structure helpers.
 
-mod implied_input;
 mod script_binding_args;
+mod script_support;
 
 use super::super::core_state::identity::object_label;
 use super::super::forbidden_aspects::{
     ensure_forbidden_aspect_absent, read_keyboard_input_propagation,
 };
+use super::script_input::switch_on_lua_script_input;
+use crate::lua_api::globals::real::protected_globals::refuse_tainted_caller;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack, val_to_string};
 use crate::lua_api::script_helpers::{
     ScriptBinding, get_script_binding as get_rilua_script_binding,
     remove_script_binding as remove_rilua_script_binding, set_script as set_rilua_script,
 };
 use crate::lua_bridge::stack_val;
-use crate::widget::WidgetType;
-use implied_input::enable_input_of_script;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
 use rilua::{LuaResult, Val, error_without_position, runtime_error};
 use script_binding_args as binding_args;
+use script_support::{ScriptMethod, required_script, script_supported};
+pub(crate) use script_support::{
+    accept_xml_script, client_has_script, every_frame_accepts_xml_script,
+};
 
 pub(super) fn register_event(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
@@ -28,24 +32,47 @@ pub(super) fn register_event(state: &mut LuaState) -> LuaResult<u32> {
         return Err(runtime_error("RegisterEvent: event name required"));
     };
     let event = canonical_frame_event(event);
-    let newly_registered = insert_registered_event_checked(state, id, &event)?;
+    ensure_registerable_event(state, id, &event)?;
+    let changed = !refuses_listener(state, &event)? && add_listener(state, id, &event)?;
+    state.push(Val::Bool(changed && !classic_reports_false(&event)));
+    Ok(1)
+}
+/// Returns false if the frame had the same listener before.
+fn add_listener(state: &mut LuaState, id: u64, event: &str) -> LuaResult<bool> {
+    let newly_registered = borrow_state_mut(state)?
+        .widgets
+        .register_event_listener(id, event);
     if newly_registered {
-        rilua_hlist_register_individual(state, id, &event)?;
+        rilua_hlist_register_individual(state, id, event)?;
     }
     let filter_cleared = borrow_state_mut(state)?
         .widgets
-        .clear_unit_event_filter(id, &event);
-    let restricted = crate::event::is_restricted_event(&event);
-    state.push(Val::Bool(
-        (newly_registered || filter_cleared) && !restricted,
-    ));
-    Ok(1)
+        .clear_unit_event_filter(id, event);
+    Ok(newly_registered || filter_cleared)
 }
-fn insert_registered_event_checked(state: &mut LuaState, id: u64, event: &str) -> LuaResult<bool> {
-    ensure_registerable_event(state, id, event)?;
-    Ok(borrow_state_mut(state)?
-        .widgets
-        .register_event_listener(id, event))
+/// VERIFIED on Retail and Forever (clean-room item 59): the client checks the caller before it
+/// stores a listener for a restricted event. A tainted caller gets false, no listener and
+/// `ADDON_ACTION_FORBIDDEN`. INFERRED: the same on PTR. The Classic event lists restrict nothing.
+fn refuses_listener(state: &mut LuaState, event: &str) -> LuaResult<bool> {
+    use crate::event::valid_events::STRICT_CALLBACKS;
+    Ok(STRICT_CALLBACKS
+        && crate::event::is_restricted_event(event)
+        && refuse_tainted_caller(state)?)
+}
+/// The Classic events.yaml files restrict nothing, so there is no data to change their result:
+/// false for a restricted name of the base list, although the listener is stored.
+fn classic_reports_false(event: &str) -> bool {
+    use crate::event::valid_events::STRICT_CALLBACKS;
+    !STRICT_CALLBACKS && crate::event::is_restricted_event(event)
+}
+/// Clean-room item 59 (d): with a usable unit, `RegisterUnitEvent` does not know the five
+/// restricted callback events and does not check the caller. The other three are not registerable
+/// at all; these are the two combat-log events that `RegisterEvent` knows. PTR INFERRED.
+fn unit_form_is_unknown(event: &str, units: &[String]) -> bool {
+    use crate::event::valid_events::STRICT_CALLBACKS;
+    STRICT_CALLBACKS
+        && !units.is_empty()
+        && matches!(event, "COMBAT_LOG_EVENT" | "COMBAT_LOG_EVENT_UNFILTERED")
 }
 pub(super) fn register_unit_event(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
@@ -57,14 +84,26 @@ pub(super) fn register_unit_event(state: &mut LuaState) -> LuaResult<u32> {
     let event = canonical_frame_event(event);
     ensure_registerable_event(state, id, &event)?;
     let units = super::unit_event::scan_unit_arguments(state);
-    let (newly_registered, changed) = borrow_state_mut(state)?
-        .widgets
-        .register_unit_event_listener(id, &event, units);
-    if newly_registered {
-        rilua_hlist_register_individual(state, id, &event)?;
+    if unit_form_is_unknown(&event, &units) {
+        return Err(unknown_event_error(state, id, &event)?);
     }
+    let changed = !refuses_listener(state, &event)? && add_unit_listener(state, id, &event, units)?;
     state.push(Val::Bool(changed));
     Ok(1)
+}
+fn add_unit_listener(
+    state: &mut LuaState,
+    id: u64,
+    event: &str,
+    units: Vec<String>,
+) -> LuaResult<bool> {
+    let (newly_registered, changed) = borrow_state_mut(state)?
+        .widgets
+        .register_unit_event_listener(id, event, units);
+    if newly_registered {
+        rilua_hlist_register_individual(state, id, event)?;
+    }
+    Ok(changed)
 }
 
 pub(super) fn unregister_event(state: &mut LuaState) -> LuaResult<u32> {
@@ -139,11 +178,15 @@ fn ensure_registerable_event(state: &mut LuaState, id: u64, event: &str) -> LuaR
             return Ok(());
         }
     }
-    let frame_name = object_label(&sim, id);
+    drop(sim);
+    Err(unknown_event_error(state, id, event)?)
+}
+
+fn unknown_event_error(state: &LuaState, id: u64, event: &str) -> LuaResult<rilua::LuaError> {
+    let frame_name = object_label(&*borrow_state(state)?, id);
     // Error reports of 2026 show this text without file and line.
-    Err(error_without_position(format!(
-        "{}:RegisterEvent(): {}:RegisterEvent(): Attempt to register unknown event \"{}\"",
-        frame_name, frame_name, event
+    Ok(error_without_position(format!(
+        "{frame_name}:RegisterEvent(): {frame_name}:RegisterEvent(): Attempt to register unknown event \"{event}\""
     )))
 }
 pub(super) fn unregister_all_events(state: &mut LuaState) -> LuaResult<u32> {
@@ -324,16 +367,17 @@ pub(super) fn set_script(state: &mut LuaState) -> LuaResult<u32> {
         .ok_or_else(|| runtime_error("SetScript: handler name required"))?;
     ensure_forbidden_aspect_absent(state, frame_id, "ScriptBindings")?;
     let handler = stack_val(state, 3);
-    let handler_name = require_script(state, frame_id, &handler_name)?;
+    let handler_name = changeable_script(state, frame_id, ScriptMethod::Set, &handler_name)?;
+    let handler_name = handler_name.as_str();
     if matches!(handler, Val::Nil) {
-        remove_rilua_script_binding(state, frame_id, &handler_name, ScriptBinding::Normal);
+        remove_rilua_script_binding(state, frame_id, handler_name, ScriptBinding::Normal);
     } else {
         let Val::Function(function_ref) = handler else {
             return Err(runtime_error(format!(
                 "SetScript: handler for '{handler_name}' must be a function or nil"
             )));
         };
-        install_script(state, frame_id, &handler_name, function_ref)?;
+        install_script(state, frame_id, handler_name, function_ref)?;
     }
     Ok(0)
 }
@@ -348,7 +392,7 @@ fn install_script(
     crate::lua_api::loader_env::apply_loading_scoped_fenv_state(state, &function)
         .map_err(|error| runtime_error(error.to_string()))?;
     set_rilua_script(state, frame_id, handler_name, Val::Function(function_ref));
-    enable_input_of_script(state, frame_id, handler_name)
+    switch_on_lua_script_input(state, frame_id, handler_name)
 }
 
 pub(super) fn get_script(state: &mut LuaState) -> LuaResult<u32> {
@@ -356,11 +400,15 @@ pub(super) fn get_script(state: &mut LuaState) -> LuaResult<u32> {
     let handler_name = val_to_string(state, stack_val(state, 2))
         .ok_or_else(|| runtime_error("GetScript: handler name required"))?;
     ensure_forbidden_aspect_absent(state, frame_id, "ScriptBindings")?;
-    if is_wrath_editbox_arrow(state, frame_id, &handler_name)? {
-        require_script(state, frame_id, &handler_name)?;
-    }
-    // Whether the client raises an error for a handler the widget lacks is not known.
-    let handler_name = script_of_widget(state, frame_id, &handler_name).unwrap_or(handler_name);
+    let handler_name = match measured_script(state, frame_id, &handler_name)? {
+        Some(script) => script.to_owned(),
+        None => {
+            match script_support::readable_script(state, frame_id, &handler_name)? {
+                Some(script) => script.to_owned(),
+                None => return Ok(0),
+            }
+        }
+    };
     let binding = binding_args::optional_script_binding_from_stack(state, 3)?;
     let handler =
         get_rilua_script_binding(state, frame_id, &handler_name, binding).unwrap_or(Val::Nil);
@@ -372,7 +420,7 @@ pub(super) fn has_script(state: &mut LuaState) -> LuaResult<u32> {
     let frame_id = frame_id_from_stack(state, 1)?;
     let handler_name = val_to_string(state, stack_val(state, 2))
         .ok_or_else(|| runtime_error("HasScript: handler name required"))?;
-    if is_wrath_editbox_arrow(state, frame_id, &handler_name)? {
+    if script_support::is_wrath_editbox_arrow(state, frame_id, &handler_name)? {
         state.push(Val::Nil);
         return Ok(1);
     }
@@ -380,7 +428,10 @@ pub(super) fn has_script(state: &mut LuaState) -> LuaResult<u32> {
     // whether a handler is currently bound (use GetScript for that). This
     // matches the live client, including animations — e.g.
     // `Alpha:HasScript("OnFinished")` is always true regardless of binding.
-    let has_script = script_of_widget(state, frame_id, &handler_name).is_some();
+    let has_script = match client_type_of(state, frame_id)? {
+        Some(client_type) => client_type.script(&handler_name).is_some(),
+        None => script_supported(state, frame_id, &handler_name)?,
+    };
     state.push(Val::Bool(has_script));
     Ok(1)
 }
@@ -390,7 +441,8 @@ pub(super) fn hook_script(state: &mut LuaState) -> LuaResult<u32> {
     let handler_name = val_to_string(state, stack_val(state, 2))
         .ok_or_else(|| runtime_error("HookScript: handler name required"))?;
     ensure_forbidden_aspect_absent(state, frame_id, "ScriptBindings")?;
-    let handler_name = require_script(state, frame_id, &handler_name)?;
+    let handler_name = changeable_script(state, frame_id, ScriptMethod::Hook, &handler_name)?;
+    let handler_name = handler_name.as_str();
     let hook = stack_val(state, 3);
     let binding = binding_args::optional_script_binding_from_stack(state, 4)?;
     let Val::Function(hook_ref) = hook else {
@@ -401,259 +453,102 @@ pub(super) fn hook_script(state: &mut LuaState) -> LuaResult<u32> {
     if binding_args::reject_unsupported_hook_binding(state, binding) {
         return Ok(1);
     }
-    match get_rilua_script_binding(state, frame_id, &handler_name, binding) {
+    match get_rilua_script_binding(state, frame_id, handler_name, binding) {
         Some(old) => {
-            binding_args::chain_hooked_script(state, frame_id, &handler_name, old, hook);
-            enable_input_of_script(state, frame_id, &handler_name)?;
+            binding_args::chain_hooked_script(state, frame_id, handler_name, old, hook);
         }
-        None => install_script(state, frame_id, &handler_name, hook_ref)?,
+        None => install_script(state, frame_id, handler_name, hook_ref)?,
     }
     state.push(Val::Bool(true));
     Ok(1)
 }
 
-fn is_wrath_editbox_arrow(state: &LuaState, frame_id: u64, handler_name: &str) -> LuaResult<bool> {
-    if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath
-        || handler_name != "OnArrowPressed"
-    {
-        return Ok(false);
-    }
+/// The object's name, or its type when it has none.
+fn script_owner_label(state: &LuaState, frame_id: u64) -> String {
+    let Ok(sim) = borrow_state(state) else {
+        return String::new();
+    };
+    let Some(frame) = sim.widgets.get(frame_id) else {
+        return String::new();
+    };
+    let object_type = frame
+        .object_type_name
+        .as_deref()
+        .unwrap_or(frame.widget_type.as_str());
+    frame.name.as_deref().unwrap_or(object_type).to_string()
+}
+
+/// The measured script list of the object's type. `None`: there is none, and
+/// `script_support` decides.
+fn client_type_of(
+    state: &LuaState,
+    frame_id: u64,
+) -> LuaResult<Option<&'static crate::api_manifest::ClientWidget>> {
     Ok(borrow_state(state)?
         .widgets
         .get(frame_id)
-        .is_some_and(|frame| frame.widget_type == WidgetType::EditBox))
+        .and_then(crate::widget::Frame::client_type))
 }
 
-/// The error text is that of the retail client, for example
-/// `QuickKeybindTooltip doesn't have a "OnTooltipSetItem" script`.
-fn require_script(state: &LuaState, frame_id: u64, handler_name: &str) -> LuaResult<String> {
-    if let Some(name) = script_of_widget(state, frame_id, handler_name) {
-        return Ok(name);
+/// The script in the client's spelling, if the measured list of the object's type has it.
+/// Like the client, the observed handler lists ignore the case of the requested name.
+fn measured_script(
+    state: &LuaState,
+    frame_id: u64,
+    name: &str,
+) -> LuaResult<Option<&'static str>> {
+    let client_type = client_type_of(state, frame_id)?;
+    Ok(client_type.and_then(|client_type| client_type.script(name)))
+}
+
+/// The script that `SetScript` or `HookScript` changes, or the error of the client.
+fn changeable_script(
+    state: &LuaState,
+    frame_id: u64,
+    method: ScriptMethod,
+    name: &str,
+) -> LuaResult<String> {
+    if client_type_of(state, frame_id)?.is_none() {
+        return required_script(state, frame_id, method, name).map(str::to_owned);
     }
-    if !crate::client_profile::is_active_retail_12_2_0() {
-        return Err(runtime_error(format!(
-            "invalid script handler '{handler_name}'"
+    if let Some(script) = measured_script(state, frame_id, name)? {
+        return Ok(script.to_owned());
+    }
+    Err(missing_measured_script_error(state, frame_id, method, name)?)
+}
+
+fn missing_measured_script_error(
+    state: &LuaState,
+    frame_id: u64,
+    method: ScriptMethod,
+    name: &str,
+) -> LuaResult<rilua::LuaError> {
+    // A name that no object has: measured in 12.2.0.71601 (probe9 `error.widget.*.unknown`).
+    if !client_has_script(name) {
+        let (method, usage) = match method {
+            ScriptMethod::Set => ("SetScript", "self:SetScript(scriptTypeName [, script])"),
+            ScriptMethod::Hook => (
+                "HookScript",
+                "local success = self:HookScript(scriptTypeName, script [, bindingType])",
+            ),
+            ScriptMethod::Get => (
+                "GetScript",
+                "local script = self:GetScript(scriptTypeName [, bindingType])",
+            ),
+        };
+        return Ok(runtime_error(format!(
+            "bad argument #1 to '{method}' (Usage: {usage})"
         )));
     }
+    // The text of the retail client, for example
+    // `QuickKeybindTooltip doesn't have a "OnTooltipSetItem" script`.
     let sim = borrow_state(state)?;
     let frame = sim.widgets.get(frame_id);
     let frame_name = frame.and_then(|frame| frame.name.as_deref());
-    Err(runtime_error(format!(
-        "{} doesn't have a \"{handler_name}\" script",
+    Ok(runtime_error(format!(
+        "{} doesn't have a \"{name}\" script",
         frame_name.unwrap_or("<unnamed>")
     )))
-}
-
-/// The name under which a widget keeps this script handler. `None`: it lacks the handler.
-/// Like the client, the observed handler lists ignore the case of the requested name.
-fn script_of_widget(state: &LuaState, frame_id: u64, handler_name: &str) -> Option<String> {
-    let sim = borrow_state(state).ok()?;
-    let frame = sim.widgets.get(frame_id)?;
-    if let Some(client_type) = frame.client_type() {
-        return client_type.script(handler_name).map(str::to_owned);
-    }
-    script_supported_for_widget(
-        frame.widget_type,
-        frame.object_type_name.as_deref(),
-        handler_name,
-    )
-    .then(|| handler_name.to_owned())
-}
-
-fn script_supported_for_widget(
-    widget_type: WidgetType,
-    object_type_name: Option<&str>,
-    handler_name: &str,
-) -> bool {
-    // Animation objects support only their own handler set — they do NOT share
-    // the frame-style common handlers (OnEvent, OnShow, OnEnter, ...). Real
-    // client (12.0.5) rejects those on animations and animation groups.
-    if let Some(name) = object_type_name {
-        if name == "ModelSceneActor"
-            && crate::lua_api::globals::create_frame::is_actor_script_handler(handler_name)
-        {
-            return true;
-        }
-        if is_animation_group_object_type(name) {
-            return is_animation_group_script_handler(handler_name);
-        }
-        if is_animation_object_type(name) {
-            return is_animation_script_handler(handler_name);
-        }
-    }
-    supports_mists_movie_script(object_type_name, handler_name)
-        || is_widget_agnostic_script_handler(handler_name)
-        || is_widget_specific_script_handler(widget_type, object_type_name, handler_name)
-}
-
-fn supports_mists_movie_script(object_type_name: Option<&str>, handler_name: &str) -> bool {
-    crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Mists
-        && object_type_name == Some("MovieFrame")
-        && handler_name == "OnMovieFinished"
-}
-
-fn is_animation_group_object_type(object_type_name: &str) -> bool {
-    object_type_name == "AnimationGroup"
-}
-
-fn is_animation_object_type(object_type_name: &str) -> bool {
-    matches!(
-        object_type_name,
-        "Alpha"
-            | "Translation"
-            | "Scale"
-            | "Rotation"
-            | "LineTranslation"
-            | "LineScale"
-            | "Path"
-            | "FlipBook"
-            | "VertexColor"
-            | "RadialProgress"
-            | "Animation"
-    )
-}
-
-/// Handlers supported on every Animation subtype (Alpha, Translation, ...).
-/// Matches real-client ground truth captured by `docs/addons/AnimScriptProbe`.
-fn is_animation_script_handler(handler_name: &str) -> bool {
-    matches!(
-        handler_name,
-        "OnLoad" | "OnUpdate" | "OnPlay" | "OnPause" | "OnStop" | "OnFinished"
-    )
-}
-
-/// AnimationGroup supports the Animation handler set plus OnLoop.
-fn is_animation_group_script_handler(handler_name: &str) -> bool {
-    is_animation_script_handler(handler_name) || handler_name == "OnLoop"
-}
-
-fn is_widget_agnostic_script_handler(handler_name: &str) -> bool {
-    is_common_script_handler(handler_name)
-        || is_keyboard_script_handler(handler_name)
-        || is_hyperlink_script_handler(handler_name)
-}
-
-fn is_widget_specific_script_handler(
-    widget_type: WidgetType,
-    object_type_name: Option<&str>,
-    handler_name: &str,
-) -> bool {
-    match handler_name {
-        "OnGamePadButtonDown" | "OnGamePadButtonUp" => supports_gamepad_button_script(widget_type),
-        "OnClick" | "PreClick" | "PostClick" => {
-            matches!(widget_type, WidgetType::Button | WidgetType::CheckButton)
-        }
-        "OnDoubleClick" => true,
-        "OnEnable" | "OnDisable" => supports_enable_disable_script(widget_type),
-        "OnArrowPressed" => {
-            widget_type == WidgetType::EditBox
-                && crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath
-        }
-        "OnTextChanged"
-        | "OnTextSet"
-        | "OnEditFocusGained"
-        | "OnEditFocusLost"
-        | "OnInputLanguageChanged"
-        | "OnCursorChanged" => widget_type == WidgetType::EditBox,
-        "OnCooldownDone" => matches!(widget_type, WidgetType::Cooldown),
-        "OnValueChanged" => matches!(widget_type, WidgetType::Slider | WidgetType::StatusBar),
-        "OnMinMaxChanged" => widget_type == WidgetType::Slider,
-        "OnVerticalScroll" | "OnHorizontalScroll" | "OnScrollRangeChanged" => {
-            matches!(widget_type, WidgetType::ScrollFrame | WidgetType::EditBox)
-        }
-        "OnColorSelect" => matches!(widget_type, WidgetType::ColorSelect),
-        "OnTooltipCleared"
-        | "OnTooltipAddMoney"
-        | "OnTooltipSetDefaultAnchor"
-        | "OnTooltipSetFrameStack"
-        | "OnTooltipSetQuest"
-        | "OnTooltipSetSpell"
-        | "OnTooltipSetItem"
-        | "OnTooltipSetUnit"
-        | "OnTooltipSetFramestack" => widget_type == WidgetType::GameTooltip,
-        "OnModelLoaded" | "OnModelCleared" | "OnDressModel" => {
-            supports_model_script_handler(widget_type, object_type_name)
-        }
-        _ => false,
-    }
-}
-
-fn supports_gamepad_button_script(widget_type: WidgetType) -> bool {
-    matches!(
-        crate::client_profile::ACTIVE,
-        crate::client_profile::ClientProfile::Retail
-            | crate::client_profile::ClientProfile::Ptr
-            | crate::client_profile::ClientProfile::WowForever
-            | crate::client_profile::ClientProfile::Mists
-            | crate::client_profile::ClientProfile::Era
-            | crate::client_profile::ClientProfile::Anniversary
-    ) && matches!(widget_type, WidgetType::Frame | WidgetType::Button)
-}
-
-fn supports_model_script_handler(widget_type: WidgetType, object_type_name: Option<&str>) -> bool {
-    matches!(
-        widget_type,
-        WidgetType::Model | WidgetType::ModelScene | WidgetType::PlayerModel
-    ) || object_type_name == Some("ModelSceneActor")
-}
-
-fn supports_enable_disable_script(widget_type: WidgetType) -> bool {
-    matches!(
-        widget_type,
-        WidgetType::Frame
-            | WidgetType::Button
-            | WidgetType::CheckButton
-            | WidgetType::EditBox
-            | WidgetType::Slider
-            | WidgetType::ScrollFrame
-    )
-}
-
-fn is_common_script_handler(handler_name: &str) -> bool {
-    // NOTE: the animation handlers (OnPlay/OnPause/OnStop/OnFinished/OnLoop) are
-    // intentionally NOT here. They are gated per animation type in
-    // `script_supported_for_widget`; the live client rejects them on
-    // non-animation widgets such as Frame.
-    matches!(
-        handler_name,
-        "OnLoad"
-            | "OnEvent"
-            | "OnUpdate"
-            | "OnShow"
-            | "OnHide"
-            | "OnEnter"
-            | "OnLeave"
-            | "OnMouseDown"
-            | "OnMouseUp"
-            | "OnMouseWheel"
-            | "OnDragStart"
-            | "OnDragStop"
-            | "OnReceiveDrag"
-            | "OnSizeChanged"
-            | "OnAttributeChanged"
-    )
-}
-
-fn is_keyboard_script_handler(handler_name: &str) -> bool {
-    matches!(
-        handler_name,
-        "OnEnterPressed"
-            | "OnEscapePressed"
-            | "OnTabPressed"
-            | "OnSpacePressed"
-            | "OnChar"
-            | "OnKeyDown"
-            | "OnKeyUp"
-            | "OnGamePadStick"
-            | "OnGamepadStick"
-    )
-}
-
-fn is_hyperlink_script_handler(handler_name: &str) -> bool {
-    matches!(
-        handler_name,
-        "OnHyperlinkClick" | "OnHyperlinkEnter" | "OnHyperlinkLeave"
-    )
 }
 
 /// Insert `id` into the per-event hlist stored in registry["__event_individual"][event].
@@ -906,7 +801,7 @@ pub(super) fn rilua_hlist_set(state: &mut LuaState, tbl: GcRef<Table>) -> GcRef<
 
 #[cfg(test)]
 mod tests {
-    use super::{frame_has_registered_event, script_supported_for_widget};
+    use super::frame_has_registered_event;
     use crate::widget::{Frame, WidgetType};
 
     #[test]
@@ -916,39 +811,5 @@ mod tests {
 
         assert!(frame_has_registered_event(&frame, "PLAYER_LOGIN"));
         assert!(!frame_has_registered_event(&frame, "PLAYER_LOGOUT"));
-    }
-
-    #[test]
-    fn script_supported_for_widget_combines_shared_and_widget_specific_handlers() {
-        assert!(script_supported_for_widget(
-            WidgetType::Frame,
-            None,
-            "OnShow"
-        ));
-        assert!(script_supported_for_widget(
-            WidgetType::EditBox,
-            None,
-            "OnTextChanged"
-        ));
-        assert!(!script_supported_for_widget(
-            WidgetType::Frame,
-            None,
-            "OnTextChanged"
-        ));
-        assert!(script_supported_for_widget(
-            WidgetType::PlayerModel,
-            None,
-            "OnModelLoaded"
-        ));
-        assert!(script_supported_for_widget(
-            WidgetType::Frame,
-            Some("ModelSceneActor"),
-            "OnModelLoaded"
-        ));
-        assert!(!script_supported_for_widget(
-            WidgetType::Frame,
-            None,
-            "OnModelLoaded"
-        ));
     }
 }

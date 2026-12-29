@@ -158,19 +158,29 @@ fn original_guild_roster_menu_follows_trade_skill_capability() {
 }
 
 #[test]
-fn trade_skill_globals_preserve_existing_providers_and_tolerance() {
+fn trade_skill_providers_stay_published() {
     let env = WowLuaEnv::new().unwrap();
+    // A character on a live realm has guild trade skills from the start.
+    let guild: bool = env
+        .eval("return C_TradeSkillUI.IsGuildTradeSkillsEnabled()")
+        .unwrap();
+    assert_eq!(guild, wow_ui_sim::client_profile::LIVE_CHARACTER);
+    // Retail, PTR and Forever have these queries only in `C_TradeSkillUI`.
+    #[cfg(not(modern_retail_api))]
+    env.exec(
+        r#"
+        assert(GetProfessionSkillLineID(164) == 164)
+        assert(GetProfessionSkillLineID() == 0)
+        assert(GetProfessionSkillLineID('bad') == 0)
+        "#,
+    )
+    .unwrap();
     env.exec(
         r#"
         assert(type(C_TradeSkillUI.SetRecipeTracked) == 'function')
         assert(C_TradeSkillUI.GetProfessionSkillLineID(164) == 164)
         assert(not pcall(C_TradeSkillUI.GetProfessionSkillLineID, 'bad'))
-        assert(GetProfessionSkillLineID(164) == 164)
-        assert(GetProfessionSkillLineID() == 0)
-        assert(GetProfessionSkillLineID('bad') == 0)
         assert(type(C_TradeSkillUI.GetTradeSkillTexture) == 'function')
-        assert(type(GetTradeSkillTexture) == 'function')
-        assert(GetTradeSkillTexture() == C_TradeSkillUI.GetTradeSkillTexture())
         assert(C_TradeSkillUI.GetTradeSkillDisplayName(164) == 'Blacksmithing')
         assert(type(C_TradeSkillUI.OpenTradeSkill) == 'function')
     "#,
@@ -534,7 +544,7 @@ fn original_friends_frame_renders_supplied_battle_net_counts_and_invites() {
     env.set_native_cvar("socialUIEnabledClient", "0").unwrap();
     env.exec(FRIENDS_FRAME_BNET_TEST)
         .expect("original FriendsFrame renders supplied Battle.net friends and invites");
-    assert_eq!(env.state().borrow().bnet_selected_friend_index, Some(1));
+    assert_eq!(env.state().borrow().bnet_selected_friend_id, Some(100001));
 }
 
 const BATTLE_NET_CONNECTION_AND_ACCOUNT_TEST: &str = r#"
@@ -688,7 +698,7 @@ fn original_played_command_displays_supplied_played_seconds() {
         local frame = DEFAULT_CHAT_FRAME
         AddChatWindowMessages(frame:GetID(), "SAY")
         AddChatWindowMessages(frame:GetID(), "SYSTEM")
-        FireEvent("UPDATE_CHAT_WINDOWS")
+        A_Admin.FireEvent("UPDATE_CHAT_WINDOWS")
         assert(frame:IsEventRegistered("CHAT_MSG_SAY"))
         assert(frame:IsEventRegistered("TIME_PLAYED_MSG"))
         function CheckPlayed(line, text, ...)
@@ -768,7 +778,7 @@ fn original_graduation_message_uses_server_channel_shortcut() {
     with_full_game_ui(|env| {
         env.exec(
             r#"
-            ChannelLeave('General')
+            LeaveChannelByName('General')
             assert(C_ChatInfo.GetGeneralChannelLocalID() == nil)
             local frame = DEFAULT_CHAT_FRAME
             for _, observation in ipairs({{471, 'Test-General-A'}, {472, 'Test-General-B'}}) do

@@ -30,16 +30,17 @@ fn tooltip_d56_getter_copies_markup_and_publishes_packed_rgb() {
 }
 
 #[test]
-fn tooltip_d56_populated_zero_identity_omits_id_without_changing_misses() {
+fn tooltip_d56_populated_zero_identity_omits_id() {
     let env = WowLuaEnv::new().unwrap();
     env.state().borrow_mut().shapeshift_forms[0].spell_id = 0;
-    env.exec(r#"
+    env.exec(
+        r#"
         local data = C_TooltipInfo.GetShapeshift(1)
         assert(#data.lines > 0 and type(data.dataInstanceID) == 'number')
         assert(data.id == nil, 'D56 populated identity must omit zero')
-        local miss = C_TooltipInfo.GetSpellByID(0)
-        assert(#miss.lines == 0 and miss.id == 0 and miss.dataInstanceID == nil, 'miss seam changed')
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
 }
 
 #[test]

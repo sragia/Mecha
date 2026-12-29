@@ -19,6 +19,9 @@ pub mod currency_containers;
 #[rustfmt::skip]
 #[path = "../data/currency_transfer.rs"]
 pub mod currency_transfer;
+#[rustfmt::skip]
+#[path = "../data/encounter_events.rs"]
+pub mod encounter_events;
 #[path = "../data/encounter_journal.rs"]
 pub mod encounter_journal_data;
 #[path = "../data/garrison_auto_spell.rs"]
@@ -96,10 +99,6 @@ pub mod specializations;
 pub mod spell_descriptions;
 #[path = "../data/spell_effects.rs"]
 pub mod spell_effects;
-#[path = "../data/spell_name_overrides_retail.rs"]
-pub mod spell_name_overrides_retail;
-#[path = "../data/spells.rs"]
-pub mod spells;
 #[rustfmt::skip]
 #[path = "../data/trait_rules.rs"]
 pub mod trait_rules;

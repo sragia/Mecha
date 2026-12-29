@@ -63,13 +63,6 @@ fn push_cmd_option_results(
     2
 }
 
-pub(crate) fn resolve_cmd_option<'a>(
-    text: &'a str,
-    sim: &crate::lua_api::SimState,
-) -> Option<&'a str> {
-    resolve_cmd_option_with_explicit_unit(text, sim).map(|(value, _)| value)
-}
-
 #[cfg(feature = "retail-12-0-5")]
 /// Select one clause using the existing condition grammar and unit selector.
 pub(crate) fn resolve_cmd_option_with_unit<'a>(
@@ -80,7 +73,7 @@ pub(crate) fn resolve_cmd_option_with_unit<'a>(
         .map(|(value, unit)| (value, unit.unwrap_or("target")))
 }
 
-fn resolve_cmd_option_with_explicit_unit<'a>(
+pub(crate) fn resolve_cmd_option_with_explicit_unit<'a>(
     text: &'a str,
     sim: &crate::lua_api::SimState,
 ) -> Option<(&'a str, Option<&'a str>)> {
@@ -207,6 +200,10 @@ fn known_condition(
         "help" => unit_is_helpful(unit, sim),
         "exists" => unit_exists_in_state(sim, unit),
         "dead" => unit_is_dead(unit, sim),
+        "stance" | "form" => number_matches(argument, sim.active_form_index()),
+        "bonusbar" => bonus_bar_matches(argument, sim),
+        "bar" | "actionbar" => number_matches(argument, sim.action_bar_page as usize),
+        "stealth" => sim.is_stealthed(),
         "group" => group_condition_matches(argument, sim),
         "mounted" => movement.mounted,
         "flying" => movement.flying,
@@ -216,16 +213,14 @@ fn known_condition(
         // As `IsOutdoors()`: the simulator's world has no buildings.
         "outdoors" => true,
         "spec" => any_number(argument, sim.player.active_spec_index.max(1)),
-        "bar" | "actionbar" => any_number(argument, sim.action_bar_page as i32),
-        "stance" | "form" => form_condition_matches(argument, sim),
         "known" => argument
             .split('/')
             .filter_map(|spell| spell.trim().parse().ok())
-            .any(|spell| crate::lua_api::globals::spell_state_probes::is_known_spell(sim, spell)),
+            .any(|spell| crate::lua_api::globals::spellbook_data::player_knows_spell(sim, spell)),
         "pet" if argument.is_empty() => sim.pet.is_present(),
         // Known to the client (`macro.*` brought no message), but without a model: they never hold.
-        "party" | "raid" | "stealth" | "indoors" | "pet" | "petbattle" | "channeling"
-        | "equipped" | "worn" | "talent" | "bonusbar" | "extrabar" | "possessbar"
+        "party" | "raid" | "indoors" | "pet" | "petbattle" | "channeling"
+        | "equipped" | "worn" | "talent" | "extrabar" | "possessbar"
         | "overridebar" | "canexitvehicle" | "cursor" | "house" | "pvpcombat"
         | "pvptalent" => false,
         _ => return None,
@@ -238,16 +233,25 @@ fn any_number(argument: &str, actual: i32) -> bool {
         .any(|wanted| wanted.trim().parse() == Ok(actual))
 }
 
-/// Without a number: any form (warcraft.wiki.gg, "Macro conditionals").
-fn form_condition_matches(argument: &str, sim: &crate::lua_api::SimState) -> bool {
-    let forms = &sim.shapeshift_forms;
-    let active = forms.iter().position(|form| form.is_active);
-    let active = active.map_or(0, |index| index as i32 + 1);
+/// `/` separates the numbers. Without a number, every value but 0 matches.
+fn number_matches(argument: &str, value: usize) -> bool {
     if argument.is_empty() {
-        active > 0
-    } else {
-        any_number(argument, active)
+        return value != 0;
     }
+    lists_number(argument, value)
+}
+
+fn lists_number(argument: &str, value: usize) -> bool {
+    argument
+        .split('/')
+        .any(|number| number.trim().parse() == Ok(value))
+}
+
+/// VERIFIED on Mists and Retail (clean room answer 292): the client compares only the given
+/// numbers with the offset, and only while there is a bonus bar.
+fn bonus_bar_matches(argument: &str, sim: &crate::lua_api::SimState) -> bool {
+    let offset = crate::lua_api::globals::action_bar_api::bonus_bar_offset(sim.bonus_bar_index);
+    offset != 0 && lists_number(argument, offset as usize)
 }
 
 fn modifier_condition_matches(argument: &str, sim: &crate::lua_api::SimState) -> bool {

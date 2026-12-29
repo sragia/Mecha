@@ -3,7 +3,8 @@
 use iced::{Point, Rectangle, Size};
 use sim_render::links;
 
-use super::inline_emit::{InlineTextRun, drawn_items};
+use super::InlineTextRun;
+use super::inline_emit::drawn_items;
 use super::text_emit::{shape_as_drawn, vertical_text_offset};
 use super::{TextLayoutCacheRequest, line_x_offset, next_pixel, scalar_positions_by_line};
 use crate::render::font::WowFontSystem;
@@ -54,7 +55,8 @@ fn pieces_between_icons(
         text: &text.text,
         color: [1.0; 4],
     }];
-    drawn_items(fonts, &text.inline(frame, &runs, None))
+    let request = text.inline(frame, &runs, None, fonts.raster_scale());
+    drawn_items(fonts, &request)
         .into_iter()
         .filter_map(|item| {
             let link = item.link?;
@@ -76,7 +78,7 @@ fn pieces_of_plain_text(
     let visible = sim_render::strip_wow_markup(&text.text);
     let shape = TextLayoutCacheRequest {
         text: &visible,
-        ..text.shape(frame)
+        ..text.shape(frame, fonts.raster_scale())
     };
     let drawn = shape_as_drawn(fonts, &shape);
     let bounds = text.bounds;
@@ -88,9 +90,9 @@ fn pieces_of_plain_text(
     let mut pieces = Vec::new();
     for (line, run) in drawn.buffer.layout_runs().take(drawn.lines).enumerate() {
         let height = (run.line_height * pixels).round();
-        let pitch = height + (shape.spacing * pixels).round();
+        let pitch = height + (shape.line_spacing() * pixels).round();
         let width = (fonts.aligned_line_width(&run), run.glyphs.len());
-        let left = line_x_offset(bounds, text.justify_h, outline, width, pixels);
+        let left = line_x_offset(bounds, text.justify_h, outline, width, 0.0, pixels);
         for (index, glyph) in run.glyphs.iter().enumerate() {
             let letter = positions[run.line_i][glyph.start];
             let Some(link) = labels.iter().position(|label| label.contains(&letter)) else {

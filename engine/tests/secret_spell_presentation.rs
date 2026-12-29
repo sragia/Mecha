@@ -21,6 +21,7 @@ fn read_blizzard_source(relative: &str) -> String {
 // VERIFIED — Blizzard_SharedXML.toc:26 loads TimeUtil.lua, the SecondsFormatter owner.
 fn fixture() -> WowLuaEnv {
     let env = WowLuaEnv::new().unwrap();
+    crate::common::load_color_globals(&env);
     let time_util = read_blizzard_source("Blizzard_SharedXML/TimeUtil.lua");
     env.exec(&time_util)
         .expect("original SharedXML SecondsFormatter provider");
@@ -215,8 +216,7 @@ fn presentation_miss_and_invalid_numeric_secret_controls() {
         invoke(
             &env,
             r#"
-            assert(select('#', C_Spell.GetSpellInfo(Missing)) == 1)
-            assert(C_Spell.GetSpellInfo(Missing) == nil)
+            assert(select('#', C_Spell.GetSpellInfo(Missing)) == 0)
             assert(select('#', C_Spell.GetSpellTexture(Missing)) == 0)
             assert(select('#', C_Spell.GetSpellName(Missing)) == 0)
             assert(C_Spell.GetSpellName(Missing) == nil)
@@ -234,7 +234,7 @@ fn presentation_miss_and_invalid_numeric_secret_controls() {
             check(C_Spell.GetSpellInfo(SecretString).spellID, 19750, true)
             assert(not pcall(C_Spell.GetSpellName, SecretString) and issecretvalue(SecretString))
             for _, value in ipairs({Negative, Infinite, Nan, Overflow, SecretBool}) do
-                assert(select('#', C_Spell.GetSpellInfo(value)) == 1)
+                assert(select('#', C_Spell.GetSpellInfo(value)) == 0)
                 assert(C_Spell.GetSpellInfo(value) == nil)
                 assert(select('#', C_Spell.GetSpellTexture(value)) == 0)
                 assert(not pcall(C_Spell.GetSpellName, value), 'invalid typed name selector')
@@ -318,8 +318,7 @@ fn contribution_tooltip_numeric_secret_description(tainted: bool) {
     invoke(
         &env,
         r#"
-            assert(select('#', C_Spell.GetSpellDescription(Missing)) == 1)
-            check(C_Spell.GetSpellDescription(Missing), '', true)
+            assert(select('#', C_Spell.GetSpellDescription(Missing)) == 0)
             for _, invalid in ipairs({Fraction,Negative,Overflow,Nan,Infinite,SecretString,SecretBool}) do
                 assert(not pcall(C_Spell.GetSpellDescription, invalid))
             end

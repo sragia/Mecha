@@ -253,8 +253,7 @@ pub(crate) fn visible_object_type(frame: &crate::widget::Frame) -> &str {
     if let Some(client_type) = frame.client_type() {
         return client_type.object_type;
     }
-    let own = frame.object_type_name.as_deref();
-    own.unwrap_or_else(|| frame.widget_type.as_str())
+    object_type_name(frame)
 }
 
 /// How the client calls an object in its error texts: by its name, or its type.
@@ -265,10 +264,25 @@ pub(crate) fn object_label(sim: &crate::lua_api::state::SimState, id: u64) -> St
     label.to_owned()
 }
 
-fn is_internal_generated_name(name: &str) -> bool {
+pub(crate) fn is_internal_generated_name(name: &str) -> bool {
     INTERNAL_GENERATED_NAME_PREFIXES
         .iter()
         .any(|prefix| name.starts_with(prefix))
+}
+
+/// The result of `GetObjectType`.
+pub(crate) fn object_type_name(frame: &crate::widget::Frame) -> &str {
+    if matches!(frame.widget_type, crate::widget::WidgetType::WorldFrame) {
+        return "Frame";
+    }
+    match frame.object_type_name.as_deref() {
+        // `CreateFrame` knows the type by another name (clean room answer 238).
+        Some("Checkout") if crate::client_profile::ACTIVE.shares_retail_12_api() => {
+            "BlizzardCheckout"
+        }
+        Some(name) => name,
+        None => frame.widget_type.as_str(),
+    }
 }
 
 pub fn get_object_type(state: &mut LuaState) -> LuaResult<u32> {

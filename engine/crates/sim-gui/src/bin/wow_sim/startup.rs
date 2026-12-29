@@ -45,6 +45,10 @@ fn initialize_and_load_env(args: &Args, screen: ScreenKind, mut env: WowLuaEnv) 
         &mut saved_vars,
         edit_mode_cache_vars.as_ref(),
     )?;
+    // The saved bindings come after the `default` keys of the binding files (request 185).
+    startup_trace::time_load_step("load keybindings", || {
+        saved_var_config::load_keybindings_from_wtf(&env, saved_vars.as_ref())
+    });
     restart_gc_after_bootstrap(&env);
     install_reload_loader(
         &mut env,
@@ -342,6 +346,15 @@ mod tests {
         }
     }
 
+    /// A stock saved variable that is a table after startup. The 3.3.5 client has no
+    /// `Blizzard_Console`; its combat log saves the filters (`Blizzard_CombatLog.toc:5`).
+    #[cfg(feature = "gui")]
+    const STOCK_SAVED_TABLE: &str = if cfg!(feature = "client-wrath") {
+        "Blizzard_CombatLog_Filters"
+    } else {
+        "Blizzard_Console_SavedVars"
+    };
+
     #[cfg(feature = "gui")]
     #[test]
     fn reload_ui_rebuilds_the_real_no_addons_startup() {
@@ -360,14 +373,16 @@ mod tests {
             env,
             saved_vars,
             iced::Size::new(1024.0, 768.0),
-            "reload_sentinel = true; CreateFrame('Frame', 'ReloadOldFrame'); \
-             Blizzard_Console_SavedVars.__reload_test = 73; ReloadUI()",
+            &format!(
+                "reload_sentinel = true; CreateFrame('Frame', 'ReloadOldFrame'); \
+                 {STOCK_SAVED_TABLE}.__reload_test = 73; ReloadUI()"
+            ),
             &[],
-            Some(
+            Some(&format!(
                 "assert(reload_sentinel == nil, 'no fresh Lua environment after ReloadUI'); \
                  assert(ReloadOldFrame == nil); assert(UIParent ~= nil and PlayerFrame ~= nil); \
-                 assert(Blizzard_Console_SavedVars.__reload_test == 73, 'SavedVariables lost during reload')",
-            ),
+                 assert({STOCK_SAVED_TABLE}.__reload_test == 73, 'SavedVariables lost during reload')"
+            )),
         )
         .expect("ReloadUI must reuse real startup without third-party addons");
     }
@@ -581,6 +596,8 @@ fn apply_initial_player_settings(
     }
     #[cfg(feature = "client-retail")]
     state.sync_talents();
+    #[cfg(not(feature = "client-retail"))]
+    state.refresh_class_kit();
     Ok(())
 }
 
@@ -612,9 +629,6 @@ fn configure_startup_state(
     if let Some(manager) = &mut saved_vars {
         manager.set_edit_mode_storage(args.edit_mode_storage());
     }
-    startup_trace::time_load_step("load keybindings", || {
-        saved_var_config::load_keybindings_from_wtf(&env, saved_vars.as_ref())
-    });
     let edit_mode_cache_vars = configure_edit_mode_cache_vars(args, env, saved_vars.is_none())?;
     Ok((saved_vars, edit_mode_cache_vars))
 }

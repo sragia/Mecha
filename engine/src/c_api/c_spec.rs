@@ -1257,6 +1257,7 @@ fn start_specialization_change(
         target: None,
         empower: None,
         delay_time: 0.0,
+        item: None,
     });
     Ok(Some((cast_id, spell_id)))
 }

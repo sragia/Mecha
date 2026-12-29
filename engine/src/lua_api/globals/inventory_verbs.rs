@@ -23,9 +23,10 @@ use crate::c_api::container_inventory::{
     equip_cursor_item, pickup_container_item, pickup_inventory_item, split_container_item,
     use_container_item,
 };
-use crate::c_api::cursor_return;
-use crate::c_api::held_item::{Announce, with_item_taken};
+use crate::c_api::{cursor_hold, cursor_return};
 use crate::client_profile::{ACTIVE, ClientProfile, has_ptr_api};
+use crate::lua_api::globals::font_strings_collection::mount_journal::displayed_mount_ids;
+use crate::lua_api::globals::real::companions::companion_of_spell;
 use crate::lua_api::globals::real::cursor_model;
 use crate::lua_api::globals::real::merchant_pickup::pickup_merchant_item;
 use crate::lua_api::globals::real::merchant_purchases::{Destination, checkout_held_offer};
@@ -33,7 +34,7 @@ use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, call_function_state, create_string, frame_ref, table_get,
 };
 use crate::lua_api::script_helpers::fire_named_event_state;
-use crate::lua_api::state::{SimState, classic_bag_layout};
+use crate::lua_api::state::SimState;
 use crate::lua_api::state_types::{CollectionAction, CursorInfo, CursorItemOrigin};
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -117,40 +118,13 @@ fn place_cursor_item_in_backpack(state: &mut LuaState) -> LuaResult<u32> {
         state.push(Val::Bool(had_item));
         return Ok(1);
     }
-    crate::c_api::c_challenge_mode::lift_cursor_keystone(state)?;
-    let held = crate::c_api::container_inventory::read_cursor_bag_item(&*borrow_state(state)?);
-    let Some(item) = held else {
+    if cursor_hold::held_item(&*borrow_state(state)?).is_none()
+        || !cursor_hold::drop_in_bag(state, 0)?
+    {
         return Ok(0);
-    };
-    let Some(slot) = find_first_free_backpack_slot(state) else {
-        return Ok(0);
-    };
-
-    store_cursor_item_in_backpack(state, slot, item);
-    cursor_model::clear(state)?;
-    cursor_model::legacy_changed(state);
-    if classic_bag_layout::layout().is_some() {
-        classic_bag_slots::publish_slot_change(state, 0, slot)?;
     }
     state.push(Val::Bool(true));
     Ok(1)
-}
-
-fn find_first_free_backpack_slot(state: &mut LuaState) -> Option<i32> {
-    let Ok(st) = borrow_state(state) else {
-        return None;
-    };
-    (1..=st.inventory().bag_num_slots(0)).find(|slot| !st.bag_items.contains_key(&(0, *slot)))
-}
-
-fn store_cursor_item_in_backpack(state: &mut LuaState, slot: i32, item: sim_inventory::BagItem) {
-    if let Ok(mut st) = borrow_state_mut(state) {
-        crate::c_api::item_upgrade_eligibility::swap_with_cursor(
-            &mut st,
-            crate::c_api::item_location::ItemSlot::Bag(0, slot),
-        );
-        st.inventory_mut().insert_new_bag_item((0, slot), item);
-    }
 }
 
 /// `PickupBagFromSlot(slot)` — alias for `PickupInventoryItem` targeted at
@@ -234,33 +208,24 @@ fn get_action_info(state: &mut LuaState) -> LuaResult<u32> {
         state.push(Val::Nil);
         return Ok(3);
     }
-    #[cfg(feature = "client-wowforever")]
-    if let Some(id) = slot.and_then(|slot| read_macro_cast_spell(state, slot)) {
-        push_cursor_kind_id(state, "macro", id)?;
-        let subtype = create_string(state, "spell");
-        state.push(subtype);
-        return Ok(3);
+    let action = slot.and_then(|slot| action_cursor_at_slot(state, slot));
+    if let (Some(slot), Some(CursorInfo::Macro { macro_index })) = (slot, &action) {
+        return push_macro_action_info(state, slot, *macro_index);
     }
-    push_action_info(
-        state,
-        slot.and_then(|slot| action_cursor_at_slot(state, slot)),
-    )
+    push_action_info(state, action)
 }
 
-// INFERRED: project the spell for a single unconditional /cast command.
-#[cfg(feature = "client-wowforever")]
-fn read_macro_cast_spell(state: &LuaState, slot: u32) -> Option<u32> {
-    let sim = borrow_state(state).ok()?;
-    let body = &crate::c_api::action_macros::macro_at_action_slot(&sim, slot)?.body;
-    let mut commands = body
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with('/'));
-    let (verb, name) = commands.next()?.split_once(char::is_whitespace)?;
-    if !verb.eq_ignore_ascii_case("/cast") || commands.next().is_some() {
-        return None;
+/// The original clients return two values. The clients that share the Retail API return
+/// what the macro shows.
+fn push_macro_action_info(state: &mut LuaState, slot: u32, macro_index: u32) -> LuaResult<u32> {
+    if !ACTIVE.shares_retail_12_api() {
+        return push_cursor_kind_id(state, "macro", macro_index);
     }
-    super::combat_verbs::resolve_spell_id_by_name(state, name.trim())
+    let info = crate::c_api::action_macros::macro_action_info(state, slot, macro_index)?;
+    push_cursor_kind_id(state, "macro", info.id)?;
+    let subtype = create_string(state, info.subtype);
+    state.push(subtype);
+    Ok(3)
 }
 
 fn action_flyout_at_slot(state: &LuaState, slot: u32) -> Option<u32> {
@@ -276,10 +241,9 @@ fn push_action_info(state: &mut LuaState, action: Option<CursorInfo>) -> LuaResu
         Some(CursorInfo::TransmogOutfit { outfit_id }) => {
             push_cursor_kind_number(state, "outfit", outfit_id as f64)?
         }
-        Some(CursorInfo::Macro { macro_index }) => {
-            push_cursor_kind_id(state, "macro", macro_index)?
+        Some(CursorInfo::Action { spell_id, .. }) => {
+            return push_spell_action_info(state, spell_id);
         }
-        Some(CursorInfo::Action { spell_id, .. }) => push_cursor_kind_id(state, "spell", spell_id)?,
         Some(CursorInfo::ActionBar { item_id }) => push_cursor_kind_id(state, "item", item_id)?,
         Some(CursorInfo::Mount { mount_id, .. }) => {
             push_cursor_kind_id(state, "summonmount", mount_id)?
@@ -295,6 +259,20 @@ fn push_action_info(state: &mut LuaState, action: Option<CursorInfo>) -> LuaResu
         }
     };
     state.push(Val::Nil);
+    Ok(3)
+}
+
+/// VERIFIED on Retail and Mists (clean room answer 315, B): the spell of a companion has its own
+/// kind.
+fn push_spell_action_info(state: &mut LuaState, spell_id: u32) -> LuaResult<u32> {
+    let companion = companion_of_spell(&*borrow_state(state)?, spell_id);
+    let kind = companion.map_or("spell", |_| "companion");
+    push_cursor_kind_id(state, kind, spell_id)?;
+    let companion_type = match companion {
+        Some((companion_type, _)) => create_string(state, companion_type),
+        None => Val::Nil,
+    };
+    state.push(companion_type);
     Ok(3)
 }
 
@@ -328,7 +306,7 @@ fn put_item_in_bag(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 /// `DeleteCursorItem()` — clear the cursor. If the cursor was carrying a
-/// bag item, it is NOT returned to the bag (deletion semantics).
+/// item, the item leaves its slot.
 /// INFERRED: held copper is not an item, so it stays on the cursor.
 fn delete_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
     if matches!(
@@ -337,19 +315,30 @@ fn delete_cursor_item(state: &mut LuaState) -> LuaResult<u32> {
     ) {
         return Ok(0);
     }
-    let deleted = with_item_taken(state, Announce::Here, clear_cursor_payload)?;
-    if deleted.is_none() {
-        super::state_backed_queries::dispatch_named_game_error(
-            state,
-            "LE_GAME_ERR_DESTROY_NONEMPTY_BAG",
-            "ERR_DESTROY_NONEMPTY_BAG",
-        )?;
-    }
+    let source = {
+        let mut sim = borrow_state_mut(state)?;
+        let holds_item = cursor_hold::held_item(&sim).is_some();
+        let taken = cursor_hold::take_held_item(&mut sim);
+        if holds_item && taken.is_none() {
+            // INFERRED: a bag with contents cannot be deleted.
+            drop(sim);
+            #[cfg(feature = "retail-12-2-0")]
+            super::state_backed_queries::dispatch_named_game_error(
+                state,
+                "LE_GAME_ERR_DESTROY_NONEMPTY_BAG",
+                "ERR_DESTROY_NONEMPTY_BAG",
+            )?;
+            return Ok(0);
+        }
+        taken.and_then(|(_, source)| source)
+    };
+    clear_cursor_payload(state)?;
+    cursor_hold::publish_source(state, source)?;
     Ok(0)
 }
 
-/// `ClearCursor()` — return the held item or copper, then clear the cursor. The
-/// cursor keeps an item whose place is taken.
+/// `ClearCursor()` — unlock the held item, or return a detached item or copper, then clear
+/// the cursor. The cursor keeps a detached item whose place is taken.
 fn clear_cursor(state: &mut LuaState) -> LuaResult<u32> {
     cancel_cursor_payload(state)?;
     Ok(0)
@@ -360,9 +349,7 @@ pub(crate) fn cancel_cursor_payload(state: &mut LuaState) -> LuaResult<bool> {
 }
 
 pub(crate) fn clear_cursor_payload(state: &mut LuaState) -> LuaResult<u32> {
-    crate::c_api::item_upgrade_eligibility::discard_cursor(&mut *borrow_state_mut(state)?);
-    cursor_model::clear(state)?;
-    cursor_model::legacy_changed(state);
+    cursor_model::clear_and_announce(state)?;
     Ok(0)
 }
 
@@ -406,6 +393,15 @@ fn get_cursor_info(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn push_cursor_info(state: &mut LuaState, cursor: CursorInfo) -> LuaResult<u32> {
+    if let CursorInfo::Spell { spell_id } | CursorInfo::Action { spell_id, .. } = cursor {
+        let companion = companion_of_spell(&*borrow_state(state)?, spell_id);
+        if let Some((companion_type, index)) = companion {
+            push_cursor_kind_number(state, "companion", index as f64)?;
+            let companion_type = create_string(state, companion_type);
+            state.push(companion_type);
+            return Ok(3);
+        }
+    }
     if cursor_model::native_projection_supported(&cursor)
         && let Some(count) = push_native_projection(state, &cursor)?
     {
@@ -436,11 +432,7 @@ fn push_shared_projection(state: &mut LuaState, cursor: CursorInfo) -> LuaResult
         CursorInfo::EquipmentSet { .. } | CursorInfo::Currency { .. } => Ok(0),
         CursorInfo::BattlePet { pet_id } => push_battle_pet_cursor(state, &pet_id),
         CursorInfo::StablePet { slot } => push_cursor_kind_id(state, "pet", slot),
-        CursorInfo::Mount {
-            mount_id,
-            display_index,
-            ..
-        } => push_mount_cursor(state, mount_id, display_index),
+        CursorInfo::Mount { mount_id, .. } => push_mount_cursor(state, mount_id),
     }
 }
 
@@ -489,19 +481,13 @@ fn push_legacy_item_cursor(state: &mut LuaState, item_id: u32, stack_count: i32)
     Ok(3)
 }
 
-fn push_mount_cursor(state: &mut LuaState, mount_id: u32, display_index: i32) -> LuaResult<u32> {
-    let index = if ACTIVE.uses_retail_model() {
-        borrow_state(state)?
-            .world
-            .mounts
-            .iter()
-            .position(|mount| mount.mount_id == mount_id)
-            .map_or(0, |index| index + 1) as f64
-    } else {
-        f64::from(display_index)
-    };
+/// The third value is the index in the list that the journal shows now, or 0. VERIFIED on Retail
+/// (clean room answer 315, A), INFERRED on PTR and Forever.
+fn push_mount_cursor(state: &mut LuaState, mount_id: u32) -> LuaResult<u32> {
+    let displayed = displayed_mount_ids(&*borrow_state(state)?);
+    let position = displayed.iter().position(|&id| id == mount_id);
     push_cursor_kind_id(state, "mount", mount_id)?;
-    state.push(Val::Num(index));
+    state.push(Val::Num(position.map_or(0, |index| index + 1) as f64));
     Ok(3)
 }
 
@@ -656,19 +642,12 @@ fn assign_action_to_slot(sim: &mut SimState, slot: u32, cursor: &CursorInfo) -> 
 }
 
 fn assign_collection_action(sim: &mut SimState, slot: u32, cursor: &CursorInfo) -> LuaResult<bool> {
-    if !ACTIVE.shares_retail_12_api() {
+    let holds_item = matches!(
+        cursor,
+        CursorInfo::Item { .. } | CursorInfo::ActionBar { .. }
+    );
+    if !holds_item && !ACTIVE.shares_retail_12_api() {
         return Ok(false);
-    }
-    // Camelot's dragonriding tutorial matches the mount ID on summonmount actions.
-    #[cfg(feature = "client-wowforever")]
-    if let CursorInfo::Mount {
-        mount_id, spell_id, ..
-    } = cursor
-        && !sim.world.dragonriding_mounts.contains(mount_id)
-    {
-        crate::c_api::action_macros::clear_slot(sim, slot);
-        sim.action_bars.insert(slot, *spell_id);
-        return Ok(true);
     }
     let Some(action) = collection_action(sim, cursor) else {
         return Ok(false);
@@ -680,16 +659,12 @@ fn assign_collection_action(sim: &mut SimState, slot: u32, cursor: &CursorInfo) 
 
 fn collection_action(sim: &SimState, cursor: &CursorInfo) -> Option<CollectionAction> {
     match cursor {
-        CursorInfo::Mount {
-            mount_id, spell_id, ..
-        } => Some(CollectionAction::Mount {
+        CursorInfo::Mount { mount_id, spell_id } => Some(CollectionAction::Mount {
             mount_id: *mount_id,
             spell_id: *spell_id,
         }),
-        // The payload of `C_Item.PickupItem` and of an item action that leaves its slot. It shows
-        // the grid like every action (WM46). A toy keeps its identity in the slot (R88h183, 70688).
+        // R88h183 (70688): a Retail toy action retains toy identity in the slot.
         CursorInfo::ActionBar { item_id } => Some(classify_item_id_action(sim, *item_id)),
-        // A worn item shows the grid like a carried one (WM54 Q4).
         CursorInfo::Item {
             item_id,
             origin: CursorItemOrigin::Bag { .. } | CursorItemOrigin::Equipped { .. },
@@ -742,12 +717,17 @@ fn place_ptr_action(state: &mut LuaState, slot: u32, cursor: CursorInfo) -> LuaR
         cursor_model::clear_action_bar(state)?;
         return Ok(());
     }
-    let placed = put_cursor_on_slot(state, slot, &cursor, |state| match displaced {
-        Some(displaced) => cursor_model::replace_action_bar_cursor(state, displaced),
-        None => cursor_model::clear_action_bar(state),
-    })?;
-    if !placed {
+    let assigned = {
+        let mut sim = borrow_state_mut(state)?;
+        !is_detached_item(&sim, &cursor) && assign_action_to_slot(&mut sim, slot, &cursor)?
+    };
+    if !assigned {
         return Ok(());
+    }
+    if let Some(displaced) = displaced {
+        cursor_model::replace_action_bar_cursor(state, displaced)?;
+    } else {
+        cursor_model::clear_action_bar(state)?;
     }
     fire_actionbar_slot_changed(state, slot);
     refresh_action_ui_buttons(state, slot);
@@ -763,7 +743,7 @@ pub(super) fn place_action(state: &mut LuaState) -> LuaResult<u32> {
     if !action_slot_valid(slot) {
         return Ok(0);
     }
-    if reject_ptr_place_action(state)? {
+    if refuse_place_action(state)? {
         return Ok(0);
     }
     let cursor = match borrow_state(state) {
@@ -777,45 +757,44 @@ pub(super) fn place_action(state: &mut LuaState) -> LuaResult<u32> {
         place_ptr_action(state, slot, cursor)?;
         return Ok(0);
     }
-    if !put_cursor_on_slot(state, slot, &cursor, cursor_model::clear)? {
+    if !assign_legacy_action(state, slot, &cursor)? {
         return Ok(0);
     }
+    cursor_model::clear(state)?;
     fire_actionbar_slot_changed(state, slot);
     refresh_action_ui_buttons(state, slot);
     cursor_model::legacy_changed(state);
     Ok(0)
 }
 
-fn reject_ptr_place_action(state: &mut LuaState) -> LuaResult<bool> {
-    let refused = has_ptr_api()
+/// A refused call also clears the cursor, as `ClearCursor` does. VERIFIED on Retail and Mists (clean
+/// room answer 315, A), INFERRED on Forever, Era and Anniversary. Wrath: UNKNOWN, so it has no check.
+fn refuse_place_action(state: &mut LuaState) -> LuaResult<bool> {
+    let refused = ACTIVE != ClientProfile::Wrath
         && crate::lua_api::globals::real::protected_globals::protected_call_refused(
             state,
             "PlaceAction",
             true,
         )?;
     if refused {
-        cursor_return::return_then(state, cursor_model::clear_action_bar)?;
+        cancel_cursor_payload(state)?;
     }
     Ok(refused)
 }
 
-/// Put the held payload on the slot, then let `settle` clear or replace the cursor. The slot
-/// gets only the ID of a held item, so the item itself goes back to its place, and the bag or
-/// the character window hears of it. `false`: nothing changes, because no slot takes the
-/// payload or another item has the place.
-fn put_cursor_on_slot(
-    state: &mut LuaState,
-    slot: u32,
-    cursor: &CursorInfo,
-    settle: impl FnOnce(&mut LuaState) -> LuaResult<()>,
-) -> LuaResult<bool> {
-    {
-        let mut sim = borrow_state_mut(state)?;
-        if !cursor_return::can_return(&sim) || !assign_action_to_slot(&mut sim, slot, cursor)? {
-            return Ok(false);
-        }
+/// An item that is in no slot stays on the cursor; an action would lose it.
+fn is_detached_item(sim: &SimState, cursor: &CursorInfo) -> bool {
+    matches!(cursor, CursorInfo::Item { .. }) && sim.cursor_storage.bag_details.is_some()
+}
+
+fn assign_legacy_action(state: &mut LuaState, slot: u32, cursor: &CursorInfo) -> LuaResult<bool> {
+    let Ok(mut sim) = borrow_state_mut(state) else {
+        return Ok(false);
+    };
+    if is_detached_item(&sim, cursor) {
+        return Ok(false);
     }
-    cursor_return::return_then(state, settle)
+    assign_action_to_slot(&mut sim, slot, cursor)
 }
 
 /// `PickupPlayerMoney(amount)` — move `amount` copper from `player.money`
@@ -921,14 +900,13 @@ fn register_inventory_transfers(lua: &mut rilua::Lua) -> crate::Result<()> {
 }
 
 fn register_auto_equip(lua: &mut rilua::Lua) -> crate::Result<()> {
-    // Retail and Forever PlayerScriptDocumentation.lua:38.
-    if crate::client_profile::ACTIVE.shares_retail_12_api() {
-        LuaApiMut::register_function(
-            lua,
-            "AutoEquipCursorItem",
-            crate::c_api::container_inventory::auto_equip_cursor_item,
-        )?;
-    }
+    // Retail and Forever PlayerScriptDocumentation.lua:38; Mists :37. The Wrath paper doll
+    // calls it too (FrameXML/PaperDollFrame.lua:151).
+    LuaApiMut::register_function(
+        lua,
+        "AutoEquipCursorItem",
+        crate::c_api::container_inventory::auto_equip_cursor_item,
+    )?;
     Ok(())
 }
 

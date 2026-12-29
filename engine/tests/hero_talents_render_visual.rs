@@ -504,8 +504,8 @@ fn hero_spec_icon_full_ui_render_matches_isolated_crop_render() {
         1024,
         768,
         None,
-    );
-    let full_render = render_to_image(&batch, &mut make_texture_manager(), 1024, 768, None);
+    ).expect("headless render");
+    let full_render = render_to_image(&batch, &mut make_texture_manager(), 1024, 768, None).expect("headless render");
     assert_hero_render_samples(&crop_image, &isolated_render, &full_render, rect);
 }
 }
@@ -567,7 +567,8 @@ fn assert_mask_preserves_icon_pixels(mask_path: &str) {
 
     let mut masked_mgr = make_texture_manager();
     let masked_batch = build_screenshot_like_batch(&env, 128, 128, None);
-    let masked_render = render_to_image(&masked_batch, &mut masked_mgr, 128, 128, None);
+    let masked_render =
+        render_to_image(&masked_batch, &mut masked_mgr, 128, 128, None).expect("headless render");
 
     {
         let mut state = env.state().borrow_mut();
@@ -584,7 +585,8 @@ fn assert_mask_preserves_icon_pixels(mask_path: &str) {
 
     let mut unmasked_mgr = make_texture_manager();
     let unmasked_batch = build_screenshot_like_batch(&env, 128, 128, None);
-    let unmasked_render = render_to_image(&unmasked_batch, &mut unmasked_mgr, 128, 128, None);
+    let unmasked_render = render_to_image(&unmasked_batch, &mut unmasked_mgr, 128, 128, None)
+        .expect("headless render");
 
     let masked_center = sample_rect_pixel(&masked_render, rendered_rect, 0.50, 0.50);
     let unmasked_center = sample_rect_pixel(&unmasked_render, rendered_rect, 0.50, 0.50);
@@ -703,7 +705,7 @@ fn hiding_hero_talents_container_only_changes_top_center_region() {
         1600,
         1200,
         None,
-    )
+    ).expect("headless render")
     .into_iter();
     let visible_render = renders.next().expect("visible render");
     let hidden_render = renders.next().expect("hidden render");

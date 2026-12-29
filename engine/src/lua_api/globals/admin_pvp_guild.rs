@@ -5,6 +5,7 @@
 //! point in admin.rs imports these as pub(super) and weaves
 //! them into the A_Admin TableBuilder chain.
 
+use crate::lua_api::globals::guild_verbs::fire_player_guild_update;
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::borrow_state_mut;
 use crate::lua_api::state::BattlefieldStatus;
@@ -15,29 +16,23 @@ use rilua::vm::state::LuaState;
 
 // ── PvP & guild ───────────────────────────────────────────────────────────────
 
+/// Supplies the choice and the flag. INFERRED (R88h264): this is no server acceptance.
 pub(super) fn set_pvp_enabled(state: &mut LuaState) -> LuaResult<u32> {
     let enabled = bool::from_stack(state, 1)?;
-    borrow_state_mut(state)?.player.pvp_enabled = enabled;
-    #[cfg(feature = "client-wowforever")]
-    supply_actual_pvp_flag(state, enabled)?;
-    Ok(0)
-}
-
-#[cfg(feature = "client-wowforever")]
-fn supply_actual_pvp_flag(state: &mut LuaState, enabled: bool) -> LuaResult<()> {
     let changed = {
         let mut sim = borrow_state_mut(state)?;
-        let previous = sim.player.pvp_actual;
-        sim.player.pvp_actual = enabled;
-        previous != enabled
+        sim.player.pvp_enabled = enabled;
+        std::mem::replace(&mut sim.player.pvp_actual, enabled) != enabled
     };
-    // INFERRED (R88h264): this host input supplies both observations, not server acceptance.
-    if changed {
+    if enabled {
+        crate::c_api::c_pvp::pvp_flag::supply_timer(state, false, 0)?;
+    }
+    if cfg!(feature = "client-wowforever") && changed {
         dispatch_event_now(state, "UPDATE_FACTION", &[])?;
         let unit = rilua::Val::Str(state.gc.intern_string(b"player"));
         dispatch_event_now(state, "UNIT_FACTION", &[unit])?;
     }
-    Ok(())
+    Ok(0)
 }
 
 pub(super) fn set_honor_level(state: &mut LuaState) -> LuaResult<u32> {
@@ -97,17 +92,18 @@ pub(super) fn set_battlefield_queue(state: &mut LuaState) -> LuaResult<u32> {
     let index = i32::from_stack(state, 1)?;
     let queued = bool::from_stack(state, 2)?;
     let mut sim = borrow_state_mut(state)?;
-    sim.battlefield_queue = if queued {
-        crate::lua_api::state::BattlefieldQueue {
+    if queued {
+        let queued_at = Some(sim.clock_elapsed());
+        sim.supply_battlefield_queue(crate::lua_api::state::BattlefieldQueue {
             status: BattlefieldStatus::Queued,
             index,
             name: format!("Battleground {index}"),
-            queued_at: Some(sim.clock_elapsed()),
+            queued_at,
             ..Default::default()
-        }
+        });
     } else {
-        Default::default()
-    };
+        sim.battlefield_queue = Default::default();
+    }
     drop(sim);
     // INFERRED (R88h257): notify after replacing the supplied queue.
     if cfg!(feature = "client-wowforever") {
@@ -138,18 +134,8 @@ pub(super) fn set_player_present(state: &mut LuaState) -> LuaResult<u32> {
 pub(super) fn set_pvp_timer(state: &mut LuaState) -> LuaResult<u32> {
     let running = bool::from_stack(state, 1)?;
     let deadline_ms = u32::from_stack(state, 2)?;
-    let changed = {
-        let mut sim = borrow_state_mut(state)?;
-        let changed = sim.pvp_timer_running != running || sim.pvp_timer_deadline_ms != deadline_ms;
-        sim.pvp_timer_running = running;
-        sim.pvp_timer_deadline_ms = deadline_ms;
-        changed
-    };
     // INFERRED host notification; UnitDocumentation.lua:4024 documents unitTarget (R88h255).
-    if cfg!(feature = "client-wowforever") && changed {
-        let player = crate::lua_api::methods::create_string(state, "player");
-        dispatch_event_now(state, "PVP_TIMER_UPDATE", &[player])?;
-    }
+    crate::c_api::c_pvp::pvp_flag::supply_timer(state, running, deadline_ms)?;
     Ok(0)
 }
 
@@ -211,26 +197,6 @@ pub(super) fn join_guild(state: &mut LuaState) -> LuaResult<u32> {
     st.world.guild_rank = Some(rank);
     st.world.guild_num_members = num_members;
     drop(st);
-    dispatch_event_now(state, "PLAYER_GUILD_UPDATE", &[])?;
-    Ok(0)
-}
-
-pub(super) fn clear_guild(state: &mut LuaState) -> LuaResult<u32> {
-    let mut st = borrow_state_mut(state)?;
-    st.world.guild_info_details = None;
-    st.world.guild_name = None;
-    st.world.guild_rank = None;
-    st.world.guild_num_members = 0;
-    Ok(0)
-}
-
-pub(super) fn leave_guild(state: &mut LuaState) -> LuaResult<u32> {
-    let mut st = borrow_state_mut(state)?;
-    st.world.guild_info_details = None;
-    st.world.guild_name = None;
-    st.world.guild_rank = None;
-    st.world.guild_num_members = 0;
-    drop(st);
-    dispatch_event_now(state, "PLAYER_GUILD_UPDATE", &[])?;
+    fire_player_guild_update(state)?;
     Ok(0)
 }

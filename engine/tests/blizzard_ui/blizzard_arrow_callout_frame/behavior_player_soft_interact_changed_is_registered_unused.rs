@@ -28,7 +28,7 @@ local anchor = CreateFrame("Frame", "SoftInteractCalloutAnchor", UIParent)
 anchor:SetSize(100, 40)
 anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 200, -200)
 
-expect(C_ArrowCalloutManager.ShowCallout({
+A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
     calloutID = 91,
     calloutFrame = "SoftInteractCalloutAnchor",
     calloutDirection = Enum.ArrowCalloutDirection.Up,
@@ -36,7 +36,7 @@ expect(C_ArrowCalloutManager.ShowCallout({
     calloutText = "Soft interact should not change this",
     offsetX = 0,
     offsetY = 0,
-}), "ShowCallout should accept the soft-interact payload")
+})
 
 local manager = ArrowCalloutFrameManager
 local pool = manager and manager.calloutPool and manager.calloutPool:GetPool("ArrowCalloutContainerTemplate")
@@ -87,7 +87,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn player_soft_interact_changed_event_is_registered_but_currently_noop() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

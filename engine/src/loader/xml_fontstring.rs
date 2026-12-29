@@ -6,6 +6,7 @@ use super::helpers::{
     resolve_lua_escapes, resolve_region_name,
 };
 use super::helpers_anim::generate_animation_group_code;
+use super::xml_file::shadow_override_lines;
 use super::xml_lua_args::XmlLuaArgs;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::LoaderEnv;
@@ -42,12 +43,27 @@ fn client_string(env: &LoaderEnv<'_>, key: &str) -> Option<String> {
 }
 
 /// Generate Lua code for fontstring visual properties (justification, color, size, wrapping).
-fn generate_fontstring_visual_code(fs: &crate::xml::FontStringXml) -> String {
+fn generate_fontstring_visual_code(
+    fs: &crate::xml::FontStringXml,
+    args: &mut XmlLuaArgs,
+) -> String {
     let mut code = String::new();
     generate_fontstring_justify_color(&mut code, fs);
     generate_fontstring_size(&mut code, fs);
     generate_fontstring_flags(&mut code, fs);
+    generate_fontstring_smooth_scaling(&mut code, fs, args);
     code
+}
+
+fn generate_fontstring_smooth_scaling(
+    code: &mut String,
+    fs: &crate::xml::FontStringXml,
+    args: &mut XmlLuaArgs,
+) {
+    if let Some(enabled) = fs.smooth_scaling {
+        let setter = args.bind_smooth_scaling_setter();
+        code.push_str(&format!("\n        {setter}(fs, {enabled})\n        "));
+    }
 }
 
 pub(super) fn generate_fontstring_justify_color(code: &mut String, fs: &crate::xml::FontStringXml) {
@@ -66,8 +82,11 @@ pub(super) fn generate_fontstring_justify_color(code: &mut String, fs: &crate::x
     if let Some(color) = &fs.color {
         code.push_str(&format!(
             "\n        fs:SetTextColor({})\n        ",
-            color.lua_values()
+            crate::loader::xml_color::lua_values(color)
         ));
+    }
+    if let Some(shadow) = &fs.shadow {
+        code.push_str(&shadow_override_lines("fs", shadow));
     }
 }
 
@@ -87,6 +106,21 @@ fn generate_fontstring_size(code: &mut String, fs: &crate::xml::FontStringXml) {
     }
 }
 
+/// Lua that replaces the height and the flags of the font of `object` by those
+/// that `<FontHeight>`, `outline` and `monochrome` of `fs` name.
+pub(super) fn font_override_code(object: &str, fs: &crate::xml::FontStringXml) -> Option<String> {
+    let height = fs.font_height.as_ref().and_then(|fh| fh.value());
+    let flags = fs.xml_font_flags();
+    if height.is_none() && flags.is_none() {
+        return None;
+    }
+    let height = height.map_or_else(|| "h".to_string(), |height| height.to_string());
+    let flags = flags.map_or_else(|| "fl".to_string(), |flags| format!("\"{flags}\""));
+    Some(format!(
+        "do local f,h,fl = {object}:GetFont(); if f then {object}:SetFont(f, {height}, {flags}) end end"
+    ))
+}
+
 fn generate_fontstring_flags(code: &mut String, fs: &crate::xml::FontStringXml) {
     if crate::client_profile::HAS_FONT_STRING_SCALE_ANIMATION_MODE
         && let Some(mode) = fs.xml_scale_animation_mode()
@@ -95,24 +129,25 @@ fn generate_fontstring_flags(code: &mut String, fs: &crate::xml::FontStringXml) 
             "\n        fs:SetScaleAnimationMode({mode})\n        "
         ));
     }
-    #[cfg(feature = "retail-12-0-5")]
-    if let Some(enabled) = fs.smooth_scaling {
+    // Both values also override what a virtual template set.
+    if let Some(word_wrap) = fs.word_wrap {
+        code.push_str(&format!("\n        fs:SetWordWrap({word_wrap})\n        "));
+    }
+    if let Some(max_lines) = fs.max_lines {
+        code.push_str(&format!("\n        fs:SetMaxLines({max_lines})\n        "));
+    }
+}
+
+fn generate_fontstring_line_style(code: &mut String, fs: &crate::xml::FontStringXml) {
+    if let Some(spacing) = fs.spacing {
+        code.push_str(&format!("\n        fs:SetSpacing({spacing})\n        "));
+    }
+    if let Some(indented) = fs.indented {
         code.push_str(&format!(
-            "\n        fs:SetSmoothScaling({enabled})\n        "
+            "\n        fs:SetIndentedWordWrap({indented})\n        "
         ));
     }
-    if fs.word_wrap == Some(false) {
-        code.push_str("\n        fs:SetWordWrap(false)\n        ");
-    }
-    if let Some(max_lines) = fs.max_lines
-        && max_lines > 0
-    {
-        code.push_str(&format!(
-            "\n        fs:SetMaxLines({})\n        ",
-            max_lines
-        ));
-    }
-    for call in fs.attribute_lua_calls("fs") {
+    for call in fs.attribute_lua_calls("fs", crate::loader::xml_color::lua_values) {
         code.push_str(&format!("\n        {call}\n        "));
     }
 }
@@ -229,8 +264,10 @@ fn build_fontstring_extra_code(
 ) -> String {
     let mut code = String::new();
     append_fontstring_font_code(&mut code, fontstring);
+    // Before the text: the first measurement uses the indent.
+    generate_fontstring_line_style(&mut code, fontstring);
     append_fontstring_text_code(&mut code, resolved_text);
-    code.push_str(&generate_fontstring_visual_code(fontstring));
+    code.push_str(&generate_fontstring_visual_code(fontstring, args));
     code.push_str(&generate_fontstring_parent_code(fontstring));
     append_fontstring_anchor_code(&mut code, fontstring, parent_name, args);
     append_fontstring_key_values_code(&mut code, fontstring);
@@ -390,7 +427,7 @@ pub(super) fn append_template_code(
     args: &mut XmlLuaArgs,
 ) {
     append_fontstring_text_code(code, text);
-    code.push_str(&generate_fontstring_visual_code(fontstring));
+    code.push_str(&generate_fontstring_visual_code(fontstring, args));
     code.push_str(&generate_fontstring_parent_code(fontstring));
     if fontstring.anchors.is_some() || fontstring.set_all_points == Some(true) {
         append_fontstring_anchor_code(code, fontstring, parent_name, args);

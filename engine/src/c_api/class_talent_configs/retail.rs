@@ -202,6 +202,8 @@ fn delete_config(state: &mut LuaState) -> LuaResult<u32> {
     let id = i32::from_stack(state, 1)?;
     let removed = {
         let mut sim = borrow_state_mut(state)?;
+        // The fallback to the base loadout can take a talent spell.
+        sim.usability_watch.mark_dirty();
         let removed = remove_saved_loadout(&mut sim.talents, id);
         #[cfg(feature = "client-retail")]
         sim.sync_spells();

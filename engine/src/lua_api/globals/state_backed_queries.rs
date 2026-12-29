@@ -7,11 +7,15 @@
 use crate::c_api::item_spell::item_link_for_id;
 use crate::lua_api::frame::methods::text_attribute_event::callbacks::dispatch_unit_event_callbacks;
 use crate::lua_api::game_data::{RACE_DATA, race_id};
+use crate::lua_api::globals::real::texture_result::texture_value;
+use crate::lua_api::globals::strings::client_string;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, create_string, create_table, table_set,
+    borrow_state, borrow_state_mut, create_string, create_table, table_set, val_to_string,
 };
 use crate::lua_api::script_helpers::{dispatch_named_event_handlers, get_event_listeners};
-use crate::lua_api::state::{LootRollEligibility, LootRollInfo, LootRollTexture, LootSlot};
+use crate::lua_api::state::{
+    LootRollEligibility, LootRollInfo, LootRollTexture, LootSlot, SimState,
+};
 use crate::lua_bridge::{FromStack, table_set_rust_fn_static};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
@@ -32,6 +36,8 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
     LuaApiMut::register_function(lua, "UnitRace", unit_race)?;
     LuaApiMut::register_function(lua, "UnitSex", unit_sex)?;
     LuaApiMut::register_function(lua, "UnitSexBase", unit_sex)?;
+    // The shipped files of Mists, Era and Anniversary call it in no code that runs.
+    #[cfg(not(classic_client_api))]
     LuaApiMut::register_function(lua, "UnitHonorLevel", unit_honor_level)?;
     LuaApiMut::register_function(lua, "UnitPowerBarTimerInfo", unit_power_bar_timer_info)?;
     super::real::cursor_presentation::register_all(lua)?;
@@ -44,7 +50,6 @@ fn register_legacy_guild_globals(lua: &mut rilua::Lua) -> LuaResult<()> {
     if crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::WowForever {
         LuaApiMut::register_function(lua, "GetSpecialization", get_specialization)?;
     }
-    LuaApiMut::register_function(lua, "GuildQuit", guild_quit)?;
     LuaApiMut::register_function(lua, "GetGuildInfo", get_guild_info_for_unit)?;
     LuaApiMut::register_function(lua, "GetGMStatus", get_gm_status)?;
 
@@ -112,14 +117,33 @@ pub(crate) fn event_deliveries(
     Ok(deliveries)
 }
 
-/// Send the game error that two globals name: its number and its text.
+/// Send a game error: the number that `type_global` holds and the client string `text_name`.
 pub(crate) fn dispatch_named_game_error(
     state: &mut LuaState,
     type_global: &str,
-    text_global: &str,
+    text_name: &str,
 ) -> LuaResult<()> {
-    let message = crate::c_api::global_val(state, text_global);
+    let message = client_string(state, text_name)?;
     dispatch_game_error(state, type_global, message)
+}
+
+/// As `dispatch_named_game_error`, with `value` in place of the first `placeholder` of the text.
+pub(crate) fn dispatch_formatted_game_error(
+    state: &mut LuaState,
+    type_global: &str,
+    text_name: &str,
+    (placeholder, value): (&str, &str),
+) -> LuaResult<()> {
+    let format = client_string(state, text_name)?;
+    let text = val_to_string(state, format).unwrap_or_default();
+    let message = create_string(state, &text.replacen(placeholder, value, 1));
+    dispatch_game_error(state, type_global, message)
+}
+
+/// The server refuses an item for want of space. VERIFIED on Retail (clean room answer 287):
+/// inventory result 51 gives this error.
+pub(crate) fn dispatch_inventory_full(state: &mut LuaState) -> LuaResult<()> {
+    dispatch_named_game_error(state, "LE_GAME_ERR_INV_FULL", "ERR_INV_FULL")
 }
 
 /// The 12340 event carries the text only; the later clients put the error number before it.
@@ -234,7 +258,7 @@ fn push_wrath_loot_roll_reasons(state: &mut LuaState, eligibility: &LootRollElig
 
 fn push_loot_roll_item_fields(state: &mut LuaState, info: &LootRollInfo) {
     let texture = match &info.texture {
-        Some(LootRollTexture::FileId(id)) => Val::Num(f64::from(*id)),
+        Some(LootRollTexture::FileId(id)) => texture_value(state, *id),
         Some(LootRollTexture::Path(path)) => create_string(state, path),
         None => Val::Nil,
     };
@@ -330,33 +354,58 @@ fn get_loot_slot_info(state: &mut LuaState) -> LuaResult<u32> {
     push_loot_slot_info(state, &slot)
 }
 
+/// The stock `LootFrame.lua` of every client but Wrath reads texture, name, quantity,
+/// currency ID, quality and locked. A currency slot shows its currency data and the
+/// quantity of the slot.
 fn push_loot_slot_info(state: &mut LuaState, slot: &LootSlot) -> LuaResult<u32> {
-    let item = match slot {
-        LootSlot::Item(item) => borrow_state(state)?.item_info(item.item_id),
-        // GetLootSlotInfo's currency projection is not modelled in this lane;
-        // only GetLootSlotType routes the original loot consumer.
-        LootSlot::Currency { .. } | LootSlot::Coin { .. } => None,
-    };
-    let texture = item
-        .map(|item| item.icon_file_data_id)
-        .filter(|texture| *texture != 0)
-        .unwrap_or(134400);
-    let name = item.map(|item| item.name).unwrap_or("Unknown Item");
-    let quality = item.map(|item| item.quality).unwrap_or(1);
-    let quantity = match slot {
-        LootSlot::Item(item) => item.stack_count.max(1),
-        LootSlot::Currency { quantity, .. } => *quantity,
-        LootSlot::Coin { .. } => 0,
-    };
-
-    let name = create_string(state, name);
-    state.push(Val::Num(texture as f64));
+    let shown = loot_slot_display(&*borrow_state(state)?, slot);
+    let currency_id = shown.currency_id.map(f64::from).map_or(Val::Nil, Val::Num);
+    let name = create_string(state, &shown.name);
+    state.push(Val::Num(f64::from(shown.texture)));
     state.push(name);
-    state.push(Val::Num(quantity as f64));
-    state.push(Val::Nil);
-    state.push(Val::Num(quality as f64));
+    state.push(Val::Num(f64::from(shown.quantity)));
+    state.push(currency_id);
+    state.push(Val::Num(f64::from(shown.quality)));
     state.push(Val::Bool(false));
     Ok(6)
+}
+
+struct LootSlotDisplay {
+    texture: u32,
+    name: String,
+    quantity: i32,
+    currency_id: Option<i32>,
+    quality: i32,
+}
+
+/// A coin slot and an unknown item or currency keep the placeholder texture and name.
+fn loot_slot_display(sim: &SimState, slot: &LootSlot) -> LootSlotDisplay {
+    let (record, quantity, currency_id) = match slot {
+        LootSlot::Item(item) => {
+            let record = sim.item_info(item.item_id).map(|info| {
+                let quality = i32::from(info.quality);
+                (info.icon_file_data_id, info.name.to_string(), quality)
+            });
+            (record, item.stack_count.max(1), None)
+        }
+        LootSlot::Currency {
+            currency_id,
+            quantity,
+        } => {
+            let record = sim.currency_info.get(currency_id);
+            let record = record.map(|info| (info.icon_file_id, info.name.clone(), info.quality));
+            (record, *quantity, Some(*currency_id))
+        }
+        LootSlot::Coin { .. } => (None, 0, None),
+    };
+    let (texture, name, quality) = record.unwrap_or_else(|| (0, "Unknown Item".to_string(), 1));
+    LootSlotDisplay {
+        texture: if texture == 0 { 134400 } else { texture },
+        name,
+        quantity,
+        currency_id,
+        quality,
+    }
 }
 
 fn get_loot_slot_link(state: &mut LuaState) -> LuaResult<u32> {
@@ -489,6 +538,7 @@ fn unit_sex(state: &mut LuaState) -> LuaResult<u32> {
     super::real::unit_secret_predicates::finish_identity_restricted(state, &[&unit], 1)
 }
 
+#[cfg(not(classic_client_api))]
 fn unit_honor_level(state: &mut LuaState) -> LuaResult<u32> {
     let _ = Option::<String>::from_stack(state, 1)?;
     let honor_level = borrow_state(state)?.player.honor_level;
@@ -507,18 +557,6 @@ fn get_specialization(state: &mut LuaState) -> LuaResult<u32> {
     let spec_index = borrow_state(state)?.player.active_spec_index;
     state.push(Val::Num(spec_index as f64));
     Ok(1)
-}
-
-fn guild_quit(state: &mut LuaState) -> LuaResult<u32> {
-    {
-        let mut sim = borrow_state_mut(state)?;
-        sim.world.guild_info_details = None;
-        sim.world.guild_name = None;
-        sim.world.guild_rank = None;
-        sim.world.guild_num_members = 0;
-    }
-    dispatch_event_now(state, "PLAYER_GUILD_UPDATE", &[])?;
-    Ok(0)
 }
 
 fn get_gm_status(state: &mut LuaState) -> LuaResult<u32> {

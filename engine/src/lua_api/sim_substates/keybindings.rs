@@ -281,6 +281,16 @@ impl Keybindings {
     pub(crate) fn clear_all_overrides(&mut self) {
         self.overrides.clear();
     }
+
+    /// The client resets its binding tables with the UI: the declarations of the old files
+    /// go, the current saved set stays and an unsaved change is lost.
+    /// VERIFIED (answer 189, Retail and Mists).
+    pub(crate) fn reset_for_reload(&mut self) {
+        self.bodies.clear();
+        self.declared_rows.clear();
+        self.commands.clear();
+        self.load_character();
+    }
 }
 
 #[cfg(test)]

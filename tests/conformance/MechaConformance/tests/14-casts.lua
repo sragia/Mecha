@@ -198,6 +198,8 @@ end)
 
 C.inferred("casts.channel", EVENTS .. "UNIT_SPELLCAST_CHANNEL_START", function()
 	local mindFlay = 15407
+	-- A paladin has no Mind Flay, and CastSpellByID casts only a spell of the book (clean room answers 287, 300, 303).
+	C.secure("A_Admin.LearnSpell(...)", mindFlay)
 	target()
 	local order = casting(function()
 		cast(mindFlay)

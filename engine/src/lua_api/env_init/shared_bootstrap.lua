@@ -1,6 +1,6 @@
 local projectForbiddenDelegateArguments, retiredPortraitGlobal,
   callPrivateProjectionFactory, retireGlueOwnerDefaults, retireGlueStateDefaults,
-  retireCreateAndInitFromMixinFallback, retireGenericFrameHelpers, newSecureHook = ...
+  retireCreateAndInitFromMixinFallback, newSecureHook = ...
 
 local function __wow_public_global_path(path)
   local first, rest = string.match(path, "^([^.]+)%.?(.*)$")
@@ -994,10 +994,6 @@ if unpack == nil then
   end
 end
 
-if table.unpack == nil then
-  table.unpack = unpack
-end
-
 format = format or string.format
 
 SlashCmdList = SlashCmdList or {}
@@ -1013,8 +1009,6 @@ if table.wipe == nil then
     return tbl
   end
 end
-
-tWipe = tWipe or table.wipe
 
 local function installSecureHook(object, key, original, hook)
   local hooked = newSecureHook(original, hook)
@@ -1281,66 +1275,6 @@ if CopyTable == nil then
       return __wow_shallow_copy_table(source)
     end
     return __wow_deep_copy_table(source)
-  end
-end
-
--- INFERRED: retain this generic provider bridge for other profiles only.
-if not retireGenericFrameHelpers then
-  local frameMeta = GetFrameMetatable and GetFrameMetatable()
-  local frameIndex = frameMeta and frameMeta.__index
-  if type(frameIndex) == "table" then
-    if frameIndex.AddDataProvider == nil then
-      -- Keep in sync with the AddDataProvider fallback in
-      -- workarounds/temporary/frame_helper_defaults.rs: whichever installs
-      -- first wins the == nil guard.
-      function frameIndex:AddDataProvider(provider)
-        local fields = debug.getfenv(self)
-        if type(fields) ~= "table" then
-          return
-        end
-        local store = fields[1]
-        if type(store) ~= "table" then
-          store = {}
-          fields[1] = store
-        end
-        local providers = store.dataProviders
-        if type(providers) ~= "table" then
-          providers = {}
-          store.dataProviders = providers
-        end
-        for i = 1, #providers do
-          if providers[i] == provider then
-            return
-          end
-        end
-        providers[#providers + 1] = provider
-        if type(provider) == "table" and type(provider.OnAdded) == "function" then
-          pcall(provider.OnAdded, provider, self)
-        end
-        if type(provider) == "table" and provider.pin ~= nil then
-          provider.pin.dataProvider = provider
-        end
-        if type(provider) == "table" and provider.pin == nil then
-          provider.pin = { dataProvider = provider }
-        end
-      end
-    end
-
-    if frameIndex.RemoveDataProvider == nil then
-      function frameIndex:RemoveDataProvider(provider)
-        local fields = debug.getfenv(self)
-        local providers = fields and fields[1] and fields[1].dataProviders
-        if type(providers) ~= "table" then
-          return
-        end
-        for i = #providers, 1, -1 do
-          if providers[i] == provider then
-            table.remove(providers, i)
-          end
-        end
-      end
-    end
-
   end
 end
 

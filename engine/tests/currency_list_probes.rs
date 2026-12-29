@@ -137,12 +137,13 @@ const WATCHED_LIST_DISPLAY: &str = r#"
 fn query_watched_list_display(env: &WowLuaEnv) -> (String, i32, i32, i64, i32) {
     let (modern, expected_count) = match ACTIVE {
         ClientProfile::Retail if cfg!(feature = "retail-12-2-0") => (true, 25),
-        ClientProfile::Retail => (true, 15),
+        ClientProfile::Retail | ClientProfile::Ptr => (true, 15),
         ClientProfile::WowForever => (true, 20),
         _ => (false, 9),
     };
     env.eval(&format!(
-        "local query = function(...) {WATCHED_LIST_DISPLAY} end; return query({modern}, {expected_count}, {})", ACTIVE == ClientProfile::Retail
+        "local query = function(...) {WATCHED_LIST_DISPLAY} end; return query({modern}, {expected_count}, {})",
+        matches!(ACTIVE, ClientProfile::Retail | ClientProfile::Ptr)
     ))
     .unwrap()
 }
@@ -230,6 +231,7 @@ fn get_backpack_currency_info_returns_nothing_when_existing_currency_row_is_remo
     assert_currency_membership_preserved(&env);
 }
 
+#[cfg(not(feature = "client-wrath"))]
 #[test]
 fn get_currency_list_link_matches_the_displayed_row() {
     // Pinned declarations: CurrencyInfoDocumentation.lua:312-326 (Retail, PTR,
@@ -238,9 +240,6 @@ fn get_currency_list_link_matches_the_displayed_row() {
     // Blizzard_PTRFeedback/Blizzard_PTRFeedback_Tooltips.lua:44 (Mists cache) and
     // :180 (Retail cache).
     // Native builder (decomp Round 2 Q1.b, builds 70688 / 70668 / 70707).
-    if ACTIVE == ClientProfile::Wrath {
-        return;
-    }
     let env = env();
     let (link, expected, past_the_list, header_kind): (String, String, i32, String) = env
         .eval(

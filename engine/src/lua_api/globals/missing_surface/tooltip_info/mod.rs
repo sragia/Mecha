@@ -1,12 +1,18 @@
 mod builders;
+mod cooldown_text;
+mod item_effect_lines;
 #[cfg(feature = "client-mists")]
 mod mists_currency;
 mod probes;
 mod recipe_rank;
+mod resolved_action;
 mod sources;
 mod spell;
 #[cfg(feature = "retail-12-2-0")]
 mod spell_facts;
+mod spell_cast_row;
+mod spell_cooldown_lines;
+mod spell_cost_range;
 mod unit;
 
 use super::ensure_namespace;
@@ -14,6 +20,7 @@ use crate::lua_api::methods::{
     call_function_state, create_string, table_get, table_set, val_to_string,
 };
 use crate::lua_bridge::table_set_rust_fn_static;
+pub(crate) use builders::OwnedPresentation;
 #[cfg(feature = "retail-12-1-5")]
 pub(crate) use builders::empty_untyped_tooltip;
 pub(crate) use builders::{
@@ -63,6 +70,8 @@ pub(super) fn register_pet_info_surface(state: &mut LuaState) -> LuaResult<()> {
 
 fn register_c_tooltip_info(state: &mut LuaState) -> LuaResult<()> {
     let table_ref = ensure_namespace(state, "C_TooltipInfo")?;
+    #[cfg(feature = "client-ptr")]
+    crate::c_api::c_tooltip_info_aura_instance::link_ptr_secure_table(state, table_ref)?;
     register_mainline_tooltip_info(state, table_ref)?;
     register_tooltip_loot_info(state, table_ref)?;
     register_socketed_relic_tooltip_info(state, table_ref)?;
@@ -240,16 +249,14 @@ pub(crate) fn tooltip_for_item_context(
     }
 }
 
-pub(crate) fn tooltip_for_item_context_with_socket_projection(
+pub(crate) fn tooltip_for_owned_item_context(
     state: &mut LuaState,
     item_id: u32,
     item: Option<&crate::items::ItemInfo>,
-    projection: &[sim_inventory::ItemSocketProjectionRow],
+    owned: &OwnedPresentation,
 ) -> rilua::Val {
     match item {
-        Some(item) => {
-            builders::tooltip_for_item_info_with_socket_projection(state, item_id, item, projection)
-        }
+        Some(item) => builders::tooltip_for_owned_item_info(state, item_id, item, owned),
         None => builders::empty_tooltip(state, super::TOOLTIP_TYPE_ITEM),
     }
 }
@@ -287,12 +294,26 @@ pub(crate) fn tooltip_for_item_hyperlink(
     sources::tooltip_for_item_link(state, parsed, hide_vendor_price)
 }
 
+/// The item ID of an item or toy payload.
+pub(crate) fn shown_item_id(state: &mut LuaState, tooltip: Val) -> Option<u32> {
+    let Val::Num(kind) = table_get(state, tooltip, "type") else {
+        return None;
+    };
+    let is_item = kind == super::TOOLTIP_TYPE_ITEM || kind == spell::TOOLTIP_TYPE_TOY;
+    match table_get(state, tooltip, "id") {
+        Val::Num(id) if is_item && id > 0.0 => Some(id as u32),
+        _ => None,
+    }
+}
+
 /// R82 link flags are kept separate from ordinary spell-ID queries.
 pub(crate) fn tooltip_for_link_spell(state: &mut LuaState, id: u32) -> Val {
     spell::tooltip_for_spell_options(state, id, true, true)
 }
 
-pub(crate) use spell::{cast_time_text, tooltip_for_mount_link};
+pub(crate) use probes::trade_skill_item_tooltip;
+pub(crate) use spell::{cast_time_text, tooltip_for_button_spell, tooltip_for_mount_link};
+pub(crate) use spell_cost_range::cost_range_rows;
 
 pub(crate) fn uses_stance_spell_content() -> bool {
     use crate::client_profile::ACTIVE;
@@ -370,6 +391,7 @@ pub(crate) fn tooltip_for_socketed_relic_context(
     builders::tooltip_for_socketed_relic(state, item_id, item, relic)
 }
 
+/// `None` is a query without a return value.
 #[cfg(feature = "retail-12-0-5")]
 pub(crate) fn tooltip_for_spell_identifier_options(
     state: &mut LuaState,
@@ -377,12 +399,14 @@ pub(crate) fn tooltip_for_spell_identifier_options(
     is_mount: bool,
     dont_override: bool,
     is_link: bool,
-) -> rilua::Val {
-    match spell_id {
-        Some(id) if is_mount => spell::tooltip_for_mount_spell_id(state, id),
-        Some(id) => spell::tooltip_for_spell_options(state, id, dont_override, is_link),
-        None => builders::empty_tooltip(state, super::TOOLTIP_TYPE_SPELL),
+) -> Option<rilua::Val> {
+    if !is_mount {
+        return spell::tooltip_for_spell_query(state, spell_id?, dont_override, is_link);
     }
+    Some(match spell_id {
+        Some(id) => spell::tooltip_for_mount_spell_id(state, id),
+        None => builders::empty_tooltip(state, super::TOOLTIP_TYPE_SPELL),
+    })
 }
 
 /// Select a supplied unit aura before the tooltip builder allocates in the VM.
@@ -500,7 +524,7 @@ fn append_line_with_right(
     if let Some(right_text) = right_text {
         if builders::uses_modern_tooltip_data() {
             let rgb = right_color
-                .or_else(|| builders::global_color(state, b"NORMAL_FONT_COLOR"))
+                .or_else(|| builders::client_color(state, b"NORMAL_FONT_COLOR"))
                 .unwrap_or((1.0, 0.82, 0.0));
             let color = builders::color_table(state, rgb.0, rgb.1, rgb.2, 1.0);
             state.push(color);
@@ -568,23 +592,33 @@ pub(crate) fn format_global_pair(
 }
 
 /// Format a pinned global string with one text argument.
-
 pub(crate) fn format_global_text(
     state: &mut LuaState,
     key: &str,
     value: &str,
 ) -> LuaResult<String> {
-    let template = crate::c_api::global_val(state, key);
+    format_global_texts(state, key, &[value])
+}
+
+/// Format a pinned global string with text arguments.
+pub(crate) fn format_global_texts(
+    state: &mut LuaState,
+    key: &str,
+    values: &[impl AsRef<str>],
+) -> LuaResult<String> {
     let formatter = crate::c_api::global_val(state, "format");
-    let text = create_string(state, value);
-    let formatted = call_function_state(state, formatter, &[template, text])?;
+    let mut arguments = vec![crate::c_api::global_val(state, key)];
+    for value in values {
+        arguments.push(create_string(state, value.as_ref()));
+    }
+    let formatted = call_function_state(state, formatter, &arguments)?;
     val_to_string(state, formatted)
         .ok_or_else(|| rilua::runtime_error(format!("localized formatter did not return {key}")))
 }
 
-/// Pinned named color as RGB, or `None` when the global is absent.
+/// Client color row as RGB, or `None` when the client has no such color.
 pub(crate) fn named_color(state: &mut LuaState, key: &str) -> Option<(f64, f64, f64)> {
-    builders::global_color(state, key.as_bytes())
+    builders::client_color(state, key.as_bytes())
 }
 
 /// Pinned global string value, or `None` when the global is absent.
@@ -802,7 +836,7 @@ mod tests {
         }
         let tooltip = {
             let mut lua = env.rilua_mut();
-            tooltip_for_unit(lua.state_mut(), "player")
+            tooltip_for_unit(lua.state_mut(), "player").expect("the player has a tooltip")
         };
         let mut lua = env.rilua_mut();
         let state = lua.state_mut();

@@ -1,7 +1,7 @@
 //! Frame widget - the base container for UI elements.
 
 pub use super::frame_types::*;
-use super::{Anchor, AnchorPoint, ScriptInput, WidgetType, next_region_order, next_widget_id};
+use super::{Anchor, AnchorPoint, WidgetType, next_region_order, next_widget_id};
 use crate::BlendMode;
 use crate::atlas::NineSliceAtlasInfo;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -90,6 +90,8 @@ pub struct Frame {
     pub width_is_text_auto: bool,
     /// Whether height was set by text auto-sizing (vs explicit SetHeight/anchors).
     pub height_is_text_auto: bool,
+    /// The string height of a FontString since its last clear; see `string_height.rs`.
+    pub string_height: Option<super::StoredStringHeight>,
     /// Clamp rect insets (left, right, top, bottom) applied during layout resolution.
     pub clamp_rect_insets: (f32, f32, f32, f32),
     pub clamped_to_screen: bool,
@@ -243,7 +245,8 @@ pub struct FrameCold {
     pub movable: bool,
     pub resizable: bool,
     pub resize_bounds_min: (f32, f32),
-    pub resize_bounds_max: Option<(f32, f32)>,
+    /// A zero width or height is no limit.
+    pub resize_bounds_max: (f32, f32),
     pub user_placed: bool,
     pub dont_save_position: bool,
     pub registered_mouse_buttons: HashSet<String>,
@@ -277,8 +280,11 @@ pub struct FrameCold {
     /// Text scale factor (for FontString widgets).
     pub text_scale: f64,
     pub font_string_scale_animation_mode: u8,
-    /// Preserve fractional text line height instead of the legacy whole-pixel ceiling.
+    /// The last `SetSmoothScaling` or XML `smoothScaling` value.
     pub font_string_smooth_scaling: bool,
+    /// The line height is the unrounded font height, not the rounded face
+    /// height. Never cleared once set (answer 211).
+    pub font_string_exact_line_height: bool,
     /// Normal texture path (for Button widgets).
     pub normal_texture: Option<String>,
     /// Normal texture UV coords (left, right, top, bottom) for atlas-based buttons.
@@ -567,9 +573,12 @@ pub struct FrameCold {
     pub scroll_vertical: f64,
 
     // --- Cooldown fields ---
-    /// Cooldown start time.
+    /// Cooldown start time: seconds of the UI clock, or Unix seconds.
     pub cooldown_start: f64,
-    /// Cooldown duration in seconds.
+    /// Set by `SetCooldownUNIX`: `cooldown_start` is Unix time and the end
+    /// follows the server time in whole seconds.
+    pub cooldown_unix: bool,
+    /// Cooldown duration in seconds, divided by `cooldown_mod_rate`.
     pub cooldown_duration: f64,
     /// Whether the cooldown runs or is paused. False before it starts and after its end.
     pub cooldown_active: bool,
@@ -591,6 +600,8 @@ pub struct FrameCold {
     pub cooldown_edge_texture: Option<String>,
     /// Optional bling overlay texture path.
     pub cooldown_bling_texture: Option<String>,
+    /// End of the bling after a finished cooldown, in seconds of the UI clock.
+    pub cooldown_bling_end: Option<f64>,
     /// Countdown display duration in milliseconds, unaffected by modRate.
     pub cooldown_display_duration_ms: f64,
     /// Cooldown modRate value from SetCooldown* APIs.
@@ -603,7 +614,7 @@ pub struct FrameCold {
     pub cooldown_countdown_abbrev_threshold_seconds: f64,
     /// Stored milliseconds-display threshold in seconds; no rendering behavior modeled.
     pub cooldown_countdown_milliseconds_threshold_seconds: f64,
-    /// Minimum countdown duration before text should show, in milliseconds.
+    /// Text shows only if `cooldown_duration` is longer than this, in milliseconds.
     pub cooldown_min_countdown_duration_ms: f64,
     /// Whether countdown text should use aura-style display rules.
     pub cooldown_use_aura_display_time: bool,
@@ -640,9 +651,8 @@ pub struct FrameCold {
     /// File and line captured by Retail `CreateTexture` at object creation.
     pub source_location: Option<String>,
 
-    /// Whether the parent was defaulted (e.g. UIParent) rather than explicitly set.
-    /// Used by SetAllPoints to match wowless headless behavior where default-parented
-    /// frames anchor to screen (nil) rather than to the default parent.
+    /// Whether `CreateFrame` supplied `UIParent` for a missing parent. Such a parent does not
+    /// give its name to `$parent`.
     pub default_parent: bool,
 
     /// Whether this frame is forbidden (secure-restricted, e.g. created inside ScopedModifier forbidden="true").
@@ -725,16 +735,34 @@ impl Default for Frame {
     }
 }
 
+/// 1 UI unit, the least width and height of a FontString region (answer 217).
+pub(crate) const MINIMUM_FONTSTRING_EXTENT: f32 = 1.0;
+
 impl Frame {
-    /// Seconds from the start of the cooldown to `now`, or `None` when it is over.
-    ///
-    /// `modRate` does not move the end. Blizzard's code takes `start + duration` for it
-    /// (RuneFrame.lua) and divides only the time that it shows (`timeLeft / timeMod` in
-    /// BuffFrame.lua).
-    fn cooldown_elapsed(&self, now: f64) -> Option<f64> {
+    /// Elapsed cooldown time at `elapsed_secs` of the UI clock, divided by the
+    /// rate like `cooldown_duration`, so the rate does not move the end. Blizzard's
+    /// code takes `start + duration` for it (RuneFrame.lua). Unix mode ignores that
+    /// clock and changes at most once per second. A paused cooldown stands still.
+    pub fn cooldown_elapsed_since_start(&self, elapsed_secs: f64) -> f64 {
+        let now = if self.cooldown_unix {
+            crate::server_time::server_time_seconds().floor()
+        } else {
+            elapsed_secs
+        };
         let now = self.cooldown_paused_at.unwrap_or(now);
         // The clock counts whole milliseconds. Rounding removes the error of the subtraction.
-        let elapsed = ((now - self.cooldown_start) * 1000.0).round() / 1000.0;
+        let since_start = ((now - self.cooldown_start) * 1000.0).round() / 1000.0;
+        let elapsed = since_start.max(0.0) / self.cooldown_mod_rate;
+        if self.cooldown_unix {
+            elapsed.round()
+        } else {
+            elapsed
+        }
+    }
+
+    /// The elapsed time of a cooldown that runs, or `None` when none runs or it is over.
+    fn cooldown_elapsed(&self, now: f64) -> Option<f64> {
+        let elapsed = self.cooldown_elapsed_since_start(now);
         (self.cooldown_active && elapsed < self.cooldown_duration).then_some(elapsed)
     }
 
@@ -747,9 +775,13 @@ impl Frame {
     /// The seconds that the countdown numbers show at `now`, if they show at all.
     pub fn cooldown_countdown_seconds(&self, now: f64) -> Option<f64> {
         let shows = !self.cooldown_hide_countdown
-            && self.cooldown_display_duration_ms >= self.cooldown_min_countdown_duration_ms;
+            && self.cooldown_duration * 1000.0 > self.cooldown_min_countdown_duration_ms;
         let elapsed = self.cooldown_elapsed(now).filter(|_| shows)?;
-        Some((self.cooldown_duration - elapsed) / self.cooldown_mod_rate)
+        Some(self.cooldown_duration - elapsed)
+    }
+
+    pub fn cooldown_remaining_seconds(&self, elapsed_secs: f64) -> Option<f64> {
+        self.cooldown_countdown_seconds(elapsed_secs)
     }
 
     /// Stop the clock of the cooldown at `now` or let it go on from where it stood.
@@ -831,36 +863,46 @@ impl Frame {
     }
 
     pub fn new(widget_type: WidgetType, name: Option<String>, parent_id: Option<u64>) -> Self {
-        let mouse_enabled = matches!(
-            widget_type,
-            WidgetType::Button
-                | WidgetType::CheckButton
-                | WidgetType::EditBox
-                | WidgetType::Slider
-                | WidgetType::SimpleHTML
-        );
         let mut frame = Self {
             widget_type,
             name,
             parent_id,
             ..Default::default()
         };
-        frame.mouse_enabled = mouse_enabled;
-        frame.mouse_motion_enabled = mouse_enabled;
         frame.clips_children = false;
-        frame.hyperlinks_enabled = widget_type == WidgetType::SimpleHTML;
-        if widget_type == WidgetType::GameTooltip {
-            frame.frame_strata = FrameStrata::Tooltip;
-            frame.has_fixed_frame_strata = true;
-        }
-        if widget_type == WidgetType::EditBox {
-            frame.initialize_editbox();
-        }
-        if widget_type == WidgetType::FontString {
-            frame.initialize_font_string();
-        }
+        frame.initialize_for_type();
         frame.apply_client_defaults();
         frame
+    }
+
+    /// The defaults that only one object type has.
+    fn initialize_for_type(&mut self) {
+        self.initialize_input_for_type();
+        if self.widget_type == WidgetType::GameTooltip {
+            self.frame_strata = FrameStrata::Tooltip;
+            self.has_fixed_frame_strata = true;
+        }
+        if self.widget_type == WidgetType::EditBox {
+            self.initialize_editbox();
+        }
+        if self.widget_type == WidgetType::FontString {
+            self.initialize_font_string();
+        }
+    }
+
+    /// The input a new object takes (`docs/specs/frame-input.md`). The wheel
+    /// is off for every type. SimpleHTML takes its links, not the mouse.
+    fn initialize_input_for_type(&mut self) {
+        self.set_mouse_enabled(matches!(
+            self.widget_type,
+            WidgetType::Button
+                | WidgetType::CheckButton
+                | WidgetType::EditBox
+                | WidgetType::Slider
+                | WidgetType::ColorSelect
+        ));
+        self.keyboard_enabled = self.widget_type == WidgetType::EditBox;
+        self.hyperlinks_enabled = self.widget_type == WidgetType::SimpleHTML;
     }
 
     fn initialize_font_string(&mut self) {
@@ -870,7 +912,46 @@ impl Frame {
         self.height_is_text_auto = true;
     }
 
-    pub(crate) fn uses_fontstring_auto_size_floor(&self) -> bool {
+    /// The extent of a dimension whose stored or measured size is `size`: a
+    /// FontString is at least 1 UI unit wide and high, in its own units, also
+    /// with a smaller explicit size (answers 217 and 219).
+    pub(crate) fn minimum_extent(&self, size: f32) -> f32 {
+        if self.widget_type == WidgetType::FontString {
+            size.max(MINIMUM_FONTSTRING_EXTENT)
+        } else {
+            size
+        }
+    }
+
+    /// Whether `SetSecurityDisableSetText` blocks Lua text writes to this box (VERIFIED for
+    /// Retail, PTR, Mists and Forever, INFERRED for Era and Anniversary, clean-room 266). The
+    /// Wrath client has no such method (INFERRED).
+    pub(crate) fn editbox_rejects_lua_text(&self) -> bool {
+        crate::client_profile::ACTIVE != crate::client_profile::ClientProfile::Wrath
+            && self.widget_type == WidgetType::EditBox
+            && self.editbox_security_disable_set_text
+    }
+
+    /// Whether anchors fix both edges, horizontally and vertically.
+    pub(crate) fn anchored_spans(&self) -> (bool, bool) {
+        use AnchorPoint::{Bottom, BottomLeft, BottomRight, Left, Right, Top, TopLeft, TopRight};
+        let has = |points: [AnchorPoint; 3]| {
+            self.anchors
+                .iter()
+                .any(|anchor| points.contains(&anchor.point))
+        };
+        (
+            has([TopLeft, Left, BottomLeft]) && has([TopRight, Right, BottomRight]),
+            has([TopLeft, Top, TopRight]) && has([BottomLeft, Bottom, BottomRight]),
+        )
+    }
+
+    pub(crate) fn has_no_text(&self) -> bool {
+        self.text.as_deref().is_none_or(str::is_empty) && self.text_segments.is_empty()
+    }
+
+    /// The clients with the measured item 45 invalidation and exact extents.
+    pub(crate) fn uses_item45_fontstring_measurement(&self) -> bool {
         cfg!(any(
             feature = "retail-12-1-5",
             feature = "client-wowforever"
@@ -881,15 +962,6 @@ impl Frame {
     pub fn set_mouse_enabled(&mut self, enable: bool) {
         self.mouse_enabled = enable;
         self.mouse_motion_enabled = enable;
-    }
-
-    /// A new script switches on the input that it listens to.
-    pub fn enable_input_of(&mut self, input: ScriptInput) {
-        match input {
-            ScriptInput::Mouse => self.set_mouse_enabled(true),
-            ScriptInput::MouseWheel => self.mouse_wheel_enabled = true,
-            ScriptInput::Keyboard => self.keyboard_enabled = true,
-        }
     }
 
     /// Whether the frame takes part in click or hover hit testing.
@@ -916,8 +988,14 @@ impl Frame {
         self.is_enabled() || self.motion_scripts_while_disabled
     }
 
+    /// The pointer can be on a hyperlink of this frame's text. A link needs no
+    /// mouse input (clean-room answer 199a).
+    pub fn takes_hyperlinks(&self) -> bool {
+        self.hyperlinks_enabled || self.propagate_hyperlinks_to_parent
+    }
+
     pub fn has_hit_grid_input(&self) -> bool {
-        self.accepts_mouse() || self.mouse_wheel_enabled
+        self.accepts_mouse() || self.mouse_wheel_enabled || self.takes_hyperlinks()
     }
 
     pub(crate) fn fits_simple_html_contents(&self) -> bool {
@@ -957,26 +1035,7 @@ impl Frame {
     ) {
         self.upsert_anchor(Anchor {
             point,
-            relative_to: None,
             relative_to_id,
-            relative_point,
-            x_offset,
-            y_offset,
-        });
-    }
-
-    pub fn set_point_with_name(
-        &mut self,
-        point: AnchorPoint,
-        relative_to: Option<String>,
-        relative_point: AnchorPoint,
-        x_offset: f32,
-        y_offset: f32,
-    ) {
-        self.upsert_anchor(Anchor {
-            point,
-            relative_to,
-            relative_to_id: None,
             relative_point,
             x_offset,
             y_offset,

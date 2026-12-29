@@ -24,7 +24,8 @@ mod frame_fields;
 mod frame_metatable;
 mod hot_static_literals;
 pub use frame_fields::get_or_create_frame_fields;
-use frame_metatable::{MethodSource, frame_metatable_for, seed_world_frame_methods};
+pub(crate) use frame_metatable::frame_native_widget;
+use frame_metatable::{MethodSet, frame_metatable, seed_world_frame_methods};
 
 /// Extract the frame ID (u64) from a Lua argument (a backed table).
 ///
@@ -169,7 +170,7 @@ pub fn frame_ref(state: &mut LuaState, id: u64) -> LuaResult<Val> {
     }
     let (lo, hi) = unpack_id(id);
     let table_ref = create_frame_table(state, lo, hi);
-    attach_frame_metatable(state, table_ref, id);
+    attach_frame_metatable(state, table_ref, id)?;
     seed_world_frame_methods(state, table_ref, id);
     // Frame backing tables are never deleted — wow-sim never removes a
     // frame from the registry. They must still be traversed by GC because
@@ -353,17 +354,20 @@ pub(crate) fn widget_metatable(state: &mut LuaState, widget_type: WidgetType) ->
     let Val::Table(base) = registry_get(state, "__rilua_frame_mt") else {
         return Err(runtime_error("frame metatable is not initialized"));
     };
-    let source = MethodSource::standard(widget_type);
-    Ok(frame_metatable_for(state, base, source))
+    frame_metatable(state, base, MethodSet::of_type(widget_type)?)
 }
 
 /// A method of the client type of a widget, whatever Lua code put on the widget itself.
 pub(crate) fn native_method(state: &mut LuaState, id: u64, name: &'static str) -> LuaResult<Val> {
-    let source = borrow_state(state)?.widgets.get(id).map(MethodSource::of);
-    let (Some(source), Val::Table(base)) = (source, registry_get(state, "__rilua_frame_mt")) else {
+    let methods = borrow_state(state)?
+        .widgets
+        .get(id)
+        .map(MethodSet::of_frame)
+        .transpose()?;
+    let (Some(methods), Val::Table(base)) = (methods, registry_get(state, "__rilua_frame_mt")) else {
         return Ok(Val::Nil);
     };
-    let metatable = frame_metatable_for(state, base, source);
+    let metatable = frame_metatable(state, base, methods)?;
     let index = table_get_static(state, metatable, "__index");
     Ok(table_get_static(state, index, name))
 }
@@ -372,7 +376,11 @@ pub(crate) fn native_method(state: &mut LuaState, id: u64, name: &'static str) -
 ///
 /// Methods are accessed via `__index` in the metatable, not copied directly.
 /// This avoids ~636 raw_set calls per frame and reduces memory/GC pressure.
-pub(crate) fn attach_frame_metatable(state: &mut LuaState, table_ref: GcRef<Table>, id: u64) {
+pub(crate) fn attach_frame_metatable(
+    state: &mut LuaState,
+    table_ref: GcRef<Table>,
+    id: u64,
+) -> LuaResult<()> {
     let mt_key = frame_mt_registry_key(state);
     let mt_val = state
         .gc
@@ -381,11 +389,12 @@ pub(crate) fn attach_frame_metatable(state: &mut LuaState, table_ref: GcRef<Tabl
         .map(|reg| reg.get_str(mt_key, &state.gc.string_arena))
         .unwrap_or(Val::Nil);
     if let Val::Table(mt_ref) = mt_val {
-        let source = borrow_state(state)
-            .ok()
-            .and_then(|sim| sim.widgets.get(id).map(MethodSource::of))
-            .unwrap_or_else(|| MethodSource::standard(WidgetType::Frame));
-        let type_mt = frame_metatable_for(state, mt_ref, source);
+        let methods = borrow_state(state)?
+            .widgets
+            .get(id)
+            .map(MethodSet::of_frame)
+            .ok_or_else(|| runtime_error(format!("widget {id} is not registered")))??;
+        let type_mt = frame_metatable(state, mt_ref, methods)?;
         if let Some(t) = state.gc.tables.get_mut(table_ref) {
             if let Val::Table(type_mt_ref) = type_mt {
                 t.set_metatable(Some(type_mt_ref));
@@ -395,6 +404,7 @@ pub(crate) fn attach_frame_metatable(state: &mut LuaState, table_ref: GcRef<Tabl
         }
         // Methods accessed via __index, no need to copy
     }
+    Ok(())
 }
 
 /// Get a numeric-keyed value from a table.
@@ -773,6 +783,13 @@ mod tests {
         let second = frame_ref(state, ui_parent_id).expect("second frame ref");
 
         assert_eq!(first, second, "frame_ref should reuse cached table refs");
+    }
+
+    #[test]
+    fn frame_ref_of_an_unregistered_widget_is_an_error() {
+        let env = WowLuaEnv::new().expect("env");
+        let mut lua = env.rilua_mut();
+        assert!(frame_ref(lua.state_mut(), u64::from(u32::MAX)).is_err());
     }
 
     #[test]

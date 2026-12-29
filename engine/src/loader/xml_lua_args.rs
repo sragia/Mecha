@@ -1,8 +1,10 @@
 //! Instance identities passed to generated XML Lua as data, never source text.
 
-use super::helpers::generate_set_point_code_with_refs;
+use super::helpers::{escape_lua_string, resolve_anchor_offset};
 use crate::lua_api::frame::methods::button_anchor_hierarchy as regions;
+use crate::lua_api::globals::template::direct;
 use crate::lua_api::loader_env::GeneratedChunkArg;
+use crate::xml::AnchorXml;
 use rilua::vm::closure::RustFn;
 
 #[derive(Default)]
@@ -52,12 +54,6 @@ impl XmlLuaArgs {
         self.bind_native_function(key, function)
     }
 
-    /// Bind the size of a texture's file, which most clients do not offer to Lua.
-    pub fn bind_file_dimension(&mut self, method: &str) -> String {
-        let (key, function) = crate::lua_api::frame::methods::file_dimension_method(method);
-        self.bind_native_function(key, function)
-    }
-
     pub fn bind_template_mixin(&mut self) -> String {
         let function = crate::lua_api::globals::real::mixins::mixin_of_template;
         self.bind_native_function("__templateMixin", function)
@@ -67,11 +63,19 @@ impl XmlLuaArgs {
         self.bind_native_function("__publishRegion", regions::publish_region_for_xml)
     }
 
-    pub fn bind_unresolved_mask_warning(&mut self) -> String {
+    /// The setter of XML `smoothScaling`, which has a Lua method only in some
+    /// profiles.
+    pub fn bind_smooth_scaling_setter(&mut self) -> String {
         self.bind_native_function(
-            "__warnUnresolvedMask",
-            regions::warn_unresolved_mask_for_xml,
+            "__setSmoothScaling",
+            crate::lua_api::frame::methods::text_attribute_event::set_smooth_scaling,
         )
+    }
+
+    /// The mask function of XML. The Lua method is only on textures, and an addon
+    /// can replace it.
+    pub fn bind_texture_masker(&mut self) -> String {
+        self.bind_native_function("__maskTexture", regions::mask_texture_for_xml)
     }
 
     fn bind_native_function(&mut self, key: &'static str, function: RustFn) -> String {
@@ -108,13 +112,16 @@ impl XmlLuaArgs {
         format!("_G[{argument}]")
     }
 
+    /// `SetPoint` calls for the anchors of a region. The chunk must hold the
+    /// parent in a local `parent`. An anchor without a target is dropped.
     pub fn anchor_code(
         &mut self,
         anchors: &crate::xml::AnchorsXml,
         target: &str,
         parent_name: &str,
     ) -> String {
-        self.set_point_code(anchors, &format!("{target}:SetPoint("), parent_name)
+        let call = format!("{target}:SetPoint(");
+        self.set_point_codes(anchors, target, &call, parent_name)
     }
 
     /// Anchors of a `<Line>`, whose public `SetPoint` refuses it.
@@ -125,7 +132,8 @@ impl XmlLuaArgs {
         parent_name: &str,
     ) -> String {
         let set_point = self.bind_native_function("__setLinePoint", regions::set_point_for_xml);
-        self.set_point_code(anchors, &format!("{set_point}({target}, "), parent_name)
+        let call = format!("{set_point}({target}, ");
+        self.set_point_codes(anchors, target, &call, parent_name)
     }
 
     pub fn bind_line_all_points(&mut self) -> String {
@@ -136,14 +144,59 @@ impl XmlLuaArgs {
         self.bind_native_function("__finishLineEnd", regions::finish_line_end_for_xml)
     }
 
-    fn set_point_code(
+    /// `call` is a `SetPoint` call up to its first argument.
+    fn set_point_codes(
         &mut self,
         anchors: &crate::xml::AnchorsXml,
+        target: &str,
         call: &str,
         parent_name: &str,
     ) -> String {
-        generate_set_point_code_with_refs(anchors, call, "parent", parent_name, "parent", |name| {
-            self.bind_frame_ref(name)
-        })
+        anchors
+            .anchors
+            .iter()
+            .map(|anchor| self.set_point_code(anchor, target, call, parent_name))
+            .collect()
+    }
+
+    fn set_point_code(
+        &mut self,
+        anchor: &AnchorXml,
+        target: &str,
+        call: &str,
+        parent_name: &str,
+    ) -> String {
+        let relative = self.anchor_relative(anchor, target, parent_name);
+        let point = anchor.point.as_deref().unwrap_or("TOPLEFT");
+        let relative_point = anchor.relative_point.as_deref().unwrap_or(point);
+        let (x, y) = resolve_anchor_offset(anchor);
+        format!(
+            r#"
+        do
+            local __relative = {relative}
+            if __relative then {call}"{point}", __relative, "{relative_point}", {x}, {y}) end
+        end
+        "#
+        )
+    }
+
+    /// Lua expression for the anchor target: nil when the XML names none that exists.
+    fn anchor_relative(&mut self, anchor: &AnchorXml, target: &str, parent_name: &str) -> String {
+        if let Some(key) = anchor.relative_key.as_deref() {
+            let lookup = self.bind_native_function("__relativeKey", direct::relative_key_for_xml);
+            return format!("{lookup}({target}, \"{}\")", escape_lua_string(key));
+        }
+        let name = match anchor.relative_to.as_deref() {
+            None | Some("$parent") => return "parent".into(),
+            Some(name) => name,
+        };
+        let expanded =
+            crate::lua_api::globals::create_frame::replace_parent_prefix(name, parent_name);
+        let global = self.bind_frame_ref(&expanded);
+        let lookup = self.bind_native_function("__relativeFrame", direct::relative_frame_for_xml);
+        format!(
+            "{lookup}({target}, {global}, \"{}\")",
+            escape_lua_string(name)
+        )
     }
 }

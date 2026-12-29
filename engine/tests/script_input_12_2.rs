@@ -70,8 +70,8 @@ fn a_script_of_an_xml_frame_switches_on_its_input() {
     }
 }
 
-/// INFERRED: a frame applies its templates first, each with its attributes and then its
-/// scripts, and its own element last.
+/// A script of a template switches its input on, and no element switches it off again
+/// (docs/specs/frame-input.md).
 #[test]
 fn an_element_changes_the_input_of_its_templates() {
     let env = environment();
@@ -93,7 +93,7 @@ fn an_element_changes_the_input_of_its_templates() {
         &env,
         r#"
         expect("clicks motion", input(Inherits))
-        expect("", input(SwitchesOff))
+        expect("clicks motion", input(SwitchesOff))
         expect("wheel", input(SwitchesOn))
         expect("clicks motion", input(CreateFrame("Frame", nil, nil, "ScriptTemplate")))
         "#,

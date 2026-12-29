@@ -25,7 +25,7 @@ makeAnchor("LongTextCalloutAnchor", 120)
 makeAnchor("ShortTextCalloutAnchor", 320)
 
 local function showCallout(calloutID, anchorName, text)
-    return C_ArrowCalloutManager.ShowCallout({
+    A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
         calloutID = calloutID,
         calloutFrame = anchorName,
         calloutDirection = Enum.ArrowCalloutDirection.Up,
@@ -37,7 +37,7 @@ local function showCallout(calloutID, anchorName, text)
 end
 
 local longText = "This callout message is intentionally long enough to exceed the maximum text width clamp."
-expect(showCallout(80, "LongTextCalloutAnchor", longText), "long text callout should show")
+showCallout(80, "LongTextCalloutAnchor", longText)
 
 local longTextFrame = ArrowCalloutFrameManager.currentCallouts[80].Content.Text
 local longNaturalWidth = longTextFrame:GetStringWidth()
@@ -48,7 +48,7 @@ expect(longNaturalWidth > 226, "long text should naturally measure wider than th
 expect(longClampedWidth == 226, "long text width should clamp exactly to 226: width=" .. tostring(longClampedWidth) .. " raw=" .. tostring(longRawWidth))
 
 local shortText = "Hi"
-expect(showCallout(81, "ShortTextCalloutAnchor", shortText), "short text callout should show")
+showCallout(81, "ShortTextCalloutAnchor", shortText)
 
 local shortTextFrame = ArrowCalloutFrameManager.currentCallouts[81].Content.Text
 local shortNaturalWidth = shortTextFrame:GetStringWidth()
@@ -63,7 +63,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn callout_text_width_clamps_to_maximum_only_for_long_text() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

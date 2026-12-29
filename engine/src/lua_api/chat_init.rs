@@ -4,10 +4,6 @@
 //! The vendor files and Edit Mode own its layout.
 //!
 use super::WowLuaEnv;
-use super::frame::methods::widgets::message_frame::add_message_silent;
-use super::methods::table_get;
-use crate::lua_bridge::table_set_rust_fn_static;
-use rilua::{LuaApiMut, Val};
 
 // Wrath's native startup shows and links its own chat frame.
 const PRESERVE_NATIVE_CHAT_LAYOUT: bool = cfg!(feature = "client-wrath");
@@ -46,17 +42,6 @@ fn register_fake_chat_data(env: &WowLuaEnv) {
 
 fn register_fake_chat_messages(env: &WowLuaEnv) {
     let _ = env.exec(FAKE_CHAT_MESSAGES_LUA);
-    register_fake_chat_poster(env);
-}
-
-/// The chat frames of the client have no such method, so the tickers get the function.
-fn register_fake_chat_poster(env: &WowLuaEnv) {
-    let mut lua = env.rilua_mut();
-    let state = lua.state_mut();
-    let globals = Val::Table(state.global);
-    if let Val::Table(chat) = table_get(state, globals, "_FakeChat") {
-        let _ = table_set_rust_fn_static(state, chat, "addMessage", add_message_silent);
-    }
 }
 
 fn register_fake_chat_names(env: &WowLuaEnv) {
@@ -79,8 +64,18 @@ fn register_fake_chat_names(env: &WowLuaEnv) {
 }
 
 fn schedule_fake_chat_tickers(env: &WowLuaEnv) {
-    let _ = env.exec(SCHEDULE_FAKE_CHAT_TICKERS_LUA);
+    let _ = env.exec(&format!(
+        "local ADD_MESSAGE = '{FAKE_CHAT_METHOD}'\n{SCHEDULE_FAKE_CHAT_TICKERS_LUA}"
+    ));
 }
+
+/// `AddMessage` is a Lua method of the stock mixin, except on Wrath: there it is our own
+/// method and writes each message to the terminal.
+const FAKE_CHAT_METHOD: &str = if cfg!(feature = "client-wrath") {
+    "_AddMessageSilent"
+} else {
+    "AddMessage"
+};
 
 const SHOW_CHAT_FRAME_LUA: &str = r#"
     if ChatFrame1 then
@@ -147,7 +142,7 @@ const SCHEDULE_FAKE_CHAT_TICKERS_LUA: &str = r#"
     end
     local function post(channel, prefix, r, g, b)
         local msg, name = fc:pick(channel)
-        fc.addMessage(ChatFrame1, timestamp() .. prefix ..
+        ChatFrame1[ADD_MESSAGE](ChatFrame1, timestamp() .. prefix ..
             "|Hplayer:" .. name .. "|h[" .. name .. "]|h: " .. msg,
             r, g, b)
     end
@@ -159,7 +154,7 @@ const SCHEDULE_FAKE_CHAT_TICKERS_LUA: &str = r#"
     end) end)
     C_Timer.After(10, function() C_Timer.NewTicker(40, function()
         local msg, name = fc:pick("say")
-        fc.addMessage(ChatFrame1,
+        ChatFrame1[ADD_MESSAGE](ChatFrame1,
             timestamp() .. "|Hplayer:" .. name .. "|h[" .. name .. "]|h says: " .. msg,
             1.0, 1.0, 1.0)
     end) end)

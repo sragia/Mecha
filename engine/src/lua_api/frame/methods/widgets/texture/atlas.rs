@@ -58,8 +58,11 @@ fn apply_atlas_name(
 ) -> LuaResult<bool> {
     let mut sim = borrow_state_mut(state)?;
     let widgets = &mut sim.widgets;
-    if let Some(frame) = widgets.get_mut_visual(id) {
+    if let Some(frame) = widgets.get_mut(id)
+        && frame.secret_texture != secret
+    {
         frame.secret_texture = secret;
+        widgets.mark_visual_dirty(id);
     }
     // Every atlas replaces the file size, which can be the layout size of a line.
     if widgets
@@ -73,16 +76,21 @@ fn apply_atlas_name(
         return Ok(false);
     }
     let Some(lookup) = crate::atlas::get_render_atlas_info(&atlas_name) else {
-        store_unknown_atlas(widgets, id, atlas_name);
+        write_texture_state(
+            widgets,
+            id,
+            [Some(atlas_name.as_str()), None],
+            clear_texture_source,
+        );
+        resize_to_source(widgets, id);
         return Ok(false);
     };
-    if let Some(frame) = widgets.get_mut(id) {
-        for (current, given) in frame.wrap_modes.iter_mut().zip(sampling.wrap_modes) {
-            *current = given.unwrap_or(*current);
-        }
-        frame.filter_mode = sampling.filter_mode;
-    }
-    apply_atlas(widgets, id, &atlas_name, &lookup, use_atlas_size);
+    let layout = AtlasLayout {
+        use_atlas_size,
+        wrap_modes: sampling.wrap_modes,
+        filter_mode: Some(sampling.filter_mode),
+    };
+    apply_atlas(widgets, id, &atlas_name, &lookup, layout);
     Ok(true)
 }
 
@@ -96,15 +104,76 @@ pub(super) fn resize_to_source(widgets: &mut crate::widget::WidgetRegistry, id: 
     }
 }
 
-fn store_unknown_atlas(widgets: &mut crate::widget::WidgetRegistry, id: u64, atlas_name: String) {
-    if let Some(frame) = widgets.get_mut_visual(id) {
-        frame.atlas = Some(atlas_name);
-        frame.texture = None;
-        frame.texture_source_dimensions = None;
-        frame.tex_coords = None;
-        frame.atlas_tex_coords = None;
+/// The size, wrap and filter arguments of `SetAtlas`. `None` keeps the current mode.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AtlasLayout {
+    use_atlas_size: bool,
+    wrap_modes: [Option<WrapMode>; 2],
+    filter_mode: Option<FilterMode>,
+}
+
+/// The drawn fields that `SetAtlas` writes on a texture, except names, secret flag and size.
+#[derive(Clone, Copy, PartialEq)]
+struct TextureState {
+    file_data_id: Option<i64>,
+    source_dimensions: Option<(u32, u32)>,
+    tex_coords: [Option<(f32, f32, f32, f32)>; 2],
+    tex_coords_quad: Option<[f32; 8]>,
+    tiles: [bool; 2],
+    wrap_modes: [WrapMode; 2],
+    filter_mode: FilterMode,
+    slice: ((f32, f32, f32, f32), i32),
+    slice_shrink_mode: i32,
+}
+
+impl TextureState {
+    fn of(frame: &crate::widget::Frame) -> Self {
+        Self {
+            file_data_id: frame.texture_file_data_id,
+            source_dimensions: frame.texture_source_dimensions,
+            tex_coords: [frame.tex_coords, frame.atlas_tex_coords],
+            tex_coords_quad: frame.tex_coords_quad,
+            tiles: [frame.horiz_tile, frame.vert_tile],
+            wrap_modes: frame.wrap_modes,
+            filter_mode: frame.filter_mode,
+            slice: (frame.texture_slice_margins, frame.texture_slice_mode),
+            slice_shrink_mode: frame.texture_slice_shrink_mode,
+        }
     }
-    resize_to_source(widgets, id);
+}
+
+/// Write the atlas and texture names and the fields that `write` sets. The frame is drawn
+/// again only when one of them changes; an equal name makes no new string.
+fn write_texture_state(
+    widgets: &mut crate::widget::WidgetRegistry,
+    id: u64,
+    [atlas, texture]: [Option<&str>; 2],
+    write: impl FnOnce(&mut crate::widget::Frame),
+) {
+    let Some(frame) = widgets.get_mut(id) else {
+        return;
+    };
+    let before = TextureState::of(frame);
+    write(frame);
+    let renamed = replace_name(&mut frame.atlas, atlas) | replace_name(&mut frame.texture, texture);
+    if renamed || before != TextureState::of(frame) {
+        widgets.mark_visual_dirty(id);
+    }
+}
+
+/// Whether `current` changed.
+fn replace_name(current: &mut Option<String>, new: Option<&str>) -> bool {
+    let changed = current.as_deref() != new;
+    if changed {
+        *current = new.map(str::to_owned);
+    }
+    changed
+}
+
+fn clear_texture_source(frame: &mut crate::widget::Frame) {
+    frame.texture_source_dimensions = None;
+    frame.tex_coords = None;
+    frame.atlas_tex_coords = None;
 }
 
 fn push_atlas_application_result(state: &mut LuaState, applied: bool) -> LuaResult<u32> {
@@ -124,16 +193,10 @@ fn set_atlas_usage_error() -> LuaResult<u32> {
 
 fn clear_atlas_texture(widgets: &mut crate::widget::WidgetRegistry, id: u64) {
     let parent_info = collect_parent_slot(widgets, id);
-    if let Some(frame) = widgets.get_mut_visual(id) {
-        frame.atlas = None;
-        frame.texture = None;
-        frame.texture_source_dimensions = None;
-        frame.tex_coords = None;
-        frame.atlas_tex_coords = None;
-    }
+    write_texture_state(widgets, id, [None, None], clear_texture_source);
     resize_to_source(widgets, id);
     if let Some((parent_id, parent_key)) = parent_info {
-        clear_button_slot(widgets, parent_id, parent_key);
+        write_button_slot(widgets, parent_id, parent_key, None);
     }
 }
 
@@ -144,20 +207,15 @@ fn apply_atlas(
     id: u64,
     atlas_name: &str,
     lookup: &crate::atlas::AtlasLookup,
-    use_atlas_size: bool,
+    layout: AtlasLayout,
 ) {
     let info = lookup.info;
     let tex_coords = atlas_slot_tex_coords(info);
     let parent_info = collect_parent_slot(widgets, id);
-    apply_atlas_to_frame(widgets, id, atlas_name, lookup, tex_coords, use_atlas_size);
+    apply_atlas_to_frame(widgets, id, atlas_name, lookup, tex_coords, layout);
     if let Some((parent_id, parent_key)) = parent_info {
-        propagate_atlas_to_button_slot(
-            widgets,
-            parent_id,
-            parent_key,
-            info.file.to_string(),
-            tex_coords,
-        );
+        let content = Some((info.file, tex_coords));
+        write_button_slot(widgets, parent_id, parent_key, content);
     }
 }
 
@@ -185,34 +243,58 @@ fn collect_parent_slot(
     place.filter(|_| is_button).map(|place| (parent.id, place))
 }
 
+fn is_rotating_statusbar_bar(widgets: &crate::widget::WidgetRegistry, id: u64) -> bool {
+    widgets
+        .get(id)
+        .and_then(|frame| widgets.get(frame.parent_id?))
+        .is_some_and(|bar| bar.statusbar_rotates_texture && bar.statusbar_bar_id == Some(id))
+}
+
 /// Write atlas name, source texture, and atlas UVs into the child frame.
-/// When `use_atlas_size` is true, also resize the frame to the slot dimensions.
+/// When `layout.use_atlas_size` is true, also resize the frame to the slot dimensions.
 pub(crate) fn apply_atlas_to_frame(
     widgets: &mut crate::widget::WidgetRegistry,
     id: u64,
     atlas_name: &str,
     lookup: &crate::atlas::AtlasLookup,
     tex_coords: (f32, f32, f32, f32),
-    use_atlas_size: bool,
+    layout: AtlasLayout,
 ) {
-    let Some(frame) = widgets.get_mut_visual(id) else {
+    let info = lookup.info;
+    let names = [Some(atlas_name), Some(info.file)];
+    let rotating_bar = is_rotating_statusbar_bar(widgets, id);
+    write_texture_state(widgets, id, names, |frame| {
+        frame.texture_file_data_id = None;
+        frame.texture_source_dimensions = None;
+        frame.tex_coords = Some(tex_coords);
+        frame.atlas_tex_coords = Some(tex_coords);
+        // The quad of a rotating status bar holds the rotation, not SetTexCoord.
+        if !rotating_bar {
+            frame.tex_coords_quad = None;
+        }
+        for (current, given) in frame.wrap_modes.iter_mut().zip(layout.wrap_modes) {
+            *current = given.unwrap_or(*current);
+        }
+        frame.filter_mode = layout.filter_mode.unwrap_or(frame.filter_mode);
+        replace_tile_and_slice_state(frame, info);
+    });
+    if layout.use_atlas_size {
+        resize_to_atlas(widgets, id, lookup);
+    }
+}
+
+fn resize_to_atlas(
+    widgets: &mut crate::widget::WidgetRegistry,
+    id: u64,
+    lookup: &crate::atlas::AtlasLookup,
+) {
+    let (width, height) = (lookup.width(), lookup.height());
+    let Some(frame) = widgets.get_mut(id) else {
         return;
     };
-    let info = lookup.info;
-    frame.atlas = Some(atlas_name.to_string());
-    frame.texture = Some(info.file.to_string());
-    frame.texture_file_data_id = None;
-    frame.texture_source_dimensions = None;
-    frame.tex_coords = Some(tex_coords);
-    frame.atlas_tex_coords = Some(tex_coords);
-    replace_tile_and_slice_state(frame, info);
-    if use_atlas_size {
-        let width = lookup.width() as f32;
-        let height = lookup.height() as f32;
-        if frame.width != width || frame.height != height {
-            frame.set_size(width, height);
-            widgets.mark_rect_dirty(id);
-        }
+    if frame.width != width || frame.height != height {
+        frame.set_size(width, height);
+        widgets.mark_rect_dirty(id);
     }
 }
 
@@ -232,87 +314,51 @@ fn replace_tile_and_slice_state(frame: &mut crate::widget::Frame, info: &crate::
     frame.texture_slice_shrink_mode = 0;
 }
 
-/// Copy atlas texture/UV data from a child texture onto the parent Button's
-/// corresponding slot field when `parent_key` names a standard button slot.
-fn propagate_atlas_to_button_slot(
-    widgets: &mut crate::widget::WidgetRegistry,
-    parent_id: u64,
+/// The texture and UV fields of a standard button slot.
+fn button_slot<'a>(
+    button: &'a mut crate::widget::Frame,
     parent_key: &str,
-    texture_path: String,
-    tex_coords: (f32, f32, f32, f32),
-) {
-    let Some(parent) = widgets.get_mut_visual(parent_id) else {
-        return;
+) -> Option<(&'a mut Option<String>, &'a mut Option<(f32, f32, f32, f32)>)> {
+    // One deref, so that two fields can be borrowed at once.
+    let button = &mut **button;
+    let slot = match parent_key {
+        "NormalTexture" => (&mut button.normal_texture, &mut button.normal_tex_coords),
+        "PushedTexture" => (&mut button.pushed_texture, &mut button.pushed_tex_coords),
+        "HighlightTexture" => (
+            &mut button.highlight_texture,
+            &mut button.highlight_tex_coords,
+        ),
+        "DisabledTexture" => (
+            &mut button.disabled_texture,
+            &mut button.disabled_tex_coords,
+        ),
+        "CheckedTexture" => (&mut button.checked_texture, &mut button.checked_tex_coords),
+        "DisabledCheckedTexture" => (
+            &mut button.disabled_checked_texture,
+            &mut button.disabled_checked_tex_coords,
+        ),
+        _ => return None,
     };
-    if !matches!(
-        parent.widget_type,
-        crate::widget::WidgetType::Button | crate::widget::WidgetType::CheckButton
-    ) {
-        return;
-    }
-    match parent_key {
-        "NormalTexture" => {
-            parent.normal_texture = Some(texture_path);
-            parent.normal_tex_coords = Some(tex_coords);
-        }
-        "PushedTexture" => {
-            parent.pushed_texture = Some(texture_path);
-            parent.pushed_tex_coords = Some(tex_coords);
-        }
-        "HighlightTexture" => {
-            parent.highlight_texture = Some(texture_path);
-            parent.highlight_tex_coords = Some(tex_coords);
-        }
-        "DisabledTexture" => {
-            parent.disabled_texture = Some(texture_path);
-            parent.disabled_tex_coords = Some(tex_coords);
-        }
-        "CheckedTexture" => {
-            parent.checked_texture = Some(texture_path);
-            parent.checked_tex_coords = Some(tex_coords);
-        }
-        "DisabledCheckedTexture" => {
-            parent.disabled_checked_texture = Some(texture_path);
-            parent.disabled_checked_tex_coords = Some(tex_coords);
-        }
-        _ => {}
-    }
+    Some(slot)
 }
 
-fn clear_button_slot(
+/// Mirror the atlas of a child texture into the slot of its button; `None` empties the slot.
+/// The button is drawn again only when the slot changes.
+fn write_button_slot(
     widgets: &mut crate::widget::WidgetRegistry,
-    parent_id: u64,
+    button_id: u64,
     parent_key: &str,
+    content: Option<(&str, (f32, f32, f32, f32))>,
 ) {
-    let Some(parent) = widgets.get_mut_visual(parent_id) else {
+    let button = widgets.get_mut(button_id);
+    let Some((texture, tex_coords)) = button.and_then(|frame| button_slot(frame, parent_key))
+    else {
         return;
     };
-    match parent_key {
-        "NormalTexture" => {
-            parent.normal_texture = None;
-            parent.normal_tex_coords = None;
-        }
-        "PushedTexture" => {
-            parent.pushed_texture = None;
-            parent.pushed_tex_coords = None;
-        }
-        "HighlightTexture" => {
-            parent.highlight_texture = None;
-            parent.highlight_tex_coords = None;
-        }
-        "DisabledTexture" => {
-            parent.disabled_texture = None;
-            parent.disabled_tex_coords = None;
-        }
-        "CheckedTexture" => {
-            parent.checked_texture = None;
-            parent.checked_tex_coords = None;
-        }
-        "DisabledCheckedTexture" => {
-            parent.disabled_checked_texture = None;
-            parent.disabled_checked_tex_coords = None;
-        }
-        _ => {}
+    let (new_texture, new_coords) = content.unzip();
+    if replace_name(texture, new_texture) || *tex_coords != new_coords {
+        *tex_coords = new_coords;
+        widgets.mark_visual_dirty(button_id);
     }
 }
 
@@ -632,8 +678,7 @@ fn resolve_texture_string(state: &LuaState, value: Val) -> (Option<String>, Opti
 }
 
 fn resolve_file_data_id_path(file_data_id: u32) -> String {
-    crate::manifest_interface_data::get_texture_path(file_data_id)
-        .map(|path| format!("Interface\\{}", path.replace('/', "\\")))
+    crate::lua_api::globals::real::texture_result::file_path(file_data_id)
         .unwrap_or_else(|| file_data_id.to_string())
 }
 
@@ -673,6 +718,14 @@ pub(super) fn get_file_height(state: &mut LuaState) -> LuaResult<u32> {
     let (_, height) = load_texture_file_dimensions(state)?;
     state.push(Val::Num(f64::from(height)));
     Ok(1)
+}
+
+/// Registry helper for generated XML code: the file width and height of a Texture.
+pub(crate) fn texture_file_size(state: &mut LuaState) -> LuaResult<u32> {
+    let (width, height) = load_texture_file_dimensions(state)?;
+    state.push(Val::Num(f64::from(width)));
+    state.push(Val::Num(f64::from(height)));
+    Ok(2)
 }
 
 fn load_texture_file_dimensions(state: &mut LuaState) -> LuaResult<(u32, u32)> {

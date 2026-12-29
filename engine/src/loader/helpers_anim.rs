@@ -1,6 +1,7 @@
 //! Animation group code generation helpers.
 
-use super::helpers::{apply_script_handlers, escape_lua_string};
+use super::helpers::{XML_HELPER_LOCALS, escape_lua_string, generate_scripts_code_for_target};
+use crate::lua_api::animation::AnimationType;
 use crate::lua_api::frame::methods::button_anchor_hierarchy::XML_TEXTURE_COORD_TRANSLATION;
 
 /// Generate Lua code for creating an animation group and its child animations from XML.
@@ -32,14 +33,14 @@ fn emit_anim_group_header(
 pub(crate) fn generate_animation_group_template_code(name: &str) -> Result<String, String> {
     let template = crate::xml::get_anim_group_template(name)
         .ok_or_else(|| format!("unknown animation group template: {name}"))?;
-    let mut code = String::from("local __ag, __wow_evaluate_xml_wrapper = ...\n");
+    let mut code = format!("local __ag, {XML_HELPER_LOCALS} = ...\n");
     emit_anim_group_body(&mut code, &template);
     Ok(code)
 }
 
 fn emit_anim_group_body(code: &mut String, group: &crate::xml::AnimationGroupXml) {
     emit_anim_group_props(code, group);
-    emit_anim_group_mixin(code, group);
+    emit_mixins(code, "__ag", &crate::xml::collect_anim_group_mixins(group));
     emit_inherited_anim_group_children(code, group);
     emit_anim_group_children(code, group);
     emit_anim_group_on_load(code);
@@ -119,7 +120,7 @@ fn emit_anim_group_children(code: &mut String, anim_group: &crate::xml::Animatio
     for element in &anim_group.elements {
         match element {
             crate::xml::AnimationElement::Scripts(scripts) => {
-                code.push_str(&generate_anim_group_scripts_code(scripts, "__ag"));
+                code.push_str(&generate_scripts_code_for_target("__ag", scripts));
             }
             crate::xml::AnimationElement::KeyValues(kv) => {
                 emit_anim_key_values(code, kv, "__ag");
@@ -172,12 +173,11 @@ fn resolve_animation_element(
     }
 }
 
-/// Emit Mixin() calls for an animation group, including inherited mixins.
-fn emit_anim_group_mixin(code: &mut String, anim_group: &crate::xml::AnimationGroupXml) {
-    let mixins = crate::xml::collect_anim_group_mixins(anim_group);
-    for m in &mixins {
+/// Emit a `Mixin()` call for each named table.
+fn emit_mixins(code: &mut String, target: &str, mixins: &[String]) {
+    for mixin in mixins {
         code.push_str(&format!(
-            "\n        if {m} then Mixin(__ag, {m}) end\n        "
+            "\n        if {mixin} then Mixin({target}, {mixin}) end\n        "
         ));
     }
 }
@@ -230,25 +230,36 @@ fn emit_pair_call(
 
 /// Generate Lua code for a single animation element within a group.
 fn generate_animation_code(anim: &crate::xml::AnimationXml, anim_type: &str) -> String {
-    let templates = match animation_template_layers(anim.inherits.as_deref()) {
+    let mut layers = match animation_template_layers(anim.inherits.as_deref()) {
         Ok(templates) => templates,
         Err(error) => return format!("error(\"{}\")\n", escape_lua_string(&error)),
     };
+    layers.push(anim.clone());
     let mut code = String::from("\n        do\n");
     emit_animation_header(&mut code, anim, anim_type);
-    for template in &templates {
-        emit_animation_properties(&mut code, template);
+    emit_animation_attributes(&mut code, &layers, AnimationType::from_str(anim_type));
+    for layer in &layers {
+        emit_animation_content(&mut code, layer);
     }
-    emit_animation_properties(&mut code, anim);
     code.push_str(ANIMATION_ON_LOAD);
     code.push_str("\n        end\n");
     code
 }
 
-/// Emit one factory node's properties without replacing the instance identity.
-pub(crate) fn generate_animation_template_code(template: &crate::xml::AnimationXml) -> String {
-    let mut code = String::from("local __anim, __wow_evaluate_xml_wrapper = ...\n");
-    emit_animation_properties(&mut code, template);
+/// Emit the attributes and the mixins of the nodes that the factory applies.
+pub(crate) fn generate_animation_attributes_code(
+    layers: &[crate::xml::AnimationXml],
+    anim_type: AnimationType,
+) -> String {
+    let mut code = String::from("local __anim = ...\n");
+    emit_animation_attributes(&mut code, layers, anim_type);
+    code
+}
+
+/// Emit the key values and scripts of one factory node.
+pub(crate) fn generate_animation_content_code(node: &crate::xml::AnimationXml) -> String {
+    let mut code = format!("local __anim, {XML_HELPER_LOCALS} = ...\n");
+    emit_animation_content(&mut code, node);
     code
 }
 
@@ -265,10 +276,58 @@ fn animation_template_layers(
         .map(Option::unwrap_or_default)
 }
 
-fn emit_animation_properties(code: &mut String, anim: &crate::xml::AnimationXml) {
-    emit_animation_common_props(code, anim);
-    emit_animation_flipbook_props(code, anim);
-    emit_animation_path_props(code, anim);
+/// Emit the attributes of all nodes (templates first), then their mixins. An XML attribute thus
+/// never calls a mixin method, and a script `method` of a template finds the last mixin.
+fn emit_animation_attributes(
+    code: &mut String,
+    layers: &[crate::xml::AnimationXml],
+    anim_type: AnimationType,
+) {
+    for layer in layers {
+        emit_animation_properties(code, layer, anim_type);
+    }
+    emit_mixins(
+        code,
+        "__anim",
+        &crate::xml::collect_animation_mixins(layers),
+    );
+}
+
+/// Emit the attributes that an animation of this type has. A template can be of another type than
+/// the animation that inherits it; the attributes of only that other type have no effect.
+fn emit_animation_properties(
+    code: &mut String,
+    anim: &crate::xml::AnimationXml,
+    anim_type: AnimationType,
+) {
+    emit_animation_timing_props(code, anim);
+    emit_animation_target_props(code, anim);
+    match anim_type {
+        AnimationType::Alpha => emit_animation_alpha_props(code, anim),
+        AnimationType::VertexColor => emit_animation_color_props(code, anim),
+        AnimationType::FlipBook => emit_animation_flipbook_props(code, anim),
+        AnimationType::Path => emit_animation_path_props(code, anim),
+        AnimationType::Translation
+        | AnimationType::LineTranslation
+        | AnimationType::TextureCoordTranslation => emit_animation_offset_props(code, anim),
+        AnimationType::Scale | AnimationType::LineScale => {
+            emit_animation_scale_props(code, anim);
+            emit_animation_origin_props(code, anim);
+        }
+        AnimationType::Rotation => {
+            emit_num_call(code, "__anim", "SetDegrees", anim.degrees);
+            emit_num_call(code, "__anim", "SetRadians", anim.radians);
+            emit_animation_origin_props(code, anim);
+        }
+        AnimationType::RadialProgress => {
+            emit_num_call(code, "__anim", "SetFromPercent", anim.from_percent);
+            emit_num_call(code, "__anim", "SetToPercent", anim.to_percent);
+        }
+        AnimationType::Animation => {}
+    }
+}
+
+fn emit_animation_origin_props(code: &mut String, anim: &crate::xml::AnimationXml) {
     if let Some(origin) = &anim.origin {
         let args = format!(
             "{}, {}, {}",
@@ -278,6 +337,9 @@ fn emit_animation_properties(code: &mut String, anim: &crate::xml::AnimationXml)
         );
         emit_call(code, "__anim", "SetOrigin", &args);
     }
+}
+
+fn emit_animation_content(code: &mut String, anim: &crate::xml::AnimationXml) {
     if let Some(values) = &anim.key_values {
         code.push_str(&super::xml_frame_codegen::generate_key_values_code(
             Some(values),
@@ -285,7 +347,7 @@ fn emit_animation_properties(code: &mut String, anim: &crate::xml::AnimationXml)
         ));
     }
     if let Some(scripts) = &anim.scripts {
-        code.push_str(&generate_anim_group_scripts_code(scripts, "__anim"));
+        code.push_str(&generate_scripts_code_for_target("__anim", scripts));
     }
 }
 
@@ -335,15 +397,6 @@ fn emit_xml_animation_defaults(code: &mut String, anim_type: &str) {
         code.push_str("\n        __anim:SetToAlpha(1)\n        ");
     }
 }
-
-fn emit_animation_common_props(code: &mut String, anim: &crate::xml::AnimationXml) {
-    emit_animation_timing_props(code, anim);
-    emit_animation_alpha_props(code, anim);
-    emit_animation_color_props(code, anim);
-    emit_animation_transform_props(code, anim);
-    emit_animation_target_props(code, anim);
-}
-
 fn emit_animation_timing_props(code: &mut String, anim: &crate::xml::AnimationXml) {
     emit_num_call(code, "__anim", "SetDuration", anim.duration);
     if let Some(order) = anim.order {
@@ -365,13 +418,13 @@ fn emit_animation_color_props(code: &mut String, anim: &crate::xml::AnimationXml
         ("SetEndColor", &anim.end_color),
     ] {
         if let Some(color) = color {
-            let color = format!("CreateColor({})", color.lua_values());
+            let color = format!("CreateColor({})", crate::loader::xml_color::lua_values(color));
             emit_call(code, "__anim", method, &color);
         }
     }
 }
 
-fn emit_animation_transform_props(code: &mut String, anim: &crate::xml::AnimationXml) {
+fn emit_animation_offset_props(code: &mut String, anim: &crate::xml::AnimationXml) {
     emit_pair_call(
         code,
         "__anim",
@@ -388,11 +441,6 @@ fn emit_animation_transform_props(code: &mut String, anim: &crate::xml::Animatio
         anim.offset_v,
         0.0,
     );
-    emit_animation_scale_props(code, anim);
-    emit_num_call(code, "__anim", "SetDegrees", anim.degrees);
-    emit_num_call(code, "__anim", "SetRadians", anim.radians);
-    emit_num_call(code, "__anim", "SetFromPercent", anim.from_percent);
-    emit_num_call(code, "__anim", "SetToPercent", anim.to_percent);
 }
 
 /// VERIFIED (clean-room 140): the plain pair applies first, From second and To
@@ -441,20 +489,4 @@ fn emit_animation_flipbook_props(code: &mut String, anim: &crate::xml::Animation
     emit_num_call(code, "__anim", "SetFlipBookFrameWidth", width);
     let height = anim.flip_book_frame_height;
     emit_num_call(code, "__anim", "SetFlipBookFrameHeight", height);
-}
-
-/// Generate Lua code for animation group script handlers (OnPlay, OnFinished, etc.).
-fn generate_anim_group_scripts_code(scripts: &crate::xml::ScriptsXml, group_ref: &str) -> String {
-    apply_script_handlers(
-        group_ref,
-        &[
-            ("OnLoad", scripts.on_load.last()),
-            ("OnPlay", scripts.on_play.last()),
-            ("OnFinished", scripts.on_finished.last()),
-            ("OnStop", scripts.on_stop.last()),
-            ("OnLoop", scripts.on_loop.last()),
-            ("OnPause", scripts.on_pause.last()),
-            ("OnUpdate", scripts.on_update.last()),
-        ],
-    )
 }

@@ -208,10 +208,10 @@ pub(super) fn line_height(state: &LuaState, frame: &Frame) -> f32 {
         .app_data::<WowLuaAppData>()
         .and_then(|app| app.font_system.as_ref());
     let height = match fonts {
-        Some(fonts) => fonts
-            .borrow()
-            .line_height(font_size * scale, frame.font_string_smooth_scaling)
-            .map(|height| height / scale),
+        Some(fonts) => {
+            let rule = frame.line_rule(fonts.borrow().raster_scale());
+            crate::render::font::line_height(font_size * scale, rule).map(|height| height / scale)
+        }
         None => line_height_for_font_size(font_size),
     };
     height.unwrap_or_default()

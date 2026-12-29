@@ -1,11 +1,14 @@
 //! Group creation, timer updates, frame/font-string registration, and quest blob methods.
 
+#[cfg(not(feature = "client-wrath"))]
+use crate::lua_api::methods::borrow_state;
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state, create_string, create_table,
-    extract_frame_id, frame_id_from_stack, get_or_create_frame_fields, table_get, table_get_static,
-    table_set, table_set_static, val_to_string,
+    borrow_state_mut, call_function_state, create_string, create_table, extract_frame_id,
+    frame_id_from_stack, get_or_create_frame_fields, table_get, table_get_static, table_set,
+    table_set_static, val_to_string,
 };
 use crate::lua_api::script_helpers::run_script_state;
+use crate::lua_api::script_helpers::root_dispatch_values;
 use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 #[cfg(not(feature = "client-wrath"))]
 use crate::quest_poi_blobs;
@@ -56,7 +59,6 @@ const GROUP_TIMER_METHODS: &[MethodBinding] = &[
     method!("GetTooltipIndex", get_tooltip_index),
     method!("SetAlertContainer", set_alert_container),
     method!("SetDefaultText", set_default_text),
-    method!("UpdateHeight", update_height),
     method!("SetSelectionTranslator", set_selection_translator),
     method!("SetItemButtonScale", set_item_button_scale),
     method!("UpdateItemContextMatching", update_item_context_matching),
@@ -164,18 +166,22 @@ pub fn force_update_timers(state: &mut LuaState) -> LuaResult<u32> {
     let Val::Table(active_timers_ref) = active_timers else {
         return Ok(0);
     };
-    let timers = state
+    let entries = state
         .gc
         .tables
         .get(active_timers_ref)
         .map(|t| t.hash_entries())
         .unwrap_or_default();
-    for (_, timer) in timers {
+    let timers: Vec<Val> = entries.into_iter().map(|(_, timer)| timer).collect();
+    // A timer can remove a later one and collect garbage: the Lua stack keeps them all.
+    let saved_top = root_dispatch_values(state, &[], &timers);
+    for timer in timers {
         let update_fn = table_get_static(state, timer, "OnUpdate");
         if matches!(update_fn, Val::Function(_)) {
             run_script_state(state, update_fn, &[timer]);
         }
     }
+    state.top = saved_top;
     Ok(0)
 }
 
@@ -252,13 +258,6 @@ pub fn set_default_text(state: &mut LuaState) -> LuaResult<u32> {
     }
     let fields = frame_fields_from_self(state)?;
     table_set(state, fields, "defaultText", stack_val(state, 2));
-    Ok(0)
-}
-
-pub fn update_height(state: &mut LuaState) -> LuaResult<u32> {
-    if call_fields_override_if_present(state, "UpdateHeight")? {
-        return Ok(0);
-    }
     Ok(0)
 }
 
@@ -484,25 +483,7 @@ pub fn draw_none(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-pub(crate) fn install_scenario_blob_methods(state: &mut LuaState, id: u64) -> LuaResult<()> {
-    use crate::client_profile::ACTIVE;
-    if !ACTIVE.shares_retail_12_api() {
-        return Ok(());
-    }
-    let is_scenario_poi = borrow_state(state)?.widgets.get(id).is_some_and(|frame| {
-        frame
-            .object_type_name
-            .as_deref()
-            .is_some_and(|name| name.eq_ignore_ascii_case("ScenarioPOIFrame"))
-    });
-    if !is_scenario_poi {
-        return Ok(());
-    }
-    let Val::Table(table) = crate::lua_api::methods::frame_ref(state, id)? else {
-        return Err(rilua::runtime_error("ScenarioPOIFrame needs a frame table"));
-    };
-    table_set_rust_fn_static(state, table, "DrawAll", draw_all_scenario_blobs)
-}
+pub(crate) const SCENARIO_POI_METHODS: &[(&str, RustFn)] = &[("DrawAll", draw_all_scenario_blobs)];
 
 // R88h195: DrawAll projects areas, not point icons. The host supplies vertices
 // already projected into each compatible map's top-left normalized space.

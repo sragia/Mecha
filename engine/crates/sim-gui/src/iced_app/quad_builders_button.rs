@@ -76,7 +76,7 @@ pub(super) fn build_button_quads(
     }
 
     let has_highlight_child = f.native_regions.get("HighlightTexture").is_some();
-    if is_hovered && !is_pressed && !has_highlight_child {
+    if is_hovered && f.is_enabled() && !has_highlight_child {
         emit_button_highlight(batch, bounds, f, alpha);
     }
 }

@@ -20,6 +20,8 @@ pub(super) struct SetupFrame<'a> {
     pub(super) frame: &'a crate::xml::FrameXml,
     pub(super) inherits: &'a str,
     pub(super) parent: &'a str,
+    /// `$parent` text for the name and the anchors of the frame itself.
+    pub(super) name_parent: &'a str,
     pub(super) parent_id: u64,
     pub(super) intrinsic_base: Option<&'a str>,
 }
@@ -71,9 +73,14 @@ fn apply_xml_setup_properties(
     frame_id: u64,
 ) -> Result<(), LoadError> {
     ensure_parent_refs_registered(env, setup, frame_id)?;
-    apply_xml_properties_direct(env, frame_id, setup.frame, setup.inherits, setup.parent)?;
-    apply_intrinsic_property(env, setup.intrinsic_base, frame_id);
-    Ok(())
+    apply_xml_properties_direct(
+        env,
+        frame_id,
+        setup.frame,
+        setup.inherits,
+        setup.name_parent,
+    )?;
+    apply_intrinsic_property(env, setup.intrinsic_base, frame_id)
 }
 
 fn ensure_parent_refs_registered(
@@ -396,18 +403,16 @@ fn apply_xml_properties_direct(
     frame_id: u64,
     frame: &crate::xml::FrameXml,
     inherits: &str,
-    parent: &str,
+    name_parent: &str,
 ) -> Result<(), LoadError> {
     use crate::lua_api::globals::template::direct;
     let state = env.state();
-    apply_xml_geometry_and_visibility(env, frame_id, frame, inherits, parent)?;
+    apply_xml_geometry_and_visibility(env, frame_id, frame, inherits, name_parent)?;
     apply_xml_input_properties(env, frame_id, frame, inherits);
     direct::apply_xml_clips_children(state, frame_id, frame, inherits);
-    direct::apply_xml_hit_rect_insets(state, frame_id, frame, inherits);
     direct::apply_xml_text_insets(state, frame_id, frame, inherits);
     #[cfg(feature = "client-wrath")]
     crate::wrath::backdrop::apply_xml_backdrop(state, frame_id, frame, inherits);
-    direct::apply_xml_clamped_to_screen(state, frame_id, frame, inherits);
     direct::apply_xml_protected(state, frame_id, frame, inherits);
     direct::apply_xml_id(state, frame_id, frame, inherits);
     direct::apply_xml_editbox_attributes(state, frame_id, frame, inherits);
@@ -429,13 +434,13 @@ fn apply_xml_geometry_and_visibility(
     frame_id: u64,
     frame: &crate::xml::FrameXml,
     inherits: &str,
-    parent: &str,
+    name_parent: &str,
 ) -> Result<(), LoadError> {
     use crate::lua_api::globals::template::direct;
     let state = env.state();
     direct::apply_xml_size(state, frame_id, frame, inherits);
     direct::apply_xml_set_all_points(state, frame_id, frame, inherits);
-    direct::apply_xml_anchors(state, frame_id, frame, inherits, parent);
+    direct::apply_xml_anchors(state, frame_id, frame, inherits, name_parent);
     for warning in &frame.dynamic_intrinsic_warnings {
         state
             .borrow_mut()
@@ -444,7 +449,6 @@ fn apply_xml_geometry_and_visibility(
     direct::apply_xml_frame_strata(state, frame_id, frame, inherits);
     direct::apply_xml_frame_level(state, frame_id, frame, inherits);
     apply_xml_hidden_with_child_on_show(env, frame_id, frame, inherits)?;
-    direct::apply_xml_toplevel(state, frame_id, frame, inherits);
     direct::apply_xml_roleset(state, frame_id, frame, inherits);
     direct::apply_xml_alpha(state, frame_id, frame, inherits);
     direct::apply_xml_scale(state, frame_id, frame, inherits);
@@ -471,6 +475,15 @@ fn apply_xml_input_properties(
 ) {
     use crate::lua_api::globals::template::direct;
     let state = env.state();
+    // The template chain pass already applied the flags of the inherited nodes.
+    direct::apply_node_flags(&mut state.borrow_mut(), frame_id, frame);
+    if let Some(scripts) = frame.scripts_merged() {
+        crate::lua_api::frame::methods::text_attribute_event::script_input::switch_on_xml_script_input(
+            &mut state.borrow_mut(),
+            frame_id,
+            &scripts,
+        );
+    }
     direct::apply_xml_motion_scripts_while_disabled(state, frame_id, frame, inherits);
     direct::apply_xml_register_for_clicks(state, frame_id, frame, inherits);
     direct::apply_xml_propagate_mouse_input(state, frame_id, frame, inherits);
@@ -511,13 +524,16 @@ fn apply_xml_forbidden_aspects(
 }
 
 /// Set the `intrinsic` property on intrinsic frames (e.g. frame.intrinsic = "DropdownButton").
-fn apply_intrinsic_property(env: &LoaderEnv<'_>, intrinsic_base: Option<&str>, frame_id: u64) {
-    if let Some(base) = intrinsic_base {
-        let _ = env.with_state(|state| {
-            crate::lua_api::globals::template::set_intrinsic(state, frame_id, base);
-            Ok::<(), crate::Error>(())
-        });
-    }
+fn apply_intrinsic_property(
+    env: &LoaderEnv<'_>,
+    intrinsic_base: Option<&str>,
+    frame_id: u64,
+) -> Result<(), LoadError> {
+    let Some(base) = intrinsic_base else {
+        return Ok(());
+    };
+    env.with_state(|state| crate::lua_api::globals::template::set_intrinsic(state, frame_id, base))
+        .map_err(|error| LoadError::Lua(error.to_string()))
 }
 
 fn fast_create_frame_profiling_enabled() -> bool {

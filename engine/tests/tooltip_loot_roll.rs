@@ -65,11 +65,11 @@ fn tooltip_loot_roll_original_hover_resolves_stored_descriptor() {
     // WM97 DQ7: the ingress decodes the host link once; the getter reads the stored
     // descriptor. Pinned list 591 adds 4 levels to catalog level 29 on the profiles
     // whose record set is modelled (Retail/PTR). Forever publishes the same getters
-    // but has no pinned classic record set here, so it resolves the catalog item.
+    // but has no pinned classic record set here, so it keeps catalog level 70.
     let level = if wow_ui_sim::client_profile::ACTIVE
         == wow_ui_sim::client_profile::ClientProfile::WowForever
     {
-        29
+        70
     } else {
         33
     };
@@ -89,10 +89,11 @@ fn tooltip_loot_roll_original_hover_resolves_stored_descriptor() {
     ))
     .unwrap();
     // A roll without a descriptor-bearing link stays a miss; no catalog item is invented.
+    // Without a link the admin call takes a roll ID that is an item ID as the item, so use none.
     env.exec(
         r#"
-        A_Admin.StartLootRoll(94, 60000, 'No Link', '', 4, 0)
-        assert(select('#', C_TooltipInfo.GetLootRollItem(94)) == 0, 'descriptor-free roll is a miss')
+        A_Admin.StartLootRoll(99000094, 60000, 'No Link', '', 4, 0)
+        assert(select('#', C_TooltipInfo.GetLootRollItem(99000094)) == 0, 'descriptor-free roll is a miss')
         "#,
     )
     .unwrap();

@@ -293,7 +293,7 @@ fn reanchor_resolved_movement(
         frame.clear_all_points();
         frame.set_size(layout.rect.width / scale, layout.rect.height / scale);
         frame.set_point(point, Some(COORDINATE_ROOT), point, x / scale, -y / scale);
-        sim.widgets.resolve_named_anchor_targets_for_frame(id);
+        sim.widgets.reindex_anchor_dependents_for_frame(id);
         sim.widgets.mark_anchor_rect_dirty(id);
     }
 }

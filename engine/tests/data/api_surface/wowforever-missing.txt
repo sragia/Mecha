@@ -49,6 +49,7 @@ C_ClubFinder.ClearAllFinderCache # not-yet
 C_ClubFinder.ClearClubApplicantsCache # not-yet
 C_ClubFinder.ClearClubFinderPostingsCache # not-yet
 C_ClubFinder.GetRecruitingClubInfoFromFinderGUID # not-yet
+C_CombatLogInternal.GetCurrentEventInfo # intentionally-unsupported: absent in the client, only documented
 C_CombatLogSecure.AddEventFilter # not-yet: temporary Lua workaround
 C_CombatLogSecure.ClearEventFilters # not-yet: temporary Lua workaround
 C_Commentator.AddPlayerOverrideName # not-yet
@@ -349,7 +350,6 @@ C_PvP.GetMatchPVPStatColumn # not-yet
 C_PvP.GetPersonalRatedBGBlitzSpecStats # not-yet
 C_PvP.GetPersonalRatedSoloShuffleSpecStats # not-yet
 C_PvP.JoinBrawl # not-yet
-C_PvP.JoinRandomTrainingGroundBG # not-yet
 C_PvP.JoinRatedBGBlitz # not-yet
 C_PvP.StartSoloRBGWarGameByName # not-yet
 C_PvP.StartSpectatorSoloRBGWarGame # not-yet
@@ -468,9 +468,7 @@ OpeningCinematic # not-yet
 OutageDetected # not-yet
 ReportBug # not-yet
 ReportSuggestion # not-yet
-ResistancePercent # not-yet
 RestartGx # not-yet
-Screenshot # not-yet
 SendSubscriptionInterstitialResponse # not-yet
 SetConsoleKey # not-yet
 SetCursorByMode # not-yet

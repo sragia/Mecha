@@ -22,10 +22,10 @@ use crate::widget::anchor_at;
 use crate::widget::editbox::{EditBoxForm, ShownMarks, TextArea};
 use crate::widget::{AnchorPoint, EditBoxRegions, Frame};
 
-/// Build 12340 sends `OnTextChanged` only from the dirty pass that has just sent
-/// `OnCursorChanged` (`docs/wowdecomp-audit/cataclysm-15595.md`, C10). Its
-/// `ScrollingEdit_OnTextChanged` reads the cursor fields at once, so the
-/// text-only drain must not run there.
+/// VERIFIED (Wrath 12340, `docs/wowdecomp-audit/cataclysm-15595.md`, C10; Retail, PTR,
+/// Forever and Mists, clean room answer 332): the client sends `OnCursorChanged`, then
+/// `OnTextChanged`, from its frame update only. INFERRED for Era and Anniversary.
+/// Known deviation: all clients but Wrath also send both when the outermost Lua call returns.
 const DRAINS_TEXT_AT_HOST_BOUNDARY: bool = !matches!(
     crate::client_profile::ACTIVE,
     crate::client_profile::ClientProfile::Wrath

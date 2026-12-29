@@ -60,6 +60,31 @@ fn fixed_width_fontstring_clips_no_wrap_text_to_bounds() {
     );
 }
 
+/// The width of the glyphs of "HHHHHHHH" drawn at `text_scale`.
+fn drawn_text_width(text_scale: f64) -> f32 {
+    let mut frame = Frame::new(WidgetType::FontString, None, None);
+    frame.text = Some("HHHHHHHH".to_string());
+    frame.text_scale = text_scale;
+    let mut batch = QuadBatch::new();
+    let mut font_sys = WowFontSystem::new();
+    let mut glyph_atlas = GlyphAtlas::new();
+    let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(600.0, 100.0));
+    let layout = WidgetTextLayout::of_font_string(&font_sys, &frame, bounds, 1.0).unwrap();
+    let mut text_renderer = WidgetTextRenderer {
+        batch: &mut batch,
+        font_sys: &mut font_sys,
+        glyph_atlas: &mut glyph_atlas,
+    };
+    emit_widget_text_quads(&mut text_renderer, &frame, layout);
+    max_glyph_x(&batch)
+}
+
+#[test]
+fn text_scale_scales_the_drawn_glyphs() {
+    let (plain, scaled) = (drawn_text_width(1.0), drawn_text_width(2.0));
+    assert!(plain > 0.0 && scaled > plain * 1.8, "{plain} {scaled}");
+}
+
 /// A frame that only has a nine-slice layout registered (no active backdrop)
 /// must not emit any quads from `build_frame_quads`. The real nine-slice
 /// rendering happens through the child Texture pass.
@@ -263,6 +288,10 @@ fn segmented_fontstring_spacing_moves_colored_second_line() {
 /// that rounding.
 #[cfg(feature = "retail-12-0-5")]
 const FINE_RASTER: f32 = 32.0;
+/// `SetSmoothScaling` values and whether the line height is then exact: the
+/// first `true` turns the pixel rounding off for good.
+#[cfg(feature = "retail-12-0-5")]
+const SMOOTH_FLIPS: [(bool, bool); 4] = [(false, false), (true, true), (false, true), (true, true)];
 
 #[test]
 #[cfg(feature = "retail-12-0-5")]
@@ -284,7 +313,7 @@ fn smooth_scaling_render_measure_and_cache_flips() {
     )));
     let mut atlas = GlyphAtlas::with_raster_scale(FINE_RASTER);
     let mut tops = Vec::new();
-    for smooth in [false, true, false, true] {
+    for (smooth, exact) in SMOOTH_FLIPS {
         env.exec(&format!("fs:SetSmoothScaling({smooth})")).unwrap();
         let batch = {
             let mut state = env.state().borrow_mut();
@@ -298,7 +327,7 @@ fn smooth_scaling_render_measure_and_cache_flips() {
         let separation = positions[1] - positions[0];
         // A line is as high as the font size, here 13.2.
         assert!((separation - 13.2).abs() < 2.0 / FINE_RASTER);
-        if smooth {
+        if exact {
             let height: f64 = env
                 .eval("fs:SetText('H'); return fs:GetStringHeight()")
                 .unwrap();
@@ -307,7 +336,8 @@ fn smooth_scaling_render_measure_and_cache_flips() {
         }
         tops.push(positions);
     }
-    assert_eq!(tops[0], tops[2]);
+    assert_ne!(tops[0], tops[1]);
+    assert_eq!(tops[1], tops[2]);
     assert_eq!(tops[1], tops[3]);
 }
 
@@ -330,7 +360,7 @@ fn smooth_scaling_wrapped_render_and_cached_measurement_agree() {
     let mut fonts = WowFontSystem::new_without_casc();
     let mut atlas = GlyphAtlas::with_raster_scale(FINE_RASTER);
     let mut heights = Vec::new();
-    for smooth in [false, true, false, true] {
+    for (smooth, exact) in SMOOTH_FLIPS {
         env.exec(&format!("fs:SetSmoothScaling({smooth})")).unwrap();
         let batch = {
             let state = env.state().borrow();
@@ -349,28 +379,33 @@ fn smooth_scaling_wrapped_render_and_cached_measurement_agree() {
         let last = tops.iter().copied().reduce(f32::max).unwrap();
         assert!(last > first, "fixture must actually wrap");
         let rendered_height = last - first + 13.2;
+        let rule = wow_ui_sim::render::font::LineRule::new(exact, atlas.line_px_per_unit());
         let cached_height = wow_ui_sim::render::glyph::measure_text_height(
             &mut fonts,
             &mut atlas,
-            "H H H H",
-            Some("Fonts\\FRIZQT__.TTF"),
-            12.0 * 1.1,
-            24.0,
-            true,
-            0.0,
-            smooth,
+            wow_ui_sim::render::glyph::TextLayoutCacheRequest {
+                text: "H H H H",
+                bounds: Rectangle::new(iced::Point::ORIGIN, iced::Size::new(24.0, 0.0)),
+                font_path: Some("Fonts\\FRIZQT__.TTF"),
+                font_size: 12.0 * 1.1,
+                word_wrap: true,
+                max_lines: 0,
+                spacing: 0.0,
+                rule,
+                indent: 0.0,
+                truncate: None,
+            },
         );
         // Four lines are each rounded to pixels in the picture.
         assert!((cached_height - rendered_height).abs() < 4.0 / FINE_RASTER);
-        if smooth {
+        if exact {
             let measured: f64 = env.eval("return fs:GetStringHeight()").unwrap();
             assert!((measured as f32 - rendered_height).abs() < 4.0 / FINE_RASTER);
         }
         heights.push(cached_height);
     }
-    // Without smooth scaling the font size is rounded to pixels.
-    assert_ne!(heights[1], heights[0]);
-    assert_eq!(heights[0], heights[2]);
+    assert!(heights[1] > heights[0]);
+    assert_eq!(heights[1], heights[2]);
     assert_eq!(heights[1], heights[3]);
 }
 

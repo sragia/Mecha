@@ -169,7 +169,7 @@ fn restriction_never_fabricates_missing_spell_action_or_book_charge_data() {
         env.exec(
             r#"
             assert(C_Spell.GetSpellCharges(19750) == nil, 'known spell without charge row')
-            assert(C_Spell.GetSpellCharges(99999) == nil, 'unknown spell')
+            assert(C_Spell.GetSpellCharges(999999999) == nil, 'unknown spell')
             assert(C_ActionBar.GetActionCharges(17).maxCharges == 0, 'assigned noncharge spell')
             assert(C_ActionBar.GetActionCharges(99).maxCharges == 0, 'empty action')
             assert(select('#', C_SpellBook.GetSpellBookItemCharges(BookSlot, 0)) == 0, 'known book without row')
@@ -202,7 +202,7 @@ fn restriction_hides_the_times_of_charge_durations() {
                     assert(duration:HasSecretValues() == Restricted)
                     local values = {duration:GetStartTime(), duration:GetTotalDuration(),
                         duration:GetTotalDuration(1), duration:GetModRate(), duration:GetEndTime()}
-                    local expected = {12, 20, 40, 2, 32}
+                    local expected = {12, 40, 20, 2, 52}
                     for index, value in ipairs(values) do
                         assert(issecretvalue(value) == Restricted)
                         assert(Restricted or value == expected[index])
@@ -268,10 +268,7 @@ fn secret_action_and_book_selectors_require_untainted_callers_separately_from_ou
 #[test]
 fn tainted_secret_spell_selector_resolves_configured_opaque_charge_table() {
     let env = seed_charge_fixture(true);
-    env.state()
-        .borrow_mut()
-        .spell_id_aliases
-        .insert("fixture heal".into(), 19750);
+    crate::common::named_spells::name_spell(&env, 19750, "Fixture Heal");
     let original = env.state().borrow().spell_charges.get(&19750).copied();
     assert_eq!(
         original,
@@ -302,7 +299,7 @@ fn tainted_secret_spell_selector_resolves_configured_opaque_charge_table() {
             assert(before == 'SecretChargeSelectorProbe')
             local public = C_Spell.GetSpellCharges('fixture heal')
             assert(type(public) == 'table' and public.maxCharges == 3,
-                'public alias resolves configured charge row before secret call')
+                'public name resolves configured charge row before secret call')
             assert(debug.getstacktaint() == before)
             assert(issecretvalue(SecretChargeSpell) and not canaccessvalue(SecretChargeSpell))
             local count, info = capture(C_Spell.GetSpellCharges(SecretChargeSpell))
@@ -354,7 +351,7 @@ fn tainted_secret_spell_selector_resolves_configured_opaque_charge_table() {
         addon()
         "#,
     )
-    .expect("unrestricted public alias preserves configured ordinary charge fields");
+    .expect("unrestricted public name preserves configured ordinary charge fields");
     assert_eq!(
         env.state().borrow().spell_charges.get(&19750).copied(),
         original
@@ -401,10 +398,8 @@ mod ssp1 {
                     should_replace_normal_cooldown: false,
                 },
             );
-            state.spell_id_aliases.insert("900001".into(), 19750);
         }
         install_selector(&env, "Ssp1Selector", 19750.0);
-        install_selector(&env, "Ssp1Alias", 900001.0);
         install_selector(&env, "Ssp1Missing", 900002.0);
         env
     }
@@ -423,7 +418,7 @@ mod ssp1 {
                 assert(before == {}, 'fixture caller security')
                 assert(issecretvalue(Ssp1Selector))
                 capture({query})
-                for _, selector in ipairs({{Ssp1Selector, Ssp1Alias, Ssp1Missing}}) do
+                for _, selector in ipairs({{Ssp1Selector, Ssp1Missing}}) do
                     assert(issecretvalue(selector), 'selector remains secret')
                     if {tainted} then
                         assert(not canaccessvalue(selector))
@@ -579,7 +574,7 @@ mod ssp1 {
         }
     }
 
-    fn exercise_duration(api: &str, expected: [f64; 5], alias_aware: bool) {
+    fn exercise_duration(api: &str, expected: [f64; 5]) {
         let env = fixture(false);
         for restricted in [false, true, false] {
             env.state().borrow_mut().cooldowns_restricted = restricted;
@@ -598,41 +593,25 @@ mod ssp1 {
 
     #[test]
     fn charge_duration_secret_numeric_selector_keeps_public_rate_snapshot() {
-        exercise_duration(
-            "GetSpellChargeDuration",
-            [12.0, 20.0, 40.0, 2.0, 32.0],
-            true,
-        );
+        exercise_duration("GetSpellChargeDuration", [12.0, 40.0, 20.0, 2.0, 52.0]);
     }
 
     #[test]
     fn cooldown_duration_secret_numeric_selector_keeps_public_snapshot() {
-        exercise_duration(
-            "GetSpellCooldownDuration",
-            [12.0, 80.0, 80.0, 1.0, 92.0],
-            true,
-        );
+        exercise_duration("GetSpellCooldownDuration", [12.0, 80.0, 80.0, 1.0, 92.0]);
     }
 
     #[test]
     fn loc_duration_secret_numeric_selector_keeps_public_rate_snapshot() {
         exercise_duration(
             "GetSpellLossOfControlCooldownDuration",
-            [14.0, 12.0, 24.0, 2.0, 26.0],
-            false,
+            [14.0, 24.0, 12.0, 2.0, 38.0],
         );
     }
 
     #[test]
     fn missing_and_no_state_secret_selectors_preserve_existing_empty_results() {
         let env = fixture(false);
-        // R17 is verified on Retail/Forever and parent approved applying it to PTR
-        // until R23 reports a build-specific delta.
-        let r17 = cfg!(any(
-            feature = "retail-12-1-5",
-            feature = "client-ptr",
-            feature = "client-wowforever"
-        ));
         {
             let mut state = env.state().borrow_mut();
             state.spell_cooldowns.clear();
@@ -643,47 +622,14 @@ mod ssp1 {
             env.state().borrow_mut().cooldowns_restricted = restricted;
             for tainted in [false, true] {
                 for selector in ["900002", "Ssp1Missing", "19750", "Ssp1Selector"] {
-                    capture(
-                        &env,
-                        &format!("C_Spell.GetSpellCooldown({selector})"),
-                        tainted,
-                    );
-                    assert_public_table(
-                        &env,
-                        "assert(Ssp1Result.isActive == false and Ssp1Result.isEnabled == true)",
-                    );
-                    assert_numbers(
-                        &env,
-                        &[("startTime", 0.0), ("duration", 0.0), ("modRate", 1.0)],
-                        restricted || is_secret_selector(selector),
-                    );
-                    capture(
-                        &env,
-                        &format!("C_Spell.GetSpellCooldownDuration({selector})"),
-                        tainted,
-                    );
-                    // R17 separates valid unknown identifiers from supported inactive spells.
-                    if !r17 || matches!(selector, "19750" | "Ssp1Selector") {
-                        let api = "GetSpellCooldownDuration";
-                        let secret = hides_duration(api, selector, restricted, tainted);
-                        assert_duration(&env, selector, [0.0, 0.0, 0.0, 1.0, 0.0], secret);
+                    // Clean room answer 299: a missing spell gives no value, an idle one zeros.
+                    if matches!(selector, "19750" | "Ssp1Selector") {
+                        assert_idle_cooldown(&env, selector, tainted, restricted);
                     } else {
-                        env.exec("assert(Ssp1Count == 0 and Ssp1Result == nil)")
-                            .unwrap();
+                        assert_no_value(&env, "GetSpellCooldown", selector, tainted);
+                        assert_no_value(&env, "GetSpellCooldownDuration", selector, tainted);
                     }
-
-                    capture(
-                        &env,
-                        &format!("C_Spell.GetSpellChargeDuration({selector})"),
-                        tainted,
-                    );
-                    if r17 {
-                        env.exec("assert(Ssp1Count == 0 and Ssp1Result == nil)")
-                            .unwrap();
-                    } else {
-                        env.exec("assert(Ssp1Count == 1 and Ssp1Result == nil)")
-                            .unwrap();
-                    }
+                    assert_no_value(&env, "GetSpellChargeDuration", selector, tainted);
 
                     capture(
                         &env,
@@ -692,16 +638,46 @@ mod ssp1 {
                     );
                     env.exec("assert(Ssp1Count == 1 and Ssp1Result == nil)")
                         .unwrap();
-                    capture(
+                    assert_no_value(
                         &env,
-                        &format!("C_Spell.GetSpellLossOfControlCooldownDuration({selector})"),
+                        "GetSpellLossOfControlCooldownDuration",
+                        selector,
                         tainted,
                     );
-                    env.exec("assert(Ssp1Count == 0 and Ssp1Result == nil)")
-                        .unwrap();
                 }
             }
         }
+    }
+
+    fn assert_no_value(env: &WowLuaEnv, function: &str, selector: &str, tainted: bool) {
+        capture(env, &format!("C_Spell.{function}({selector})"), tainted);
+        env.exec("assert(Ssp1Count == 0 and Ssp1Result == nil)")
+            .unwrap();
+    }
+
+    fn assert_idle_cooldown(env: &WowLuaEnv, selector: &str, tainted: bool, restricted: bool) {
+        capture(
+            env,
+            &format!("C_Spell.GetSpellCooldown({selector})"),
+            tainted,
+        );
+        assert_public_table(
+            env,
+            "assert(Ssp1Result.isActive == false and Ssp1Result.isEnabled == true)",
+        );
+        assert_numbers(
+            env,
+            &[("startTime", 0.0), ("duration", 0.0), ("modRate", 1.0)],
+            restricted || is_secret_selector(selector),
+        );
+        capture(
+            env,
+            &format!("C_Spell.GetSpellCooldownDuration({selector})"),
+            tainted,
+        );
+        let api = "GetSpellCooldownDuration";
+        let secret = hides_duration(api, selector, restricted, tainted);
+        assert_duration(env, selector, [0.0, 0.0, 0.0, 1.0, 0.0], secret);
     }
 
     fn load_original_action_button_consumer(env: &WowLuaEnv) {
@@ -785,8 +761,8 @@ mod ssp1 {
                     tainted,
                 );
                 assert_widget_timing(&env, "Ssp1Normal", (12.0, 80.0, 1.0));
-                assert_widget_timing(&env, "Ssp1Charge", (12.0, 40.0, 2.0));
-                assert_widget_timing(&env, "Ssp1Loc", (14.0, 24.0, 2.0));
+                assert_widget_timing(&env, "Ssp1Charge", (12.0, 20.0, 2.0));
+                assert_widget_timing(&env, "Ssp1Loc", (14.0, 12.0, 2.0));
             }
             env.state()
                 .borrow_mut()
@@ -797,7 +773,7 @@ mod ssp1 {
             capture(&env, "ActionButton_UpdateCooldown(Ssp1Button)", tainted);
             assert_widget_timing(&env, "Ssp1Normal", (0.0, 0.0, 1.0));
             assert_widget_timing(&env, "Ssp1Charge", (0.0, 0.0, 1.0));
-            assert_widget_timing(&env, "Ssp1Loc", (14.0, 24.0, 2.0));
+            assert_widget_timing(&env, "Ssp1Loc", (14.0, 12.0, 2.0));
         }
     }
 }

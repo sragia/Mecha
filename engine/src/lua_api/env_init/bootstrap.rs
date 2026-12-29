@@ -41,6 +41,8 @@ pub(crate) fn init_shared_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
         lua.call_function(&bootstrap, &args)?;
         Ok(())
     })?;
+    #[cfg(not(feature = "client-wrath"))]
+    remove_math_mod(lua)?;
     register_distinct_gfind(lua)
 }
 
@@ -50,6 +52,14 @@ fn load_secure_hook(lua: &mut rilua::Lua) -> crate::Result<Val> {
     let run_script = new_script_runner(lua.state_mut());
     let factory = lua.call_function(&chunk, &[run_script])?;
     Ok(factory.first().copied().unwrap_or(Val::Nil))
+}
+
+/// rilua has the Lua 5.0 name `math.mod` of `math.fmod`. No list of a client has it; for Wrath
+/// there is no list, so the name stays there.
+#[cfg(not(feature = "client-wrath"))]
+fn remove_math_mod(lua: &mut rilua::Lua) -> crate::Result<()> {
+    lua.exec("math.mod = nil")?;
+    Ok(())
 }
 
 fn register_distinct_gfind(lua: &mut rilua::Lua) -> crate::Result<()> {
@@ -77,17 +87,16 @@ fn shared_bootstrap_arguments(
     secure_projection: Val,
     delegate_projection: Val,
     new_secure_hook: Val,
-) -> [Val; 8] {
+) -> [Val; 7] {
     use crate::client_profile::ACTIVE;
     let (_, retire_glue_owner_defaults) = glue_bootstrap_retirements();
     [
         delegate_projection,
-        Val::Bool(cfg!(feature = "retail-12-0-0")),
+        Val::Bool(cfg!(modern_retail_api)),
         secure_projection,
         Val::Bool(retire_glue_owner_defaults),
         Val::Bool(cfg!(feature = "retail-12-1-5")),
         Val::Bool(ACTIVE.uses_retail_model()),
-        Val::Bool(ACTIVE.shares_retail_12_api()),
         new_secure_hook,
     ]
 }

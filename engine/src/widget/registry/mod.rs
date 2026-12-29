@@ -19,7 +19,8 @@ mod spare_regions;
 pub(crate) use size_changes::has_queryable_rect;
 mod storage;
 
-use super::Frame;
+use super::{Frame, WidgetType};
+use crate::lua_api::animation::AnimationType;
 pub use anchor::AnchorCyclePath;
 pub(crate) use anchor::anchor_at;
 pub use region_animation::{PivotChange, PivotTransform, RegionTransform};
@@ -39,9 +40,33 @@ pub struct RenderDirtyBatch {
     pub sources: FxHashMap<u64, FxHashSet<RenderDirtySource>>,
 }
 
+/// Whether `name` is an object that is not a frame although it uses `WidgetType::Frame`.
+fn is_script_object_type(name: &str) -> bool {
+    matches!(name, "AnimationGroup" | "ControlPoint" | "ModelSceneActor")
+        || AnimationType::of_name(name).is_some()
+}
+
+/// Whether the object is a `Frame` or a type that inherits it.
+fn is_frame_type(frame: &Frame) -> bool {
+    if let Some(client_type) = frame.client_type() {
+        return client_type.is_a("Frame");
+    }
+    match frame.widget_type {
+        WidgetType::Texture | WidgetType::FontString | WidgetType::Line => false,
+        WidgetType::Frame => frame
+            .object_type_name
+            .as_deref()
+            .is_none_or(|name| !is_script_object_type(name)),
+        _ => true,
+    }
+}
+
 /// Registry of all widgets in the UI.
 #[derive(Debug, Default)]
 pub struct WidgetRegistry {
+    /// Override word of each item quality 0..=8, derived from the
+    /// `C_ColorOverrides` store for the glyph build.
+    pub item_quality_overrides: [Option<u32>; 9],
     layout_pixel_scale: pixel_scale::LayoutPixelScale,
     /// Widgets by ID.
     widgets: frame_storage::FrameStorage,
@@ -74,7 +99,7 @@ pub struct WidgetRegistry {
     /// Dirty roots the heartbeat deferred because no visible consumer needs them.
     heartbeat_deferred_ids: FxHashSet<u64>,
     /// Reverse index: line endpoint target -> line frame IDs.
-    line_endpoint_dependents: FxHashMap<u64, FxHashSet<u64>>,
+    line_endpoint_dependents: anchor_dependents::AnchorDependents,
     #[cfg(test)]
     pub(crate) heartbeat_relation_visits: std::cell::Cell<u64>,
     #[cfg(test)]
@@ -89,6 +114,8 @@ pub struct WidgetRegistry {
     pending_layout_ids: FxHashSet<u64>,
     /// Cooldown widget IDs, so per-tick cooldown checks skip the full registry.
     cooldown_ids: FxHashSet<u64>,
+    /// Cooldowns that run or wait to hide: the only ones the update visits.
+    armed_cooldown_ids: std::collections::BTreeSet<u64>,
     /// EditBox widget IDs, so presentation updates skip the full registry.
     editbox_ids: FxHashSet<u64>,
     /// Pre-edit anchor state for frames anchor-edited since the last dirty read.
@@ -519,6 +546,24 @@ impl WidgetRegistry {
         self.cooldown_ids.iter().copied()
     }
 
+    pub(crate) fn arm_cooldown(&mut self, id: u64) {
+        self.armed_cooldown_ids.insert(id);
+    }
+
+    pub(crate) fn disarm_cooldown(&mut self, id: u64) {
+        self.armed_cooldown_ids.remove(&id);
+        if let Some(frame) = self.widgets.get_mut(&id)
+            && frame.cooldown_bling_end.take().is_some()
+        {
+            frame.cooldown_start = 0.0;
+            frame.cooldown_mod_rate = 1.0;
+        }
+    }
+
+    pub(crate) fn armed_cooldown_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.armed_cooldown_ids.iter().copied()
+    }
+
     /// IDs of all registered `EditBox` widgets.
     pub(crate) fn iter_editbox_ids(&self) -> impl Iterator<Item = u64> + '_ {
         self.editbox_ids.iter().copied()
@@ -564,16 +609,19 @@ impl WidgetRegistry {
         paths.into_iter().collect()
     }
 
-    /// The next widget for `EnumerateFrames`: a frame, not a region or an animation.
+    /// Whether the object is a frame, or `None` when there is no such object.
+    pub fn is_frame(&self, id: u64) -> Option<bool> {
+        self.widgets.get(&id).map(is_frame_type)
+    }
+
+    /// The next widget for `EnumerateFrames`, in creation order: a frame, not a region or
+    /// an animation.
     pub fn next_enumerable_id_after(&self, after_id: u64) -> Option<u64> {
-        let is_frame = |frame: &Frame| {
-            let client_type = frame.client_type();
-            client_type.is_none_or(|client_type| client_type.is_a("Frame"))
-        };
         let ids = &self.ordered_ids[self.ordered_ids.partition_point(|&id| id <= after_id)..];
         ids.iter().copied().find(|id| {
-            let widget = self.widgets.get(id);
-            widget.is_some_and(|frame| !frame.forbidden && is_frame(frame))
+            self.widgets
+                .get(id)
+                .is_some_and(|frame| !frame.forbidden && is_frame_type(frame))
         })
     }
 

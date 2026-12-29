@@ -36,7 +36,7 @@ pub(crate) fn id(name: &str) -> Option<usize> {
 #[cfg(feature = "retail-12-2-0")]
 pub(super) fn get_spell_dispel_type(state: &mut LuaState) -> LuaResult<u32> {
     let spell =
-        super::c_spell::read_catalogue_spell_identifier(state, "C_Spell.GetSpellDispelType")?;
+        super::c_spell::read_strict_spell_argument(state, "C_Spell.GetSpellDispelType")?;
     let kind = spell.and_then(spells::kind);
     state.push(kind.map_or(Val::Nil, |kind| Val::Num(f64::from(kind))));
     Ok(1)

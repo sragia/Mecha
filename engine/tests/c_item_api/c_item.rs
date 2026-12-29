@@ -60,15 +60,16 @@ fn test_c_item_get_item_info_returns_nothing_for_unknown_positive_id() {
 }
 
 #[test]
-fn test_c_item_targeting_follows_the_spell_of_the_item() {
+fn the_use_spell_of_an_item_gives_its_class() {
     let env = env();
-    let (helpful, harmful): (bool, bool) = env
-        .eval("return C_Item.IsHelpfulItem(6948), C_Item.IsHarmfulItem(6948)")
-        .unwrap();
-
-    // The hearthstone works on its owner. Only the spell data of 12.2 says so.
-    assert_eq!(helpful, cfg!(feature = "retail-12-2-0"));
-    assert!(!harmful);
+    env.exec(
+        r#"
+        -- The Hearthstone has the caster as its target; item 25 has no use spell.
+        assert(C_Item.IsHelpfulItem(6948) == true and C_Item.IsHarmfulItem(6948) == false)
+        assert(C_Item.IsHelpfulItem(25) == false and C_Item.IsHarmfulItem(25) == false)
+        "#,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -274,7 +275,8 @@ fn test_c_item_item_location_queries_return_seeded_backpack_metadata() {
 #[test]
 fn item_location_equipment_queries_read_modeled_occupancy() {
     let env = env();
-    env.exec("A_Admin.EquipItem(18, 6948)").unwrap();
+    env.exec("A_Admin.EquipItem(18, 6948) A_Admin.UnequipItem(17)")
+        .unwrap();
     let (id, exists, link, empty_id, empty_exists, empty_link): (
         Option<i64>,
         bool,
@@ -587,7 +589,7 @@ fn test_c_item_get_item_class_info_retail_tradeskill() {
     assert_eq!(name, "Tradeskill");
 }
 
-// Vanilla ItemClass (data/db2/era-1.15.9.70576) has no class 17.
+// Vanilla ItemClass (data/db2/era-1.15.9.70003) has no class 17.
 #[test]
 #[cfg(not(any(feature = "client-era", feature = "client-anniversary")))]
 fn test_c_item_get_item_class_info_retail_battle_pets() {
@@ -637,8 +639,11 @@ fn test_c_item_get_quality_and_stack_count_from_item_location() {
 #[test]
 fn test_c_item_get_stack_count_reads_modeled_locations_without_item_metadata() {
     let env = env();
-    env.exec("A_Admin.AddBagItem(0, 5, 987654, 7); A_Admin.EquipItem(18, 987654)")
-        .unwrap();
+    env.exec(
+        "A_Admin.AddBagItem(0, 5, 987654, 7); A_Admin.EquipItem(18, 987654); \
+         A_Admin.UnequipItem(17)",
+    )
+    .unwrap();
     let (equipped, bag, empty_equipment, empty_bag): (i32, i32, i32, i32) = env
         .eval(
             "return C_Item.GetStackCount({ equipmentSlotIndex = 18 }), \

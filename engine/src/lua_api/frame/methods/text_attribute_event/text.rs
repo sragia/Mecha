@@ -2,13 +2,16 @@
 
 mod formatting;
 mod measure;
+mod raw_size;
 mod style;
 mod update;
+pub(crate) use raw_size::font_string_raw_size;
+#[cfg(feature = "retail-12-0-5")]
+pub(super) use style::get_smooth_scaling;
 #[cfg(feature = "retail-12-1-0")]
 pub(super) use style::set_desaturate_embedded_textures;
 pub(super) use style::{get_scale_animation_mode, set_scale_animation_mode};
-#[cfg(feature = "retail-12-0-5")]
-pub(super) use style::{get_smooth_scaling, set_smooth_scaling};
+pub(crate) use style::set_smooth_scaling;
 use update::{store_fontstring_text, update_text_frame};
 
 pub(super) use formatting::{
@@ -33,10 +36,13 @@ use crate::lua_api::methods::{
     get_or_create_frame_fields, table_set,
 };
 use crate::lua_api::script_helpers::{
-    ScriptSource, get_scripts_for_dispatch, run_script_entry_from, run_script_state,
+    ScriptSource, for_each_dispatch_script, get_scripts_for_dispatch, run_script_entry_from,
+    run_script_state,
 };
 use crate::lua_api::state::SimState;
 use crate::lua_bridge::stack_val;
+use crate::render::glyph::Letters;
+use crate::render::widget_text::{TextRoom, WidgetTextLayout};
 use crate::widget::{BUTTON_TEXT, WidgetType, frame_is_button};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
@@ -59,6 +65,7 @@ struct AutoTextHeightState {
     fits_page: bool,
     is_fontstring: bool,
     has_text: bool,
+    blank_fontstring: bool,
     height_is_text_auto: bool,
     height: f32,
 }
@@ -92,6 +99,7 @@ pub(super) fn set_text(state: &mut LuaState) -> LuaResult<u32> {
         return Err(rilua::runtime_error("expected text, not userdata"));
     }
     let text = read_text_arg(state, value);
+    crate::lua_api::frame::methods::widgets::ensure_lua_text_allowed(state, id, "SetText")?;
     // INFERRED: PTR shares Retail's recorded Text-aspect model.
     if secret && crate::lua_api::frame::methods::misc::secret::uses_recorded_secret_state() {
         mark_secret_text_aspect(state, id)?;
@@ -99,7 +107,7 @@ pub(super) fn set_text(state: &mut LuaState) -> LuaResult<u32> {
     if borrow_state(state)?
         .widgets
         .get(id)
-        .is_some_and(crate::widget::Frame::uses_fontstring_auto_size_floor)
+        .is_some_and(crate::widget::Frame::uses_item45_fontstring_measurement)
     {
         if store_fontstring_text(state, id, &text, secret)? {
             refresh_text_measurements(state, id);
@@ -204,6 +212,11 @@ fn commit_frame_text(
     refresh_text_measurements(state, id);
     if is_tooltip {
         sync_tooltip_text(state, id, text, tooltip)?;
+        if secret {
+            crate::lua_api::frame::methods::widgets::tooltip::set_line_secret_origin(
+                state, id, false, 1, secret,
+            )?;
+        }
     }
     if editbox_text_changed {
         fire_editbox_text_script(state, id, "OnTextSet", &[], source)?;
@@ -260,16 +273,13 @@ pub(crate) fn fire_editbox_text_script(
     if handlers.is_empty() {
         return Ok(());
     }
-    let frame = frame_ref(state, id)?;
-    for handler in handlers {
-        let mut call_args = Vec::with_capacity(args.len() + 1);
-        call_args.push(frame);
-        call_args.extend_from_slice(args);
-        run_script_entry_from(state, source, &handler, |state, handler| {
-            run_script_state(state, handler, &call_args);
-        });
-    }
-    Ok(())
+    let mut call_args = Vec::with_capacity(args.len() + 1);
+    call_args.push(frame_ref(state, id)?);
+    call_args.extend_from_slice(args);
+    for_each_dispatch_script(state, &handlers, &call_args, |state, handler| {
+        run_script_entry_from(state, source, handler, &call_args, run_script_state);
+        Ok(())
+    })
 }
 
 fn read_tooltip_line_values(state: &LuaState) -> TooltipLineValues {
@@ -288,6 +298,11 @@ fn update_auto_text_height(state: &mut LuaState, id: u64, mark_rect_dirty: bool)
     };
     if current.fits_page {
         rewrap(state, id);
+        return;
+    }
+    if current.blank_fontstring && current.height_is_text_auto {
+        // No text leaves no text height; `minimum_extent` gives the region's.
+        apply_auto_text_height(state, id, 0.0, mark_rect_dirty);
         return;
     }
     if !should_update_auto_text_height(&current) {
@@ -319,7 +334,7 @@ fn store_auto_text_height(
 ) -> Option<u64> {
     let mut sim = borrow_state_mut(state).ok()?;
     let frame = sim.widgets.get(id)?;
-    let tolerance = if frame.uses_fontstring_auto_size_floor() {
+    let tolerance = if frame.uses_item45_fontstring_measurement() {
         0.0
     } else {
         f32::EPSILON
@@ -345,6 +360,7 @@ fn read_auto_text_height_state(state: &LuaState, id: u64) -> Option<AutoTextHeig
         fits_page: frame.fits_simple_html_contents(),
         is_fontstring: frame.widget_type == WidgetType::FontString,
         has_text: frame.text.as_ref().is_some_and(|text| !text.is_empty()),
+        blank_fontstring: frame.widget_type == WidgetType::FontString && frame.has_no_text(),
         height_is_text_auto: frame.height_is_text_auto,
         height: frame.height,
     })
@@ -417,6 +433,32 @@ fn refresh_dependent_wrap_heights(state: &mut LuaState, id: u64, edges: WrapDepe
     }
 }
 
+/// Whether an auto text height can change without a change of the frame's own
+/// text or size: an anchored span sets the wrap width, and an indent in screen
+/// pixels changes with the scale at any width.
+fn auto_height_follows_layout(frame: &crate::widget::Frame) -> bool {
+    let auto_height = frame.height_is_text_auto || frame.fits_simple_html_contents();
+    auto_height && (frame.has_pinned_horizontal_span() || frame.indented_word_wrap)
+}
+
+/// Remeasure the auto text heights after a change of the UI scale or the screen
+/// size. Both change anchored wrap widths and the indent in local units.
+pub(crate) fn refresh_wrap_heights_after_display_change(state: &mut LuaState) {
+    for id in display_dependent_text(state) {
+        refresh_after_measurement_input_change(state, id, MeasurementInputChange::WrapWidth);
+    }
+}
+
+fn display_dependent_text(state: &LuaState) -> Vec<u64> {
+    let Ok(sim) = borrow_state(state) else {
+        return Vec::new();
+    };
+    sim.widgets
+        .iter_ids()
+        .filter(|&id| sim.widgets.get(id).is_some_and(auto_height_follows_layout))
+        .collect()
+}
+
 // A label can wrap against an anchor target's width in its own effective scale.
 fn constrained_text_dependents(state: &LuaState, id: u64, edges: WrapDependencies) -> Vec<u64> {
     let Ok(sim) = borrow_state(state) else {
@@ -433,10 +475,11 @@ fn constrained_text_dependents(state: &LuaState, id: u64, edges: WrapDependencie
         if !visited.insert(next) {
             continue;
         }
-        if sim.widgets.get(next).is_some_and(|frame| {
-            let auto_height = frame.height_is_text_auto || frame.fits_simple_html_contents();
-            auto_height && frame.has_pinned_horizontal_span()
-        }) {
+        if sim
+            .widgets
+            .get(next)
+            .is_some_and(auto_height_follows_layout)
+        {
             text.push(next);
         }
         append_wrap_dependencies(&sim, next, edges, &mut pending);
@@ -467,7 +510,7 @@ pub(crate) fn update_auto_text_width(state: &mut LuaState, id: u64) {
         };
         sim.widgets.get(id).is_some_and(|frame| {
             frame.widget_type == WidgetType::FontString
-                && (frame.width <= 0.0 || frame.width_is_text_auto)
+                && (frame.width == 0.0 || frame.width_is_text_auto)
         })
     };
     if !should_update {
@@ -489,7 +532,7 @@ fn store_auto_text_width(state: &LuaState, id: u64, width: f32) -> bool {
     let Some(frame) = sim.widgets.get_mut(id) else {
         return false;
     };
-    let tolerance = if frame.uses_fontstring_auto_size_floor() {
+    let tolerance = if frame.uses_item45_fontstring_measurement() {
         0.0
     } else {
         0.5
@@ -509,6 +552,20 @@ pub(crate) enum MeasurementInputChange {
     WrapWidth,
     HeightPreservingRect,
     FontResource,
+    /// `SetTextScale`.
+    TextScale,
+    /// `SetSmoothScaling`.
+    SmoothScaling,
+}
+
+impl MeasurementInputChange {
+    fn is_font_extent(&self) -> bool {
+        matches!(self, Self::FontResource | Self::TextScale)
+    }
+
+    fn changes_width(&self) -> bool {
+        !matches!(self, Self::WrapWidth | Self::HeightPreservingRect)
+    }
 }
 
 pub(crate) fn refresh_after_measurement_input_change(
@@ -516,14 +573,10 @@ pub(crate) fn refresh_after_measurement_input_change(
     id: u64,
     change: MeasurementInputChange,
 ) {
-    if matches!(change, MeasurementInputChange::FontResource) && !invalidate_font_extent(state, id)
-    {
+    if change.is_font_extent() && !invalidate_font_extent(state, id) {
         return;
     }
-    if matches!(
-        change,
-        MeasurementInputChange::IntrinsicExtent | MeasurementInputChange::FontResource
-    ) {
+    if change.changes_width() {
         update_auto_text_width(state, id);
     }
     let mark_rect_dirty = !matches!(change, MeasurementInputChange::HeightPreservingRect);
@@ -538,7 +591,7 @@ fn invalidate_font_extent(state: &LuaState, id: u64) -> bool {
     let Some(frame) = sim
         .widgets
         .get(id)
-        .filter(|frame| frame.uses_fontstring_auto_size_floor())
+        .filter(|frame| frame.widget_type == WidgetType::FontString)
     else {
         return false;
     };
@@ -614,6 +667,7 @@ fn replace_tooltip_lines(
     td.lines.clear();
     td.anchored_left_lines = 0;
     td.spell_id = None;
+    td.item_link = None;
     let Some(text) = text else { return Ok(false) };
     let show = !text.is_empty() && td.owner_id.is_some();
     // WM84 section 3: SetText passes explicit row inset zero.
@@ -737,7 +791,11 @@ pub(crate) fn clear_text(state: &mut LuaState) -> LuaResult<u32> {
     let mut sim = borrow_state_mut(state)?;
     let frame = sim.widgets.get(id);
     let text = frame.and_then(|frame| frame.native_regions.get(BUTTON_TEXT));
-    clear_frame_text(&mut sim, text.unwrap_or(id));
+    let target = text.unwrap_or(id);
+    clear_frame_text(&mut sim, target);
+    drop(sim);
+    // `ClearText` is `SetText("")` for the automatic size.
+    refresh_text_measurements(state, target);
     Ok(0)
 }
 
@@ -770,6 +828,32 @@ pub(super) fn frame_text_value(
     };
     let stripped = frame.text_stripped.as_ref().filter(|_| stripped);
     stripped.or(frame.text.as_ref()).cloned()
+}
+
+/// The height of all of the text laid out in `wrap_width`, in FontString units.
+fn measure_text_height(state: &LuaState, id: u64, wrap_width: Option<f32>) -> f64 {
+    let Ok(sim) = borrow_state(state) else {
+        return 0.0;
+    };
+    let Some(frame) = sim.widgets.get(id) else {
+        return 0.0;
+    };
+    let Some(text) = frame.text.as_deref() else {
+        return 0.0;
+    };
+    let room = TextRoom {
+        width: wrap_width,
+        ..TextRoom::default()
+    };
+    let layout = WidgetTextLayout::in_room(frame, std::borrow::Cow::Borrowed(text), room);
+    let fonts = state
+        .app_data::<crate::lua_api::env::WowLuaAppData>()
+        .and_then(|app| app.font_system.as_ref());
+    let shown = match fonts {
+        Some(fonts) => Letters::Fonts(&mut fonts.borrow_mut()).shown_text(frame, &layout),
+        None => Letters::Estimated.shown_text(frame, &layout),
+    };
+    f64::from(shown.height / frame.text_layout_scale())
 }
 
 pub(super) fn get_text_width(state: &mut LuaState) -> LuaResult<u32> {

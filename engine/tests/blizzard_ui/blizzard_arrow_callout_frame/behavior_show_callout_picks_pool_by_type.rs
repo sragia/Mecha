@@ -26,7 +26,7 @@ makeAnchor("TutorialCalloutAnchor", 250)
 makeAnchor("WidgetCalloutAnchor", 400)
 
 local function showCallout(calloutID, anchorName, calloutType, text)
-    return C_ArrowCalloutManager.ShowCallout({
+    A_Admin.FireEvent("SHOW_ARROW_CALLOUT", {
         calloutID = calloutID,
         calloutFrame = anchorName,
         calloutDirection = Enum.ArrowCalloutDirection.Up,
@@ -37,9 +37,9 @@ local function showCallout(calloutID, anchorName, calloutType, text)
     })
 end
 
-expect(showCallout(10, "GenericCalloutAnchor", Enum.ArrowCalloutType.Generic, "Generic"), "generic callout should show")
-expect(showCallout(11, "TutorialCalloutAnchor", Enum.ArrowCalloutType.Tutorial, "Tutorial"), "tutorial callout should show")
-expect(showCallout(12, "WidgetCalloutAnchor", Enum.ArrowCalloutType.WidgetContainerNoBorder, "Widget"), "widget callout should show")
+showCallout(10, "GenericCalloutAnchor", Enum.ArrowCalloutType.Generic, "Generic")
+showCallout(11, "TutorialCalloutAnchor", Enum.ArrowCalloutType.Tutorial, "Tutorial")
+showCallout(12, "WidgetCalloutAnchor", Enum.ArrowCalloutType.WidgetContainerNoBorder, "Widget")
 
 local manager = ArrowCalloutFrameManager
 local generic = manager.currentCallouts[10]
@@ -65,7 +65,7 @@ return table.concat(failures, "\n")
 "#;
 
 // Wrath has no ArrowCallout vendor widget/handler input; mixed and modeled probes remain enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn show_callout_selects_container_pool_from_callout_type() {
     with_blizzard_addon_smoke_shape(&[], &[], |env, _loaded| {

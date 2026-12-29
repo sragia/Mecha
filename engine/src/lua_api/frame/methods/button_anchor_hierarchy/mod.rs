@@ -1,7 +1,7 @@
 //! rilua RustFn equivalents of button, anchor, hierarchy, and create methods.
 //!
 //! Submodules:
-//! - `shared`      — opt_f32, opt_string, resolve_anchor_target_id, frame_global_or_ref, etc.
+//! - `shared`      — opt_f32, opt_string, required_anchor_target_id, frame_global_or_ref, etc.
 //! - `anchors`     — SetPoint, GetPoint, ClearAllPoints, line endpoints, etc.
 //! - `buttons`     — button state, enable/disable, click, font objects, pushed text offset
 //! - `pushed`      — whether a button is pushed in, by the mouse, a key or a script
@@ -28,25 +28,25 @@ pub(crate) use buttons::button_enabled;
 pub use buttons::refresh_button_font;
 pub(crate) use hierarchy::{
     apply_parent_change, create_line, create_mask_texture, create_texture, create_vector_graphics,
-    find_live_parent_key, warn_unresolved_mask_for_xml,
+    find_live_parent_key, mask_texture_for_xml,
 };
 pub(crate) use line_xml::finish_line_end_for_xml;
 #[cfg(feature = "retail-12-2-0")]
 pub(crate) use pushed::{click_edges_from_lua, push_from_lua};
 pub(crate) use pushed::{release_hidden as release_hidden_buttons, set_button_pushed};
-pub(crate) use shared::{bind_named_region_global, publish_region_for_xml};
+pub(crate) use shared::{bind_named_region_global, publish_region_for_xml, region_label};
 pub use state_textures::set_checked;
 pub(crate) use state_textures::{is_checked, place_button_texture};
 
 pub(crate) use animations::{
-    advance_animation_groups, advance_animation_groups_state, animation_time_left,
-    register_type_methods as register_animation_type_methods,
-    stop_animation_groups_for_hidden_subtree,
+    CONTROL_POINT_METHODS, advance_animation_groups, advance_animation_groups_state,
+    animation_time_left, own_animation_methods, stop_animation_groups_for_hidden_subtree,
 };
 pub(crate) use font_strings::{
     apply_font_source_to_frame, button_text_region, create_font_string_for_xml,
-    ensure_button_text_region, is_font_string, linked_font_object, project_font_object_for_frame,
-    show_as_button_text, store_font_object_for_frame, take_font_of, update_font_dependents,
+    ensure_button_text_region, is_edit_box, is_font_string, linked_font_object,
+    project_font_object_for_frame, relink_font_dependent, show_as_button_text,
+    store_font_object_for_frame, take_font_of, update_font_dependents,
 };
 
 use crate::lua_bridge::table_set_rust_fn_static;
@@ -385,10 +385,6 @@ const ANIMATION_GROUP_CONTROL_METHODS: &[MethodBinding] = &[
         func: animations::animation_group_play,
     },
     MethodBinding {
-        name: "PlaySynced",
-        func: animations::animation_group_play,
-    },
-    MethodBinding {
         name: "Pause",
         func: animations::animation_group_pause,
     },
@@ -639,19 +635,6 @@ const ANIMATION_TARGET_METHODS: &[MethodBinding] = &[
         func: animations::animation_config_noop,
     },
 ];
-
-fn register_animation_vertex_color(state: &mut LuaState, table: GcRef<Table>) -> LuaResult<()> {
-    let entries: &[(&'static str, RustFn)] = &[
-        ("SetStartColor", animations::animation_set_start_color),
-        ("SetEndColor", animations::animation_set_end_color),
-        ("GetStartColor", animations::animation_get_start_color),
-        ("GetEndColor", animations::animation_get_end_color),
-    ];
-    for (name, function) in entries {
-        table_set_rust_fn_static(state, table, name, *function)?;
-    }
-    Ok(())
-}
 
 fn register_animation_flipbook(state: &mut LuaState, table: GcRef<Table>) -> LuaResult<()> {
     register_flipbook_grid(state, table)?;

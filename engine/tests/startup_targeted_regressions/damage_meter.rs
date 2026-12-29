@@ -139,7 +139,6 @@ fn damage_meter_empty_input_has_no_fabricated_records() {
         local available, reason = C_DamageMeter.IsDamageMeterAvailable()
         assert(available == (select(4, GetBuildInfo()) >= 120200) and type(reason) == "string")
         assert(#C_DamageMeter.GetAvailableCombatSessions() == 0)
-        assert(C_DamageMeter.GetCurrentCombatSessionID() == nil)
         assert(C_DamageMeter.GetSessionDurationSeconds(Enum.DamageMeterSessionType.Current) == nil)
         assertEmptySession(C_DamageMeter.GetCombatSessionFromID(0, Enum.DamageMeterType.DamageDone))
         assertEmptySession(C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.DamageDone))
@@ -162,7 +161,6 @@ fn damage_meter_explicit_aggregate_and_detail_shapes_are_distinct() {
         assertKeys(list[1], {"sessionID", "name", "durationSeconds"})
         assert(list[1].sessionID == 47 and list[1].name == "Fixture encounter")
         assert(list[1].durationSeconds == 20)
-        assert(C_DamageMeter.GetCurrentCombatSessionID() == 47)
         assert(C_DamageMeter.GetSessionDurationSeconds(Enum.DamageMeterSessionType.Current) == 20)
         local sessions = {
             C_DamageMeter.GetCombatSessionFromID(47, Enum.DamageMeterType.DamageDone),
@@ -279,7 +277,6 @@ fn damage_meter_reset_clears_inputs_without_changing_availability() {
         r#"
         assert(select('#', C_DamageMeter.ResetAllCombatSessions()) == 0)
         assert(#C_DamageMeter.GetAvailableCombatSessions() == 0)
-        assert(C_DamageMeter.GetCurrentCombatSessionID() == nil)
         assert(C_DamageMeter.GetSessionDurationSeconds(Enum.DamageMeterSessionType.Current) == nil)
         assertEmptySession(C_DamageMeter.GetCombatSessionFromID(47, Enum.DamageMeterType.DamageDone))
         assertEmptySession(C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.DamageDone))

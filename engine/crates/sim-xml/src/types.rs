@@ -555,6 +555,30 @@ impl FrameXml {
         })
     }
 
+    /// Get the BlingTexture element if present (Cooldown-specific).
+    pub fn bling_texture(&self) -> Option<&TextureXml> {
+        self.children.iter().find_map(|c| match c {
+            FrameChildElement::BlingTexture(t) => Some(t),
+            _ => None,
+        })
+    }
+
+    /// Get the BarColor element if present (StatusBar-specific).
+    pub fn bar_color(&self) -> Option<&ColorXml> {
+        self.children.iter().find_map(|c| match c {
+            FrameChildElement::BarColor(color) => Some(color),
+            _ => None,
+        })
+    }
+
+    /// Get the HighlightColor element if present (EditBox text selection).
+    pub fn highlight_color(&self) -> Option<&ColorXml> {
+        self.children.iter().find_map(|c| match c {
+            FrameChildElement::HighlightColor(color) => Some(color),
+            _ => None,
+        })
+    }
+
     /// Get the NormalTexture element if present (Button-specific).
     pub fn normal_texture(&self) -> Option<&TextureXml> {
         self.children.iter().find_map(|c| match c {
@@ -615,14 +639,6 @@ impl FrameXml {
     pub fn button_text(&self) -> Option<&FontStringXml> {
         self.children.iter().find_map(|c| match c {
             FrameChildElement::ButtonText(f) => Some(f),
-            _ => None,
-        })
-    }
-
-    /// The colour behind selected text of an EditBox.
-    pub(crate) fn highlight_color(&self) -> Option<&ColorXml> {
-        self.children.iter().find_map(|child| match child {
-            FrameChildElement::HighlightColor(color) => Some(color),
             _ => None,
         })
     }

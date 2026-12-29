@@ -2,6 +2,7 @@
 //! (`29-simple-html.lua`); these tests look at what it does with its regions.
 
 use wow_ui_sim::lua_api::WowLuaEnv;
+use wow_ui_sim::lua_api::simple_html::document::parse_document;
 
 const PAGE: &str = r#"
     page = CreateFrame("SimpleHTML", "Page", UIParent)
@@ -161,4 +162,77 @@ fn a_secret_page_has_secret_texts() {
     assert_eq!(secrets, "true true true");
     env.exec(r#"show("<p>Three</p>")"#).unwrap();
     assert_eq!(as_addon("return page:GetRegions():GetText()"), "Three");
+}
+
+#[test]
+fn html_anchor_becomes_hyperlink_markup_of_the_format() {
+    let blocks = parse_document(r#"<p>See <a href="x:1">here</a>.</p>"#, "|H%s|h[%s]|h");
+    assert_eq!(blocks[0].text, "See [here].");
+    let link = &blocks[0].links[0];
+    assert_eq!(link.target, "x:1");
+    assert_eq!(link.text, "|Hx:1|h[here]|h");
+    assert_eq!(&blocks[0].text[link.range.clone()], "[here]");
+}
+
+#[test]
+fn native_hyperlink_markup_keeps_its_enclosing_color() {
+    let source = "|cffa335ee|Hitem:1|h[Axe]|h|r and |Htype:data|h[text]|h";
+    let blocks = parse_document(source, "|H%s|h%s|h");
+    let links: Vec<_> = blocks[0]
+        .links
+        .iter()
+        .map(|link| (link.target.as_str(), link.text.as_str()))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("item:1", "|cffa335ee|Hitem:1|h[Axe]|h|r"),
+            ("type:data", "|Htype:data|h[text]|h"),
+        ]
+    );
+    assert_eq!(blocks[0].text, "[Axe] and [text]");
+}
+
+// Answer 213: each block is its string height and one more spacing, rounded up
+// to a pixel. Size 14 and spacing 2.5 on a screen of 1 pixel per unit: two
+// lines are 14 + 3 + 14 = 31 and the block is 34; one line is 14 and the block
+// is 17.
+#[test]
+fn a_block_is_its_string_height_and_one_more_spacing() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        local f = CreateFrame("SimpleHTML", "TestHTMLBlocks", UIParent)
+        f:SetSize(400, 300)
+        f:SetSpacing(2.5)
+        f:SetText("<html><body><p>a<br/>b</p><p>c</p></body></html>")
+    "#,
+    )
+    .unwrap();
+
+    let height: f64 = env
+        .eval("return TestHTMLBlocks:GetContentHeight()")
+        .unwrap();
+    assert_eq!(height, 51.0);
+}
+
+// The same rule in a block with an inline icon, whose first line is as high as
+// the icon: 40 + 3 + 14 + 3 = 60. The next block is 17.
+#[test]
+fn a_block_with_an_icon_has_the_rounded_spacing() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        local f = CreateFrame("SimpleHTML", "TestHTMLIconSpacing", UIParent)
+        f:SetSize(400, 300)
+        f:SetSpacing(2.5)
+        f:SetText("<html><body><p>|TInterface\\Icons\\Tall:40|ta<br/>b</p><p>c</p></body></html>")
+    "#,
+    )
+    .unwrap();
+
+    let height: f64 = env
+        .eval("return TestHTMLIconSpacing:GetContentHeight()")
+        .unwrap();
+    assert_eq!(height, 77.0);
 }

@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use super::font::{WowFontSystem, spaced_text_height};
+use super::font::{LineRule, WowFontSystem, spaced_text_height};
 use crate::widget::{TextJustify, TextOutline};
 
 /// Sizes are in screen units.
@@ -134,12 +134,13 @@ pub(crate) fn editbox_lines(
     request: &EditBoxTextRequest<'_>,
     scale: f32,
 ) -> Option<EditBoxLines> {
-    let metrics = fonts.text_metrics(request.font_size, request.smooth_scaling)?;
+    let rule = LineRule::new(request.smooth_scaling, fonts.raster_scale());
+    let metrics = fonts.text_metrics(request.font_size, rule)?;
     let buffer = fonts.text_buffer(
         request.text,
         request.font_path,
         metrics,
-        request.smooth_scaling,
+        rule,
         (request.wrap_width, None),
     );
     let raster_scale = fonts.raster_scale();

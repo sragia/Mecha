@@ -9,6 +9,7 @@
   },
   "carried_over": {
     "UiTextureAtlasElementSliceData.csv": "Copy of retail-12.1.5.70448; its FileDataID in this build is not known",
+    "UiCanvas.csv": "Copy of retail-12.1.5.70448",
     "GlobalStrings-encrypted-carried.csv": "The rows of 12.2.0.71601 that are missing from GlobalStrings.csv, from https://wago.tools/db2/GlobalStrings/csv?build=12.2.0.71601. All belong to the Discord feature, whose section is encrypted in the client's files."
   },
   "skipped": "Encrypted sections without a public key",
@@ -70,6 +71,7 @@
   ],
   "sha256": {
     "GlobalStrings.csv": "3e608ccff30b0eb925bef65f355631a895d5bef459946385c79e35ca4501c46c",
+    "UiCanvas.csv": "22cc097b99e6ebdd44575a85bb5ed07c77a3820edc631e405e84a37ecda154dc",
     "UiTextureAtlas.csv": "72405c957ac566858d083270acb3c040bb3ce47f2386a586bfb45ab1a3bd2509",
     "UiTextureAtlasElement.csv": "d0352fa1f4020e9f0e88d141a976fe53ce9222568ad549e97d3305c506800ca8",
     "UiTextureAtlasElementSliceData.csv": "e9aaa23b82f9f2b61356d73764bf6162203309a40d2df2f1f9e53bd7301a9cf7",

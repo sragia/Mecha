@@ -18,14 +18,21 @@ C.documented("xml-colour.of-a-template", SCHEMA .. " default=\"0.0\"", function(
 	C.eq(colour(text:GetTextColor()), "0.00 1.00 0.00 1.00", "the text")
 end)
 
-C.documented("xml-colour.names-a-global", SCHEMA .. " color; ui:Blizzard_StatusUI/Blizzard_StatusUI.xml:16", function()
-	C.eq(colour(MechaConfColors.Named:GetTextColor()), "0.25 0.50 0.75 1.00", "the text")
+-- wow-ui-sim asked clients of 12.1.5 and Mists: the loader looks a name up in the client's own table of colours, not in Lua.
+local ANSWER = "client:clean-room answer 173, engine/docs/specs/xml-colors.md"
+C.documented("xml-colour.names-a-colour-of-the-client", ANSWER, function()
+	C.eq(colour(MechaConfColors.Named:GetTextColor()), "0.00 0.75 0.95 1.00", "the text")
+end)
+
+C.documented("xml-colour.does-not-see-a-global-of-an-addon", ANSWER, function()
+	C.eq(type(MechaConfColor), "table", "the global")
+	C.eq(colour(MechaConfColors.OwnGlobal:GetTextColor()), "0.00 0.00 0.00 1.00", "the text")
 end)
 
 -- Blizzard writes <Color color="BLACK_FONT_COLOR" a=".5"/> for a see-through black.
 C.documented("xml-colour.own-alpha-with-a-name", "ui:Blizzard_Soulbinds/Blizzard_SoulbindsNode.xml:60", function()
-	C.eq(colour(MechaConfColors.NamedAlpha:GetTextColor()), "0.25 0.50 0.75 0.50", "the text")
-	C.eq(colour(MechaConfColors.PictureAlpha:GetVertexColor()), "0.25 0.50 0.75 0.50", "the texture")
+	C.eq(colour(MechaConfColors.NamedAlpha:GetTextColor()), "0.00 0.75 0.95 0.50", "the text")
+	C.eq(colour(MechaConfColors.PictureAlpha:GetVertexColor()), "0.00 0.75 0.95 0.50", "the texture")
 end)
 
 -- COLOR_BLACK is the word "Black". Blizzard's housing window names it for a black background, and opens.

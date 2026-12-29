@@ -5,7 +5,6 @@
 //! first time, and kept: only what an addon uses takes memory.
 
 use crate::items::ItemInfo;
-use crate::spells::SpellInfo;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -27,8 +26,18 @@ const MELEE: u32 = 1;
 const CHANNELED: u8 = 16;
 
 thread_local! {
-    static SPELL_ROWS: RefCell<HashMap<u32, &'static SpellInfo>> = RefCell::default();
     static ITEM_ROWS: RefCell<HashMap<u32, &'static ItemInfo>> = RefCell::default();
+}
+
+/// The row of a spell. A spell without a value has an empty text or 0.
+#[derive(Clone, Copy, Debug)]
+pub struct ClientSpell {
+    pub name: &'static str,
+    pub subtext: &'static str,
+    pub icon_file_data_id: u32,
+    pub school_mask: u32,
+    /// The first target of the first effect: 1 is the caster, 6 an enemy, 21 an ally.
+    pub implicit_target: u8,
 }
 
 /// Times without haste, and the range towards an enemy in yards.
@@ -64,18 +73,14 @@ pub struct ItemKind {
     pub icon_file_data_id: u32,
 }
 
-pub fn spell(id: u32) -> Option<&'static SpellInfo> {
-    row(&SPELL_ROWS, id, || {
-        let at = SPELLS.find(id)?;
-        let has_details = SPELLS.byte(at + 30) == 1;
-        Some(SpellInfo {
-            name: SPELLS.text(at),
-            subtext: SPELLS.text(at + 4),
-            icon_file_data_id: SPELLS.number(at + 8),
-            school_mask: SPELLS.byte(at + 26).into(),
-            implicit_target: SPELLS.byte(at + 27),
-            attributes_9: has_details.then(|| SPELLS.number(at + 12)),
-        })
+pub fn spell(id: u32) -> Option<ClientSpell> {
+    let at = SPELLS.find(id)?;
+    Some(ClientSpell {
+        name: SPELLS.text(at),
+        subtext: SPELLS.text(at + 4),
+        icon_file_data_id: SPELLS.number(at + 8),
+        school_mask: SPELLS.byte(at + 26).into(),
+        implicit_target: SPELLS.byte(at + 27),
     })
 }
 

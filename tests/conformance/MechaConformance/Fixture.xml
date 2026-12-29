@@ -12,14 +12,15 @@
 		<Layers>
 			<Layer>
 				<FontString parentKey="OnlyAlpha" inherits="GameFontNormal" text="x"><Color a="0.5"/></FontString>
-				<FontString parentKey="Named" inherits="GameFontNormal" text="x"><Color color="MechaConfColor"/></FontString>
-				<FontString parentKey="NamedAlpha" inherits="GameFontNormal" text="x"><Color color="MechaConfColor" a=".5"/></FontString>
+				<FontString parentKey="Named" inherits="GameFontNormal" text="x"><Color color="BLUE_FONT_COLOR"/></FontString>
+				<FontString parentKey="OwnGlobal" inherits="GameFontNormal" text="x"><Color color="MechaConfColor"/></FontString>
+				<FontString parentKey="NamedAlpha" inherits="GameFontNormal" text="x"><Color color="BLUE_FONT_COLOR" a=".5"/></FontString>
 				<FontString parentKey="Unknown" inherits="GameFontNormal" text="x"><Color color="COLOR_BLACK"/></FontString>
 				<FontString parentKey="Shadow" inherits="GameFontNormal" text="x">
 					<Shadow><Offset x="1" y="-1"/><Color r="1"/></Shadow>
 				</FontString>
 				<Texture parentKey="Picture" file="Interface\Icons\INV_Misc_QuestionMark"><Color b="1"/></Texture>
-				<Texture parentKey="PictureAlpha" file="Interface\Icons\INV_Misc_QuestionMark"><Color color="MechaConfColor" a="0.5"/></Texture>
+				<Texture parentKey="PictureAlpha" file="Interface\Icons\INV_Misc_QuestionMark"><Color color="BLUE_FONT_COLOR" a="0.5"/></Texture>
 				<Texture parentKey="Plain"><Color color="COLOR_BLACK"/></Texture>
 			</Layer>
 		</Layers>

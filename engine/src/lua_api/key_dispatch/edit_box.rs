@@ -147,8 +147,9 @@ fn is_command(chord: &KeyChord) -> bool {
 /// The new line of `ENTER` is the default of a multi line edit box. `ScrollingEditBoxMixin`
 /// inserts it itself (`useDefaultEnterHandling`), as its box has an `OnEnterPressed` script.
 fn breaks_lines(state: &mut LuaState, edit_box: u64) -> Result<bool> {
-    let multi_line =
-        (borrow_state(state)?.widgets.get(edit_box)).is_some_and(|frame| frame.editbox_multi_line);
+    // A box that blocks text of Lua gets no newline (docs/specs/editbox-keys.md).
+    let multi_line = (borrow_state(state)?.widgets.get(edit_box))
+        .is_some_and(|frame| frame.editbox_multi_line && !frame.editbox_rejects_lua_text());
     Ok(multi_line && get_scripts_for_dispatch(state, edit_box, "OnEnterPressed").is_empty())
 }
 

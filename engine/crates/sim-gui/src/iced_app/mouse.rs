@@ -319,36 +319,41 @@ impl App {
         self.mouse_down_frame = Some(frame_id);
         self.mouse_down_pos = Some(pos);
         self.dragging = false;
-        {
-            let env = self.env.borrow();
-            let mut state = env.state().borrow_mut();
-            state.set_active_drag_frame(None);
-            let slider = state
-                .widgets
-                .get(frame_id)
-                .filter(|frame| frame.widget_type == wow_ui_sim::widget::WidgetType::Slider);
-            self.slider_thumb_grab_offset = slider.and_then(|slider| {
-                SliderDragTrack::new(&state.widgets, slider)?.grab_offset(slider, pos)
-            });
-            let slider_id = slider.map(|slider| slider.id);
-            state.set_active_slider_thumb_drag_frame(slider_id);
-        }
-
-        let clicks_on_down = self.frame_clicks_on_edge(frame_id, "LeftButton", true);
-        {
-            let env = self.env.borrow();
-            let button_val = env.lua_string("LeftButton");
-            if self.frame_mouse_on_edge(frame_id, "LeftButton", true) {
-                let _ = env.fire_script_handler(frame_id, "OnMouseDown", vec![button_val.clone()]);
-            }
-            press_edit_box(&env, frame_id);
-            if clicks_on_down {
-                self.fire_click_sequence(frame_id, &env, &env.lua_string("LeftButton"), true);
-            }
-            self.fire_propagated_mouse_script(frame_id, &env, "LeftButton", &button_val, true);
-        }
+        self.begin_slider_drag(frame_id, pos);
+        self.fire_left_press(frame_id);
         self.push_frame_in(frame_id);
         self.flush_post_script_updates();
+    }
+
+    /// A press on a Slider drags its thumb; a press elsewhere ends that drag.
+    fn begin_slider_drag(&mut self, frame_id: u64, pos: Point) {
+        let env = self.env.borrow();
+        let mut state = env.state().borrow_mut();
+        state.set_active_drag_frame(None);
+        let slider = state
+            .widgets
+            .get(frame_id)
+            .filter(|frame| frame.widget_type == wow_ui_sim::widget::WidgetType::Slider);
+        self.slider_thumb_grab_offset = slider.and_then(|slider| {
+            SliderDragTrack::new(&state.widgets, slider)?.grab_offset(slider, pos)
+        });
+        let slider_id = slider.map(|slider| slider.id);
+        state.set_active_slider_thumb_drag_frame(slider_id);
+    }
+
+    /// The scripts of a left press on `frame_id`.
+    fn fire_left_press(&self, frame_id: u64) {
+        let clicks_on_down = self.frame_clicks_on_edge(frame_id, "LeftButton", true);
+        let env = self.env.borrow();
+        let button_val = env.lua_string_static("LeftButton");
+        if self.frame_mouse_on_edge(frame_id, "LeftButton", true) {
+            let _ = env.fire_script_handler(frame_id, "OnMouseDown", vec![button_val.clone()]);
+        }
+        press_edit_box(&env, frame_id);
+        if clicks_on_down {
+            self.fire_click_sequence(frame_id, &env, &button_val, true);
+        }
+        self.fire_propagated_mouse_script(frame_id, &env, "LeftButton", &button_val, true);
     }
 
     pub(super) fn handle_mouse_up(&mut self, pos: Point) {
@@ -449,7 +454,7 @@ impl App {
         let click = (click_target == Some(frame_id) && clicks_on_up).then_some(frame_id);
         let double_click = self.record_button_release(click, Button::Left);
         let env = self.env.borrow();
-        let button_val = env.lua_string("LeftButton");
+        let button_val = env.lua_string_static("LeftButton");
 
         if self.frame_mouse_on_edge(frame_id, "LeftButton", false) {
             self.fire_mouse_up(frame_id, &env, &button_val);

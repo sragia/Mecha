@@ -168,8 +168,6 @@ impl<'a> Families<'a> {
 fn target_of(frame: &Frame, anchor: &Anchor) -> Option<u64> {
     match anchor.relative_to_id {
         Some(target) => Some(target as u64),
-        // A name of an XML file that is not known yet.
-        None if anchor.relative_to.is_some() => None,
         None => Some(frame.parent_id.unwrap_or(SCREEN)),
     }
 }

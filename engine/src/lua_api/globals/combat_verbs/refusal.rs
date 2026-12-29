@@ -3,10 +3,12 @@
 
 use crate::c_api::action_usability::ActionUsability;
 use crate::c_api::cooldown_duration::{global_cooldown_of, running_spell_cooldown};
+use crate::c_api::item_spell::item_cast::running_item_cooldown;
 use crate::c_api::spell_affordability::{applicable_costs, min_cost_points, power_pool};
 use crate::lua_api::SimState;
 use rilua::LuaResult;
 use rilua::vm::state::LuaState;
+use crate::lua_api::game_data::CastRequest;
 use sim_input::TargetInfo;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +21,8 @@ pub(super) enum Refusal {
     /// Too little of this power type.
     Power(i8),
     OutOfRange,
+    /// The message is sent already.
+    Reported,
 }
 
 impl Refusal {
@@ -68,6 +72,7 @@ mod message {
             Refusal::NotReady => ("LE_GAME_ERR_SPELL_COOLDOWN", "ERR_SPELL_COOLDOWN"),
             Refusal::OutOfRange => ("LE_GAME_ERR_SPELL_OUT_OF_RANGE", "ERR_SPELL_OUT_OF_RANGE"),
             Refusal::Power(power_type) => return out_of_power(state, power_type_name(power_type)),
+            Refusal::Reported => return Ok(()),
         };
         dispatch_named_game_error(state, number, text)
     }
@@ -91,20 +96,28 @@ mod message {
 /// What stops a cast that has a valid target. INFERRED: the order.
 pub(super) fn obstacle(
     sim: &SimState,
-    spell_id: u32,
+    request: &CastRequest,
     target: Option<&TargetInfo>,
 ) -> Option<Refusal> {
-    if remaining_cooldown(sim, spell_id) > 0.0 {
+    if remaining_cooldown(sim, request) > 0.0 {
         return Some(Refusal::NotReady);
     }
-    lasting_obstacle(sim, spell_id, target)
+    lasting_obstacle(sim, request.spell_id, target)
 }
 
-/// Only a cooldown that ends inside the queue window stops the cast.
-pub(super) fn cast_can_wait(sim: &SimState, spell_id: u32, target: Option<&TargetInfo>) -> bool {
-    let remaining_ms = remaining_cooldown(sim, spell_id) * 1000.0;
+/// Only a cooldown that ends inside the queue window stops the cast. An item does not wait: the
+/// check of its cooldown does not read the window (clean room answer 306, A).
+pub(super) fn cast_can_wait(
+    sim: &SimState,
+    request: &CastRequest,
+    target: Option<&TargetInfo>,
+) -> bool {
+    if request.item.is_some() {
+        return false;
+    }
+    let remaining_ms = remaining_cooldown(sim, request) * 1000.0;
     crate::c_api::c_spell::spell_queue_window_ms(sim).is_some_and(|window| remaining_ms <= window)
-        && lasting_obstacle(sim, spell_id, target).is_none()
+        && lasting_obstacle(sim, request.spell_id, target).is_none()
 }
 
 fn lasting_obstacle(sim: &SimState, spell_id: u32, target: Option<&TargetInfo>) -> Option<Refusal> {
@@ -114,12 +127,20 @@ fn lasting_obstacle(sim: &SimState, spell_id: u32, target: Option<&TargetInfo>) 
         .or(is_far.then_some(Refusal::OutOfRange))
 }
 
-/// The seconds until the global cooldown and the cooldown of the spell are over.
-pub(super) fn remaining_cooldown(sim: &SimState, spell_id: u32) -> f64 {
+/// The seconds until the global cooldown and the cooldown of the spell or of the item are over.
+pub(super) fn remaining_cooldown(sim: &SimState, request: &CastRequest) -> f64 {
+    let spell_id = request.spell_id;
     let now = sim.clock_elapsed().as_secs_f64();
-    global_cooldown_of(sim, spell_id)
+    let running = match &request.item {
+        Some(item) => [running_item_cooldown(sim, item.item_id), None],
+        None => [
+            global_cooldown_of(sim, spell_id),
+            running_spell_cooldown(sim, spell_id, now),
+        ],
+    };
+    running
         .into_iter()
-        .chain(running_spell_cooldown(sim, spell_id, now))
+        .flatten()
         .map(|(start, duration)| start + duration - now)
         .fold(0.0, f64::max)
 }
@@ -127,8 +148,12 @@ pub(super) fn remaining_cooldown(sim: &SimState, spell_id: u32) -> f64 {
 /// The type of the power that is too low. A type without a pool in the simulator does not refuse
 /// the cast.
 fn missing_power(sim: &SimState, spell_id: u32) -> Option<i8> {
+    // The same rule as `lacks_power`: the character of 12.2 has a pool for each of its powers.
     let is_short = |power_type, points| {
-        power_pool(sim, power_type).is_some_and(|(current, _)| current < points)
+        power_pool(sim, power_type)
+            .map(|(current, _)| current)
+            .or_else(|| cfg!(feature = "retail-12-2-0").then_some(0))
+            .is_some_and(|current| current < points)
     };
     let supplied = sim.spell_action_usability.get(&spell_id);
     let is_supplied_short = supplied == Some(&ActionUsability::InsufficientPower);
@@ -141,10 +166,7 @@ fn missing_power(sim: &SimState, spell_id: u32) -> Option<i8> {
 /// Only a supplied range fact refuses a cast.
 #[cfg(feature = "action-spell-range")]
 fn is_out_of_range(sim: &SimState, spell_id: u32, unit: &TargetInfo) -> bool {
-    sim.action_spell_ranges
-        .get(&spell_id)
-        .filter(|range| range.has_range_requirements)
-        .is_some_and(|range| range.in_range_by_guid.get(&unit.guid) == Some(&false))
+    crate::c_api::action_spell_range::supplied_range(sim, spell_id, &unit.guid) == Some(false)
 }
 
 #[cfg(not(feature = "action-spell-range"))]

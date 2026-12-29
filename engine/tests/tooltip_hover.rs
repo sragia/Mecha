@@ -62,7 +62,7 @@ fn original_equipment_tooltip_leave_clears_hovered_location() {
 #[test]
 fn original_trade_tooltip_toggles_trade_item_hover() {
     let env = setup_full_env();
-    env.exec("InitiateTrade('Jaina'); FireEvent('TRADE_SHOW')")
+    env.exec("InitiateTrade('Jaina'); A_Admin.FireEvent('TRADE_SHOW')")
         .unwrap();
     for (button, script, expected) in [
         ("TradeRecipientItem1ItemButton", "OnEnter", true),
@@ -639,7 +639,7 @@ fn action_button_hover_preserves_spell_identity_for_tooltip_postcall() {
     let env = setup_full_env();
     let button_id = {
         let mut state = env.state().borrow_mut();
-        state.action_bars.insert(5, 45524);
+        state.action_bars.insert(5, 853);
         let id = state.widgets.get_id_by_name("ActionButton5").unwrap();
         state.hovered_frame = Some(id);
         id
@@ -669,9 +669,9 @@ fn action_button_hover_preserves_spell_identity_for_tooltip_postcall() {
     env.exec(
         r#"
         assert(ClickedStylePostcall.calls > 0, "spell postcall never completed")
-        assert(ClickedStylePostcall.id == 45524, "postcall lost action spell identity")
-        assert(ClickedStylePostcall.name == C_Spell.GetSpellName(45524))
-        assert(GameTooltip:GetPrimaryTooltipData().id == 45524)
+        assert(ClickedStylePostcall.id == 853, "postcall lost action spell identity")
+        assert(ClickedStylePostcall.name == C_Spell.GetSpellName(853))
+        assert(GameTooltip:GetPrimaryTooltipData().id == 853)
         assert(GameTooltip:IsShown())
         local found = false
         for i = 1, GameTooltip:NumLines() do
@@ -1102,8 +1102,10 @@ fn test_character_slot_hover_shows_inventory_tooltip() {
         .tooltips
         .get(&gt_id)
         .expect("tooltip data should exist after character slot hover");
-    assert_eq!(td.lines[0].left_text, "Lionheart Helm");
-    let level = wow_ui_sim::items::get_item(12640).unwrap().item_level;
+    let worn = state.player.equipped_items[&1].item_id;
+    let item = wow_ui_sim::items::get_item(worn).unwrap();
+    assert_eq!(td.lines[0].left_text, item.name);
+    let level = item.item_level;
     assert_eq!(td.lines[1].left_text, format!("Item Level {level}"));
     assert_eq!(td.lines[2].left_text, "Head");
 }

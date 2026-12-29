@@ -2,7 +2,7 @@ use crate::lua_api::animation::AnimationType;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, frame_id_from_stack, frame_ref};
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
-use rilua::{LuaResult, Val, runtime_error};
+use rilua::{LuaResult, runtime_error};
 
 use super::super::font_strings::resolve_child_name;
 use super::super::shared::{bind_named_animation_global, bind_named_child_global};
@@ -88,9 +88,8 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn create_animat
         bind_named_animation_global(state, name, child_id)?;
     }
     let val = frame_ref(state, child_id)?;
-    attach_animation_specific_methods(state, val, anim_type)?;
     if let Some(template) = template {
-        super::templates::apply_factory_template(state, template, val)?;
+        super::templates::apply_factory_template(state, template, val, anim_type)?;
     }
     state.push(val);
     Ok(1)
@@ -115,48 +114,6 @@ fn requested_type(name: &str) -> AnimationType {
         kind => kind,
     }
 }
-
-fn attach_animation_specific_methods(
-    state: &mut LuaState,
-    val: Val,
-    anim_type: AnimationType,
-) -> LuaResult<()> {
-    if methods_belong_to_type(anim_type.as_str()) {
-        return Ok(());
-    }
-    register_type_methods(state, val, anim_type.as_str())?;
-    #[cfg(feature = "retail-12-2-0")]
-    crate::lua_api::secret_boundary::guard_methods(state, val, None);
-    Ok(())
-}
-
-/// Whether the method table of the type has the methods of `register_type_methods`.
-/// The profiles without observed widget types have them on each object instead.
-pub(super) fn methods_belong_to_type(type_name: &str) -> bool {
-    crate::api_manifest::widget(type_name).is_some()
-}
-
-/// Register the methods that only this type of animation object has.
-pub(crate) fn register_type_methods(
-    state: &mut LuaState,
-    methods: Val,
-    type_name: &str,
-) -> LuaResult<()> {
-    if type_name == "ControlPoint" {
-        return super::path::attach_control_point_methods(state, methods);
-    }
-    match AnimationType::from_str(type_name) {
-        AnimationType::VertexColor => {
-            let Val::Table(table) = methods else {
-                return Err(runtime_error("VertexColor frame reference must be a table"));
-            };
-            super::super::register_animation_vertex_color(state, table)
-        }
-        AnimationType::Path => super::path::attach_path_methods(state, methods),
-        anim_type => super::transforms::attach_transform_methods(state, methods, anim_type),
-    }
-}
-
 fn lookup_anim_group_id(state: &mut LuaState, group_frame_id: u64) -> LuaResult<u64> {
     let sim = borrow_state(state)?;
     sim.anim_frame_to_group

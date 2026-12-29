@@ -94,7 +94,7 @@ fn tile_dimensions(
 fn atlas_tile_size(f: &wow_ui_sim::widget::Frame) -> Option<(f32, f32)> {
     let info = wow_ui_sim::atlas::get_atlas_info(f.atlas.as_deref()?)?;
     let scale = f.effective_scale;
-    Some((info.width() as f32 * scale, info.height() as f32 * scale))
+    Some((info.width() * scale, info.height() * scale))
 }
 
 /// Analyze raw 8-arg SetTexCoord values to determine tiling parameters.

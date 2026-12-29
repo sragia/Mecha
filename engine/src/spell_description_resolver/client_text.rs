@@ -7,6 +7,7 @@
 
 use super::{SimState, aura_is_active, knows_spell, player_attack_power, retail_effects};
 use crate::c_api::spell_affordability::min_cost_points;
+use crate::spell_power::get_spell_power;
 use sim_data::client_catalog;
 use sim_data::client_spell_texts::{self, SpellEffect, SpellText};
 
@@ -651,7 +652,8 @@ impl<'a> Reader<'a> {
 
     /// Without the optional part, in the units that the interface shows.
     fn cost(&self, spell: &'static SpellText) -> i32 {
-        let first = spell.costs.first();
+        let id = spell.costs.first().map(|cost| cost.spell_id);
+        let first = id.and_then(get_spell_power).and_then(<[_]>::first);
         first.map_or(0, |cost| min_cost_points(self.sim, cost))
     }
 

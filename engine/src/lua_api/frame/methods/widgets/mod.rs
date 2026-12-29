@@ -14,12 +14,15 @@ mod cooldown;
 pub(crate) use cooldown::tick_cooldowns;
 mod editbox;
 pub(crate) use editbox::{
-    acquire_editbox_focus, auto_focus_new_editboxes, auto_focus_shown_editbox, release_focus,
-    release_invisible_focus,
+    acquire_editbox_focus, auto_focus_new_editboxes, auto_focus_shown_editbox,
+    ensure_lua_text_allowed, release_focus, release_invisible_focus,
 };
 pub mod message_frame;
 mod model;
-pub(crate) use model::{register_cinematic_methods, register_model_scene_actor_methods};
+pub(crate) use model::{
+    MAP_SCENE_METHODS, MODEL_FFX_METHODS, register_cinematic_methods,
+    register_model_scene_actor_methods,
+};
 mod movie;
 mod scroll_range;
 pub(crate) mod simple_html;
@@ -32,8 +35,7 @@ pub use slider::set_slider_value_from_drag;
 mod statusbar;
 pub(crate) use statusbar::tick_moving_status_bars;
 pub(super) mod texture;
-pub(super) use texture::FILE_DIMENSION_METHODS;
-pub(crate) use texture::resolve_texture_source_path;
+pub(crate) use texture::{resolve_texture_source_path, texture_file_size};
 pub(crate) mod tooltip;
 pub(crate) use tooltip::{
     clear_tooltip_for_hide, release_tooltip_attachments, size_tooltip_on_native_trigger,

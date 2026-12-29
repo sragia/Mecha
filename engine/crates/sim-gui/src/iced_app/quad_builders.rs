@@ -193,7 +193,7 @@ fn emit_plain_widget_text(
     shadow: Option<[f32; 4]>,
 ) {
     let request = StyledTextRequest {
-        shape: layout.shape(frame),
+        shape: layout.shape(frame, renderer.glyph_atlas.line_px_per_unit()),
         style: TextStyle {
             color,
             shadow,
@@ -229,11 +229,12 @@ fn emit_widget_inline_text_quads(
         text: &layout.text,
         color,
     }];
+    let px_per_unit = text_renderer.glyph_atlas.line_px_per_unit();
     emit_inline_markup_quads(
         text_renderer.batch,
         text_renderer.font_sys,
         text_renderer.glyph_atlas,
-        &layout.inline(f, &runs, shadow),
+        &layout.inline(f, &runs, shadow, px_per_unit),
     );
 }
 
@@ -272,6 +273,9 @@ pub fn emit_frame_quads(
     text_ctx: &mut Option<(&mut WowFontSystem, &mut GlyphAtlas)>,
     mut frame: FrameQuadEmit<'_>,
 ) {
+    if let Some((_, glyph_atlas)) = text_ctx {
+        glyph_atlas.item_quality_overrides = frame.registry.item_quality_overrides;
+    }
     let Some(place) = draw_at_animated_place(&mut frame) else {
         return;
     };

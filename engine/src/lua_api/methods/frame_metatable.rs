@@ -1,13 +1,23 @@
+mod wrath_filter;
+
 use super::{
-    FRAME_MT_CACHE_KEY, create_table, registry_get, registry_table_or_create, table_get_static,
-    table_set_static,
+    FRAME_MT_CACHE_KEY, create_table, registry_table_or_create, table_get_static, table_set_static,
 };
 use crate::api_manifest::{ClientWidget, widget};
+use crate::lua_api::animation::AnimationType;
+use crate::lua_api::frame::methods::button_anchor_hierarchy::{
+    CONTROL_POINT_METHODS, own_animation_methods,
+};
+use crate::lua_api::frame::methods::misc::group_timer::SCENARIO_POI_METHODS;
+use crate::lua_api::frame::methods::widgets::{MAP_SCENE_METHODS, MODEL_FFX_METHODS};
+use crate::lua_bridge::table_set_rust_fn_static;
 use crate::widget::WidgetType;
-use rilua::Val;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
+use rilua::{LuaResult, Val, runtime_error};
+use sim_data_profile::native_widget::NativeWidget;
+pub(super) use wrath_filter::seed_world_frame_methods;
 
 /// Object types that share a `WidgetType` with another type but have their own methods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +30,11 @@ enum MethodVariant {
     Checkout,
     #[cfg(feature = "retail-12-2-0")]
     NamePlate,
+    Animation(AnimationType),
+    ControlPoint,
+    ScenarioPoiFrame,
+    #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+    TabardModel,
 }
 
 impl MethodVariant {
@@ -31,6 +46,10 @@ impl MethodVariant {
             return Self::Standard;
         };
         let is_wrath = crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath;
+        #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+        if name == "TabardModel" {
+            return Self::TabardModel;
+        }
         match frame.widget_type {
             WidgetType::PlayerModel if !is_wrath && name.eq_ignore_ascii_case("CinematicModel") => {
                 Self::CinematicModel
@@ -42,11 +61,40 @@ impl MethodVariant {
             WidgetType::Frame if name == crate::lua_api::nameplates::hit_test::OBJECT_TYPE => {
                 Self::NamePlate
             }
+            WidgetType::Frame if name == "ControlPoint" => Self::ControlPoint,
+            WidgetType::Frame
+                if crate::client_profile::ACTIVE.shares_retail_12_api()
+                    && name.eq_ignore_ascii_case("ScenarioPOIFrame") =>
+            {
+                Self::ScenarioPoiFrame
+            }
+            WidgetType::Frame => Self::of_animation(AnimationType::from_str(name)),
             _ => Self::Standard,
         }
     }
 
-    fn cache_key(self, widget_type: WidgetType) -> &'static str {
+    /// `from_str` returns `Animation`, which has no own methods, for a name that is not an animation.
+    fn of_animation(anim_type: AnimationType) -> Self {
+        if own_animation_methods(anim_type).is_empty() {
+            Self::Standard
+        } else {
+            Self::Animation(anim_type)
+        }
+    }
+
+    /// The methods that replace or extend the shared index for this variant.
+    fn own_methods(self) -> &'static [(&'static str, rilua::RustFn)] {
+        match self {
+            Self::Animation(anim_type) => own_animation_methods(anim_type),
+            Self::ControlPoint => CONTROL_POINT_METHODS,
+            Self::ScenarioPoiFrame => SCENARIO_POI_METHODS,
+            #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+            Self::TabardModel => crate::lua_api::globals::real::tabard_vendor::TABARD_MODEL_METHODS,
+            _ => &[],
+        }
+    }
+
+    fn wrath_cache_key(self, widget_type: WidgetType) -> &'static str {
         match self {
             Self::Standard => widget_type.as_str(),
             Self::WrathMessageFrame => "WrathMessageFrame",
@@ -56,146 +104,213 @@ impl MethodVariant {
             Self::Checkout => "Checkout",
             #[cfg(feature = "retail-12-2-0")]
             Self::NamePlate => crate::lua_api::nameplates::hit_test::OBJECT_TYPE,
+            Self::Animation(anim_type) => anim_type.as_str(),
+            Self::ControlPoint => "ControlPoint",
+            Self::ScenarioPoiFrame => "ScenarioPOIFrame",
+            #[cfg(any(feature = "retail-12-1-5", feature = "client-wowforever"))]
+            Self::TabardModel => "TabardModel",
         }
     }
 }
 
-/// What decides the methods of a widget.
+/// Object type names without a native list. Their objects use the list of their `WidgetType`.
+const NAMES_WITHOUT_NATIVE_LIST: [&str; 10] = [
+    // XML intrinsics report these names until their intrinsic template is loaded.
+    "AuraButton",
+    "AuraContainer",
+    "EventEditBox",
+    "EventFrame",
+    "EventScrollFrame",
+    "ManagedAuraContainer",
+    "ScrollingMessageFrame",
+    "UIThemeContainerFrame",
+    // `CreateWindow` returns a frame here; its window methods are fields of the object.
+    "SimpleWindow",
+    // `CreateFrame` does not know this type, so it is missing in the client's list.
+    "NamePlate",
+];
+
+/// A native type that wowless does not list. It inherits the methods of its `WidgetType`.
+struct UnlistedType {
+    name: &'static str,
+    /// The methods of the type itself (clean room answer 273 and the generated API documentation).
+    methods: &'static [(&'static str, rilua::RustFn)],
+}
+
+static UNLISTED_TYPES: [UnlistedType; 2] = [
+    UnlistedType {
+        name: "ModelFFX",
+        methods: MODEL_FFX_METHODS,
+    },
+    UnlistedType {
+        name: "MapScene",
+        methods: MAP_SCENE_METHODS,
+    },
+];
+
+impl UnlistedType {
+    fn find(name: &str) -> Option<&'static Self> {
+        UNLISTED_TYPES
+            .iter()
+            .find(|unlisted| unlisted.name.eq_ignore_ascii_case(name))
+    }
+}
+
+/// The methods of one kind of object.
 #[derive(Clone, Copy)]
-pub(super) struct MethodSource {
+pub(super) struct MethodSet {
     widget_type: WidgetType,
     variant: MethodVariant,
-    /// Its method list replaces the rules of `hidden_method_for_widget`.
+    /// `None` on Wrath, which has no native list.
+    native: Option<&'static NativeWidget>,
+    /// Set when `native` is the list of the parent. `None` on Wrath.
+    unlisted: Option<&'static UnlistedType>,
+    /// The type in the observed client. Its method list replaces `native`.
     client_type: Option<&'static ClientWidget>,
 }
 
-impl MethodSource {
-    pub(super) fn of(frame: &crate::widget::Frame) -> Self {
-        Self {
-            widget_type: effective_frame_widget_type(frame.widget_type),
-            variant: MethodVariant::of(frame),
-            client_type: frame.client_type(),
-        }
+impl MethodSet {
+    pub(super) fn of_type(widget_type: WidgetType) -> LuaResult<Self> {
+        let client_type = widget(widget_type.as_str());
+        Self::new(widget_type, MethodVariant::Standard, None, client_type)
     }
 
-    pub(super) fn standard(widget_type: WidgetType) -> Self {
-        Self {
-            widget_type: effective_frame_widget_type(widget_type),
-            variant: MethodVariant::Standard,
-            client_type: widget(widget_type.as_str()),
-        }
+    pub(super) fn of_frame(frame: &crate::widget::Frame) -> LuaResult<Self> {
+        let object_type = frame.object_type_name.as_deref();
+        let variant = MethodVariant::of(frame);
+        Self::new(frame.widget_type, variant, object_type, frame.client_type())
+    }
+
+    fn new(
+        widget_type: WidgetType,
+        variant: MethodVariant,
+        object_type: Option<&str>,
+        client_type: Option<&'static ClientWidget>,
+    ) -> LuaResult<Self> {
+        let widget_type = listed_widget_type(widget_type);
+        let native = client_native_widget(widget_type, object_type)?;
+        let unlisted = native.and(object_type.and_then(UnlistedType::find));
+        Ok(Self {
+            widget_type,
+            variant,
+            native,
+            unlisted,
+            client_type,
+        })
     }
 
     fn cache_key(self) -> &'static str {
-        match self.client_type {
-            // `CreateFrame` does not know this type, so it is missing in the client's list.
-            #[cfg(feature = "retail-12-2-0")]
-            Some(_) if self.variant == MethodVariant::NamePlate => {
-                self.variant.cache_key(self.widget_type)
-            }
-            Some(client_type) => client_type.name,
-            None => self.variant.cache_key(self.widget_type),
+        if let Some(unlisted) = self.unlisted {
+            return unlisted.name;
         }
+        if let Some(client_type) = self.client_type {
+            // The nameplate has the client type of a frame, but methods of its own.
+            #[cfg(feature = "retail-12-2-0")]
+            if self.variant == MethodVariant::NamePlate {
+                return self.variant.wrath_cache_key(self.widget_type);
+            }
+            return client_type.name;
+        }
+        self.native.map_or_else(
+            || self.variant.wrath_cache_key(self.widget_type),
+            |native| native.name,
+        )
     }
 
     fn has_method(self, name: &str) -> bool {
-        match self.client_type {
-            Some(client_type) => client_type.methods.contains_key(name),
-            None => !hidden_method_for_widget(self.widget_type, self.variant, name),
+        if let Some(client_type) = self.client_type {
+            return client_type.methods.contains_key(name);
         }
+        self.native.map_or_else(
+            || !wrath_filter::hides(self.widget_type, self.variant, name),
+            |native| native.has_method(name),
+        )
     }
 }
 
-pub(super) fn frame_metatable_for(
+fn listed_widget_type(widget_type: WidgetType) -> WidgetType {
+    match widget_type {
+        WidgetType::WorldFrame => WidgetType::Frame,
+        other => other,
+    }
+}
+
+/// The native type of a frame. `None` on Wrath, which has no native lists.
+pub(crate) fn frame_native_widget(
+    frame: &crate::widget::Frame,
+) -> LuaResult<Option<&'static NativeWidget>> {
+    client_native_widget(
+        listed_widget_type(frame.widget_type),
+        frame.object_type_name.as_deref(),
+    )
+}
+
+fn client_native_widget(
+    widget_type: WidgetType,
+    object_type: Option<&str>,
+) -> LuaResult<Option<&'static NativeWidget>> {
+    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Wrath {
+        return Ok(None);
+    }
+    native_widget(widget_type, object_type).map(Some)
+}
+
+fn native_widget(
+    widget_type: WidgetType,
+    object_type: Option<&str>,
+) -> LuaResult<&'static NativeWidget> {
+    let has_no_list = |name: &str| {
+        NAMES_WITHOUT_NATIVE_LIST
+            .iter()
+            .any(|listed| listed.eq_ignore_ascii_case(name))
+    };
+    let name = match object_type {
+        // The lists use the class name, not the name that `GetObjectType` returns.
+        Some("ModelSceneActor") => "Actor",
+        Some("TextureCoordTranslation") => "TextureCoord",
+        Some(name) if !has_no_list(name) && UnlistedType::find(name).is_none() => name,
+        _ => widget_type.as_str(),
+    };
+    NativeWidget::find(name)
+        .ok_or_else(|| runtime_error(format!("no native method list for widget type '{name}'")))
+}
+
+pub(super) fn frame_metatable(
     state: &mut LuaState,
     base_mt_ref: GcRef<Table>,
-    source: MethodSource,
-) -> Val {
-    let key = source.cache_key();
+    methods: MethodSet,
+) -> LuaResult<Val> {
     let cache = registry_table_or_create(state, FRAME_MT_CACHE_KEY);
-    if let cached @ Val::Table(_) = table_get_static(state, cache, key) {
-        return cached;
+    if let cached @ Val::Table(_) = table_get_static(state, cache, methods.cache_key()) {
+        return Ok(cached);
     }
-    let Some(mt) = build_widget_metatable(state, base_mt_ref, source) else {
-        return Val::Table(base_mt_ref);
-    };
-    table_set_static(state, cache, key, mt);
-    mt
-}
-
-fn effective_frame_widget_type(widget_type: WidgetType) -> WidgetType {
-    if widget_type == WidgetType::WorldFrame {
-        WidgetType::Frame
-    } else {
-        widget_type
-    }
-}
-
-pub(super) fn seed_world_frame_methods(state: &mut LuaState, table_ref: GcRef<Table>, id: u64) {
-    let is_world = super::borrow_state(state).ok().is_some_and(|sim| {
-        sim.widgets.get(id).is_some_and(|frame| {
-            frame.widget_type == WidgetType::WorldFrame && frame.client_type().is_none()
-        })
-    });
-    if !is_world {
-        return;
-    }
-    let Val::Table(base_ref) = registry_get(state, "__rilua_frame_mt") else {
-        return;
-    };
-    let Some(source_index) = metatable_index_table(state, base_ref) else {
-        return;
-    };
-    copy_world_frame_methods(state, table_ref, source_index);
-}
-
-fn copy_world_frame_methods(
-    state: &mut LuaState,
-    table_ref: GcRef<Table>,
-    source_index: GcRef<Table>,
-) {
-    for (key, value) in table_entries(state, source_index) {
-        let Some(name) = string_key_name(state, key) else {
-            continue;
-        };
-        if hidden_method_for_widget(WidgetType::Frame, MethodVariant::Standard, name)
-            && !hidden_method_for_widget(WidgetType::WorldFrame, MethodVariant::Standard, name)
-        {
-            raw_set(state, table_ref, key, value);
-        }
-    }
-    state.gc.barrier_back(table_ref);
+    let mt = build_widget_metatable(state, base_mt_ref, methods)
+        .ok_or_else(|| runtime_error("the frame metatable has no method index"))?;
+    table_set_static(state, cache, methods.cache_key(), mt);
+    Ok(mt)
 }
 
 fn build_widget_metatable(
     state: &mut LuaState,
     base_mt_ref: GcRef<Table>,
-    source: MethodSource,
+    methods: MethodSet,
 ) -> Option<Val> {
-    use crate::lua_api::frame::methods::widgets;
-
     let source_index = metatable_index_table(state, base_mt_ref)?;
-    let index_clone = clone_index_for_widget(state, source_index, source)?;
-    match source.variant {
-        MethodVariant::WrathMessageFrame => {
-            widgets::message_frame::retain_plain_message_frame_methods(state, index_clone);
-        }
-        MethodVariant::CinematicModel => widgets::register_cinematic_methods(state, index_clone)
-            .expect("register CinematicModel methods"),
-        MethodVariant::ModelSceneActor => {
-            widgets::register_model_scene_actor_methods(state, index_clone)
-                .expect("register ModelSceneActor methods");
-        }
-        _ => {}
-    }
-    if source.widget_type == WidgetType::SimpleHTML {
-        widgets::simple_html::register(state, index_clone).expect("register SimpleHTML methods");
-    }
-    if let Some(client_type) = source.client_type {
+    let all_methods = clone_index(state, source_index, |_| true)?;
+    apply_own_methods(state, all_methods, methods.widget_type, methods.variant);
+    let index_clone = clone_index(state, all_methods, |name| methods.has_method(name))?;
+    if let Some(client_type) = methods.client_type {
         complete_client_methods(state, index_clone, client_type);
     }
+    for (name, method) in methods
+        .unlisted
+        .map_or(&[][..], |unlisted| unlisted.methods)
+    {
+        table_set_rust_fn_static(state, index_clone, name, *method)
+            .expect("register the own methods of an unlisted type");
+    }
     #[cfg(feature = "retail-12-2-0")]
-    if source.variant == MethodVariant::NamePlate {
+    if methods.variant == MethodVariant::NamePlate {
         crate::lua_api::nameplates::hit_test::register_methods(state, index_clone)
             .expect("register nameplate methods");
     }
@@ -205,19 +320,13 @@ fn build_widget_metatable(
     Some(Val::Table(mt_clone))
 }
 
-/// Make the method table exactly that of the client: add the implementations that only
-/// this type has, drop what the client lacks, and report calls of what is missing here.
+/// Make the method table exactly that of the client: drop what the client lacks, and
+/// report calls of what is missing here.
 fn complete_client_methods(
     state: &mut LuaState,
     index: GcRef<Table>,
     client_type: &'static ClientWidget,
 ) {
-    crate::lua_api::frame::methods::button_anchor_hierarchy::register_animation_type_methods(
-        state,
-        Val::Table(index),
-        client_type.name,
-    )
-    .expect("register animation methods");
     let mut present = std::collections::HashSet::new();
     for (key, _) in table_entries(state, index) {
         let Some(name) = string_key_name(state, key) else {
@@ -238,6 +347,41 @@ fn complete_client_methods(
     }
 }
 
+/// Methods that only this widget type or variant has, over the shared index.
+fn apply_own_methods(
+    state: &mut LuaState,
+    index: GcRef<Table>,
+    widget_type: WidgetType,
+    variant: MethodVariant,
+) {
+    use crate::lua_api::frame::methods::{text_attribute_event, widgets};
+
+    match variant {
+        MethodVariant::WrathMessageFrame => {
+            widgets::message_frame::retain_plain_message_frame_methods(state, index);
+        }
+        MethodVariant::CinematicModel => widgets::register_cinematic_methods(state, index)
+            .expect("register CinematicModel methods"),
+        MethodVariant::ModelSceneActor => {
+            widgets::register_model_scene_actor_methods(state, index)
+                .expect("register ModelSceneActor methods");
+        }
+        _ => {
+            for (name, method) in variant.own_methods() {
+                table_set_rust_fn_static(state, index, name, *method)
+                    .expect("register the methods of one object type");
+            }
+        }
+    }
+    if widget_type == WidgetType::SimpleHTML {
+        widgets::simple_html::register(state, index).expect("register SimpleHTML methods");
+    }
+    if widget_type == WidgetType::FontString {
+        text_attribute_event::register_font_string_line_limit(state, index)
+            .expect("register FontString line limit");
+    }
+}
+
 fn metatable_index_table(state: &mut LuaState, mt_ref: GcRef<Table>) -> Option<GcRef<Table>> {
     let index_key = state.gc.intern_string_static(b"__index");
     match table_str_value(state, mt_ref, index_key) {
@@ -246,93 +390,17 @@ fn metatable_index_table(state: &mut LuaState, mt_ref: GcRef<Table>) -> Option<G
     }
 }
 
-fn hidden_scroll_frame_method(name: &str) -> bool {
-    matches!(
-        name,
-        "GetVerticalScroll"
-            | "SetVerticalScroll"
-            | "GetVerticalScrollRange"
-            | "GetScrollChild"
-            | "SetScrollChild"
-            | "UpdateScrollChildRect"
-    )
-}
-
-fn hidden_message_frame_method(name: &str) -> bool {
-    matches!(
-        name,
-        "RemoveMessagesByAccessID"
-            | "ScrollUp"
-            | "ScrollDown"
-            | "PageUp"
-            | "PageDown"
-            | "ScrollToTop"
-            | "ScrollToBottom"
-            | "AtTop"
-            | "AtBottom"
-            | "GetMaxScrollRange"
-            | "SetScrollOffset"
-            | "GetScrollOffset"
-            | "SetScrollAllowed"
-            | "IsScrollAllowed"
-    )
-}
-
-/// Regions have no frame-only methods.
-fn is_region(widget_type: WidgetType) -> bool {
-    matches!(
-        widget_type,
-        WidgetType::Texture | WidgetType::FontString | WidgetType::Line
-    )
-}
-
-fn hidden_method_for_widget(widget_type: WidgetType, variant: MethodVariant, name: &str) -> bool {
-    if matches!(name, "NavigateHome" | "NavigateTo") {
-        return variant != MethodVariant::Browser;
-    }
-    if name == "SetFocus" {
-        return widget_type != WidgetType::EditBox
-            && !matches!(variant, MethodVariant::Browser | MethodVariant::Checkout);
-    }
-    if let Some(hidden) = hidden_type_specific_method(widget_type, name) {
-        return hidden;
-    }
-    match widget_type {
-        WidgetType::WorldFrame => false,
-        WidgetType::MessageFrame => hidden_scroll_frame_method(name),
-        WidgetType::ScrollFrame => name == "SetMaxLines" || hidden_message_frame_method(name),
-        WidgetType::StatusBar => {
-            hidden_scroll_frame_method(name)
-                || matches!(name, "SetStatusBarAtlas" | "RemoveMessagesByAccessID")
-        }
-        _ => hidden_scroll_frame_method(name) || hidden_message_frame_method(name),
-    }
-}
-
-/// Methods whose visibility depends only on the widget type.
-fn hidden_type_specific_method(widget_type: WidgetType, name: &str) -> Option<bool> {
-    match name {
-        "GetFileWidth" | "GetFileHeight" => Some(widget_type != WidgetType::Texture),
-        "AllowAttributeChanges" => Some(is_region(widget_type)),
-        "GetHitRectThickness" | "SetHitRectThickness" => Some(widget_type != WidgetType::Line),
-        "GetScaleAnimationMode" | "SetScaleAnimationMode" => {
-            Some(widget_type != WidgetType::FontString)
-        }
-        _ => None,
-    }
-}
-
-fn clone_index_for_widget(
+fn clone_index(
     state: &mut LuaState,
     source_index: GcRef<Table>,
-    source: MethodSource,
+    keep: impl Fn(&str) -> bool,
 ) -> Option<GcRef<Table>> {
     let Val::Table(index_clone) = create_table(state) else {
         return None;
     };
 
     for (entry_key, entry_value) in table_entries(state, source_index) {
-        if string_key_name(state, entry_key).is_none_or(|name| source.has_method(name)) {
+        if string_key_name(state, entry_key).is_some_and(&keep) {
             raw_set(state, index_clone, entry_key, entry_value);
         }
     }
@@ -399,5 +467,20 @@ fn string_key_name(state: &LuaState, key: Val) -> Option<&str> {
 fn raw_set(state: &mut LuaState, table_ref: GcRef<Table>, key: Val, value: Val) {
     if let Some(table) = state.gc.tables.get_mut(table_ref) {
         let _ = table.raw_set(key, value, &state.gc.string_arena);
+    }
+}
+
+#[cfg(all(test, not(feature = "client-wrath")))]
+mod tests {
+    use super::{MethodSet, MethodVariant};
+    use crate::widget::WidgetType;
+
+    #[test]
+    fn a_type_name_without_a_native_list_is_an_error() {
+        let methods =
+            |name| MethodSet::new(WidgetType::Frame, MethodVariant::Standard, Some(name), None);
+        let error = methods("NoSuchWidgetType").err().unwrap().to_string();
+        assert!(error.contains("no native method list for widget type 'NoSuchWidgetType'"));
+        assert!(methods("EventFrame").is_ok());
     }
 }

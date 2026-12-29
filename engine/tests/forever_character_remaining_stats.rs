@@ -158,13 +158,22 @@ mod forever {
     }
 
     #[test]
-    fn defense_skill_resolves_player_target_and_missing_unit_without_changing_unit_defense() {
+    fn defense_skill_resolves_player_target_and_missing_unit() {
         let env = env();
         env.state().borrow_mut().player.level = 12;
-        let (base, modifier, legacy): (i32, i32, i32) = env
-            .eval("local base, mod = UnitDefenseSkill('player'); return base, mod, UnitDefense('player')")
-            .unwrap();
-        assert_eq!((base, modifier, legacy), (60, 0, 60));
+        // The skill line gives the base, not the level. Rank 0 gives base 0.
+        for (row, expected) in [
+            ("rank=47, tempPoints=3, modifier=4", (50, 4)),
+            ("rank=0, tempPoints=3, modifier=4", (0, 4)),
+        ] {
+            let skill: (i32, i32) = env
+                .eval(&format!(
+                    "A_Admin.SetSkillLines({{{{skillID=95, name='Defense', {row}}}}}); \
+                     return UnitDefenseSkill('player')"
+                ))
+                .unwrap();
+            assert_eq!(skill, expected);
+        }
         env.state().borrow_mut().current_target = Some(TargetInfo {
             unit_id: "target".into(),
             name: "Target".into(),
@@ -310,7 +319,7 @@ mod forever {
             .borrow_mut()
             .player
             .equipped_items
-            .insert(18, item(234492)); // ranged-right, invtype 26
+            .insert(18, item(2508)); // gun, ranged-right, invtype 26
         assert!(env.eval::<bool>("return IsRangedWeapon()").unwrap());
     }
 }

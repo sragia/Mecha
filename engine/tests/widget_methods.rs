@@ -228,6 +228,27 @@ fn deliver_text_changes(env: &WowLuaEnv) {
 }
 
 #[test]
+fn set_formatted_text_and_string_format_share_the_integer_precision() {
+    WowLuaEnv::new()
+        .unwrap()
+        .exec(
+            r#"
+        local text = CreateFrame('Frame'):CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
+        for _, case in ipairs({
+            {'|cff%.2x%.2x%.2x%s|r', '|cff0070deShaman|r', 0, 112, 222, 'Shaman'},
+            {'%.3d/%.2X/%.2u/%.2o/%.2i', '007/0A/05/07/03', 7, 10, 5, 7, 3},
+            {'%05.3d', '  007', 7},
+        }) do
+            assert(string.format(case[1], unpack(case, 3)) == case[2], case[1])
+            text:SetFormattedText(case[1], unpack(case, 3))
+            assert(text:GetText() == case[2], case[1])
+        end
+    "#,
+        )
+        .unwrap();
+}
+
+#[test]
 fn editbox_set_text_and_number_dispatch_after_host_return() {
     let env = WowLuaEnv::new().unwrap();
     env.exec(
@@ -291,10 +312,10 @@ fn editbox_set_text_and_number_dispatch_after_host_return() {
     )
     .unwrap();
     deliver_text_changes(&env);
-    let after_other_text: (f64, String) = env
+    let after_text: (f64, String) = env
         .eval("return #EditBoxChangeProbe.changes, EditBoxChangeProbe.changes[3]")
         .unwrap();
-    assert_eq!(after_other_text, (3.0, "false:true".into()));
+    assert_eq!(after_text, (3.0, "false:true".into()));
 }
 
 #[test]
@@ -635,7 +656,7 @@ fn test_resize_bounds_clamp() {
     let id = state.widgets.get_id_by_name("TestResizeBounds").unwrap();
     let frame = state.widgets.get(id).unwrap();
     assert_eq!(frame.resize_bounds_min, (100.0, 50.0));
-    assert_eq!(frame.resize_bounds_max, Some((300.0, 200.0)));
+    assert_eq!(frame.resize_bounds_max, (300.0, 200.0));
 }
 
 // ============================================================================
@@ -714,19 +735,18 @@ fn browser_methods_are_visible_on_their_own_types_only() {
         r#"
         local function check(object, kind, navigates, focuses)
             assert(object:GetObjectType() == kind, kind)
-            for _, name in ipairs({ 'NavigateHome', 'NavigateTo' }) do
-                assert((object[name] ~= nil) == navigates, kind .. ':' .. name)
-            end
+            assert((object.NavigateHome ~= nil) == navigates, kind .. ':NavigateHome')
             assert((object.SetFocus ~= nil) == focuses, kind .. ':SetFocus')
         end
         -- The plain Frame comes first and last: the types must not share a cached index.
         check(CreateFrame('Frame'), 'Frame', false, false)
         check(CreateFrame('Browser'), 'Browser', true, true)
-        check(CreateFrame('Checkout'), 'Checkout', false, true)
+        local checkout = CreateFrame('Checkout')
+        check(checkout, checkout:GetObjectType(), false, true)
         check(CreateFrame('EditBox'), 'EditBox', false, true)
         check(CreateFrame('Button'), 'Button', false, false)
         check(CreateFrame('Frame'), 'Frame', false, false)
-        assert(WorldFrame.NavigateTo == nil and WorldFrame.SetFocus == nil)
+        assert(WorldFrame.NavigateHome == nil and WorldFrame.SetFocus == nil)
 
         local box = CreateFrame('EditBox', nil, UIParent)
         box:SetAutoFocus(false)

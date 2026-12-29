@@ -54,7 +54,7 @@ pub(super) fn clear_lines(state: &mut LuaState) -> LuaResult<u32> {
     }
     refresh_tooltip_geometry(&mut sim, id);
     drop(sim);
-    if had_lines || (!wrath && !native_sizing_timing()) {
+    if had_lines || fires_cleared_when_empty() {
         fire_tooltip_script(state, id, "OnTooltipCleared");
     }
     Ok(0)
@@ -102,6 +102,7 @@ pub(super) fn clear_cached_tooltip_line_text(
             frame.text_stripped = None;
             frame.text_segments.clear();
             clear_secret_text(frame);
+            frame.clear_string_height();
         }
     }
 }
@@ -116,47 +117,61 @@ fn clear_secret_text(frame: &mut crate::widget::Frame) {
 }
 
 pub(super) fn add_line(state: &mut LuaState) -> LuaResult<u32> {
-    use crate::lua_api::tooltip::TooltipLine;
     let id = frame_id_from_stack(state, 1)?;
-    let [secret, _] = read_secret_line_arguments(state);
-    let text = opt_string(state, 2).unwrap_or_default();
-    if native_sizing_timing() && text.is_empty() {
-        return Ok(0);
+    let [left_secret, _] = read_secret_line_arguments(state);
+    let args = line_args(state, left_secret);
+    add_row(state, id, args)
+}
+
+/// The text of an argument. The client reads a row text only from a string or a number
+/// (clean room answer 245).
+fn text_argument(state: &LuaState, index: i32) -> Option<String> {
+    match stack_val(state, index) {
+        number @ Val::Num(_) => Some(number.to_string()),
+        value => val_to_string(state, value),
     }
-    let (default_r, default_g, default_b) = normal_font_color(state);
-    let r = opt_f32(state, 3).unwrap_or(default_r);
-    let g = opt_f32(state, 4).unwrap_or(default_g);
-    let b = opt_f32(state, 5).unwrap_or(default_b);
-    let wrap = val_to_bool(stack_val(state, 6));
-    let explicit_inset = explicit_row_inset(state, 7);
-    let line_index = next_tooltip_line_index(state, id);
-    let left_segments = processing_line_color_segments(
-        state,
-        id,
-        line_index,
-        "leftText",
-        &text,
-        "leftColorSegments",
-        (r, g, b),
-    );
+}
+
+/// The FontString of a line holds its text, so it also holds the secrecy of the text.
+pub(crate) fn set_line_secret_origin(
+    state: &LuaState,
+    id: u64,
+    right: bool,
+    index: usize,
+    secret: bool,
+) -> LuaResult<()> {
     let mut sim = borrow_state_mut(state)?;
-    let td = sim.tooltips.entry(id).or_default();
-    let inset = explicit_inset + td.extra_inset;
-    td.lines.push(TooltipLine {
-        left_text: text,
-        left_color: (r, g, b),
-        left_segments,
-        right_text: None,
-        right_color: (1.0, 1.0, 1.0),
-        right_segments: Vec::new(),
-        wrap,
-        texture: None,
-        inset,
+    let line_id = sim.tooltips.get(&id).and_then(|tooltip| {
+        let ids = if right {
+            &tooltip.right_line_ids
+        } else {
+            &tooltip.left_line_ids
+        };
+        ids.get(index - 1).copied()
     });
-    invalidate_tooltip_line_layout(&mut sim, id);
-    drop(sim);
-    show_reused_tooltip_line(state, id, false, line_index, secret)?;
-    Ok(0)
+    if let Some(line) = line_id.and_then(|line_id| sim.widgets.get_mut(line_id)) {
+        line.secret_text = secret;
+        line.secret_text_size |= secret;
+    }
+    Ok(())
+}
+
+/// Adds prepared rows below the present rows.
+pub(super) fn append_rows(
+    state: &mut LuaState,
+    id: u64,
+    lines: Vec<crate::lua_api::tooltip::TooltipLine>,
+) -> LuaResult<()> {
+    for line in lines {
+        let line_index = next_tooltip_line_index(state, id);
+        let double = line.right_text.is_some();
+        let mut sim = borrow_state_mut(state)?;
+        sim.tooltips.entry(id).or_default().lines.push(line);
+        invalidate_tooltip_line_layout(&mut sim, id);
+        drop(sim);
+        show_reused_tooltip_line(state, id, double, line_index, false)?;
+    }
+    Ok(())
 }
 
 /// Register the SetText title before later rows can anchor to it.
@@ -249,12 +264,17 @@ fn sync_processing_wrap_width(state: &mut LuaState, id: u64) -> LuaResult<()> {
 
 pub(super) fn add_double_line(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let [secret_left, secret_right] = read_secret_line_arguments(state);
-    let args = double_line_args(state);
-    if native_sizing_timing()
-        && args.left_text.is_empty()
-        && args.right_text.as_deref().is_none_or(str::is_empty)
-    {
+    let secrets = read_secret_line_arguments(state);
+    let args = double_line_args(state, secrets);
+    add_row(state, id, args)
+}
+
+/// The one row function of `AddLine` and `AddDoubleLine`. Without text on both sides it
+/// does nothing (clean room answer 245: VERIFIED on Forever, Retail and PTR, INFERRED on
+/// Wrath, Mists, Era and Anniversary).
+fn add_row(state: &mut LuaState, id: u64, args: RowArgs) -> LuaResult<u32> {
+    let (left_secret, right_secret) = (args.left_secret, args.right_secret);
+    if args.left_text.is_empty() && args.right_text.as_deref().is_none_or(str::is_empty) {
         return Ok(0);
     }
     let line_index = next_tooltip_line_index(state, id);
@@ -268,10 +288,14 @@ pub(super) fn add_double_line(state: &mut LuaState) -> LuaResult<u32> {
         args.left_color,
     );
     let right_segments = processing_right_line_color_segments(state, id, line_index, &args);
-    push_double_tooltip_line(state, id, args, left_segments, right_segments)?;
-    show_reused_tooltip_line(state, id, false, line_index, secret_left)?;
-    show_reused_tooltip_line(state, id, true, line_index, secret_right)?;
-
+    let is_double = args.is_double;
+    push_tooltip_row(state, id, args, left_segments, right_segments)?;
+    show_reused_tooltip_line(state, id, false, line_index, left_secret)?;
+    set_line_secret_origin(state, id, false, line_index, left_secret)?;
+    if is_double {
+        show_reused_tooltip_line(state, id, true, line_index, right_secret)?;
+        set_line_secret_origin(state, id, true, line_index, right_secret)?;
+    }
     Ok(0)
 }
 
@@ -285,29 +309,54 @@ fn explicit_row_inset(state: &mut LuaState, index: i32) -> f32 {
     }
 }
 
-struct DoubleLineArgs {
+struct RowArgs {
     left_text: String,
+    left_secret: bool,
     right_text: Option<String>,
+    right_secret: bool,
     left_color: (f32, f32, f32),
     right_color: (f32, f32, f32),
     wrap: bool,
     explicit_inset: f32,
+    /// `AddDoubleLine` also shows the right FontString.
+    is_double: bool,
 }
 
-fn double_line_args(state: &mut LuaState) -> DoubleLineArgs {
-    let left_text = opt_string(state, 2).unwrap_or_default();
-    let right_text = opt_string(state, 3);
-    let (default_r, default_g, default_b) = normal_font_color(state);
-    let left_color = (
-        opt_f32(state, 4).unwrap_or(default_r),
-        opt_f32(state, 5).unwrap_or(default_g),
-        opt_f32(state, 6).unwrap_or(default_b),
-    );
-    let right_color = (
-        opt_f32(state, 7).unwrap_or(left_color.0),
-        opt_f32(state, 8).unwrap_or(left_color.1),
-        opt_f32(state, 9).unwrap_or(left_color.2),
-    );
+/// The color in the three arguments from `first`; an absent part keeps the default.
+fn color_args(state: &LuaState, first: i32, default: (f32, f32, f32)) -> (f32, f32, f32) {
+    (
+        opt_f32(state, first).unwrap_or(default.0),
+        opt_f32(state, first + 1).unwrap_or(default.1),
+        opt_f32(state, first + 2).unwrap_or(default.2),
+    )
+}
+
+fn line_args(state: &mut LuaState, left_secret: bool) -> RowArgs {
+    let left_text = text_argument(state, 2);
+    let default_color = normal_font_color(state);
+    let left_color = color_args(state, 3, default_color);
+    RowArgs {
+        left_text: left_text.unwrap_or_default(),
+        left_secret,
+        right_text: None,
+        right_secret: false,
+        left_color,
+        right_color: (1.0, 1.0, 1.0),
+        wrap: val_to_bool(stack_val(state, 6)),
+        explicit_inset: explicit_row_inset(state, 7),
+        is_double: false,
+    }
+}
+
+fn double_line_args(
+    state: &mut LuaState,
+    [left_secret, right_secret]: [bool; 2],
+) -> RowArgs {
+    let left_text = text_argument(state, 2);
+    let right_text = text_argument(state, 3);
+    let default_color = normal_font_color(state);
+    let left_color = color_args(state, 4, default_color);
+    let right_color = color_args(state, 7, left_color);
     let requested_wrap = val_to_bool(stack_val(state, 10));
     let right_prevents_wrap = matches!(
         crate::client_profile::ACTIVE,
@@ -316,13 +365,16 @@ fn double_line_args(state: &mut LuaState) -> DoubleLineArgs {
             | crate::client_profile::ClientProfile::Ptr
     ) && right_text.as_deref().is_some_and(|text| !text.is_empty());
     let wrap = requested_wrap && !right_prevents_wrap;
-    DoubleLineArgs {
-        left_text,
+    RowArgs {
+        left_text: left_text.unwrap_or_default(),
+        left_secret,
         right_text,
+        right_secret,
         left_color,
         right_color,
         wrap,
         explicit_inset: explicit_row_inset(state, 11),
+        is_double: true,
     }
 }
 
@@ -330,7 +382,7 @@ fn processing_right_line_color_segments(
     state: &mut LuaState,
     tooltip_id: u64,
     line_index: usize,
-    args: &DoubleLineArgs,
+    args: &RowArgs,
 ) -> Vec<TooltipTextSegment> {
     args.right_text
         .as_deref()
@@ -348,10 +400,10 @@ fn processing_right_line_color_segments(
         .unwrap_or_default()
 }
 
-fn push_double_tooltip_line(
+fn push_tooltip_row(
     state: &mut LuaState,
     tooltip_id: u64,
-    args: DoubleLineArgs,
+    args: RowArgs,
     left_segments: Vec<TooltipTextSegment>,
     right_segments: Vec<TooltipTextSegment>,
 ) -> LuaResult<()> {
@@ -371,6 +423,17 @@ fn push_double_tooltip_line(
     });
     invalidate_tooltip_line_layout(&mut sim, tooltip_id);
     Ok(())
+}
+
+/// Retail dispatches `OnTooltipCleared` only when lines existed (cleanroom-187);
+/// PTR and Forever are INFERRED as Retail.
+fn fires_cleared_when_empty() -> bool {
+    matches!(
+        crate::client_profile::ACTIVE,
+        crate::client_profile::ClientProfile::Mists
+            | crate::client_profile::ClientProfile::Era
+            | crate::client_profile::ClientProfile::Anniversary
+    )
 }
 
 fn native_sizing_timing() -> bool {
@@ -673,20 +736,19 @@ pub(super) fn get_spell(state: &mut LuaState) -> LuaResult<u32> {
         let name = create_string(state, &name);
         state.push(name);
         state.push(Val::Num(f64::from(spell_id)));
+    } else if crate::client_profile::ACTIVE.shares_retail_12_api() {
+        state.push(Val::Nil);
+        state.push(Val::Nil);
     } else {
-        state.push(Val::Nil);
-        state.push(Val::Nil);
+        // The original clients return zero values with no spell.
+        return Ok(0);
     }
     Ok(2)
 }
 
 fn resolve_tooltip_spell_name(spell_id: u32) -> String {
-    #[cfg(feature = "client-wowforever")]
-    if let Some(name) = crate::lua_api::state::forever_stances::spell_name(spell_id) {
-        return name.to_string();
-    }
-    crate::spells::get_spell(spell_id)
-        .map(|spell| spell.name.to_string())
+    crate::spell_lookup::get_spell_name(spell_id)
+        .map(str::to_string)
         .unwrap_or_else(|| format!("Spell {spell_id}"))
 }
 
@@ -718,12 +780,6 @@ pub(super) fn get_unit(state: &mut LuaState) -> LuaResult<u32> {
         }
     }
     Ok(3)
-}
-
-pub(super) fn get_item(state: &mut LuaState) -> LuaResult<u32> {
-    state.push(Val::Nil);
-    state.push(Val::Nil);
-    Ok(2)
 }
 
 pub(super) fn set_padding(state: &mut LuaState) -> LuaResult<u32> {
@@ -825,6 +881,8 @@ fn append_native_tooltip_text(state: &mut LuaState, id: u64) -> LuaResult<u32> {
     else {
         return Ok(0);
     };
+    // INFERRED (clean room answer 238): a secret argument does not make line 1 secret, and a
+    // secret line 1 stays secret. So the FontString keeps its `secret_text`.
     // WM95: use the pooled FontString's current text, including direct edits, and its color.
     {
         let sim = borrow_state(state)?;

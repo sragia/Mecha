@@ -26,30 +26,68 @@ pub(crate) fn advance_animation_groups_state(
     state: &mut rilua::vm::state::LuaState,
     elapsed: f64,
 ) -> crate::Result<()> {
-    let mut finished_scripts = Vec::new();
-    let mut finished_animation_scripts = Vec::new();
-    let mut loop_scripts = Vec::new();
+    let mut scripts = TickScripts::default();
     let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
+    let new_orders = advance_active_groups(&mut sim, elapsed, &mut scripts);
+    drop(sim);
+    resolve_new_order_targets(state, new_orders)?;
+    fire_tick_scripts(state, scripts)
+}
+
+/// The frames whose group scripts run after the update.
+#[derive(Default)]
+struct TickScripts {
+    loops: Vec<u64>,
+    finished_animations: Vec<u64>,
+    finished_groups: Vec<u64>,
+}
+
+/// Returns the groups that reached a new order, with their frame IDs.
+fn advance_active_groups(
+    sim: &mut crate::lua_api::state::SimState,
+    elapsed: f64,
+    scripts: &mut TickScripts,
+) -> Vec<(u64, u64)> {
     // In the order of their creation, so that every run gives the same picture and the same calls.
     let mut group_ids: Vec<u64> = sim.active_animation_groups.iter().copied().collect();
     group_ids.sort_unstable();
+    let mut new_orders = Vec::new();
     for group_id in group_ids {
         let Some(result) = advance_animation_group(
-            &mut sim,
+            sim,
             group_id,
             elapsed,
-            &mut finished_scripts,
-            &mut finished_animation_scripts,
+            &mut scripts.finished_groups,
+            &mut scripts.finished_animations,
         ) else {
             continue;
         };
-        apply_group_tick_outcome(&mut sim, group_id, &result, &mut loop_scripts);
+        new_orders.extend(result.new_order.then_some((group_id, result.frame_id)));
+        apply_group_tick_outcome(sim, group_id, &result, &mut scripts.loops);
     }
-    drop(sim);
+    new_orders
+}
 
-    fire_animation_group_scripts(state, "OnLoop", loop_scripts)?;
-    fire_animation_group_scripts(state, "OnFinished", finished_animation_scripts)?;
-    fire_animation_group_scripts(state, "OnFinished", finished_scripts)?;
+fn fire_tick_scripts(
+    state: &mut rilua::vm::state::LuaState,
+    scripts: TickScripts,
+) -> crate::Result<()> {
+    fire_animation_group_scripts(state, "OnLoop", scripts.loops)?;
+    fire_animation_group_scripts(state, "OnFinished", scripts.finished_animations)?;
+    fire_animation_group_scripts(state, "OnFinished", scripts.finished_groups)
+}
+
+/// A new order reads the key paths again. Its first sample still has the
+/// regions of the earlier resolve.
+fn resolve_new_order_targets(
+    state: &mut rilua::vm::state::LuaState,
+    groups: Vec<(u64, u64)>,
+) -> crate::Result<()> {
+    for (group_id, frame_id) in groups {
+        super::refresh_target_paths(state, frame_id)?;
+        let mut sim = crate::lua_api::methods::borrow_state_mut(state)?;
+        super::cache_path_targets(&mut sim, group_id);
+    }
     Ok(())
 }
 
@@ -72,6 +110,12 @@ pub(crate) fn animation_time_left(sim: &crate::lua_api::state::SimState, limit: 
     seconds_left
         .filter(|&left| left <= limit)
         .fold(0.0, f64::max)
+}
+
+/// The number of animations that playback has reached; it changes with the order.
+fn started_count(group: &crate::lua_api::animation::AnimGroupState) -> usize {
+    let timeline = super::vertex_color::GroupTimeline::new(group);
+    timeline.started_animations().len()
 }
 
 fn apply_group_tick_outcome(
@@ -154,6 +198,7 @@ pub(super) fn stop_group(group: &mut crate::lua_api::animation::AnimGroupState) 
 struct AnimationGroupAdvance {
     loop_count: u32,
     frame_id: u64,
+    new_order: bool,
 }
 
 fn advance_animation_group(
@@ -167,6 +212,7 @@ fn advance_animation_group(
     if !group.playing || group.paused {
         return None;
     }
+    let started_before = started_count(group);
     let mut loop_count = 0;
     let total_duration = current_group_total_duration(group);
     advance_group_elapsed(
@@ -179,12 +225,14 @@ fn advance_animation_group(
     sync_animation_elapsed(group);
     let finished = group.done && !group.playing;
     let frame_id = animation_group_frame_id(group);
+    let new_order = group.playing && started_count(group) != started_before;
     if finished {
         finished_animation_scripts.extend(animation_frame_ids_for_group(sim, group_id));
     }
     Some(AnimationGroupAdvance {
         loop_count,
         frame_id,
+        new_order,
     })
 }
 

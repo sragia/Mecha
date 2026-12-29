@@ -16,6 +16,7 @@ fn render(background: Option<RgbaImage>, batch: &QuadBatch, width: u32, height: 
         None,
         background.map(|image| Arc::new(WorldBackground::new(image))),
     )
+    .expect("headless render")
 }
 
 #[test]
@@ -24,11 +25,17 @@ fn the_picture_covers_the_scene_and_keeps_its_shape() {
     assert_eq!(covering_part((100, 200), (100, 100)), [0.0, 0.25, 1.0, 0.5]);
     assert_eq!(covering_part((300, 200), (150, 100)), [0.0, 0.0, 1.0, 1.0]);
     // The outer quarters of a wide picture fall outside a square scene.
-    let wide = RgbaImage::from_fn(80, 40, |x, _| if (20..60).contains(&x) { RED } else { BLUE });
+    let wide = RgbaImage::from_fn(
+        80,
+        40,
+        |x, _| if (20..60).contains(&x) { RED } else { BLUE },
+    );
     let image = render(Some(wide), &QuadBatch::new(), 40, 40);
-    assert!(image.enumerate_pixels().all(|(x, _, pixel)| {
-        x == 0 || x == 39 || *pixel == RED
-    }));
+    assert!(
+        image
+            .enumerate_pixels()
+            .all(|(x, _, pixel)| { x == 0 || x == 39 || *pixel == RED })
+    );
 }
 
 #[test]
@@ -55,7 +62,8 @@ fn without_a_picture_the_scene_is_as_before() {
         8,
         8,
         None,
-    );
+    )
+    .expect("headless render");
     assert_eq!(render(None, &batch, 8, 8), before);
 }
 
@@ -64,7 +72,11 @@ fn unreadable_files_give_a_message_with_their_path() {
     let directory = tempfile::tempdir().unwrap();
     let text = directory.path().join("text.png");
     std::fs::write(&text, "no picture").unwrap();
-    for path in [directory.path().join("missing.png"), text, "relative.png".into()] {
+    for path in [
+        directory.path().join("missing.png"),
+        text,
+        "relative.png".into(),
+    ] {
         let error = WorldBackground::load(&path).unwrap_err();
         assert!(error.contains(&*path.to_string_lossy()), "{error}");
     }
@@ -74,7 +86,9 @@ fn unreadable_files_give_a_message_with_their_path() {
 fn a_transparent_picture_shows_the_empty_scene_through() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("clear.png");
-    RgbaImage::from_pixel(2, 2, Rgba([255, 255, 255, 0])).save(&path).unwrap();
+    RgbaImage::from_pixel(2, 2, Rgba([255, 255, 255, 0]))
+        .save(&path)
+        .unwrap();
     let background = WorldBackground::load(&path).unwrap();
     assert_eq!(*background.image.get_pixel(0, 0), Rgba([26, 28, 36, 255]));
 }
@@ -90,6 +104,7 @@ fn plain_black_needs_no_file() {
         None,
         None,
         Some(Arc::new(background)),
-    );
+    )
+    .expect("headless render");
     assert!(image.pixels().all(|pixel| *pixel == Rgba([0, 0, 0, 255])));
 }

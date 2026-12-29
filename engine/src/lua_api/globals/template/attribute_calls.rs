@@ -1,7 +1,7 @@
 //! XML attributes that have the effect of one setter method, such as `movable`.
 
-use super::input_switches::apply_input_switches;
-use crate::lua_api::global_colors::{global_value, xml_color_rgba};
+use crate::loader::xml_color;
+use crate::lua_api::global_colors::global_value;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, call_function_state, create_string, frame_ref, native_method,
 };
@@ -29,7 +29,6 @@ pub(crate) fn apply_element_attributes(
     frame_id: u64,
     frame: &FrameXml,
 ) -> LuaResult<()> {
-    apply_input_switches(&mut *borrow_state_mut(state)?, frame_id, frame);
     // The only one without a setter method.
     if let Some(prevent) = frame.prevent_secret_values
         && let Some(widget) = borrow_state_mut(state)?.widgets.get_mut(frame_id)
@@ -101,6 +100,6 @@ fn is_simple_html(state: &LuaState, frame_id: u64) -> LuaResult<bool> {
 
 /// A texture without a colour is white.
 fn color_values(state: &mut LuaState, color: Option<&ColorXml>) -> [Val; 4] {
-    let values = color.map_or([1.0; 4], |color| xml_color_rgba(state, color));
+    let values = color.map_or([1.0; 4], |color| xml_color::channels(state, color));
     values.map(Val::Num)
 }

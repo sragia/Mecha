@@ -619,7 +619,16 @@ mod current {
     fn spell_strict_u32_parser_and_existing_secret_rejection_are_preserved() {
         let env = fixture(false, true, false);
         publish_secret(&env, "SecretSpell", 19750.0);
-        for argument in ["nil", "false", "{}", "-1", "4294967296", "0/0", "math.huge"] {
+        for argument in [
+            "nil",
+            "false",
+            "{}",
+            "-1",
+            "19750.5",
+            "4294967296",
+            "0/0",
+            "math.huge",
+        ] {
             env.exec(&format!(
                 r#"
                 local ok, err = pcall(C_Spell.GetSpellCooldown, {argument})
@@ -629,6 +638,10 @@ mod current {
             "#
             ))
             .expect("output-only row 305 preserves current parser gap");
+        }
+        for selector in ["'19750'", "'Flash of Light'"] {
+            let call = format!("C_Spell.GetSpellCooldown({selector})");
+            check(&env, &call, SPELL, false);
         }
         // cooldown-restriction.md SS-P1: authenticated numeric secrets are host-only selectors.
         check(&env, "C_Spell.GetSpellCooldown(SecretSpell)", SPELL, true);
@@ -648,10 +661,12 @@ mod current {
         "#,
         )
         .unwrap();
-        env.exec("assert(select('#', C_Spell.GetSpellCooldown(0)) == 0)")
-            .expect("no spell has the number 0");
-        env.exec("assert(select('#', C_Spell.GetSpellCooldown(4294967295)) == 0)")
-            .expect("no spell has the largest number");
+        env.exec(
+            "for _, id in ipairs({ 0, 4294967295 }) do
+                assert(select('#', C_Spell.GetSpellCooldown(id)) == 0, id)
+            end",
+        )
+        .unwrap();
         check_both(&env, SPELL, false);
     }
 }
@@ -728,9 +743,10 @@ fn forever_supplied_ordinary_book_cooldown_has_five_required_fields() {
     public_spell_cooldown_fixture()
         .exec(
             r#"
-        local _, id = C_SpellBook.GetSpellBookItemType(BookSlot, 0)
+        local slot = assert(C_SpellBook.FindSpellBookSlotForSpell(19750))
+        local _, id = C_SpellBook.GetSpellBookItemType(slot, 0)
         assert(id == 19750)
-        local book = C_SpellBook.GetSpellBookItemCooldown(BookSlot, 0)
+        local book = C_SpellBook.GetSpellBookItemCooldown(slot, 0)
         assert(not issecretvalue(book.startTime))
         assert(book.startTime == 312 and book.duration == 237)
         assert(book.modRate == 1 and book.isEnabled == true)

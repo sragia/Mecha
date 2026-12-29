@@ -9,8 +9,8 @@ mod draw_shadow;
 mod radial;
 mod rotation_mask;
 
-pub(crate) use atlas::resolve_texture_source_path;
-pub(super) use atlas::{apply_atlas_to_frame, resolve_texture_value, set_texture_file};
+pub(crate) use atlas::{resolve_texture_source_path, texture_file_size};
+pub(super) use atlas::{AtlasLayout, apply_atlas_to_frame, resolve_texture_value, set_texture_file};
 pub(in crate::lua_api::frame::methods) use color::store_texture_vertex_color_bytes;
 pub(super) use coords::apply_rect_tex_coords;
 
@@ -19,14 +19,6 @@ use rilua::LuaResult;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
-
-pub(in crate::lua_api::frame::methods) const FILE_DIMENSION_METHODS: &[(
-    &str,
-    rilua::vm::closure::RustFn,
-)] = &[
-    ("GetFileWidth", atlas::get_file_width),
-    ("GetFileHeight", atlas::get_file_height),
-];
 
 const TEXTURE_METHODS: &[(&'static str, rilua::vm::closure::RustFn)] = &[
     // Draw layer + shadow

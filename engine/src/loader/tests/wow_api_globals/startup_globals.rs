@@ -22,8 +22,6 @@ const UTILITY_GLOBALS: &str = r#"
     local hour, minute = GetGameTime()
     assert(type(hour) == 'number' and hour >= 0 and hour <= 23 and hour % 1 == 0)
     assert(type(minute) == 'number' and minute >= 0 and minute <= 59 and minute % 1 == 0)
-    assert(type(IsTrialAccount) == 'function' and IsTrialAccount() == false)
-    assert(type(IsRestrictedAccount) == 'function' and IsRestrictedAccount() == false)
     assert(type(GetFileStreamingStatus) == 'function' and GetFileStreamingStatus() == 0)
     assert(type(GetErrorCallstackHeight) == 'function')
     -- FrameScriptDocumentation.lua:189-195 declares a nilable height; the
@@ -173,23 +171,16 @@ fn test_patch_12_1_duration_binding_reference_lifetime_and_identity() {
 #[test]
 fn test_patch_12_0_7_safe_global_bridges() {
     let env = WowLuaEnv::new().unwrap();
-    let retail_12_1_5 = cfg!(feature = "retail-12-1-5");
-    let ping_check = if retail_12_1_5 {
+    env.exec(
         r#"
         assert(C_PingSecure == nil)
         assert(__secureenv.C_PingSecure.ClearPendingPingOffScreenCallback == nil)
-        __secureenv.C_PingSecure.SetPendingPingOffScreenCallback(function() return "ping" end)
-        assert(type(GetSecurePendingPingOffScreenCallback()) == "function")
-        "#
-    } else {
-        r#"
-        C_PingSecure.SetPendingPingOffScreenCallback(function() return "ping" end)
-        assert(type(GetSecurePendingPingOffScreenCallback()) == "function")
-        C_PingSecure.ClearPendingPingOffScreenCallback()
-        assert(GetSecurePendingPingOffScreenCallback() == nil)
-        "#
-    };
-    env.exec(ping_check).unwrap();
+        local callback = function() return "ping" end
+        __secureenv.C_PingSecure.SetPendingPingOffScreenCallback(callback)
+        assert(__wow_ping_secure_callbacks.pendingPingOffScreen == callback)
+        "#,
+    )
+    .unwrap();
     supply_bridge_inputs(&env);
     let result: String = env.eval(SAFE_GLOBAL_BRIDGES).unwrap();
     assert_eq!(result, "ok");
@@ -212,10 +203,10 @@ fn supply_bridge_inputs(env: &WowLuaEnv) {
 
 #[cfg(feature = "retail-12-0-7")]
 const SAFE_GLOBAL_BRIDGES: &str = r#"
-            local initialBNetFriends = C_BattleNet.GetNumFriends()
+            local initialBNetFriends = BNGetNumFriends()
             if select('#', C_BattleNet.InviteFriend(64217)) ~= 0 then return "bnet-invite-arity" end
             C_BattleNet.InviteFriend(64217)
-            if C_BattleNet.GetNumFriends() ~= initialBNetFriends then return "bnet-fabricated-friend" end
+            if BNGetNumFriends() ~= initialBNetFriends then return "bnet-fabricated-friend" end
             if type(C_Container.CalculateTotalNumberOfFreeBagSlots()) ~= "number" then return "container-free" end
             if C_DelvesUI.GetDelveEntranceTitleString(1) ~= nil then return "delve-title" end
             if type(C_DelvesUI.GetWorldTierDifficultyForActivePlayer()) ~= "number" then return "delve-world-tier" end
@@ -226,14 +217,7 @@ const SAFE_GLOBAL_BRIDGES: &str = r#"
                 if r ~= 1 or g ~= 1 or b ~= 1 or a ~= 1 then return "modeled-event-color" end
                 if C_EncounterTimeline.GetEventColor(id + 1) ~= nil then return "unknown-event-color" end
             else
-                local r, g, b, a = C_EncounterTimeline.GetEventColor(1)
-                if r ~= 1 or g ~= 1 or b ~= 1 or a ~= 1 then return "event-color" end
-                C_EncounterEvents.SetEventColor(1, { r = 0.2, g = 0.4, b = 0.6, a = 0.8 })
-                r, g, b, a = C_EncounterTimeline.GetEventColor(1)
-                if r ~= 0.2 or g ~= 0.4 or b ~= 0.6 or a ~= 0.8 then return "event-color-state" end
-                C_EncounterEvents.SetEventColor(1, nil)
-                r, g, b, a = C_EncounterTimeline.GetEventColor(1)
-                if r ~= 1 or g ~= 1 or b ~= 1 or a ~= 1 then return "event-color-cleared" end
+                return "no-timeline"
             end
             if C_HousingCatalog.GetCatalogCategoryAndSubcategoryNames(1) ~= nil then return "housing-catalog" end
             if C_HousingCustomizeMode.RoomConnectionSupportsDoorType(1, 1) ~= false then return "housing-door" end
@@ -263,7 +247,8 @@ const SAFE_GLOBAL_BRIDGES: &str = r#"
             if GetReadyCheckStatus("player") ~= "notready" then return "ready-declined-status" end
             C_PartyInfo.DemoteAssistant("player")
             if C_PartyInfo.IsGUIDInGroup(UnitGUID("player")) ~= false then return "party-guid-solo" end
-            InviteToGroup("Anduin")
+            C_PartyInfo.InviteUnit("Anduin")
+            C_PartyInfo.InviteUnit("Jaina")
             if C_PartyInfo.IsGUIDInGroup(UnitGUID("player")) ~= true then return "party-guid-player" end
             if C_PartyInfo.IsGUIDInGroup(UnitGUID("party1")) ~= true then return "party-guid-member" end
             if C_PartyInfo.IsGUIDInGroup("Player-9-UNKNOWN") ~= false then return "party-guid-unknown" end
@@ -274,13 +259,12 @@ const SAFE_GLOBAL_BRIDGES: &str = r#"
             C_PartyInfo.PromoteToAssistant("party1")
             if UnitIsGroupAssistant("party1") ~= true or UnitIsGroupAssistant("player") ~= false then return "party-promote-assistant" end
             C_PartyInfo.PromoteToLeader("party1")
-            if IsGroupLeader() ~= false or UnitIsGroupLeader("party1") ~= true then return "party-promote-leader" end
+            if UnitIsGroupLeader("player") ~= false or UnitIsGroupLeader("party1") ~= true then return "party-promote-leader" end
             C_PartyInfo.PromoteToLeader("player")
-            if IsGroupLeader() ~= true then return "party-promote-player-leader" end
+            if UnitIsGroupLeader("player") ~= true then return "party-promote-player-leader" end
             local beforeUninvite = GetNumGroupMembers()
             C_PartyInfo.UninviteUnit("party1")
             if GetNumGroupMembers() ~= beforeUninvite - 1 then return "party-uninvite" end
-            if type(C_QuestHub.GetDragonridingRacesForAreaPOI(1)) ~= "table" then return "dragonraces" end
             if C_UIFileAsset.GetFileID(123) ~= 123 then return "file-id-number" end
             if C_UIFileAsset.GetFileID("Interface\\Icons\\Trade_Engineering.blp") ~= 136243 then return "file-id-known-path" end
             if C_UIFileAsset.GetFileID("Interface/Unknown") ~= nil then return "file-id-unknown-path" end
@@ -290,15 +274,6 @@ const SAFE_GLOBAL_BRIDGES: &str = r#"
             if GetEventCPUUsage() ~= 0 then return "event-cpu" end
             if GetFunctionCPUUsage(function() end) ~= 0 then return "function-cpu" end
             if GetScriptCPUUsage(CreateFrame("Frame"), "OnShow") ~= 0 then return "script-cpu" end
-            local buttonCallback = function() return "button" end
-            SetSecurePendingButtonCallback(buttonCallback)
-            if GetSecurePendingButtonCallback() ~= buttonCallback then return "button-callback" end
-            local pingGlobalCallback = function() return "ping-global" end
-            SetSecurePendingPingOffScreenCallback(pingGlobalCallback)
-            if GetSecurePendingPingOffScreenCallback() ~= pingGlobalCallback then return "ping-global-callback" end
-            local toggleCallback = function() return "toggle" end
-            SetSecurePendingToggleRunCallback(toggleCallback)
-            if GetSecurePendingToggleRunCallback() ~= toggleCallback then return "toggle-callback" end
             return "ok"
 "#;
 
@@ -727,8 +702,6 @@ fn test_patch_12_1_housing_editor_decor_layout_state() {
     seed_housing_editor_decor_layout(&env);
     let result: String = env.eval(HOUSING_EDITOR_DECOR_LAYOUT_SCRIPT).unwrap();
     assert_eq!(result, "ok");
-    #[cfg(all(feature = "retail-12-1-0", not(feature = "retail-12-2-0")))]
-    assert_both_placement_budgets(&env);
 }
 
 #[cfg(feature = "housing-blueprints")]
@@ -771,23 +744,6 @@ const HOUSING_EDITOR_DECOR_LAYOUT_SCRIPT: &str = r#"
             if C_HousingLayout.HasSelectedBlueprintFloorplan() ~= true then return "has-floorplan" end
             return "ok"
             "#;
-
-/// Retail-only: neither profile's API docs declare the GetBoth* pair.
-#[cfg(all(feature = "retail-12-1-0", not(feature = "retail-12-2-0")))]
-fn assert_both_placement_budgets(env: &WowLuaEnv) {
-    let result: String = env
-        .eval(
-            r#"
-            local maxIndoor, maxOutdoor = C_HousingDecor.GetBothMaxPlacementBudgets()
-            local spentIndoor, spentOutdoor = C_HousingDecor.GetBothSpentPlacementBudgets()
-            if maxIndoor ~= 100 or maxOutdoor ~= 50 then return "max-budgets" end
-            if spentIndoor ~= 20 or spentOutdoor ~= 5 then return "spent-budgets" end
-            return "ok"
-            "#,
-        )
-        .unwrap();
-    assert_eq!(result, "ok");
-}
 
 #[cfg(all(feature = "retail-12-1-0", not(feature = "retail-12-1-5")))]
 fn assert_patch_12_1_safe_global_bridge(script: &str) {
@@ -1069,8 +1025,6 @@ fn test_patch_12_1_housing_decor_layout_bridges() {
             local selectedPet = C_HousingCustomizeMode.GetSelectedDecorPetInfo()
             if type(selectedPet) ~= "table" or selectedPet.petGUID ~= "pet" then return "housing-pet-info" end
             if C_HousingDecor.AnyDecorPlacedInRoom(1) ~= false then return "housing-room-decor" end
-            if C_HousingDecor.GetBothMaxPlacementBudgets() ~= nil then return "housing-max-budgets" end
-            if C_HousingDecor.GetBothSpentPlacementBudgets() ~= nil then return "housing-spent-budgets" end
             if C_HousingDecor.GetDecorAssignedPetName("guid") ~= nil then return "housing-pet-name" end
             if C_HousingDecor.GetDecorCanAttachPet(9999) ~= false then return "housing-can-attach-pet" end
             if C_HousingDecor.GetMaxPetPlacementBudget() ~= nil then return "housing-max-pets" end
@@ -1173,6 +1127,7 @@ fn debugstack_uses_wow_bracketed_file_locations() {
 #[test]
 fn test_old_stack_startup_globals_exist_on_rilua_path() {
     let env = WowLuaEnv::new().unwrap();
+    crate::loader::tests::load_color_globals(&env);
     let (
         actionbar_color_method_ty,
         actionbar_r,
@@ -1239,7 +1194,18 @@ fn test_old_stack_startup_globals_exist_on_rilua_path() {
         .unwrap();
 
     assert_eq!(actionbar_color_method_ty, "function");
-    assert_eq!((actionbar_r, actionbar_g, actionbar_b), (0.6, 0.6, 0.6));
+    // The GlobalColor row is ffcccccc. Forever divides by 255, the other clients multiply by
+    // the f32 reciprocal. Wrath has no such table.
+    use crate::client_profile::{ACTIVE, ClientProfile};
+    let hotkey = match ACTIVE {
+        ClientProfile::Wrath => 0.6,
+        ClientProfile::WowForever => f64::from(204.0_f32 / 255.0_f32),
+        _ => f64::from(204.0_f32 * (1.0_f32 / 255.0_f32)),
+    };
+    assert_eq!(
+        (actionbar_r, actionbar_g, actionbar_b),
+        (hotkey, hotkey, hotkey)
+    );
     assert_eq!(red_rgba_ty, "function");
     assert_eq!(raid_class_rgb_ty, "function");
     assert_eq!(class_color_ty, "function");
@@ -1287,6 +1253,7 @@ type OldStackPowerLfg = (
 #[test]
 fn test_old_stack_power_lfg_and_cleanup_globals_exist_on_rilua_path() {
     let env = WowLuaEnv::new().unwrap();
+    crate::loader::tests::load_color_globals(&env);
     env.exec("C_WowTokenSecure = nil").unwrap();
     env.exec("LE_GAME_ERR_SPELL_COOLDOWN = nil").unwrap();
     env.restore_post_cleanup_globals();
@@ -1313,32 +1280,86 @@ fn test_old_stack_power_lfg_and_cleanup_globals_exist_on_rilua_path() {
     let cleanup: (String, i64) = env
         .eval("return type(rawget(_G, 'C_WowTokenSecure')), LE_GAME_ERR_SPELL_COOLDOWN")
         .unwrap();
-    let spell_cooldown = if cfg!(feature = "client-mists") {
-        55
-    } else {
-        61
-    };
+    let spell_cooldown = if cfg!(classic_client_api) { 55 } else { 61 };
     assert_eq!(cleanup, ("nil".to_string(), spell_cooldown));
 }
 
-/// Clean-room VERIFIED for Mists 5.5.4.70631 (request 111).
+/// Each client has the numbers of its own table (`string_data/game_errors`).
+#[cfg(not(feature = "client-wrath"))]
+fn assert_game_errors(expected: &[(&str, i32)], absent: &str) {
+    let env = WowLuaEnv::new().unwrap();
+    for &(name, number) in expected {
+        let actual: i32 = env.eval(&format!("return LE_GAME_ERR_{name}")).unwrap();
+        assert_eq!(actual, number, "{name}");
+    }
+    let lua = format!("return LE_GAME_ERR_{absent} == nil");
+    assert!(env.eval::<bool>(&lua).unwrap(), "{absent}");
+}
+
+/// VERIFIED: native Retail 12.1.5.70688 registration order.
+#[cfg(feature = "client-retail")]
+#[test]
+fn retail_game_errors_have_the_native_numbers() {
+    assert_game_errors(
+        &[
+            ("PLAYER_DEAD", 172),
+            ("QUEST_MUST_CHOOSE", 204),
+            ("VOICE_CHAT_GENERIC_UNABLE_TO_CONNECT", 1083),
+        ],
+        "FULL_NAME_REQUIRED",
+    );
+}
+
+/// UNKNOWN on a native client: these are the wowless PTR 12.1.7.71238 numbers.
+#[cfg(feature = "client-ptr")]
+#[test]
+fn ptr_game_errors_have_the_source_numbers() {
+    assert_game_errors(
+        &[("PLAYER_DEAD", 174), ("VOICE_CHAT_DISABLED", 1103)],
+        "CHARTER_NEIGHBORHOOD_RENAME_NOTIFICATION_S",
+    );
+}
+
+/// VERIFIED: clean room R88h225, Forever 1.60.1.70707.
+#[cfg(feature = "client-wowforever")]
+#[test]
+fn forever_game_errors_have_the_native_numbers() {
+    assert_game_errors(
+        &[
+            ("INV_FULL", 3),
+            ("MUST_EQUIP_ITEM", 213),
+            ("VOICE_CHAT_DISABLED", 1099),
+        ],
+        "CHARTER_NEIGHBORHOOD_RENAME_NOTIFICATION_S",
+    );
+}
+
+/// VERIFIED: clean room requests 109 and 111, Mists 5.5.4.70631.
 #[cfg(feature = "client-mists")]
 #[test]
 fn mists_game_errors_have_the_native_numbers() {
-    let env = WowLuaEnv::new().unwrap();
-    env.exec(
-        r#"
-        assert(LE_GAME_ERR_SPELL_FAILED_S == 51)
-        assert(LE_GAME_ERR_SPELL_FAILED_TOTEMS == 256)
-        assert(LE_GAME_ERR_NEWTAXIPATH == 291)
-        assert(LE_GAME_ERR_BANKSLOT_INSUFFICIENT_FUNDS == 306)
-        assert(LE_GAME_ERR_OUT_OF_MANA == 340)
-        assert(LE_GAME_ERR_EQUIPMENT_MANAGER_BAGS_FULL == 1057)
-        assert(LE_GAME_ERR_VOICE_CHAT_DISABLED == 1092)
-        assert(LE_GAME_ERR_VENDOR_REFUSE_SCRAPPABLE_AZERITE == nil)
-        "#,
-    )
-    .unwrap();
+    assert_game_errors(
+        &[
+            ("SPELL_FAILED_S", 51),
+            ("SPELL_FAILED_TOTEMS", 256),
+            ("NEWTAXIPATH", 291),
+            ("BANKSLOT_INSUFFICIENT_FUNDS", 306),
+            ("OUT_OF_MANA", 340),
+            ("EQUIPMENT_MANAGER_BAGS_FULL", 1057),
+            ("VOICE_CHAT_DISABLED", 1092),
+        ],
+        "VENDOR_REFUSE_SCRAPPABLE_AZERITE",
+    );
+}
+
+/// UNKNOWN on a native client: these are the wowless Era 1.15.9.71313 numbers.
+#[cfg(any(feature = "client-era", feature = "client-anniversary"))]
+#[test]
+fn classic_era_game_errors_have_the_source_numbers() {
+    assert_game_errors(
+        &[("ITEM_LOCKED", 36), ("PLAYER_DEAD", 159)],
+        "VENDOR_REFUSE_SCRAPPABLE_AZERITE",
+    );
 }
 
 const STARTUP_SOCIAL_LFG_QUERY: &str = r#"
@@ -1659,10 +1680,8 @@ const STARTUP_TABLE_HELPERS_PROBE: &str = r#"
         type(difftime), difftime(10, 3)
 "#;
 
-const STARTUP_TIME_STRING_HELPERS_PROBE: &str = r#"
+const STARTUP_TIME_HELPERS_PROBE: &str = r#"
     return time({ year = "2024", month = "6", day = "3", hour = "0", min = "41", sec = "7" }),
-        ("Requires a reload"):SetColorOrange(),
-        ("Hello {name}"):K_ReplaceVars({ name = "Palaky" }),
         select('#', UnmuteSoundFile(123))
 "#;
 
@@ -1688,16 +1707,12 @@ fn test_addon_startup_table_helpers_exist() {
 }
 
 #[test]
-fn test_addon_startup_time_and_string_helpers_exist() {
+fn test_addon_startup_time_helpers_exist() {
     let env = WowLuaEnv::new().unwrap();
     #[cfg(not(feature = "client-wrath"))]
     load_blizzard_shared_xml_base(&env);
-    let (parsed_time, colored, replaced, unmute): (i64, String, String, i64) =
-        env.eval(STARTUP_TIME_STRING_HELPERS_PROBE).unwrap();
+    let (parsed_time, unmute): (i64, i64) = env.eval(STARTUP_TIME_HELPERS_PROBE).unwrap();
     assert!(parsed_time > 0);
-    assert!(colored.starts_with("|c"));
-    assert!(colored.ends_with("|r"));
-    assert_eq!(replaced, "Hello Palaky");
     assert_eq!(unmute, 0, "UnmuteSoundFile returns nothing");
 }
 
@@ -1706,16 +1721,16 @@ fn test_addon_startup_time_and_string_helpers_exist() {
 fn test_pre_12_0_7_bnet_string_invite_and_delve_title_defaults() {
     let env = WowLuaEnv::new().unwrap();
     let result: String = env.eval(r#"
-            local initialBNetFriends = C_BattleNet.GetNumFriends()
+            local initialBNetFriends = BNGetNumFriends()
             C_BattleNet.InviteFriend("Jaina#3000")
-            if C_BattleNet.GetNumFriends() ~= initialBNetFriends + 1 then return "bnet-invite-count" end
+            if BNGetNumFriends() ~= initialBNetFriends + 1 then return "bnet-invite-count" end
             local invitedInfo = C_BattleNet.GetFriendAccountInfo(initialBNetFriends + 1)
             if type(invitedInfo) ~= "table" then return "bnet-invite-info" end
             if invitedInfo.battleTag ~= "Jaina#3000" then return "bnet-invite-tag" end
             if invitedInfo.accountName ~= "Jaina" then return "bnet-invite-account" end
             if invitedInfo.isFriend ~= true then return "bnet-invite-friend" end
             C_BattleNet.InviteFriend("Jaina#3000")
-            if C_BattleNet.GetNumFriends() ~= initialBNetFriends + 1 then return "bnet-invite-duplicate" end
+            if BNGetNumFriends() ~= initialBNetFriends + 1 then return "bnet-invite-duplicate" end
             if type(C_DelvesUI.GetDelveEntranceTitleString(1)) ~= "string" then return "delve-title" end
             return "ok"
     "#).unwrap();

@@ -6,17 +6,27 @@ mod countdown_formatter;
 #[cfg(test)]
 mod tests;
 mod timing;
-pub(super) use timing::clear;
 pub(crate) use timing::tick_cooldowns;
+use timing::{
+    BLING_SECONDS, Timing, clamp_start, clear_widget, keep_secret_mark, set_timing, start_now,
+};
 
 use super::shared::{
     animation_group_id_for_frame, rgba_from_stack, rgba_with_alpha_presence_from_stack,
     val_to_bool, val_to_f64,
 };
 use super::texture::resolve_texture_value;
-use crate::lua_api::frame::methods::secret_origin::require_timing_readable;
+use crate::client_profile::{ACTIVE, ClientProfile};
+use crate::lua_api::frame::methods::methods_helpers::{
+    can_change_protected_state_for, emit_addon_action_blocked,
+};
+use crate::lua_api::frame::methods::secret_origin::{require_readable, require_timing_readable};
+use crate::lua_api::globals::lua_duration_object::{
+    duration_has_secret_values, is_duration_object, read_cooldown_widget_timing,
+};
 use crate::lua_api::methods::{
-    borrow_state, borrow_state_mut, call_function_state_multi, frame_id_from_stack, table_get,
+    borrow_state, borrow_state_mut, call_function_state, call_function_state_multi,
+    frame_id_from_stack, table_get,
 };
 use crate::lua_bridge::{IntoStack, stack_val, table_set_rust_fn};
 use crate::widget::Color;
@@ -25,15 +35,169 @@ use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
 use rilua::{LuaResult, Val};
 
+// R88h198: these native setters show an active timer and hide the child on Clear. Wrath shows and
+// hides the widget in Lua. See `docs/specs/toy-cooldown-visibility.md`.
+const UPDATE_COOLDOWN_VISIBILITY: bool = !matches!(ACTIVE, ClientProfile::Wrath);
+
+fn clear_cooldown_timing(frame: &mut crate::widget::Frame) {
+    frame.secret_timing = false;
+    frame.cooldown_unix = false;
+    frame.cooldown_active = false;
+    frame.cooldown_start = 0.0;
+    frame.cooldown_duration = 0.0;
+    frame.cooldown_display_duration_ms = 0.0;
+    frame.cooldown_mod_rate = 1.0;
+    frame.cooldown_bling_end = None;
+}
+
+/// A time or a rate of a cooldown. The client does not store NaN, infinity or
+/// a value outside the 32-bit float range (answer 221). That it raises an error
+/// is INFERRED; its text is UNKNOWN.
+fn read_cooldown_number(state: &LuaState, index: i32) -> LuaResult<f64> {
+    let value = read_number(state, index)?;
+    if !value.is_finite() {
+        return Err(rilua::runtime_error("must be a finite number"));
+    }
+    if value.abs() > f64::from(f32::MAX) {
+        return Err(rilua::runtime_error("outside of expected range"));
+    }
+    Ok(value)
+}
+
+fn read_number(state: &LuaState, index: i32) -> LuaResult<f64> {
+    let input = stack_val(state, index);
+    #[cfg(feature = "retail-12-0-5")]
+    let input = rilua::table_security::unwrap_secret(state, input)?;
+    Ok(val_to_f64(input))
+}
+
+fn cooldown_inputs_are_secret(state: &LuaState, indices: std::ops::RangeInclusive<i32>) -> bool {
+    cfg!(feature = "retail-12-0-5")
+        && indices
+            .into_iter()
+            .any(|index| rilua::table_security::is_secret_value(state, stack_val(state, index)))
+}
+
+pub(super) fn set_cooldown(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    if !can_change_protected_state_for(state, id) {
+        emit_addon_action_blocked(state, id, "SetCooldown");
+        return Ok(0);
+    }
+    apply_cooldown(state, id)
+}
+
+fn apply_cooldown(state: &mut LuaState, id: u64) -> LuaResult<u32> {
+    let start = read_cooldown_number(state, 2)?;
+    let duration = read_cooldown_number(state, 3)?;
+    let mod_rate = read_cooldown_number(state, 4)?;
+    let secret = cooldown_inputs_are_secret(state, 2..=4);
+    let timing = Timing {
+        start,
+        duration,
+        mod_rate,
+        secret,
+        unix: false,
+    };
+    set_timing(state, id, timing)?;
+    Ok(0)
+}
+
+/// A `SetCooldownUNIX` time: whole seconds in the unsigned 32-bit range.
+fn read_unix_seconds(state: &LuaState, index: i32) -> LuaResult<f64> {
+    let value = read_number(state, index)?;
+    if !(0.0..=f64::from(u32::MAX)).contains(&value) {
+        return Err(rilua::runtime_error(
+            "outside of expected range 0 to 4294967295",
+        ));
+    }
+    Ok(value.trunc())
+}
+
+pub(super) fn set_cooldown_unix(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    if !can_change_protected_state_for(state, id) {
+        emit_addon_action_blocked(state, id, "SetCooldownUNIX");
+        return Ok(0);
+    }
+    let start = read_unix_seconds(state, 2)?;
+    let duration = read_unix_seconds(state, 3)?;
+    let mod_rate = read_cooldown_number(state, 4)?;
+    let timing = Timing {
+        start,
+        duration,
+        mod_rate,
+        secret: cooldown_inputs_are_secret(state, 2..=4),
+        unix: true,
+    };
+    set_timing(state, id, timing)?;
+    Ok(0)
+}
+
+pub(super) fn set_cooldown_from_expiration_time(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    if !can_change_protected_state_for(state, id) {
+        emit_addon_action_blocked(state, id, "SetCooldownFromExpirationTime");
+        return Ok(0);
+    }
+    let expiration = read_cooldown_number(state, 2)?;
+    let duration = read_cooldown_number(state, 3)?;
+    let mod_rate = read_cooldown_number(state, 4)?;
+    let secret = cooldown_inputs_are_secret(state, 2..=4);
+    let timing = Timing {
+        start: expiration - duration,
+        duration,
+        mod_rate,
+        secret,
+        unix: false,
+    };
+    set_timing(state, id, clamp_start(timing))?;
+    Ok(0)
+}
+
+pub(super) fn set_cooldown_duration(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    if !can_change_protected_state_for(state, id) {
+        emit_addon_action_blocked(state, id, "SetCooldownDuration");
+        return Ok(0);
+    }
+    let duration = read_cooldown_number(state, 2)?;
+    let mod_rate = read_cooldown_number(state, 3)?;
+    let secret = cooldown_inputs_are_secret(state, 2..=3);
+    if duration == 0.0 {
+        keep_secret_mark(state, id, secret)?;
+        return Ok(0);
+    }
+    let timing = Timing {
+        start: start_now(state)?,
+        duration,
+        mod_rate,
+        secret,
+        unix: false,
+    };
+    set_timing(state, id, timing)?;
+    Ok(0)
+}
+
+/// The start and the full duration that the getters give: milliseconds, or
+/// seconds in Unix mode. Both roundings are native: 10 s at rate 3 gives 9999.
+fn public_times(frame: &crate::widget::Frame) -> (f64, f64) {
+    let units = if frame.cooldown_unix { 1.0 } else { 1000.0 };
+    let stored = match frame.cooldown_bling_end {
+        Some(_) => BLING_SECONDS,
+        None => frame.cooldown_duration,
+    };
+    (
+        frame.cooldown_start * units,
+        (stored * units * frame.cooldown_mod_rate).round(),
+    )
+}
+
 pub(super) fn get_cooldown_times(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     require_timing_readable(state, id)?;
     let sim = borrow_state(state)?;
-    let (s, d) = sim
-        .widgets
-        .get(id)
-        .map(|f| (f.cooldown_start * 1000.0, f.cooldown_duration * 1000.0))
-        .unwrap_or((0.0, 0.0));
+    let (s, d) = sim.widgets.get(id).map(public_times).unwrap_or((0.0, 0.0));
     drop(sim);
     (s, d).into_stack(state)
 }
@@ -45,7 +209,7 @@ pub(super) fn get_cooldown_duration(state: &mut LuaState) -> LuaResult<u32> {
     let v = sim
         .widgets
         .get(id)
-        .map(|f| f.cooldown_duration * 1000.0 * f.cooldown_mod_rate)
+        .map(|f| public_times(f).1)
         .unwrap_or(0.0);
     drop(sim);
     v.into_stack(state)
@@ -62,6 +226,42 @@ pub(super) fn get_cooldown_display_duration(state: &mut LuaState) -> LuaResult<u
         .unwrap_or(0.0);
     drop(sim);
     v.into_stack(state)
+}
+
+pub(in crate::lua_api::frame::methods::widgets) fn clear(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    if !can_change_protected_state_for(state, id) {
+        emit_addon_action_blocked(state, id, "Clear");
+        return Ok(0);
+    }
+    clear_widget(state, id)?;
+    Ok(0)
+}
+
+pub(super) fn pause(state: &mut LuaState) -> LuaResult<u32> {
+    set_paused(state, true)
+}
+
+pub(super) fn resume(state: &mut LuaState) -> LuaResult<u32> {
+    set_paused(state, false)
+}
+
+fn set_paused(state: &mut LuaState, paused: bool) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    let mut sim = borrow_state_mut(state)?;
+    if let Some(group_id) = animation_group_id_for_frame(&sim, id)
+        && let Some(group) = sim.animation_groups.get_mut(&group_id)
+    {
+        group.paused = paused;
+        group.playing = !paused;
+        return Ok(0);
+    }
+    let elapsed = sim.clock_elapsed().as_secs_f64();
+    if let Some(frame) = sim.widgets.get_mut_visual(id) {
+        let now = timing::timeline_now(frame.cooldown_unix, elapsed);
+        frame.set_cooldown_paused(paused, now);
+    }
+    Ok(0)
 }
 
 pub(super) fn is_paused(state: &mut LuaState) -> LuaResult<u32> {
@@ -314,6 +514,101 @@ pub(super) fn get_countdown_milliseconds_threshold(state: &mut LuaState) -> LuaR
     threshold.into_stack(state)
 }
 
+fn call_duration_method(state: &mut LuaState, object: Val, name: &str) -> LuaResult<Val> {
+    let key = Val::Str(state.gc.intern_string(name.as_bytes()));
+    let method = state.gettable(object, key)?;
+    call_function_state(state, method, &[object])
+}
+
+fn read_duration_number(state: &mut LuaState, object: Val, name: &str) -> LuaResult<f64> {
+    match call_duration_method(state, object, name)? {
+        Val::Num(value) => Ok(value),
+        _ => Err(rilua::runtime_error(format!("{name} must return a number"))),
+    }
+}
+
+pub(super) fn set_from_duration_object(state: &mut LuaState) -> LuaResult<u32> {
+    let id = frame_id_from_stack(state, 1)?;
+    if !can_change_protected_state_for(state, id) {
+        emit_addon_action_blocked(state, id, "SetCooldownFromDurationObject");
+        return Ok(0);
+    }
+    let duration_object = stack_val(state, 2);
+    if matches!(duration_object, Val::Nil) {
+        clear_widget(state, id)?;
+        return Ok(0);
+    }
+    let secret = duration_has_secret_values(state, duration_object);
+    let timing = read_cooldown_timing(state, duration_object, secret)?;
+    apply_duration_timing(state, id, timing, secret)?;
+    Ok(0)
+}
+
+fn read_cooldown_timing(
+    state: &mut LuaState,
+    object: Val,
+    secret: bool,
+) -> LuaResult<Option<[f64; 3]>> {
+    // INFERRED (R88h192, R88h207 pending): only native duration objects can
+    // transfer secret timing to the Retail widget. Lua getters remain guarded.
+    if secret && ACTIVE.uses_retail_model() {
+        let timing = read_cooldown_widget_timing(state)?;
+        return Ok((timing[1] != 0.0).then_some(timing));
+    }
+    require_readable(state, secret)?;
+    match call_duration_method(state, object, "IsZero")? {
+        Val::Bool(true) => Ok(None),
+        // `GetStartTime` of an end-set object can be limited to 0, and start + duration is then
+        // not its end. The widget needs the configured end (answer 222 A3).
+        Val::Bool(false) if is_duration_object(state, object) => {
+            read_cooldown_widget_timing(state).map(Some)
+        }
+        Val::Bool(false) => Ok(Some([
+            read_duration_number(state, object, "GetStartTime")?,
+            read_duration_number(state, object, "GetTotalDuration")?,
+            read_duration_number(state, object, "GetModRate")?,
+        ])),
+        _ => Err(rilua::runtime_error("IsZero must return a boolean")),
+    }
+}
+
+fn apply_duration_timing(
+    state: &mut LuaState,
+    id: u64,
+    timing: Option<[f64; 3]>,
+    secret: bool,
+) -> LuaResult<()> {
+    let Some([start, duration, mod_rate]) = timing else {
+        return apply_zero_duration(state, id, secret);
+    };
+    let timing = Timing {
+        start,
+        duration,
+        mod_rate,
+        secret,
+        unix: false,
+    };
+    set_timing(state, id, clamp_start(timing))
+}
+
+/// A zero duration clears, unless the `clearIfZero` argument is false.
+fn apply_zero_duration(state: &mut LuaState, id: u64, secret: bool) -> LuaResult<()> {
+    let preserve = matches!(stack_val(state, 3), Val::Bool(false));
+    if !preserve {
+        clear_widget(state, id)?;
+    }
+    let mut sim = borrow_state_mut(state)?;
+    if let Some(frame) = sim.widgets.get_mut_visual(id) {
+        if !preserve {
+            frame.secret_timing = secret;
+        } else if secret && ACTIVE.uses_retail_model() {
+            // A public readout would distinguish a secret zero from a nonzero input.
+            frame.secret_timing = true;
+        }
+    }
+    Ok(())
+}
+
 /// A texture argument. Without a file, as with `""` and 0, it is a plain colour.
 fn texture_arg(state: &LuaState, index: i32) -> Option<String> {
     resolve_texture_value(state, stack_val(state, index)).and_then(|(path, _)| path)
@@ -441,23 +736,20 @@ pub(super) fn set_tex_coord_range(state: &mut LuaState) -> LuaResult<u32> {
 
 const COOLDOWN_METHODS: &[(&'static str, rilua::vm::closure::RustFn)] = &[
     // Duration / expiration configuration
-    ("SetCooldown", timing::set_cooldown),
-    ("SetCooldownUNIX", timing::set_cooldown_unix),
+    ("SetCooldown", set_cooldown),
+    ("SetCooldownUNIX", set_cooldown_unix),
     (
         "SetCooldownFromExpirationTime",
-        timing::set_cooldown_from_expiration_time,
+        set_cooldown_from_expiration_time,
     ),
-    ("SetCooldownDuration", timing::set_cooldown_duration),
-    (
-        "SetCooldownFromDurationObject",
-        timing::set_from_duration_object,
-    ),
+    ("SetCooldownDuration", set_cooldown_duration),
+    ("SetCooldownFromDurationObject", set_from_duration_object),
     ("GetCooldownTimes", get_cooldown_times),
     ("GetCooldownDuration", get_cooldown_duration),
     ("GetCooldownDisplayDuration", get_cooldown_display_duration),
     // Playback controls
-    ("Pause", timing::pause),
-    ("Resume", timing::resume),
+    ("Pause", pause),
+    ("Resume", resume),
     ("IsPaused", is_paused),
     // Drawing flags
     ("SetDrawSwipe", set_draw_swipe),

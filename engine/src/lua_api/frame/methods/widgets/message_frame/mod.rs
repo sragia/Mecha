@@ -6,7 +6,6 @@
 //! - widget_message_frame_scroll.rs
 
 mod add;
-pub(crate) use add::add_message_silent;
 mod callbacks;
 mod font_string;
 mod getters;
@@ -15,9 +14,8 @@ mod transform;
 
 pub(super) use getters::clear;
 
-use crate::lua_api::methods::{borrow_state, get_or_create_frame_fields, table_set_static};
+use crate::lua_api::methods::table_set_static;
 use crate::lua_bridge::table_set_rust_fn;
-use crate::lua_bridge::table_set_rust_fn_static;
 use rilua::LuaResult;
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
@@ -29,11 +27,11 @@ const METHODS: &[(&'static str, rilua::vm::closure::RustFn)] = &[
     ("AddMsg", add::add_msg),
     ("_AddMessageSilent", add::add_message_silent),
     ("BackFillMessage", add::backfill_message),
-    // Clear
-    ("ClearText", getters::clear_text),
     // Count / max lines
     ("GetNumMessages", getters::get_num_messages),
     ("SetMaxLines", getters::set_max_lines),
+    // Clear
+    ("ClearText", getters::clear_text),
     ("GetMaxLines", getters::get_max_lines),
     // Fading
     ("SetFading", getters::set_fading),
@@ -130,23 +128,4 @@ pub(crate) fn retain_plain_message_frame_methods(state: &mut LuaState, index: Gc
             table_set_static(state, rilua::Val::Table(index), name, rilua::Val::Nil);
         }
     }
-}
-
-pub(crate) fn install_message_frame_fields(state: &mut LuaState, frame_id: u64) -> LuaResult<()> {
-    // 12.2 documents no such method; that of a ScrollingMessageFrame is Blizzard's Lua.
-    if cfg!(feature = "retail-12-2-0") {
-        return Ok(());
-    }
-    let plain_wrath = borrow_state(state)?
-        .widgets
-        .get(frame_id)
-        .is_some_and(crate::lua_api::message_frame::uses_wrath_row_lifecycle);
-    if plain_wrath {
-        return Ok(());
-    }
-    let fields = get_or_create_frame_fields(state, frame_id);
-    if let rilua::Val::Table(fields_ref) = fields {
-        table_set_rust_fn_static(state, fields_ref, "SetMaxLines", getters::set_max_lines)?;
-    }
-    Ok(())
 }

@@ -8,7 +8,7 @@ const ROOT: &str = "Blizzard_AzeriteEssenceUI";
 const MAIN_SLOT: i32 = 0;
 
 // AzeriteEssenceUI vendor handlers/templates do not ship in Wrath; modeled API probes stay enabled.
-post_wrath_ui_fixture! {
+retail_ptr_forever_toc_fixture! {
 #[test]
 fn blizzard_azerite_essence_ui_forge_lifecycle_opens_and_closes_panel() {
     common::with_perf_lock(|| {
@@ -47,7 +47,7 @@ fn blizzard_azerite_essence_ui_forge_lifecycle_opens_and_closes_panel() {
                         end)
 
                         requireCondition("starts at forge", C_AzeriteEssence.IsAtForge())
-                        FireEvent("AZERITE_ESSENCE_FORGE_OPEN")
+                        A_Admin.FireEvent("AZERITE_ESSENCE_FORGE_OPEN")
                         requireCondition("forge open event", forgeOpenCount == 1)
 
                         local shown = AzeriteEssenceUI:TryShow()

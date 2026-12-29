@@ -85,7 +85,6 @@ pub struct PvpCatalog {
     pub training_failure_reason: String,
     pub rated_eligible: bool,
     pub rated_failure_reason: String,
-    pub random_training_win_today: bool,
     pub match_completed: bool,
     pub(super) rated_season: super::rated_season::RatedSeason,
 }
@@ -101,7 +100,6 @@ impl Default for PvpCatalog {
             training_failure_reason: String::new(),
             rated_eligible: crate::client_profile::LIVE_CHARACTER,
             rated_failure_reason: String::new(),
-            random_training_win_today: false,
             match_completed: false,
             rated_season: Default::default(),
         }
@@ -144,7 +142,6 @@ pub(super) fn register(state: &mut LuaState, ns: GcRef<Table>) -> LuaResult<()> 
         ("GetTrainingGrounds", training_grounds),
         ("AreTrainingGroundsEnabled", training_enabled),
         ("CanPlayerUseTrainingGroundsUI", training_eligible),
-        ("HasRandomTrainingGroundWinToday", random_win),
         ("HasMatchStarted", match_started),
         ("JoinTrainingGround", join),
     ] {
@@ -399,11 +396,6 @@ fn rated_eligible(state: &mut LuaState) -> LuaResult<u32> {
     state.push(value);
     Ok(2)
 }
-fn random_win(state: &mut LuaState) -> LuaResult<u32> {
-    let value = borrow_state(state)?.pvp_catalog.random_training_win_today;
-    state.push(Val::Bool(value));
-    Ok(1)
-}
 fn match_started(state: &mut LuaState) -> LuaResult<u32> {
     let value = {
         let sim = borrow_state(state)?;
@@ -429,6 +421,6 @@ fn join(state: &mut LuaState) -> LuaResult<u32> {
             .ok_or_else(|| rilua::runtime_error("training ground is unknown or not enterable"))?
     };
     // INFERRED one queue slot; use the same event/state transition as JoinBattlefield.
-    crate::lua_api::globals::battlefield_verbs::queue_battlefield(state, 1, name)?;
+    crate::lua_api::globals::battlefield_verbs::queue_battlefield(state, name)?;
     Ok(0)
 }

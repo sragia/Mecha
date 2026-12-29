@@ -84,7 +84,9 @@ impl App {
         let env = self.env.borrow();
         let state = env.state().borrow();
         grid.topmost_target_at(pos, |id| {
-            if !target_contains_point(&state.widgets, id, pos) {
+            let takes_input = (state.widgets.get(id))
+                .is_some_and(|frame| frame.accepts_mouse() || frame.mouse_wheel_enabled);
+            if !takes_input || !target_contains_point(&state.widgets, id, pos) {
                 return None;
             }
             deepest_target_through_visible_children(&state.widgets, id, pos, |frame, id| {
