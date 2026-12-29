@@ -121,6 +121,16 @@ fn is_host_function(state: &LuaState, manifest: &ApiManifest, name: &str, value:
         && manifest.has_function(name) == Some(false)
 }
 
+/// `remember(name, function)`: a global that `env_init/api_surface_wrapper.lua` takes out of `_G`, so
+/// that `A_Admin.IsHostGlobal` knows of it and `mecha check` can say that the client lacks it.
+pub(crate) fn remember_host_global(state: &mut LuaState) -> LuaResult<u32> {
+    let name = <String as crate::lua_bridge::FromStack>::from_stack(state, 1)?;
+    let value = stack_val(state, 2);
+    let hidden = registry_table_or_create(state, HOST_GLOBALS_KEY);
+    table_set(state, hidden, &name, value);
+    Ok(0)
+}
+
 /// `A_Admin.IsHostGlobal(name)`: whether addons do not see a global because the client lacks it.
 pub(crate) fn is_host_global(state: &mut LuaState) -> LuaResult<u32> {
     let name = stack_val(state, 1);

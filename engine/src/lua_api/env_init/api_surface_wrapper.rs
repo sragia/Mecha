@@ -42,6 +42,11 @@ pub(super) fn wrap_undeclared_c_functions(lua: &mut rilua::Lua) -> crate::Result
     LuaApiMut::register_function(lua, "__wow_api_is_lua_function", is_lua_function)?;
     LuaApiMut::register_function(lua, "__wow_wrap_declared_lua", wrap_declared_lua)?;
     LuaApiMut::register_function(lua, "__wow_api_keeps", keeps)?;
+    LuaApiMut::register_function(
+        lua,
+        "__wow_api_remember",
+        crate::lua_api::client_globals::remember_host_global,
+    )?;
     let wrapper = lua.load_bytes(SOURCE.as_bytes(), "@api_surface_wrapper.lua")?;
     let secure_tooltip_info = ptr_secure_tooltip_info(lua.state_mut())?;
     lua.call_function(&wrapper, &[secure_tooltip_info])?;
@@ -50,6 +55,7 @@ pub(super) fn wrap_undeclared_c_functions(lua: &mut rilua::Lua) -> crate::Result
     LuaApiMut::set_global_val(lua, "__wow_api_is_lua_function", Val::Nil)?;
     LuaApiMut::set_global_val(lua, "__wow_wrap_declared_lua", Val::Nil)?;
     LuaApiMut::set_global_val(lua, "__wow_api_keeps", Val::Nil)?;
+    LuaApiMut::set_global_val(lua, "__wow_api_remember", Val::Nil)?;
     Ok(())
 }
 

@@ -28,6 +28,14 @@ C.documented("globals.no-functions-of-older-clients", DUMP .. "GlobalAPI.lua", f
 	end
 end)
 
+-- `mecha check` lists what an addon uses and the client lacks. For that the engine has to know what it took away.
+C.documented("globals.old-functions-are-known-as-missing", DUMP .. "GlobalAPI.lua", function()
+	for name in ("UnitBuff UnitAura GetMouseFocus IsSpellInRange IsCurrentSpell PickupSpell os"):gmatch("%S+") do
+		C.eq(C.secure("return A_Admin.IsHostGlobal(...)", name), true, name)
+	end
+	C.eq(C.secure("return A_Admin.IsHostGlobal(...)", "UnitName"), false, "a function that the client has")
+end)
+
 C.documented("globals.no-constants-of-older-clients", DUMP .. "GlobalAPI.lua, LuaEnum.lua", function()
 	C.eq(present([[
 		LE_ITEM_QUALITY_COMMON LE_QUEST_TAG_TYPE_PVP LE_SCRIPT_BINDING_TYPE_EXTRINSIC LE_WORLD_QUEST_QUALITY_RARE

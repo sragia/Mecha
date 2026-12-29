@@ -9,6 +9,7 @@ local namespaces = __wow_api_namespaces
 local is_lua_function = __wow_api_is_lua_function
 local wrap_declared_lua = __wow_wrap_declared_lua
 local keeps = __wow_api_keeps
+local remember = __wow_api_remember
 local libraries = { math = true, string = true, table = true }
 
 local function wrap_extra_function(orig)
@@ -39,6 +40,9 @@ local function visit(prefix, tbl)
     tbl[replacement[1]] = replacement[2]
   end
   for _, key in ipairs(removed) do
+    if prefix == nil then
+      remember(key, tbl[key])
+    end
     rawset(tbl, key, nil)
   end
   return removed
