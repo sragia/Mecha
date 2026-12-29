@@ -22,14 +22,17 @@ export function dataRoot(platform, env, home) {
   return join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'mecha');
 }
 
-export const engineBinary = (platform) => (platform === 'win32' ? 'wow-sim.exe' : 'wow-sim');
+export const engineBinary = (platform, client = null) => `wow-sim${client ? `-${client}` : ''}${platform === 'win32' ? '.exe' : ''}`;
 
-/** The engine: the one asked for, the one that came with a packed Mecha (tools/package.mjs), or the one built here. */
-export function enginePath(platform, env, root, exists) {
+/**
+ * The engine: the one asked for, the one that came with a packed Mecha (tools/package.mjs), or the one built here.
+ * `client` is null for the usual one; another client is built into a folder of its own, engine/target/<client>.
+ */
+export function enginePath(platform, env, root, exists, client = null) {
   if (env.MECHA_ENGINE) return env.MECHA_ENGINE;
   const { join } = pathFor(platform);
-  const packed = join(root, 'bin', engineBinary(platform));
-  return exists(packed) ? packed : join(root, 'engine', 'target', 'release', engineBinary(platform));
+  const packed = join(root, 'bin', engineBinary(platform, client));
+  return exists(packed) ? packed : join(root, 'engine', 'target', ...(client ? [client] : []), 'release', engineBinary(platform));
 }
 
 /** The app of the control window: the one asked for, the one that came with a packed Mecha, or the one built here. Linux has none. */

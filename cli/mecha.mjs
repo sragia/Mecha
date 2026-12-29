@@ -1,22 +1,23 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { CLIENTS, chosenClient } from './src/clients.mjs';
 import { withConfig } from './src/config.mjs';
 import { CliError, EXIT } from './src/errors.mjs';
 import { addonsFor, foldersFor, isTarget, withDownloads } from './src/targets.mjs';
 
 const text = { type: 'string' };
 const flag = { type: 'boolean' };
-const client = { scenario: text, class: text, spec: text, race: text, dep: { type: 'string', multiple: true }, wtf: text, timeout: text, verbose: flag };
+const client = { client: text, scenario: text, class: text, spec: text, race: text, dep: { type: 'string', multiple: true }, wtf: text, timeout: text, verbose: flag };
 const window = { window: text, headless: flag };
 
 const COMMANDS = {
-  setup: { load: () => import('./src/commands/setup.mjs'), options: { json: flag }, summary: 'check and fetch what Mecha needs' },
+  setup: { load: () => import('./src/commands/setup.mjs'), options: { client: text, json: flag }, summary: 'check and fetch what Mecha needs' },
   dev: {
     load: () => import('./src/commands/dev.mjs'), usage: '<addon path...>', summary: 'open the game window and hot reload on save',
     options: { ...client, size: text, fresh: flag, 'no-sound': flag, exec: text, 'no-panel': flag },
   },
-  control: { hidden: true, load: () => import('./src/commands/control.mjs'), options: { verbose: flag }, summary: 'backend for a control window (docs/CONTROL-PROTOCOL.md)' },
+  control: { hidden: true, load: () => import('./src/commands/control.mjs'), options: { client: text, verbose: flag }, summary: 'backend for a control window (docs/CONTROL-PROTOCOL.md)' },
   test: {
     load: () => import('./src/commands/test.mjs'), usage: '<addon path>', summary: 'run the addon\'s tests headless',
     options: { ...client, json: flag, filter: text, tests: text, watch: flag, jobs: text, shared: flag, 'allow-lua-errors': flag },
@@ -34,7 +35,7 @@ const COMMANDS = {
     load: () => import('./src/commands/inspect.mjs'), usage: "'<code>' [addon path]", summary: 'run Lua in the open dev window, else headless',
     options: { ...client, ...window, as: text, json: flag },
   },
-  scenarios: { load: () => import('./src/commands/inspect.mjs'), summary: 'list the scenarios', options: { json: flag, timeout: text } },
+  scenarios: { load: () => import('./src/commands/inspect.mjs'), summary: 'list the scenarios', options: { client: text, json: flag, timeout: text } },
 };
 
 const HELP = `Usage: mecha                 open Mecha; in an addon's folder, with that addon
@@ -49,6 +50,7 @@ The commands are for scripts and coding agents:
 ${Object.entries(COMMANDS).filter(([, { hidden }]) => !hidden).map(([name, { usage = '', summary }]) => `  ${`${name} ${usage}`.padEnd(28)}${summary}`).join('\n')}
 
 Client options (dev, test, check, shot, tree, lua):
+  --client <name>       the client to simulate: retail (the default) or forever; also setup, or set MECHA_CLIENT
   --scenario <name>     apply a scenario after login (mecha scenarios lists them)
   --class, --spec, --race <name>
   --dep <path|name>     also load this addon; a name is looked up next to the addon (repeatable)
@@ -97,6 +99,8 @@ function parse(name, argv) {
 }
 
 async function main([name, ...argv]) {
+  const asked = chosenClient([name ?? '', ...argv], process.env);
+  if (!Object.hasOwn(CLIENTS, asked)) throw new CliError(`Unknown client "${asked}". Mecha simulates: ${Object.keys(CLIENTS).join(', ')}.`);
   // Without a terminal nobody is there to look at a window: an agent or a CI job gets the help.
   const person = process.stdin.isTTY && process.stdout.isTTY;
   if (!name && person) return (await import('./src/commands/launch.mjs')).launch([]);
@@ -111,6 +115,7 @@ async function main([name, ...argv]) {
     return (await import('./src/commands/launch.mjs')).launch(foldersFor(await withDownloads([name, ...argv])));
   }
   const { command, values, positionals, engineArgs } = parse(name, argv);
+  delete values.client; // cli/src/paths.mjs has read it
   if (values.help) {
     process.stdout.write(HELP);
     return EXIT.ok;

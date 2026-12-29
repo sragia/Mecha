@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { chosenClient } from '../src/clients.mjs';
 import { cacheRoot, dataRoot, engineBinary, enginePath, stageParent, wowInstallCandidates } from '../src/platform.mjs';
 
 test('cache folder on each platform', () => {
@@ -46,4 +47,19 @@ test('places to look for the game', () => {
   assert.equal(new Set(windows).size, windows.length);
   assert.equal(wowInstallCandidates('darwin', {}, '/Users/me')[0], '/Applications/World of Warcraft');
   assert.ok(wowInstallCandidates('linux', {}, '/home/me').every((dir) => dir.startsWith('/home/me/')));
+});
+
+test('each client has its own engine', () => {
+  const [none, all] = [() => false, () => true];
+  assert.equal(enginePath('win32', {}, 'C:\\mecha', none, 'forever'), 'C:\\mecha\\engine\\target\\forever\\release\\wow-sim.exe');
+  assert.equal(enginePath('linux', {}, '/mecha', all, 'forever'), '/mecha/bin/wow-sim-forever');
+  assert.equal(enginePath('linux', { MECHA_ENGINE: '/e' }, '/mecha', all, 'forever'), '/e');
+});
+
+test('the command line chooses the client, then MECHA_CLIENT', () => {
+  assert.equal(chosenClient(['check', 'A'], {}), 'retail');
+  assert.equal(chosenClient(['check', 'A'], { MECHA_CLIENT: 'forever' }), 'forever');
+  assert.equal(chosenClient(['check', '--client', 'retail', 'A'], { MECHA_CLIENT: 'forever' }), 'retail');
+  assert.equal(chosenClient(['check', '--client=forever'], {}), 'forever');
+  assert.equal(chosenClient(['check', 'A', '--', '--client', 'x'], {}), 'retail');
 });

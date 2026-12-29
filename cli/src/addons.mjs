@@ -7,10 +7,10 @@ import { TARGET } from './paths.mjs';
 const isDirectory = (dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const TOC_SUFFIX = /[-_](mainline|standard|classic|vanilla|tbc|wrath|cata|mists|bcc|camelot|forever)$/i;
 /** What the client looks for after the addon's name, best first. */
-const CLIENT_SUFFIXES = ['-standard', '_standard', '-mainline', '_mainline', ''];
+const CLIENT_SUFFIXES = TARGET.suffixes;
 /** Names of this client in a .toc: in conditions, and for the variables in a path. */
-const GAME_TYPE = /\b(mainline|standard)\b/i;
-const PATH_VARIABLES = { family: 'Mainline', game: 'Standard', textlocale: 'enUS' };
+const GAME_TYPE = new RegExp(`\\b(${TARGET.family}|${TARGET.game})\\b`, 'i');
+const PATH_VARIABLES = { family: TARGET.family, game: TARGET.game, textlocale: 'enUS' };
 
 const tocFiles = (dir) =>
   readdirSync(dir).filter((name) => /\.toc$/i.test(name) && !name.startsWith('.'));

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -67,4 +68,16 @@ test('checks that XML is well formed', () => {
 test('the fixtures are clean apart from their deliberate faults', () => {
   assert.deepEqual(inspectAddon(discoverAddons(fixture('MechaFixture'))[0]).problems, []);
   assert.deepEqual(inspectAddon(discoverAddons(fixture('MechaFailing'))[0]).problems, []);
+});
+
+test('with --client forever a .toc is read as that client does', (t) => {
+  const root = folder(t, {
+    'A/A_Mainline.toc': '## Interface: 120200\nretail.lua', 'A/A_Camelot.toc': '## Interface: 16001\nInit_[Game].lua\nold.lua [AllowLoadGameType standard]\nnew.lua [AllowLoadGameType camelot]',
+    'A/Init_Camelot.lua': '',
+  });
+  const code = `const { discoverAddons, inspectAddon, tocOutdated } = await import(${JSON.stringify(new URL('../src/addons.mjs', import.meta.url).href)});
+    const { problems, toc } = inspectAddon(discoverAddons(${JSON.stringify(root)})[0]);
+    console.log(JSON.stringify([problems.map(({ message }) => message), tocOutdated(toc)]));`;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, MECHA_CLIENT: 'forever' } });
+  assert.deepEqual(JSON.parse(out), [['file not found: new.lua'], null]);
 });

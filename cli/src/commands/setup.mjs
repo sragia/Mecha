@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { EXIT } from '../errors.mjs';
 import { findPanel } from '../panel.mjs';
-import { API_MANIFEST, ENGINE, MANIFEST_GENERATOR, MECHA_LUA, PANEL_APP, ROOT, TARGET, UI_COMMIT, UI_DIR, UI_REPO, findWowInstall } from '../paths.mjs';
+import { API_MANIFEST, ENGINE, MANIFEST_GENERATOR, MECHA_LUA, PANEL_APP, ROOT, TARGET, UI_DIR, UI_REPO, findWowInstall } from '../paths.mjs';
 import { green, json, print, red, yellow } from '../report.mjs';
 
 const run = promisify(execFile);
@@ -19,7 +19,7 @@ async function fetchUi() {
   mkdirSync(partial, { recursive: true });
   try {
     await git('init', '--quiet');
-    await git('fetch', '--quiet', '--depth', '1', UI_REPO, UI_COMMIT);
+    await git('fetch', '--quiet', '--depth', '1', UI_REPO, TARGET.uiCommit);
     await git('checkout', '--quiet', 'FETCH_HEAD');
     renameSync(partial, UI_DIR);
   } finally {
@@ -30,7 +30,7 @@ async function fetchUi() {
 function checkEngine() {
   if (existsSync(ENGINE)) return { ok: true, detail: ENGINE };
   if (process.env.MECHA_ENGINE) return { ok: false, detail: `MECHA_ENGINE points to ${ENGINE}, which does not exist` };
-  return { ok: false, detail: `not built. In ${path.join(ROOT, 'engine')} run: cargo build --release --bin wow-sim --features retail-12-2-0,tools (needs Rust, https://rustup.rs)` };
+  return { ok: false, detail: `not built. In ${path.join(ROOT, 'engine')} run: cargo build --release --bin wow-sim ${TARGET.buildFlags} (needs Rust, https://rustup.rs)` };
 }
 
 async function checkUi() {
