@@ -9,6 +9,9 @@ WoW client 12.2.0. It holds the Lua API, the loader for .toc and XML, layout, th
 
     cargo build --release --bin wow-sim --features tools,retail-12-2-0
 
+While you work, use `--profile quick` instead of `--release`: a build after an edit takes a third of the time, and the engine runs
+about a quarter slower. Select it with `MECHA_ENGINE=<engine>/target/quick/wow-sim`. Build the release when the change is done.
+
 `mecha` uses `target/release/wow-sim`, or the file in `MECHA_ENGINE`. `retail-12-2-0` selects the client; the profiles of other
 clients are still there and must keep compiling, so put rules of 12.2 behind that feature or a check of the active profile.
 

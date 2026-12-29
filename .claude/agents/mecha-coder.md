@@ -14,4 +14,5 @@ Your output is read by other agents only: write a packet as `.claude/packet.md` 
 - Search engine/ for an existing model before adding one. Never fake silently, never special-case an addon.
 - Checks: `node tools/affected-tests.mjs` prints the commands for the changed files. Run those, not whole suites. At most one cargo
   process at a time on this computer, so ask with `tasklist` for a running cargo or rustc first and wait for it.
+- Build the engine with `--profile quick` while you work, and test it with `MECHA_ENGINE=engine/target/quick/wow-sim.exe`.
 - Do not commit. `changes`, `checks` and `not_checked` are always in the packet.
