@@ -68,6 +68,8 @@ pub struct TextureManager {
     addon_files: HashMap<String, (PathBuf, Option<SystemTime>)>,
     /// Paths already logged as missing; never used to suppress source retries.
     not_found: HashSet<String>,
+    /// Normalized paths for which `has_source` found a file.
+    found: std::cell::RefCell<HashSet<String>>,
 }
 
 impl TextureManager {
@@ -76,6 +78,7 @@ impl TextureManager {
         Self {
             addons_paths: Vec::new(),
             source_index: Default::default(),
+            found: Default::default(),
             rgba_unavailable: HashMap::new(),
             bc_unavailable: HashMap::new(),
             cache: HashMap::new(),
@@ -115,6 +118,7 @@ impl TextureManager {
     /// Decoded addon art is kept unless its file changed; other pixels are never evicted.
     pub fn invalidate_source_generation(&mut self) {
         self.source_index.get_mut().clear();
+        self.found.get_mut().clear();
         self.rgba_unavailable.clear();
         self.bc_unavailable.clear();
         self.not_found.clear();

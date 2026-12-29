@@ -596,9 +596,7 @@ fn texture_source_resolves(
     }
     let texture_manager = sim.texture_manager();
     let textures = texture_manager.borrow();
-    textures
-        .resolve_path(&crate::texture::normalize_wow_path(path))
-        .is_some()
+    textures.has_source(&crate::texture::normalize_wow_path(path))
 }
 
 fn texture_has_render_source(frame: &crate::widget::Frame) -> bool {

@@ -1076,7 +1076,17 @@ fn addon_relative_font_path(wow_path: &str) -> Option<PathBuf> {
 /// `SetFont` refuses such a path. The client's own files are known by name, because the
 /// simulator may lack a WoW install.
 pub fn font_file_missing(wow_path: &str) -> bool {
-    font_file_missing_in(addon_font_roots(), wow_path)
+    static FOUND: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    // As in the client, a file that was there stays; a missing one can still be added.
+    if FOUND.lock().unwrap().contains(wow_path) {
+        return false;
+    }
+    let missing = font_file_missing_in(addon_font_roots(), wow_path);
+    if !missing {
+        FOUND.lock().unwrap().insert(wow_path.to_owned());
+    }
+    missing
 }
 
 fn font_file_missing_in(roots: &[PathBuf], wow_path: &str) -> bool {

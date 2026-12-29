@@ -399,6 +399,19 @@ impl TextureManager {
         self.cache.insert(normalized, data);
     }
 
+    /// Whether there is a file for this texture path. The client knows its files from the moment
+    /// it starts, so one that was found stays; a missing one can still be added.
+    pub fn has_source(&self, normalized_path: &str) -> bool {
+        if self.found.borrow().contains(normalized_path) {
+            return true;
+        }
+        let found = self.resolve_path(normalized_path).is_some();
+        if found {
+            self.found.borrow_mut().insert(normalized_path.to_owned());
+        }
+        found
+    }
+
     /// Resolve a WoW texture path to a file system path.
     pub fn resolve_path(&self, normalized_path: &str) -> Option<PathBuf> {
         self.source_index.borrow_mut().begin_resolution();
@@ -640,5 +653,21 @@ mod tests {
 
         assert!(file_name.starts_with("interface_foo_1_2_3_4-"));
         assert!(file_name.ends_with(".png"));
+    }
+
+    #[test]
+    fn a_found_file_is_remembered_until_a_reload_and_a_missing_one_is_not() {
+        let root = tempfile::tempdir().unwrap();
+        let addon = root.path().join("SourceFixture");
+        std::fs::create_dir(&addon).unwrap();
+        let mut textures = crate::texture::TextureManager::new().with_addons_path(root.path());
+        let path = "Interface/AddOns/SourceFixture/Art";
+        assert!(!textures.has_source(path));
+        std::fs::write(addon.join("Art.tga"), []).unwrap();
+        assert!(textures.has_source(path));
+        std::fs::remove_file(addon.join("Art.tga")).unwrap();
+        assert!(textures.has_source(path));
+        textures.invalidate_source_generation();
+        assert!(!textures.has_source(path));
     }
 }
