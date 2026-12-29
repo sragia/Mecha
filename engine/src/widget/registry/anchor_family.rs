@@ -50,7 +50,8 @@ impl WidgetRegistry {
         if before.above(target).iter().any(|id| above.contains(id)) {
             return false;
         }
-        let Some(own) = after.root(id) else {
+        // Reaching the target means that it is one family already, whichever root it has.
+        let Some(own) = after.root_before(id, Some(target)) else {
             return false;
         };
         before.root(target).is_some_and(|root| root != own)
@@ -148,9 +149,17 @@ impl<'a> Families<'a> {
 
     /// The region by which the family of `id` hangs on the screen.
     fn root(&self, id: u64) -> Option<u64> {
+        self.root_before(id, None)
+    }
+
+    /// The same, or `None` when the search comes to `end` first.
+    fn root_before(&self, id: u64, end: Option<u64>) -> Option<u64> {
         let mut seen = FxHashSet::from_iter([id]);
         let mut pending = vec![id];
         while let Some(id) = pending.pop() {
+            if Some(id) == end {
+                return None;
+            }
             if self.hangs_on_screen(id) {
                 return Some(id);
             }
