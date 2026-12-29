@@ -5,3 +5,6 @@ __pycache__/
 
 # Screenshots of the game show Blizzard artwork and a character name. They stay on the computer that took them.
 /tests/render/reference/**/*.png
+
+# What agents hand to each other (.claude/packet.md)
+/.claude/work/
