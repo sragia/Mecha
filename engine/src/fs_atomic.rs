@@ -10,6 +10,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP_FILE_ID: AtomicU64 = AtomicU64::new(1);
 
+/// Copies the files of `from`, which may be missing, into the existing folder `to`.
+pub(crate) fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            std::fs::create_dir_all(&target)?;
+            copy_folder(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 /// Replace `path` with `bytes` so readers see either the previous complete file
 /// or the new one. `std::fs::rename` replaces an existing file on Unix and on
 /// Windows, where it maps to `MoveFileExW`.

@@ -64,5 +64,11 @@ a press, moves and a release. They work in a window that is not on the screen.
 frames that listen to the keyboard, then the key bindings. `key` may carry modifiers, such as `SHIFT-1`.
 `A_Admin.SetUnitTapDenied(unit, denied)` and `A_Admin.SetSkillLines(rows)` set what `UnitIsTapDenied` and `C_SkillInfo` answer.
 
+**A fresh client per test file.** `run-tests --copies` loads the client once and gives each test file a copy of that process
+(`engine/src/client_copy.rs`): `fork` on Linux and macOS, `RtlCloneUserProcess` on Windows, which is not documented. Copies share
+the memory that they do not change. Only the thread that made the copy exists in it, so nothing before that point may leave work to
+another thread. `MECHA_COPIES=0` starts a client for each file instead, which also happens where copying fails; both must report the
+same.
+
 **Fidelity rule.** Never fake silently. Behaviour the engine does not model must be reported as unmodelled, so a
 passing test means something. Blizzard Lua is never patched to hide an engine gap.

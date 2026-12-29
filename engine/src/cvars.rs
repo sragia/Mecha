@@ -84,6 +84,11 @@ impl CVarStorage {
         }
     }
 
+    /// Writes to this session directory from here on.
+    pub(crate) fn move_session(&mut self, root: &Path) {
+        self.storage_path = root.join("cvars.json");
+    }
+
     pub(crate) fn retain_test_session(
         &mut self,
         session: Option<crate::paths::TestSessionDirectory>,

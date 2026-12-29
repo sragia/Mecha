@@ -164,7 +164,22 @@ enum Commands {
     },
 
     /// Run test Lua files from Interface/AddOns/<name>/tests/ or Interface/TestAddOns/<name>/tests/
-    RunTests { addon_name: String },
+    RunTests {
+        addon_name: String,
+        /// Run only this test file.
+        #[arg(long, value_name = "NAME")]
+        file: Option<String>,
+        /// Load the client once and run each test file in its own copy of it. The output, exit
+        /// code and session of `<name>.lua` go to `<name>.log`, `.exit` and `.wtf` in this folder.
+        #[arg(long, value_name = "FOLDER")]
+        copies: Option<PathBuf>,
+        /// How many copies run at a time.
+        #[arg(long, default_value_t = 4, requires = "copies")]
+        jobs: usize,
+        /// Stop a copy after this many seconds.
+        #[arg(long, value_name = "SECONDS", requires = "copies")]
+        copy_timeout: Option<u64>,
+    },
 
     /// Dump textures used by frames to disk (for debugging atlas crops)
     #[cfg(feature = "gui")]
@@ -237,7 +252,7 @@ impl Args {
 
     fn run_tests_addon(&self) -> Option<&str> {
         match &self.command {
-            Some(Commands::RunTests { addon_name }) => Some(addon_name),
+            Some(Commands::RunTests { addon_name, .. }) => Some(addon_name),
             _ => None,
         }
     }
@@ -670,6 +685,7 @@ fn show_windows_error_message(message: &str) {
     }
 }
 
+use wow_ui_sim::addon_tests::{Copies, TestRun, run_addon_tests};
 use wow_ui_sim::startup::{apply_delay_with_tick, run_extra_update_ticks, settle_headless_startup};
 
 struct CommandDispatch {
@@ -710,8 +726,29 @@ fn dispatch_command(mut dispatch: CommandDispatch) -> Result<(), Box<dyn std::er
             max_ticks,
             ref categories,
         }) => run_self_test(&dispatch, max_ticks, categories.as_deref()),
-        Some(Commands::RunTests { ref addon_name }) => {
-            run_addon_tests(&dispatch, addon_name);
+        Some(Commands::RunTests {
+            ref addon_name,
+            ref file,
+            ref copies,
+            jobs,
+            copy_timeout,
+        }) => {
+            settle_headless_startup(&dispatch.env);
+            let copies = copies.as_ref().map(|folder| Copies {
+                folder,
+                jobs,
+                timeout: copy_timeout.map(std::time::Duration::from_secs),
+            });
+            let run = TestRun {
+                addon_name,
+                only: file.as_deref(),
+                exec_lua: dispatch.exec_lua.as_deref(),
+                exec_lua_secure: dispatch.exec_lua_secure,
+            };
+            let code = run_addon_tests(&dispatch.env, &run, copies.as_ref())?;
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         #[cfg(feature = "gui")]
         Some(Commands::DumpTexture { .. }) => gui_commands::dispatch_dump_texture(dispatch),
@@ -783,16 +820,6 @@ fn run_self_test(dispatch: &CommandDispatch, max_ticks: u32, categories: Option<
         dispatch.exec_lua.as_deref(),
         dispatch.exec_lua_secure,
         dispatch.saved_stdout,
-    );
-}
-
-fn run_addon_tests(dispatch: &CommandDispatch, addon_name: &str) {
-    settle_headless_startup(&dispatch.env);
-    wow_ui_sim::addon_tests::run_addon_tests(
-        &dispatch.env,
-        addon_name,
-        dispatch.exec_lua.as_deref(),
-        dispatch.exec_lua_secure,
     );
 }
 

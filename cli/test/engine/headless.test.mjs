@@ -35,6 +35,36 @@ describe('headless', { ...needsEngine, concurrency: 2 }, () => {
     assert.deepEqual(report.fileErrors.map(({ file, line }) => [path.basename(file), line]), [['syntax.lua', 1]]);
   });
 
+  test('test: each file gets a fresh client, as a copy and as a client of its own', async (t) => {
+    const addon = copyFixture(t, 'MechaFixture');
+    const source = `test('fresh NAME', function()
+      assertNil(MechaLeftOver)
+      assertEquals('0', GetCVar('nameplateShowAll'))
+      MechaLeftOver = true
+      SetCVar('nameplateShowAll', 1)
+      Mecha.AdvanceTime(1)
+      print(GetTime())
+    end)`;
+    for (const name of ['a', 'b', 'c']) writeFileSync(path.join(addon, 'tests', `${name}.lua`), source.replace('NAME', name));
+    writeFileSync(path.join(addon, 'tests', 'broken.lua'), 'error("broken file")');
+    const reports = await Promise.all(['1', '0'].map(async (MECHA_COPIES) => {
+      const run = await mecha(['test', addon, '--json'], { env: { ...process.env, MECHA_COPIES } });
+      assert.equal(run.code, 3, run.stdout);
+      // The name of the stage is random.
+      return JSON.parse(run.stdout.replace(/([\\/]mecha-|\.\.\.)\w+/g, '$1'), (key, value) => (key === 'durationMs' ? undefined : value));
+    }));
+    assert.equal(reports[0].summary.passed, 6);
+    assert.deepEqual(reports[0], reports[1]);
+  });
+
+  test('test: a file that takes too long ends without its client staying behind', async (t) => {
+    const addon = copyFixture(t, 'MechaFixture');
+    writeFileSync(path.join(addon, 'tests', 'slow.lua'), `test('slow', function() while true do Mecha.AdvanceTime(1) end end)`);
+    const run = await mecha(['test', addon, '--timeout', '12', '--json']);
+    assert.equal(run.code, 3, run.stdout + run.stderr);
+    assert.match(run.stdout + run.stderr, /did not finish within 12 s/);
+  });
+
   test('test: --filter that matches nothing is exit 4', async () => {
     assert.equal((await mecha(['test', GOOD, '--filter', 'no such test'])).code, 4);
   });

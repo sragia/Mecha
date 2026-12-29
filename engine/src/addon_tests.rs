@@ -3,9 +3,10 @@
 //! Loads the TestFramework addon (assertions + test/async_test registration),
 //! then executes each .lua file and reports per-test pass/fail.
 
+use crate::client_copy::{self, End};
 use crate::lua_api::WowLuaEnv;
 use crate::startup::{fire_one_on_update_tick, process_pending_timers};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const MAX_ASYNC_TICKS: u32 = 500;
 
@@ -89,25 +90,92 @@ fn find_addon_root(env: &WowLuaEnv, addon_name: &str) -> Option<PathBuf> {
         .find(|path| path.is_dir())
 }
 
-/// Run all .lua test files from `<base>/<addon_name>/tests/`.
+/// What `run-tests` runs: the .lua files from `<base>/<addon_name>/tests/`.
+pub struct TestRun<'a> {
+    pub addon_name: &'a str,
+    /// The name of the only file to run.
+    pub only: Option<&'a str>,
+    pub exec_lua: Option<&'a str>,
+    pub exec_lua_secure: bool,
+}
+
+/// Runs each test file in its own copy of the loaded client.
+pub struct Copies<'a> {
+    /// For `<name>.lua`, the copy writes its output to `<name>.log` here, and its session to
+    /// `<name>.wtf`. When it has ended, `<name>.exit` holds its exit code, or `timeout`.
+    pub folder: &'a Path,
+    pub jobs: usize,
+    pub timeout: Option<std::time::Duration>,
+}
+
+/// Returns the exit code: 0 when all tests passed.
 pub fn run_addon_tests(
     env: &WowLuaEnv,
-    addon_name: &str,
-    exec_lua: Option<&str>,
-    exec_lua_secure: bool,
-) {
-    run_exec_lua(env, exec_lua, exec_lua_secure);
+    run: &TestRun,
+    copies: Option<&Copies>,
+) -> std::io::Result<i32> {
+    run_exec_lua(env, run.exec_lua, run.exec_lua_secure);
     load_test_framework(env);
-    let (tests_dir, test_files) = load_test_files(env, addon_name);
-    eprintln!(
-        "Running {} test file(s) from {}\n",
-        test_files.len(),
-        tests_dir.display()
-    );
+    let test_files = match load_test_files(env, run) {
+        Ok(files) => files,
+        Err(message) => {
+            eprintln!("{message}");
+            return Ok(1);
+        }
+    };
+    match copies {
+        Some(copies) => run_files_in_copies(env, &test_files, copies),
+        None => Ok(run_files(env, &test_files)),
+    }
+}
 
+fn run_files_in_copies(
+    env: &WowLuaEnv,
+    test_files: &[PathBuf],
+    copies: &Copies,
+) -> std::io::Result<i32> {
+    flush_console(env);
+    let output = |index: usize, extension: &str| {
+        let name = test_files[index].with_extension(extension);
+        copies.folder.join(name.file_name().unwrap_or_default())
+    };
+    let run_file = |index: usize| {
+        let prepared = client_copy::redirect_output(&output(index, "log"))
+            .and_then(|()| env.state().borrow_mut().move_session(&output(index, "wtf")));
+        if let Err(error) = prepared {
+            eprintln!("The copy of the client could not start: {error}");
+            return 1;
+        }
+        run_files(env, &test_files[index..=index])
+    };
+    let (mut code, mut written) = (0, Ok(()));
+    let on_end = |index: usize, end: End| {
+        let text = match end {
+            End::Exit(code) => code.to_string(),
+            End::TimedOut => "timeout".to_owned(),
+        };
+        if end != End::Exit(0) {
+            code = 1;
+        }
+        if let Err(error) = std::fs::write(output(index, "exit"), text) {
+            written = Err(error);
+        }
+    };
+    client_copy::run_in_copies(
+        test_files.len(),
+        copies.jobs,
+        copies.timeout,
+        run_file,
+        on_end,
+    )?;
+    written.map(|()| code)
+}
+
+fn run_files(env: &WowLuaEnv, test_files: &[PathBuf]) -> i32 {
+    eprintln!("Running {} test file(s)\n", test_files.len());
     let mut total_passed = 0u32;
     let mut total_failed = 0u32;
-    for path in &test_files {
+    for path in test_files {
         let (passed, failed) = report_test_file_result(env, path);
         total_passed += passed;
         total_failed += failed;
@@ -116,7 +184,8 @@ pub fn run_addon_tests(
     for line in crate::lua_api::manifest_api::unmodelled_summary_lines(&env.state().borrow()) {
         eprintln!("{line}");
     }
-    print_summary_and_exit(total_passed, total_failed);
+    print_summary(total_passed, total_failed);
+    i32::from(total_failed > 0)
 }
 
 fn run_exec_lua(env: &WowLuaEnv, exec_lua: Option<&str>, exec_lua_secure: bool) {
@@ -127,26 +196,23 @@ fn run_exec_lua(env: &WowLuaEnv, exec_lua: Option<&str>, exec_lua_secure: bool) 
     }
 }
 
-fn load_test_files(env: &WowLuaEnv, addon_name: &str) -> (PathBuf, Vec<PathBuf>) {
-    let Some(addon_root) = find_addon_root(env, addon_name) else {
-        eprintln!("Addon '{addon_name}' not found in the configured addon roots");
-        std::process::exit(1);
-    };
+fn load_test_files(env: &WowLuaEnv, run: &TestRun) -> Result<Vec<PathBuf>, String> {
+    let addon_name = run.addon_name;
+    let addon_root = find_addon_root(env, addon_name)
+        .ok_or_else(|| format!("Addon '{addon_name}' not found in the configured addon roots"))?;
     let tests_dir = addon_root.join("tests");
     if !tests_dir.exists() {
-        eprintln!("No tests directory found: {}", tests_dir.display());
-        std::process::exit(1);
+        return Err(format!("No tests directory found: {}", tests_dir.display()));
     }
-
-    let mut test_files = match collect_test_files(&tests_dir) {
-        Ok(files) => files,
-        Err(e) => {
-            eprintln!("{e}");
-            std::process::exit(1);
+    let mut test_files = collect_test_files(&tests_dir)?;
+    if let Some(only) = run.only {
+        test_files.retain(|file| file.file_name().is_some_and(|name| name == only));
+        if test_files.is_empty() {
+            return Err(format!("No {only} in {}", tests_dir.display()));
         }
-    };
+    }
     test_files.sort();
-    (tests_dir, test_files)
+    Ok(test_files)
 }
 
 fn report_test_file_result(env: &WowLuaEnv, path: &PathBuf) -> (u32, u32) {
@@ -166,14 +232,11 @@ fn report_test_file_result(env: &WowLuaEnv, path: &PathBuf) -> (u32, u32) {
     }
 }
 
-fn print_summary_and_exit(total_passed: u32, total_failed: u32) {
+fn print_summary(total_passed: u32, total_failed: u32) {
     let total = total_passed + total_failed;
     eprintln!(
         "\n{total} tests, \x1b[32m{total_passed} passed\x1b[0m, \x1b[31m{total_failed} failed\x1b[0m"
     );
-    if total_failed > 0 {
-        std::process::exit(1);
-    }
 }
 
 /// Collect .lua files from a tests directory.

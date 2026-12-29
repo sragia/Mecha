@@ -3,7 +3,7 @@ import path from 'node:path';
 import { inspectAddon } from '../addons.mjs';
 import { apiReferences } from '../api.mjs';
 import { resolveAddons } from '../config.mjs';
-import { runEngine, unmodelledCalls as callsWithoutModel } from '../engine.mjs';
+import { COPIES_AT_A_TIME, runTestFiles, unmodelledCalls as callsWithoutModel } from '../engine.mjs';
 import { CliError, EXIT } from '../errors.mjs';
 import { driverSource, execSource } from '../execlua.mjs';
 import { describeError, shortPath } from '../log.mjs';
@@ -13,7 +13,6 @@ import { Stage } from '../stage.mjs';
 
 const RUNNER = 'MechaTestRun';
 const ASYNC_TIMEOUT = 10;
-const MAX_JOBS = 4;
 
 export async function test(options) {
   return options.watch ? watchTests(options) : runOnce(options);
@@ -39,25 +38,11 @@ function collectTests(addons, folder) {
   return found;
 }
 
-function shard(files, { shared, jobs = MAX_JOBS }) {
+function shard(files, { shared, jobs = COPIES_AT_A_TIME }) {
   if (!shared) return files.map((file) => [file]);
   const shards = Array.from({ length: Math.min(jobs, files.length) }, () => []);
   files.forEach((file, index) => shards[index % shards.length].push(file));
   return shards;
-}
-
-async function runShards(shards, jobs, run) {
-  const results = [];
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(jobs, shards.length) }, async () => {
-      while (next < shards.length) {
-        const index = next++;
-        results[index] = await run(shards[index], index);
-      }
-    }),
-  );
-  return results;
 }
 
 async function runOnce(options) {
@@ -74,13 +59,14 @@ async function runOnce(options) {
   try {
     const shards = shard(files, options);
     const exec = execSource({ scenario: options.scenario, probe: api.names });
-    shards.forEach((part, index) => {
-      const source = driverSource({ files: part, filter: options.filter ?? '', timeout: ASYNC_TIMEOUT });
-      stage.addAddon(`${RUNNER}${index}`, { 'tests/driver.lua': source }, '');
-    });
-    const runs = await runShards(shards, options.jobs ?? MAX_JOBS, (part, index) =>
-      runEngine(stage, ['run-tests', `${RUNNER}${index}`], { exec, options, label: `test${index}` }).then((run) => ({ part, run })),
-    );
+    const drivers = shards.map((part, index) => [
+      `test${index}.lua`,
+      driverSource({ files: part, filter: options.filter ?? '', timeout: ASYNC_TIMEOUT }),
+    ]);
+    stage.addAddon(RUNNER, Object.fromEntries(drivers.map(([name, source]) => [`tests/${name}`, source])), '');
+    const names = drivers.map(([name]) => name);
+    const ended = await runTestFiles(stage, RUNNER, names, { exec, options });
+    const runs = ended.map((run, index) => ({ part: shards[index], run }));
     const report = buildReport({ runs, stage, files, options, addons, api, inspections });
     report.durationMs = Math.round(performance.now() - started);
     const code = exitCode(report);

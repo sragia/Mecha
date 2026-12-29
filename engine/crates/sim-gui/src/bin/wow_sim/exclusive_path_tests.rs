@@ -95,7 +95,14 @@ fn exclusive_run_tests_finds_selected_tests_and_bundled_framework() {
     if let Some(root) = std::env::var_os("WOW_SIM_FRAMEWORK_TEST_ROOT") {
         let env = WowLuaEnv::new().unwrap();
         env.state().borrow_mut().addon_base_paths = vec![PathBuf::from(root).join("selected")];
-        wow_ui_sim::addon_tests::run_addon_tests(&env, "FrameworkFixture", None, false);
+        let run = wow_ui_sim::addon_tests::TestRun {
+            addon_name: "FrameworkFixture",
+            only: None,
+            exec_lua: None,
+            exec_lua_secure: false,
+        };
+        let code = wow_ui_sim::addon_tests::run_addon_tests(&env, &run, None).unwrap();
+        assert_eq!(code, 0);
         return;
     }
     let temp = tempfile::tempdir().unwrap();

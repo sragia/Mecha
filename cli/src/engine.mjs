@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism, constants, setPriority } from 'node:os';
 import path from 'node:path';
 import { sendRequest } from './control.mjs';
 import { CliError, EXIT } from './errors.mjs';
@@ -57,11 +58,8 @@ export function trackChild(child) {
   return child;
 }
 
-/**
- * Runs one headless engine command and returns what it reported.
- * Stdout and stderr share one file, so events and errors stay in order.
- */
-export async function runEngine(stage, command, { exec, options = {}, label = 'run' } = {}) {
+/** Starts one headless engine command. Stdout and stderr share one file, so events and errors stay in order. */
+async function startEngine(stage, command, { exec, options, label, timeoutMs }) {
   const engine = requireEngine();
   const args = ['--session-wtf-path', path.join(stage.sessionWtf, label), ...engineFlags(options)];
   if (exec) {
@@ -69,16 +67,16 @@ export async function runEngine(stage, command, { exec, options = {}, label = 'r
     writeFileSync(file, exec);
     args.push('--exec-lua', `@${file}`);
   }
-  args.push(...(command ?? ['dump-tree', '--filter', NEVER]));
+  args.push(...command);
   const logFile = path.join(stage.root, `${label}.log`);
   const log = openSync(logFile, 'a');
   const started = performance.now();
-  const timeoutMs = (options.timeout ?? 120) * 1000;
   // The client ends when this pipe closes, also when this program is killed and cannot end it.
   const env = { ...engineEnv(stage, options), WOW_SIM_END_WITH_STDIN: '1' };
   const child = trackChild(spawn(engine, args, { env, stdio: ['pipe', log, log] }));
   child.stdin?.on('error', () => {});
   closeSync(log);
+  yieldToOthers(child);
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -90,19 +88,92 @@ export async function runEngine(stage, command, { exec, options = {}, label = 'r
   });
   clearTimeout(timer);
   if (error) throw new CliError(`Cannot start the engine ${engine}: ${error.message}`, EXIT.load);
+  return { text: readFileSync(logFile, 'utf8'), code, signal, timedOut, durationMs: Math.round(performance.now() - started) };
+}
 
-  const text = readFileSync(logFile, 'utf8');
+/** Clients without a window work in the background: the programs that a person uses go first. */
+function yieldToOthers(child) {
+  try {
+    if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    // It has ended already, or the system does not allow it.
+  }
+}
+
+function readRun(stage, { text, code, signal, timedOut, durationMs }, { exec, options, timeout }) {
   if (options.verbose) process.stderr.write(text);
   const items = [];
   const parser = new LogParser((item) => items.push(item));
   parser.write(text);
   parser.end();
-  const run = { ...interpret(items, stage), items, text, code, signal, durationMs: Math.round(performance.now() - started) };
-  if (timedOut) throw new CliError(`The engine did not finish within ${timeoutMs / 1000} s (raise --timeout).\n${tail(text)}`, EXIT.load);
+  const run = { ...interpret(items, stage), items, text, code, signal, durationMs };
+  if (timedOut) throw new CliError(`The engine did not finish within ${timeout} s (raise --timeout).\n${tail(text)}`, EXIT.load);
   if (signal || (exec && !run.ready)) {
     throw new CliError(`The engine stopped before the UI was ready (${signal ? `signal ${signal}` : `exit code ${code}`}).\n${tail(text)}`, EXIT.load);
   }
   return run;
+}
+
+/** Each client takes a gigabyte of memory. Copies share most of theirs. */
+export const CLIENTS_AT_A_TIME = 4;
+export const COPIES_AT_A_TIME = Math.min(8, Math.max(CLIENTS_AT_A_TIME, Math.floor(availableParallelism() / 2)));
+
+const timeoutOf = (options) => options.timeout ?? 120;
+
+/** Runs one headless engine command and returns what it reported. */
+export async function runEngine(stage, command, { exec, options = {}, label = 'run' } = {}) {
+  const timeout = timeoutOf(options);
+  const ended = await startEngine(stage, command ?? ['dump-tree', '--filter', NEVER], { exec, options, label, timeoutMs: timeout * 1000 });
+  return readRun(stage, ended, { exec, options, timeout });
+}
+
+/**
+ * Runs each test file of an addon in the stage in a fresh client, and returns what each reported.
+ * The client loads once; each file then gets a copy of that process. Where the system cannot copy
+ * it, each file starts its own client.
+ */
+export async function runTestFiles(stage, addon, files, { exec, options = {} }) {
+  if (process.env.MECHA_COPIES !== '0') {
+    const runs = await runInCopies(stage, addon, files, { exec, options, jobs: options.jobs ?? COPIES_AT_A_TIME });
+    if (runs) return runs;
+  }
+  return pool(files, options.jobs ?? CLIENTS_AT_A_TIME, (file) => runEngine(stage, ['run-tests', addon, '--file', file], { exec, options, label: path.basename(file, '.lua') }));
+}
+
+async function runInCopies(stage, addon, files, { exec, options, jobs }) {
+  const timeout = timeoutOf(options);
+  const folder = path.join(stage.root, 'copies');
+  mkdirSync(folder, { recursive: true });
+  const command = ['run-tests', addon, '--copies', folder, '--jobs', String(jobs), '--copy-timeout', String(Math.ceil(timeout))];
+  // The engine ends a copy that takes too long; this limit is for the engine itself.
+  const timeoutMs = timeout * 1000 * (1 + Math.ceil(files.length / jobs));
+  const loaded = await startEngine(stage, command, { exec, options, label: 'loaded', timeoutMs });
+  if (/^The client could not be copied: /m.test(loaded.text)) return null;
+  return files.map((file) => {
+    const read = (extension) => {
+      const name = path.join(folder, `${path.basename(file, '.lua')}.${extension}`);
+      return existsSync(name) ? readFileSync(name, 'utf8') : null;
+    };
+    const exit = read('exit');
+    // Without an exit code, the engine ended before this copy did.
+    const own = exit === null ? {} : { code: Number(exit), timedOut: exit === 'timeout' };
+    return readRun(stage, { ...loaded, ...own, text: loaded.text + (read('log') ?? '') }, { exec, options, timeout });
+  });
+}
+
+/** Calls `run` for every item, `jobs` at a time. */
+export async function pool(items, jobs, run) {
+  const results = [];
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(jobs, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await run(items[index], index);
+      }
+    }),
+  );
+  return results;
 }
 
 /** The part of the log that explains a failed run: the panic when there is one, else the end. */

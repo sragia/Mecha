@@ -2053,6 +2053,15 @@ impl Default for SimState {
 }
 
 impl SimState {
+    /// Continues this session in another directory, with what it has saved so far.
+    pub(crate) fn move_session(&mut self, to: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        crate::fs_atomic::copy_folder(&self.session_wtf_path, to)?;
+        self.cvars.move_session(to);
+        self.session_wtf_path = to.to_path_buf();
+        Ok(())
+    }
+
     /// Physical pixels per screen unit.
     pub fn raster_scale(&self) -> f32 {
         let scale = self.physical_screen_height / self.screen_height;
