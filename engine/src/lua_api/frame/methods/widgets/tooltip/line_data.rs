@@ -110,7 +110,7 @@ pub(super) fn clear_cached_tooltip_line_text(
 /// INFERRED: like `FontString:ClearText`, so that public lines after `ClearLines` are readable.
 fn clear_secret_text(frame: &mut crate::widget::Frame) {
     frame.secret_text = false;
-    if cfg!(feature = "retail-12-2-0") {
+    if cfg!(feature = "secret-rules") {
         frame.explicit_secret_aspects &=
             !crate::lua_api::frame::methods::misc::secret::TEXT_SECRET_ASPECT;
     }
@@ -179,7 +179,7 @@ pub(crate) fn sync_tooltip_title(state: &mut LuaState, id: u64) -> LuaResult<()>
     if native_sizing_timing() {
         // Since 12.2 the argument is plain here; `SetText` gave the tooltip the aspect.
         let secret = is_secret_argument(state, 2)
-            || (cfg!(feature = "retail-12-2-0") && has_secret_text(state, id)?);
+            || (cfg!(feature = "secret-rules") && has_secret_text(state, id)?);
         show_reused_tooltip_line(state, id, false, 1, secret)?;
         super::rows::clear_unused_rows(&mut *borrow_state_mut(state)?, id);
         return Ok(());
@@ -348,10 +348,7 @@ fn line_args(state: &mut LuaState, left_secret: bool) -> RowArgs {
     }
 }
 
-fn double_line_args(
-    state: &mut LuaState,
-    [left_secret, right_secret]: [bool; 2],
-) -> RowArgs {
+fn double_line_args(state: &mut LuaState, [left_secret, right_secret]: [bool; 2]) -> RowArgs {
     let left_text = text_argument(state, 2);
     let right_text = text_argument(state, 3);
     let default_color = normal_font_color(state);

@@ -488,6 +488,7 @@ fn provider_switched(state: &mut LuaState) -> bool {
 // is equivalent to `GetAuraDataByAuraInstanceID(slot)`.
 #[cfg(not(feature = "retail-12-0-5"))]
 fn get_aura_slots(state: &mut LuaState) -> LuaResult<u32> {
+    require_index_access(state, "C_UnitAuras.GetAuraSlots")?;
     let unit: String = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let filter_str: String = Option::<String>::from_stack(state, 2)?.unwrap_or_default();
     let token = Option::<f64>::from_stack(state, 4)?;
@@ -507,9 +508,19 @@ fn get_aura_slots(state: &mut LuaState) -> LuaResult<u32> {
     Ok(auras.len() as u32 + 1)
 }
 
+/// Forever documents `RequiresUnitAuraAccess` for the getters by slot and index, as 12.2 does.
+#[cfg(not(feature = "retail-12-0-5"))]
+fn require_index_access(state: &LuaState, api_name: &str) -> LuaResult<()> {
+    if cfg!(feature = "secret-rules") {
+        require_unit_aura_access(state, api_name)?;
+    }
+    Ok(())
+}
+
 // ── GetAuraDataBySlot ────────────────────────────────────────────────────────
 #[cfg(not(feature = "retail-12-0-5"))]
 fn get_aura_data_by_slot(state: &mut LuaState) -> LuaResult<u32> {
+    require_index_access(state, "C_UnitAuras.GetAuraDataBySlot")?;
     let unit: String = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let slot = Option::<f64>::from_stack(state, 2)?.unwrap_or_default() as i32;
     push_aura_by_instance_id(state, &unit, slot)?;
@@ -522,6 +533,7 @@ fn get_aura_data_by_slot(state: &mut LuaState) -> LuaResult<u32> {
 // or a debuff list. 1-based index into the filtered list.
 #[cfg(not(feature = "retail-12-0-5"))]
 fn get_aura_data_by_index(state: &mut LuaState) -> LuaResult<u32> {
+    require_index_access(state, "C_UnitAuras.GetAuraDataByIndex")?;
     let unit: String = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let index = Option::<f64>::from_stack(state, 2)?.unwrap_or_default() as i32;
     let filter_str = Option::<String>::from_stack(state, 3)?.unwrap_or_default();
@@ -578,6 +590,7 @@ fn get_aura_data_by_spell_name(state: &mut LuaState) -> LuaResult<u32> {
 
 #[cfg(not(feature = "retail-12-0-5"))]
 fn get_buff_data_by_index(state: &mut LuaState) -> LuaResult<u32> {
+    require_index_access(state, "C_UnitAuras.GetBuffDataByIndex")?;
     let unit: String = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let index = Option::<f64>::from_stack(state, 2)?.unwrap_or_default() as i32;
     push_aura_at_filtered_index(state, &unit, AuraFilter::Helpful, index)?;
@@ -586,6 +599,7 @@ fn get_buff_data_by_index(state: &mut LuaState) -> LuaResult<u32> {
 
 #[cfg(not(feature = "retail-12-0-5"))]
 fn get_debuff_data_by_index(state: &mut LuaState) -> LuaResult<u32> {
+    require_index_access(state, "C_UnitAuras.GetDebuffDataByIndex")?;
     let unit: String = Option::<String>::from_stack(state, 1)?.unwrap_or_default();
     let index = Option::<f64>::from_stack(state, 2)?.unwrap_or_default() as i32;
     push_aura_at_filtered_index(state, &unit, AuraFilter::Harmful, index)?;

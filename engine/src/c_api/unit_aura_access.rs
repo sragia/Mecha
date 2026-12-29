@@ -45,7 +45,10 @@ pub(crate) fn aura_secrecy_policy_active(sim: &SimState) -> bool {
 
 pub(crate) fn auras_restricted(state: &LuaState) -> LuaResult<bool> {
     let sim = borrow_state(state)?;
-    Ok(cfg!(feature = "retail-12-1-0") && aura_secrecy_policy_active(&sim))
+    Ok(
+        cfg!(any(feature = "retail-12-1-0", feature = "secret-rules"))
+            && aura_secrecy_policy_active(&sim),
+    )
 }
 
 /// `Enum.ScriptObjectAccessRestriction.DenyTaintedAccessWhenAurasAreSecret`.
@@ -118,7 +121,7 @@ pub(crate) fn require_unit_aura_access(state: &LuaState, api_name: &str) -> LuaR
         return Ok(());
     };
     // Measured in 12.2.0.71601: no namespace, and the taint on its own line.
-    if cfg!(feature = "retail-12-2-0") {
+    if cfg!(feature = "secret-rules") {
         let name = api_name.rsplit('.').next().unwrap_or(api_name);
         return Err(runtime_error(format!(
             "{name}(): Auras cannot be accessed when secret while tainted by '{origin}'\nLua Taint: {origin}"

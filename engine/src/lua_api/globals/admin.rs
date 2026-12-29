@@ -1982,7 +1982,7 @@ fn set_in_combat(state: &mut LuaState) -> LuaResult<u32> {
 fn dispatch_combat_change(state: &mut LuaState, in_combat: bool) -> LuaResult<()> {
     use super::state_backed_queries::dispatch_event_now;
     use crate::c_api::restricted_actions::set_restriction;
-    if in_combat && cfg!(feature = "retail-12-2-0") {
+    if in_combat && cfg!(feature = "secret-rules") {
         dispatch_event_now(state, "PLAYER_REGEN_DISABLED", &[])?;
         return set_restriction(state, 0, true);
     }

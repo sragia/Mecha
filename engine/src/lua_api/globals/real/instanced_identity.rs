@@ -15,6 +15,10 @@ pub struct InstanceIdentityContext {
     pub mind_controlled_guids: HashSet<String>,
 }
 
+#[cfg(all(
+    feature = "retail-12-0-5",
+    any(feature = "profile-retail", feature = "client-ptr")
+))]
 pub(crate) fn identity_is_secret(sim: &SimState, unit: &str) -> bool {
     identity_is_secret_on_map(sim, unit, sim.instance_identity.on_instanced_map)
 }

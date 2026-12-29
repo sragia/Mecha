@@ -66,18 +66,18 @@ pub(crate) mod rect_geometry;
 mod reload_factory_tests;
 pub(crate) mod rot_damage;
 pub(crate) mod script_helpers;
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) mod secret_boundary;
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 #[path = "open_boundary.rs"]
 pub(crate) mod secret_boundary;
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) mod secret_events;
 
 /// Taint every environment created from now on as the client does: execution stays
 /// tainted after an addon function returns to secure Lua. No effect before 12.2.
 pub fn keep_taint_after_addon_calls() {
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     secret_boundary::TAINT_OUTLIVES_CALLS.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 

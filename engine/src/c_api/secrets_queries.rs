@@ -4,10 +4,10 @@
 //! restriction models are explicitly distinguished from modeled restrictions.
 
 use super::should_auras_be_secret;
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 use crate::c_api::charge_state;
 use crate::c_api::{c_spell, c_spell_book, unit_aura_access};
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 use crate::lua_api::globals::unit_misc;
 use crate::lua_api::methods::{borrow_state, val_to_string};
 use crate::lua_bridge::{stack_val, table_set_rust_fn_static};
@@ -19,15 +19,15 @@ use rilua::{LuaResult, Val};
 
 const NEVER_SECRET: f64 = 0.0;
 const CONTEXTUALLY_SECRET: f64 = 2.0;
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 use crate::c_api::secrecy::{self, Predicate, Subject};
 
 type Query = fn(&mut LuaState) -> LuaResult<u32>;
 
 const QUERIES: &[(&str, Query)] = &[
-    #[cfg(feature = "retail-12-0-5")]
+    #[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
     ("CanCompareUnitTokens", can_compare_unit_tokens),
-    #[cfg(feature = "retail-12-0-5")]
+    #[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
     (
         "ShouldUnitThreatStateBeSecret",
         should_unit_threat_state_be_secret,
@@ -77,7 +77,7 @@ const QUERIES: &[(&str, Query)] = &[
         "ShouldUnitSpellCastingBeSecret",
         super::should_unit_spell_casting_be_secret,
     ),
-    #[cfg(feature = "retail-12-0-5")]
+    #[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
     (
         "ShouldUnitThreatValuesBeSecret",
         should_unit_threat_values_be_secret,
@@ -119,7 +119,7 @@ fn read_spell(state: &LuaState, position: i32) -> LuaResult<Option<u32>> {
     Ok(c_spell::resolve_spell_identifier(state, value))
 }
 
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 fn require_unit(state: &LuaState, position: i32) -> LuaResult<()> {
     let value = unwrap_secret(state, stack_val(state, position))?;
     if !matches!(value, Val::Str(_)) {
@@ -142,7 +142,7 @@ fn push_level(state: &mut LuaState, level: f64) -> LuaResult<u32> {
 
 /// Answer a query with the predicate that also guards the API functions: units come
 /// first, then an optional power type.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn push_predicate(state: &mut LuaState, predicate: Predicate, units: i32) -> LuaResult<u32> {
     let power_type = match unwrap_secret(state, stack_val(state, units + 1))? {
         Val::Num(number) => Some(number as i32),
@@ -164,7 +164,7 @@ fn has_secret_restrictions(state: &mut LuaState) -> LuaResult<u32> {
     // query, not a query of active restrictions.
     push_bool(
         state,
-        cfg!(feature = "retail-12-0-0")
+        cfg!(any(feature = "retail-12-0-0", feature = "secret-rules"))
             && crate::c_api::unit_aura_access::GENERATED_SECRECY_POLICY_ENABLED,
     )
 }
@@ -208,11 +208,11 @@ fn should_action_cooldown_be_secret(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn never_secret_cooldown(spell: Option<u32>) -> bool {
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     return spell
         .and_then(|spell| i32::try_from(spell).ok())
         .is_some_and(secrecy::cooldown_is_never_secret);
-    #[cfg(not(feature = "retail-12-2-0"))]
+    #[cfg(not(feature = "secret-rules"))]
     {
         let _ = spell;
         false
@@ -221,9 +221,9 @@ fn never_secret_cooldown(spell: Option<u32>) -> bool {
 
 fn read_cooldown_restriction(state: &LuaState) -> LuaResult<bool> {
     let sim = borrow_state(state)?;
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     let restricted = secrecy::cooldowns_restricted(&sim);
-    #[cfg(not(feature = "retail-12-2-0"))]
+    #[cfg(not(feature = "secret-rules"))]
     let restricted = charge_state::cooldowns_are_restricted(&sim);
     Ok(restricted)
 }
@@ -236,12 +236,12 @@ fn should_spell_book_item_cooldown_be_secret(state: &mut LuaState) -> LuaResult<
     push_bool(state, present && restricted)
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn should_unit_identity_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_predicate(state, Predicate::UnitIdentity, 1)
 }
 
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 fn should_unit_identity_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     let unit = read_unit(state, 1)?;
     let secret = unit_misc::unit_identity_is_secret(state, &unit)?;
@@ -261,7 +261,7 @@ fn get_spell_cooldown_secrecy(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 fn get_power_type_secrecy(state: &mut LuaState) -> LuaResult<u32> {
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     if let Val::Num(power_type) = unwrap_secret(state, stack_val(state, 1))? {
         let never = secrecy::power_type_is_never_secret(power_type as i32);
         // INFERRED: contextual, because `UnitPowerMax` depends on the unit.
@@ -288,24 +288,24 @@ fn get_spell_cast_secrecy(state: &mut LuaState) -> LuaResult<u32> {
     push_level(state, NEVER_SECRET)
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn should_unit_health_max_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_predicate(state, Predicate::UnitHealthMax, 1)
 }
 
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 fn should_unit_health_max_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 1)?;
     // INFERRED simulator default: UnitHealthMax has no health-max secrecy model.
     push_bool(state, false)
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn should_unit_power_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_predicate(state, Predicate::UnitPower, 1)
 }
 
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 fn should_unit_power_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 2)?;
     // INFERRED simulator default: power-type secrecy and power restrictions
@@ -313,17 +313,17 @@ fn should_unit_power_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_bool(state, false)
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn should_unit_power_max_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_predicate(state, Predicate::UnitPowerMax, 1)
 }
 
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 fn should_unit_power_max_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     should_unit_power_be_secret(state)
 }
 
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 fn can_compare_unit_tokens(state: &mut LuaState) -> LuaResult<u32> {
     let lhs = read_unit(state, 1)?;
     let rhs = read_unit(state, 2)?;
@@ -333,7 +333,7 @@ fn can_compare_unit_tokens(state: &mut LuaState) -> LuaResult<u32> {
     )
 }
 
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 fn should_unit_threat_state_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 2)?;
     // The same host policy controls UnitThreatLeadSituation secret returns.
@@ -343,12 +343,12 @@ fn should_unit_threat_state_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_bool(state, restricted)
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn should_unit_comparison_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_predicate(state, Predicate::UnitComparison, 2)
 }
 
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 fn should_unit_comparison_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 2)?;
     // INFERRED simulator default: UnitIsUnit implements comparability but not
@@ -356,7 +356,7 @@ fn should_unit_comparison_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_bool(state, false)
 }
 
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 fn should_unit_threat_values_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     require_unit(state, 1)?;
     require_unit(state, 2)?;
@@ -366,25 +366,25 @@ fn should_unit_threat_values_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_bool(state, restricted)
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn should_unit_spell_cast_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_predicate(state, Predicate::UnitSpellCast, 1)
 }
 
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 fn should_unit_spell_cast_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 2)?;
     // INFERRED simulator default: existing player-only cast readers stay public.
     push_bool(state, false)
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn should_totem_slot_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 1)?;
     push_predicate(state, Predicate::TotemSlot, 0)
 }
 
-#[cfg(not(feature = "retail-12-2-0"))]
+#[cfg(not(feature = "secret-rules"))]
 fn should_totem_slot_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 1)?;
     // Empty GetTotemInfo is the only current totem surface. Active totem slots,

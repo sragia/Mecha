@@ -80,7 +80,7 @@ pub(super) fn init_lua_state(
     // Before the secureenv snapshot, which copies `Enum`.
     enums::seal_generated_enums(lua)?;
     super::manifest_api::apply_values(lua)?;
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     super::secret_boundary::guard_before_wrapping(lua.state_mut());
     api_surface_wrapper::wrap_undeclared_c_functions(lua)?;
     copy_legacy_unit_globals_to_secureenv(lua)?;
@@ -91,7 +91,7 @@ pub(super) fn init_lua_state(
         super::manifest_api::prune_absent_functions(lua)?;
     }
     api_surface_wrapper::wrap_undeclared_c_functions(lua)?;
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     super::secret_boundary::install(lua.state_mut())?;
     finalize_lua_bootstrap(lua, &state)?;
     Ok(())
@@ -283,7 +283,7 @@ fn register_profile_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()> {
     #[cfg(any(feature = "client-era", feature = "client-anniversary"))]
     crate::era::compat_bootstrap::init(lua)?;
     // Before the bootstrap below, which fills in a function without effect.
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     rilua::table_security::register_set_table_security(lua)?;
     #[cfg(feature = "retail-12-1-0")]
     crate::ptr::compat_bootstrap::init(lua)?;

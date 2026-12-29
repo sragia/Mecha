@@ -162,7 +162,7 @@ fn restriction_active(state: &mut LuaState) -> LuaResult<u32> {
         // Documented: always false during ADDON_RESTRICTION_STATE_CHANGED dispatch. The
         // client (12.2.0.71601) means the type that is changing: Map stays active in the
         // event of Chat. That type's state is not `ACTIVE_STATE` in its own event.
-        (cfg!(feature = "retail-12-2-0") || !sim.restricted_actions_dispatching)
+        (cfg!(feature = "secret-rules") || !sim.restricted_actions_dispatching)
             && sim.restricted_actions[kind] == ACTIVE_STATE
     };
     state.push(Val::Bool(active));
@@ -222,7 +222,7 @@ fn recompute_chat(state: &mut LuaState) -> LuaResult<()> {
 /// Whether the restriction follows the listeners of this event. Measured in 12.2.0.71601:
 /// ENCOUNTER_START sees the encounter restriction inactive, ENCOUNTER_END sees it active.
 fn changes_after_dispatch(event: &str) -> bool {
-    cfg!(feature = "retail-12-2-0") && matches!(event, "ENCOUNTER_START" | "ENCOUNTER_END")
+    cfg!(feature = "secret-rules") && matches!(event, "ENCOUNTER_START" | "ENCOUNTER_END")
 }
 
 pub(crate) fn apply_host_event(state: &mut LuaState, event: &str) -> LuaResult<()> {

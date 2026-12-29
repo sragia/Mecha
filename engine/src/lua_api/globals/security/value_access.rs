@@ -87,7 +87,7 @@ pub(super) fn issecurevariable_override(state: &mut LuaState) -> LuaResult<u32> 
     };
 
     // warcraft.wiki.gg "API issecurevariable": a field is looked up through `__index`.
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     let table_ref = rilua::stdlib::taint::inherited_field_owner(state, table_ref, key_val);
     let taint = slot_taint_for_key(state, table_ref, key_val)
         .or_else(|| named_view_slot_taint_for_key(state, table_ref, key_val))
@@ -222,7 +222,7 @@ fn first_argument(state: &LuaState) -> Val {
 
 /// "Returns true if the **caller** can access" (`FrameScriptDocumentation.lua`).
 fn reads_secrets(state: &LuaState) -> bool {
-    cfg!(feature = "retail-12-2-0") && rilua::table_security::can_access_secrets(state)
+    cfg!(feature = "secret-rules") && rilua::table_security::can_access_secrets(state)
 }
 
 /// `canaccessvalue(v)` — returns true for non-secret values.
@@ -257,7 +257,7 @@ fn canaccesstable_fallback(state: &mut LuaState) -> LuaResult<u32> {
     let accessible = match value {
         _ if reads_secrets(state) => true,
         Val::Table(table_ref)
-            if cfg!(feature = "retail-12-2-0")
+            if cfg!(feature = "secret-rules")
                 && !rilua::table_security::can_access_table(state, table_ref) =>
         {
             false

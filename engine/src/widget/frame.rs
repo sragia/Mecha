@@ -1073,7 +1073,7 @@ impl Frame {
     }
 
     /// `SetToDefaults` is the documented way to remove secret aspects.
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     pub fn clear_secret_state(&mut self) {
         const SECRET_TEXT_ASPECT: u32 = 8;
         if self.secret_text || self.explicit_secret_aspects & SECRET_TEXT_ASPECT != 0 {

@@ -1665,7 +1665,7 @@ pub(super) fn read_spell_number_or_name(state: &LuaState) -> LuaResult<u32> {
 /// of the player, also with the subtext behind it. A name of another specialization or of a later
 /// level counts too. INFERRED from https://warcraft.wiki.gg/wiki/API_C_Spell.GetSpellInfo: the
 /// client finds no other spells by name.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) fn spell_of_text(state: &LuaState, value: Val) -> LuaResult<Option<u32>> {
     if let Some(alias) = read_spell_identifier_value(state, value)? {
         return Ok(Some(alias));

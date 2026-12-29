@@ -378,8 +378,17 @@ fn unwrap_set_texture_input(state: &LuaState, value: Val) -> LuaResult<(Val, boo
             Ok((value, true))
         }
         Some(rilua::table_security::SecretPayloadKind::Nil) => Ok((Val::Nil, true)),
+        // Forever has no capabilities and documents `AllowedWhenTainted`.
         Some(rilua::table_security::SecretPayloadKind::String)
-            if !rilua::api::state_is_secure(state) =>
+            if cfg!(feature = "client-wowforever") =>
+        {
+            Ok((
+                rilua::table_security::host_secret_payload(state, value),
+                true,
+            ))
+        }
+        Some(rilua::table_security::SecretPayloadKind::String)
+            if !rilua::api::state_is_secure(state) && !cfg!(feature = "client-wowforever") =>
         {
             Err(runtime_error(
                 "Cannot set texture to a secret string value.",

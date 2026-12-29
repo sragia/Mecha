@@ -252,11 +252,11 @@ pub(super) fn shared_set_value(state: &mut LuaState) -> LuaResult<u32> {
 
 /// A secret bar value reaches the script handler as a secret.
 fn script_value(state: &mut LuaState, id: u64, value: f64) -> LuaResult<Val> {
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     if crate::lua_api::secret_boundary::has_secret_bar_value(state, id)? {
         return Ok(rilua::table_security::wrap_host_secret_number(state, value));
     }
-    #[cfg(not(feature = "retail-12-2-0"))]
+    #[cfg(not(feature = "secret-rules"))]
     let _ = (state, id);
     Ok(Val::Num(value))
 }

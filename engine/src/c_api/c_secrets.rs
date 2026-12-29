@@ -3,20 +3,20 @@
 #[cfg(any(
     feature = "aura-containers",
     feature = "retail-12-0-0",
-    feature = "client-wowforever"
+    feature = "secret-rules"
 ))]
 use super::ensure_namespace;
-#[cfg(feature = "retail-12-0-0")]
+#[cfg(any(feature = "retail-12-0-0", feature = "secret-rules"))]
 #[path = "secrets_queries.rs"]
 mod queries;
 #[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
 use crate::client_profile::{ACTIVE, ClientProfile};
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 use crate::lua_api::methods::borrow_state;
 #[cfg(any(
     feature = "aura-containers",
     feature = "retail-12-0-5",
-    feature = "client-wowforever"
+    feature = "secret-rules"
 ))]
 use crate::lua_bridge::table_set_rust_fn_static;
 use rilua::vm::state::LuaState;
@@ -39,35 +39,8 @@ const CONTEXTUALLY_SECRET: i32 = 2;
 ))]
 pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
     let namespace = ensure_namespace(state, "C_Secrets")?;
-    #[cfg(feature = "retail-12-0-0")]
+    #[cfg(any(feature = "retail-12-0-0", feature = "secret-rules"))]
     queries::register(state, namespace)?;
-    #[cfg(feature = "client-wowforever")]
-    {
-        table_set_rust_fn_static(
-            state,
-            namespace,
-            "ShouldUnitIdentityBeSecret",
-            forever_unit_identity_is_secret,
-        )?;
-        table_set_rust_fn_static(
-            state,
-            namespace,
-            "ShouldAurasBeSecret",
-            should_auras_be_secret,
-        )?;
-        table_set_rust_fn_static(
-            state,
-            namespace,
-            "ShouldUnitSpellCastingBeSecret",
-            should_unit_spell_casting_be_secret,
-        )?;
-        table_set_rust_fn_static(
-            state,
-            namespace,
-            "HasSecretRestrictions",
-            has_secret_restrictions,
-        )?;
-    }
     #[cfg(feature = "aura-containers")]
     table_set_rust_fn_static(
         state,
@@ -75,16 +48,19 @@ pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
         "GetSpellAuraSecrecy",
         get_spell_aura_secrecy,
     )?;
-    #[cfg(feature = "retail-12-0-5")]
+    #[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
     table_set_rust_fn_static(
         state,
         namespace,
         "ShouldUnitStatsBeSecret",
         should_unit_stats_be_secret,
     )?;
-    #[cfg(all(
-        feature = "retail-12-0-5",
-        any(feature = "profile-retail", feature = "client-ptr")
+    #[cfg(any(
+        feature = "secret-rules",
+        all(
+            feature = "retail-12-0-5",
+            any(feature = "profile-retail", feature = "client-ptr")
+        )
     ))]
     table_set_rust_fn_static(
         state,
@@ -93,17 +69,6 @@ pub(crate) fn register(state: &mut LuaState) -> LuaResult<()> {
         should_cooldowns_be_secret,
     )?;
     Ok(())
-}
-
-#[cfg(feature = "client-wowforever")]
-fn has_secret_restrictions(state: &mut LuaState) -> LuaResult<u32> {
-    // Forever SecretPredicateAPIDocumentation.lua:93-100; build capability,
-    // not a query of active restrictions. INFERRED: the Forever build enables
-    // the same generated-secrecy policy as Retail (WM105 section 2).
-    state.push(Val::Bool(
-        crate::c_api::unit_aura_access::GENERATED_SECRECY_POLICY_ENABLED,
-    ));
-    Ok(1)
 }
 
 #[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
@@ -152,23 +117,26 @@ fn read_spell_casting_unit(state: &LuaState, position: i32) -> LuaResult<String>
     .ok_or_else(|| rilua::runtime_error(SHOULD_UNIT_SPELL_CASTING_BE_SECRET_USAGE))
 }
 
-#[cfg(any(feature = "retail-12-0-0", feature = "client-wowforever"))]
+#[cfg(any(feature = "retail-12-0-0", feature = "secret-rules"))]
 fn should_auras_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     let restricted = super::unit_aura_access::auras_restricted(state)?;
     state.push(Val::Bool(restricted));
     Ok(1)
 }
 
-#[cfg(all(
-    feature = "retail-12-0-5",
-    any(feature = "profile-retail", feature = "client-ptr")
+#[cfg(any(
+    feature = "secret-rules",
+    all(
+        feature = "retail-12-0-5",
+        any(feature = "profile-retail", feature = "client-ptr")
+    )
 ))]
 fn should_cooldowns_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     let restricted = {
         let sim = borrow_state(state)?;
-        #[cfg(feature = "retail-12-2-0")]
+        #[cfg(feature = "secret-rules")]
         let restricted = super::secrecy::cooldowns_restricted(&sim);
-        #[cfg(not(feature = "retail-12-2-0"))]
+        #[cfg(not(feature = "secret-rules"))]
         let restricted = super::charge_state::cooldowns_are_restricted(&sim);
         restricted
     };
@@ -176,21 +144,11 @@ fn should_cooldowns_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-#[cfg(feature = "client-wowforever")]
-fn forever_unit_identity_is_secret(state: &mut LuaState) -> LuaResult<u32> {
-    let value =
-        rilua::table_security::unwrap_secret(state, crate::lua_bridge::stack_val(state, 1))?;
-    let unit = crate::lua_api::methods::val_to_string(state, value).unwrap_or_default();
-    let secret = crate::lua_api::globals::unit_misc::unit_identity_is_secret(state, &unit)?;
-    state.push(Val::Bool(secret));
-    Ok(1)
-}
-
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 fn unit_stats_restricted(sim: &crate::lua_api::state::SimState) -> bool {
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     return super::secrecy::unit_stats_restricted(sim);
-    #[cfg(not(feature = "retail-12-2-0"))]
+    #[cfg(not(feature = "secret-rules"))]
     sim.unit_stats_restricted
 }
 
@@ -211,7 +169,7 @@ pub(crate) fn push_stat_number(state: &mut LuaState, number: f64) -> LuaResult<(
     Ok(())
 }
 
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 fn should_unit_stats_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     let restricted = unit_stats_restricted(&*borrow_state(state)?);
     state.push(Val::Bool(restricted));

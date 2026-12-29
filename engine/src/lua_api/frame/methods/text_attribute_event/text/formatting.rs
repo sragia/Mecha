@@ -38,7 +38,7 @@ pub(crate) fn set_formatted_text(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     ensure_font(state, id, "SetFormattedText")?;
     let formatter = table_get(state, Val::Table(state.global), "format");
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     if (state.base + 1..state.top)
         .any(|slot| rilua::table_security::is_secret_value(state, state.stack_get(slot)))
     {
@@ -63,7 +63,7 @@ pub(crate) fn set_formatted_text(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 /// `string.format` decides what a secret argument does; the text stays secret.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn set_formatted_secret(state: &mut LuaState, formatter: Val) -> LuaResult<u32> {
     let args: Vec<Val> = (state.base + 1..state.top)
         .map(|slot| state.stack_get(slot))

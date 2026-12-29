@@ -362,11 +362,11 @@ pub(crate) fn store_unit_values(
     let object = calculator(state, object)?;
     object.values = values;
     // `UnitHealth`, `UnitGetTotalAbsorbs` and the others with these values have `SecretReturns`.
-    object.has_secret_values |= cfg!(feature = "retail-12-2-0");
+    object.has_secret_values |= cfg!(feature = "secret-rules");
     Ok(())
 }
 
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) fn has_secret_values(state: &LuaState, object: Val) -> bool {
     let Val::Userdata(reference) = object else {
         return false;

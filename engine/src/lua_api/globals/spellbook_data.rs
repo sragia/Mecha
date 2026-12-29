@@ -568,7 +568,7 @@ pub(crate) fn find_slot(
 /// place: SpellDocumentation.lua, `GetSpellInfo`, "Using name will always check for an override
 /// on that spell". What the player can use now comes before other specializations and later
 /// levels.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) fn find_catalogue_spell(lines: &[SkillLineData], name: &str) -> Option<u32> {
     let find = |usable: bool, named: fn(&SpellBookEntry) -> u32| {
         lines

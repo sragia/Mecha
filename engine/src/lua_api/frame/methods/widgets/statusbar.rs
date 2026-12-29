@@ -23,8 +23,8 @@ use rilua::{LuaResult, Val};
 
 mod motion;
 
-pub(super) use motion::{fill_changed, is_smooth, set_range, set_value};
 pub(crate) use motion::tick as tick_moving_status_bars;
+pub(super) use motion::{fill_changed, is_smooth, set_range, set_value};
 
 const TIMER_DURATION_FIELD: &str = "__statusbar_timer_duration";
 
@@ -96,7 +96,11 @@ fn adopt_bar_texture(sim: &mut crate::lua_api::SimState, id: u64, bar_id: u64) {
         // Without the bar it has no place, unless it has points of its own.
         sim.widgets.queue_geometry_change(replaced);
     }
-    if sim.widgets.get(bar_id).is_some_and(|bar| bar.parent_id != Some(id)) {
+    if sim
+        .widgets
+        .get(bar_id)
+        .is_some_and(|bar| bar.parent_id != Some(id))
+    {
         apply_parent_change(sim, bar_id, Some(id));
     }
     let inherited_path = sim
@@ -363,7 +367,7 @@ pub(super) fn set_timer_duration(state: &mut LuaState) -> LuaResult<u32> {
         ));
     }
     let secret = duration_has_secret_values(state, duration);
-    if !cfg!(feature = "retail-12-2-0") {
+    if !cfg!(feature = "secret-rules") {
         require_readable(state, secret)?;
     }
     let fields = get_or_create_frame_fields(state, id);
@@ -383,7 +387,7 @@ pub(super) fn get_timer_duration(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     // The documentation of 12.2 names no secrets here: an addon gets its duration back, and
     // the duration itself keeps its secrets.
-    if !cfg!(feature = "retail-12-2-0") {
+    if !cfg!(feature = "secret-rules") {
         require_timing_readable(state, id)?;
     }
     let runs = borrow_state(state)?

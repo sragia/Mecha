@@ -248,6 +248,12 @@ pub const fn is_active_retail_12_2_0() -> bool {
 /// hides what is off, and an addon would then miss parts that it has in the game.
 pub const LIVE_CHARACTER: bool = is_active_retail_12_2_0();
 
+/// Whether `api/` has the manifest of this client's build, which then gives its enums,
+/// events, documented functions and their secret annotations.
+pub const fn has_api_manifest() -> bool {
+    is_active_retail_12_2_0() || matches!(ACTIVE, ClientProfile::WowForever)
+}
+
 /// The APIs Blizzard published with 12.1.7 (first seen on the PTR and Forever
 /// clients). Retail has them from the 12.2.0 epoch on.
 pub const fn has_ptr_forever_api() -> bool {

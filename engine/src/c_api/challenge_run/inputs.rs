@@ -107,7 +107,7 @@ pub(crate) fn activate_run(state: &mut LuaState, run: ActiveRun) -> LuaResult<()
         sim.challenge_run.active = Some(run);
     }
     // Measured in 12.2.0.71601: the restriction follows the listeners of the event.
-    let restricted_first = cfg!(not(feature = "retail-12-2-0"));
+    let restricted_first = cfg!(not(feature = "secret-rules"));
     if restricted_first {
         crate::c_api::restricted_actions::set_challenge_mode(state, true)?;
     }

@@ -65,7 +65,11 @@ pub fn hide_host_globals(env: &super::WowLuaEnv) {
         let library = table_get(state, global, library);
         table_set(state, library, member, Val::Nil);
     }
-    let names = ABSENT_NAMES.lines().filter(|line| !line.starts_with('#'));
+    // The list was measured on a 12.2 client only.
+    let measured = crate::client_profile::is_active_retail_12_2_0();
+    let names = ABSENT_NAMES
+        .lines()
+        .filter(|line| measured && !line.starts_with('#'));
     for name in names {
         remove_absent_name(state, global, name);
     }

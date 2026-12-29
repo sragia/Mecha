@@ -104,7 +104,7 @@ fn install_on_string_table(lua: &mut rilua::Lua) -> LuaResult<()> {
 
 /// Rust implementation of WoW's extended `string.format`.
 fn wow_string_format(state: &mut LuaState) -> LuaResult<u32> {
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     if hides_format_errors(state) {
         return format_without_errors(state);
     }
@@ -112,7 +112,7 @@ fn wow_string_format(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 /// 12.2: an error would tell tainted code something about a secret argument.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn hides_format_errors(state: &LuaState) -> bool {
     use rilua::table_security::{can_access_secrets, is_secret_value};
     let has_secret =
@@ -122,7 +122,7 @@ fn hides_format_errors(state: &LuaState) -> bool {
 
 /// The result is `<invalid format string>` instead of an error. INFERRED: that text
 /// is secret like every other result of a secret argument.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn format_without_errors(state: &mut LuaState) -> LuaResult<u32> {
     let top = state.top;
     if let Ok(count) = format_arguments(state) {
@@ -225,7 +225,7 @@ fn validate_format_argument(
     argument_position: usize,
     conversion: u8,
 ) -> LuaResult<bool> {
-    if cfg!(feature = "retail-12-2-0")
+    if cfg!(feature = "secret-rules")
         && !matches!(conversion, b's' | b'q')
         && is_secret_string(state, value)
     {
@@ -239,7 +239,7 @@ fn validate_format_argument(
     }
     // Tainted code may format secret strings and numbers (warcraft.wiki.gg, "Secret
     // Values"); the VM's formatter makes the result secret.
-    if cfg!(feature = "retail-12-2-0") && conversion != b'q' && is_secret_number(state, value) {
+    if cfg!(feature = "secret-rules") && conversion != b'q' && is_secret_number(state, value) {
         return Ok(false);
     }
     match conversion {

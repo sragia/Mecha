@@ -189,7 +189,10 @@ fn is_world_loot_equipment_event(name: &str) -> bool {
 /// it registers there. The older lists have more: events that are gone, for which the client
 /// raises an error, and those of the login screens, which nobody has measured in 12.2.
 pub fn is_known_in_game(name: &str) -> bool {
-    api_manifest::active().is_none()
+    // Forever's documentation lacks events that its own interface code registers, and
+    // nobody has measured which of the older ones are gone.
+    ACTIVE == ClientProfile::WowForever
+        || api_manifest::active().is_none()
         || matches!(
             api_manifest::event(name),
             Some(EventKnowledge::Known { .. })

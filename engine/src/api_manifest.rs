@@ -205,7 +205,7 @@ pub fn active() -> Option<&'static ApiManifest> {
 
 fn loaded() -> Option<&'static Result<ApiManifest, String>> {
     static LOADED: OnceLock<Result<ApiManifest, String>> = OnceLock::new();
-    crate::client_profile::is_active_retail_12_2_0().then(|| LOADED.get_or_init(load_active))
+    crate::client_profile::has_api_manifest().then(|| LOADED.get_or_init(load_active))
 }
 
 /// Load the manifest before startup, so a wrong `WOW_SIM_API_MANIFEST` fails the run.

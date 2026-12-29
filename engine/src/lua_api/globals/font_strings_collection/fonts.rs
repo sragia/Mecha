@@ -1,12 +1,10 @@
 //! Font API — CreateFont, GetFonts, GetFontInfo, CreateFontFamily,
 //! register_standard_font_objects, and the per-font-object method table.
 
+mod inheritance;
 #[cfg(feature = "forbidden-aspects")]
 mod object_state;
-mod inheritance;
 
-use inheritance::{copy_font_number, copy_font_properties, font_properties_set};
-pub(crate) use inheritance::{link_font_source, set_xml_font_source};
 use crate::lua_api::methods::{
     create_string, create_string_static, create_table, create_table_with_capacity, registry_get,
     registry_set, registry_table_or_create, table_get, table_get_static, table_set,
@@ -16,6 +14,8 @@ use crate::lua_api::taint::method_error;
 use crate::lua_bridge::table_set_rust_fn_static;
 use crate::lua_bridge::{FromStack, IntoStack, stack_val};
 use crate::widget::FontProperties;
+use inheritance::{copy_font_number, copy_font_properties, font_properties_set};
+pub(crate) use inheritance::{link_font_source, set_xml_font_source};
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table as RiluaTable;
@@ -587,7 +587,7 @@ fn shared_font_metatable(state: &mut LuaState) -> Val {
 }
 
 /// Apply the documented secret-value rules to the methods that all fonts share.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) fn guard_font_methods(state: &mut LuaState) {
     let metatable = shared_font_metatable(state);
     crate::lua_api::secret_boundary::guard_index(state, metatable);

@@ -17,7 +17,7 @@ const SCHEDULER_KEY: &str = "__duration_text_binding_scheduler";
 const DURATION_TEXT_BINDING_LUA: &str = r#"
 do
     local isPatch121, hasSecretInput, readSecretInput, wrapSecretOutput, reportUpdateError = ...
-    local isPatch1207, createSettings, readSetting, writeSetting, authenticateArguments, validateDuration, sampleRemaining, durationIsZero, durationHasExpired, validateFontString, validateFormatter = select(6, ...)
+    local isPatch1207, createSettings, readSetting, writeSetting, authenticateArguments, validateDuration, sampleRemaining, durationIsZero, durationHasExpired, validateFontString, validateFormatter, formatSecretNumber = select(6, ...)
     local scalarFields = {enabled = true, updateInterval = true, timeModifier = true}
     local unpackArguments = unpack
     -- Capture host bootstrap functions, not later addon replacements.
@@ -165,8 +165,13 @@ do
         end
         if not can_format(binding) then return protect_text("", secret) end
         local value = sampleRemaining(bindings[binding].settings, duration)
-        if secret then value = wrapSecretOutput(value) end
-        local text = binding.formatter and binding.formatter:FormatNumber(value) or value
+        local text
+        if secret and formatSecretNumber and binding.formatter then
+            text = formatSecretNumber(binding.formatter, value)
+        else
+            if secret then value = wrapSecretOutput(value) end
+            text = binding.formatter and binding.formatter:FormatNumber(value) or value
+        end
         local decodedText = text
         if hasSecretInput(text) then decodedText = readSecretInput(text) end
         if secretType(decodedText) == "number" then text = secretToString(text)
@@ -404,6 +409,7 @@ pub(crate) fn register(lua: &mut rilua::Lua) -> crate::Result<()> {
         "@duration-text-binding-bootstrap",
     )?;
     let state = lua.state_mut();
+    let format_secret = native_secret_formatting(state);
     let arguments = [
         Val::Bool(modern_methods),
         secret_callback(state, "DurationBinding.HasSecretInput", has_secret_input),
@@ -453,6 +459,7 @@ pub(crate) fn register(lua: &mut rilua::Lua) -> crate::Result<()> {
             "DurationBinding.ValidateFormatter",
             self::state::validate_formatter,
         ),
+        format_secret,
     ];
     let callback = lua.call_function(&bootstrap, &arguments)?;
     let callback = callback.into_iter().next().ok_or_else(|| {
@@ -460,6 +467,38 @@ pub(crate) fn register(lua: &mut rilua::Lua) -> crate::Result<()> {
     })?;
     registry_set(lua.state_mut(), SCHEDULER_KEY, callback);
     Ok(())
+}
+
+/// The client's binding formats a secret number itself. With capabilities the Lua scheduler
+/// can call `FormatNumber` for it. Forever has none and documents `AllowedWhenUntainted`
+/// there, so the scheduler gets the native formatting instead.
+#[cfg(feature = "client-wowforever")]
+fn native_secret_formatting(state: &mut LuaState) -> Val {
+    secret_callback(
+        state,
+        "DurationBinding.FormatSecretNumber",
+        format_secret_number,
+    )
+}
+
+#[cfg(not(feature = "client-wowforever"))]
+fn native_secret_formatting(_state: &mut LuaState) -> Val {
+    Val::Nil
+}
+
+#[cfg(feature = "client-wowforever")]
+fn format_secret_number(state: &mut LuaState) -> LuaResult<u32> {
+    use crate::lua_api::globals::lua_duration_object::formatting;
+    let formatter = stack_val(state, 1);
+    let number = stack_val(state, 2);
+    let kind = formatting::identify_formatter(state, formatter)?;
+    let Val::Num(number) = rilua::table_security::host_secret_payload(state, number) else {
+        return Err(rilua::runtime_error("duration must be a number"));
+    };
+    let secret = rilua::table_security::wrap_host_secret_number(state, number);
+    let text = formatting::format_number(state, kind, formatter, secret)?;
+    state.push(text);
+    Ok(1)
 }
 
 /// Run after frame OnUpdate assignment, retaining callback taint and secret checks.
@@ -500,7 +539,8 @@ fn has_secret_input(state: &mut LuaState) -> LuaResult<u32> {
 /// so a binding that addon code configured updates its text as in the client.
 fn read_secret_input(state: &mut LuaState) -> LuaResult<u32> {
     // Guess: older bindings, which can call Lua formatters, need an untainted caller.
-    if ACTIVE_INTERFACE_VERSION < 120100 && !rilua::api::state_is_secure(state) {
+    let older = ACTIVE_INTERFACE_VERSION < 120100 && !cfg!(feature = "secret-rules");
+    if older && !rilua::api::state_is_secure(state) {
         return Err(rilua::runtime_error(
             "secret duration text requires an untainted caller",
         ));

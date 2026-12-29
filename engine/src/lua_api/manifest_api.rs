@@ -258,7 +258,8 @@ fn removed_table(state: &mut LuaState, manifest: &ApiManifest) -> Val {
         index += 1;
         crate::c_api::helpers::set_table_array(state, list, index, entry);
     };
-    let absent = ENUMS_NOT_IN_CLIENT.iter().copied();
+    let measured = crate::client_profile::is_active_retail_12_2_0();
+    let absent = ENUMS_NOT_IN_CLIENT.iter().copied().filter(|_| measured);
     for name in manifest
         .removed
         .enums
@@ -593,7 +594,7 @@ fn push_default(state: &mut LuaState, name: &str) -> LuaResult<u32> {
 /// manifest of 12.2 it is the documented default and counts as unmodelled, so that an
 /// addon does not get an error that the client does not raise. Else it is that error.
 pub(crate) fn unknown_answer(state: &mut LuaState, name: &str, error: &str) -> LuaResult<u32> {
-    if !crate::client_profile::is_active_retail_12_2_0() {
+    if !crate::client_profile::has_api_manifest() {
         return Err(rilua::runtime_error(error));
     }
     push_unmodelled_default(state, name)

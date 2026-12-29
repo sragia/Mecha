@@ -1,4 +1,4 @@
-# Secret values, capabilities and taint (12.2)
+# Secret values, capabilities and taint (12.2 and Forever)
 
 How the engine decides what a secret value may do, where each rule comes from, and what it does not model.
 "Documented" means Blizzard's generated API documentation or a warcraft.wiki.gg page states it.
@@ -20,8 +20,25 @@ How the engine decides what a secret value may do, where each rule comes from, a
 The rules come from the API manifest (`api/*.json`, or `WOW_SIM_API_MANIFEST`). At startup every documented native
 function gets a tag. The VM looks at the tag only when an argument is a secret, or when the documentation says that a
 result can be secret without one. There are no rules per method in Rust, except two lists in `policy.rs`: methods whose
-own code reads the wrapper, and objects that store secrets. Everything here needs the `retail-12-2-0` feature.
+own code reads the wrapper, and objects that store secrets. Everything here needs the `secret-rules` feature, which
+`retail-12-2-0` and `client-wowforever` turn on.
 `WOW_SIM_TRACE_SECRET_BOUNDARY=1` prints documented functions that could not be tagged.
+
+## WoW Forever
+
+For Forever (1.60.1) the rules are documented or inferred, nothing is measured. Its documentation has the same secret
+annotations, so the engine applies the rules below to it, also those marked "measured", which were measured on 12.2.
+Differences:
+
+- No capabilities (documented: the interface code names neither `SecretCapability` nor `secretwrapwithcaps`). No
+  `secretwrapwithcaps`, `hasallsecretcaps` or `hasanysecretcaps`; an argument is judged by `SecretArguments` alone.
+- `SecretWhenCurveSecret` (inferred from the name): a secret curve makes the result secret. The rule for secret arguments
+  already does that. Secret points inside a public curve are not modelled.
+- Argument types are not checked at the boundary: the errors were measured on 12.2 only.
+- `FormatNumber` of a formatter is `AllowedWhenUntainted`. A `DurationTextBinding` formats a secret time natively, as the
+  client's binding does (inferred).
+- `C_UnitAuras` getters by index and slot refuse addon code while auras are secret (`RequiresUnitAuraAccess`; the error text
+  is inferred).
 
 ## Values
 

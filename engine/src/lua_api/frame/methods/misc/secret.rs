@@ -95,7 +95,7 @@ pub fn has_secret_values(state: &mut LuaState) -> LuaResult<u32> {
         frame.prevent_secret_values
                 || frame.explicit_secret_aspects != 0
                 // A secret texture asset has no aspect of its own.
-                || (cfg!(feature = "retail-12-2-0") && frame.secret_texture)
+                || (cfg!(feature = "secret-rules") && frame.secret_texture)
     });
     state.push(Val::Bool(val));
     Ok(1)
@@ -110,7 +110,7 @@ pub fn is_anchoring_restricted(state: &mut LuaState) -> LuaResult<u32> {
 
 pub fn is_anchoring_secret(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     if crate::lua_api::frame::methods::secret_origin::geometry_is_secret(state, id)? {
         state.push(Val::Bool(true));
         return Ok(1);

@@ -118,7 +118,7 @@ pub(crate) fn geometry_is_secret(state: &LuaState, start: u64) -> LuaResult<bool
 /// values are on the stack; the caller resets its top.
 pub(crate) fn size_arguments(state: &mut LuaState, id: u64, size: [f32; 2]) -> LuaResult<Vec<Val>> {
     use rilua::table_security::{secret_caps, wrap_secret_with_caps};
-    let secret = cfg!(feature = "retail-12-2-0") && geometry_is_secret(state, id)?;
+    let secret = cfg!(feature = "secret-rules") && geometry_is_secret(state, id)?;
     let argument = |side: f32| {
         let side = Val::Num(f64::from(side));
         if !secret {
@@ -135,7 +135,7 @@ pub(crate) fn size_arguments(state: &mut LuaState, id: u64, size: [f32; 2]) -> L
 /// its size, place and coordinates are secret, and so is what hangs on it. A radial bar has "the
 /// managed texture's radial progress fill percent" instead.
 pub(crate) fn shows_secret_bar_value(widgets: &WidgetRegistry, texture: &Frame) -> bool {
-    cfg!(feature = "retail-12-2-0")
+    cfg!(feature = "secret-rules")
         && crate::layout::filled_bar(widgets, texture).is_some_and(|bar| {
             !bar.statusbar_radial && crate::lua_api::secret_boundary::bar_value_is_secret(bar)
         })

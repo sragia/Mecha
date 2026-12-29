@@ -111,7 +111,7 @@ pub(crate) fn format_number(
 
 fn read_number(state: &LuaState, input: Val) -> LuaResult<(f64, bool)> {
     // Since 12.2 addon code may format a secret; the text is secret again.
-    let value = if cfg!(feature = "retail-12-2-0") {
+    let value = if cfg!(feature = "secret-rules") {
         host_secret_payload(state, input)
     } else {
         unwrap_secret(state, input)?

@@ -53,6 +53,22 @@ windows and public addons came across these: `IsWargame`, `InCinematic`, `UnitBa
 `Sound_GameSystem_RestartSoundSystem`, `C_Club.GetInfoFromLastCommunityChatLine`, `C_VoiceChat.SetPortraitTexture`,
 `C_TaskQuest.GetQuestsOnMap` and parts of `C_QuestLog.GetInfo`.
 
+## WoW Forever
+
+`--client forever` loads addons, runs tests and scenarios, and follows Forever's own documentation for secret values. State of 29 December
+2026: 486 of the 705 conformance cases pass (`node tests/run-conformance.mjs --client forever`). They describe Retail; 92 of the others are
+about secret capabilities, which Forever does not have. Nothing was compared with the real client. Wrong or missing:
+
+- Secret values, found by a review and not fixed. In restricted content `GetAuraDispelTypeColor` shows addons the dispel type of secret
+  auras. A cooldown that secure code sets from a secret aura has no duration, so its swipe is missing. `SetEnabled`, `SetButtonState`,
+  `SetVerticalScroll`, `SetHorizontalScroll` and `SetFont` misread secret values from secure code. Frames that deny access while auras are
+  secret stay accessible. Auras that are never secret cannot be found by their spell. `C_DamageMeter` raises an error during a fight.
+- `Mecha.Click` and `Mecha.Drag` do not work, nameplates have no unit tokens, and forbidden frames do not refuse all calls.
+- The raid scenarios have classes that Forever's interface does not know, which gives one error in Blizzard_RaidUI.
+- The packed Mecha (build.yml) has the Retail engine only.
+
+On both clients `C_UnitAuras.GetAuraCasterGUID` gives addons a public value where the documentation asks for a secret or a refusal.
+
 ## Never tried by a person
 
 - `Mecha.exe` in everyday use. It was opened on one Windows 11 PC; its dialogs, dropped folders and Windows 10 were not tried. The last

@@ -703,7 +703,7 @@ fn set_to_defaults(state: &mut LuaState) -> LuaResult<u32> {
         sim.widgets.remove_all_anchor_dependents_for(id);
         if let Some(frame) = sim.widgets.get_mut_visual(id) {
             frame.clear_all_points();
-            #[cfg(feature = "retail-12-2-0")]
+            #[cfg(feature = "secret-rules")]
             frame.clear_secret_state();
             frame.set_size(0.0, 0.0);
             frame.width_is_text_auto = false;

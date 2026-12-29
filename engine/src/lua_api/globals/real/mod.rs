@@ -200,9 +200,12 @@ pub(crate) mod inspect_honor;
     feature = "client-wowforever"
 ))]
 pub(crate) mod instance_legacy;
-#[cfg(all(
-    feature = "retail-12-0-5",
-    any(feature = "profile-retail", feature = "client-ptr")
+#[cfg(any(
+    feature = "secret-rules",
+    all(
+        feature = "retail-12-0-5",
+        any(feature = "profile-retail", feature = "client-ptr")
+    )
 ))]
 pub mod instanced_identity;
 #[cfg(feature = "interaction-dialogs")]

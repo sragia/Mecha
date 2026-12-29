@@ -314,7 +314,7 @@ fn build_widget_metatable(
         crate::lua_api::nameplates::hit_test::register_methods(state, index_clone)
             .expect("register nameplate methods");
     }
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     crate::lua_api::secret_boundary::guard_methods(state, Val::Table(index_clone), None);
     let mt_clone = clone_metatable_with_index(state, base_mt_ref, index_clone)?;
     Some(Val::Table(mt_clone))

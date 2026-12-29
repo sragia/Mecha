@@ -19,7 +19,7 @@ use std::any::Any;
 
 const HELPER_KEY: &str = "__wow_luaobject";
 const TYPES_KEY: &str = "__wow_luaobject_types";
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 const GUARDED_TYPES_KEY: &str = "__wow_luaobject_guarded_types";
 
 pub(crate) struct PreparedType {
@@ -179,7 +179,7 @@ fn wrap_method(state: &mut LuaState) -> LuaResult<u32> {
         "luaobject.method",
         vec![original],
     );
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     if let Some(full_name) = crate::lua_api::methods::val_to_string(state, stack_val(state, 2))
         && let Some((type_name, name)) = full_name.split_once('.')
     {
@@ -308,7 +308,7 @@ pub(crate) fn prepare_type(
 }
 
 /// The first object of a type exists only after the type has all its methods.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 fn guard_type_methods(state: &mut LuaState, type_name: &str) -> LuaResult<()> {
     let guarded = registry_table_or_create(state, GUARDED_TYPES_KEY);
     if !table_get(state, guarded, type_name).is_nil() {
@@ -331,7 +331,7 @@ pub(crate) fn allocate_object<T: Any>(
             "luaobject type {type_name} is not initialized"
         )));
     };
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     guard_type_methods(state, type_name)?;
     let env = create_table(state);
     let Val::Table(env_ref) = env else {

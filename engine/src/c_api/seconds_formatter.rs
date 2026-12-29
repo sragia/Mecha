@@ -145,11 +145,13 @@ fn write_configuration(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 /// Since 12.2 `NumericFormatter:FormatNumber` takes a secret with the Format capability from
-/// tainted code. The result is secret again.
+/// tainted code. The result is secret again. Forever has no capabilities.
 fn ensure_format_input(state: &LuaState, input: Val) -> LuaResult<()> {
     use rilua::table_security::{secret_caps, secret_value_caps};
-    let formattable = cfg!(feature = "retail-12-2-0")
-        && secret_value_caps(state, input).is_some_and(|caps| caps & secret_caps::FORMAT != 0);
+    let formattable = cfg!(feature = "secret-rules")
+        && secret_value_caps(state, input).is_some_and(|caps| {
+            !cfg!(feature = "retail-12-2-0") || caps & secret_caps::FORMAT != 0
+        });
     if formattable {
         return Ok(());
     }
@@ -158,7 +160,7 @@ fn ensure_format_input(state: &LuaState, input: Val) -> LuaResult<()> {
 
 fn read_format_input(state: &LuaState, input: Val) -> LuaResult<(f64, bool)> {
     let secret = rilua::table_security::is_secret_value(state, input);
-    let value = if cfg!(feature = "retail-12-2-0") {
+    let value = if cfg!(feature = "secret-rules") {
         rilua::table_security::host_secret_payload(state, input)
     } else {
         rilua::table_security::unwrap_secret(state, input)?

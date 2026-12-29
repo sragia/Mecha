@@ -10,8 +10,8 @@ pub(crate) use raw_size::font_string_raw_size;
 pub(super) use style::get_smooth_scaling;
 #[cfg(feature = "retail-12-1-0")]
 pub(super) use style::set_desaturate_embedded_textures;
-pub(super) use style::{get_scale_animation_mode, set_scale_animation_mode};
 pub(crate) use style::set_smooth_scaling;
+pub(super) use style::{get_scale_animation_mode, set_scale_animation_mode};
 use update::{store_fontstring_text, update_text_frame};
 
 pub(super) use formatting::{
@@ -733,7 +733,7 @@ fn read_text_arg(state: &LuaState, value: Val) -> Option<String> {
 
 pub(super) fn get_text(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    if cfg!(feature = "retail-12-2-0") && is_closed_tooltip(state, id)? {
+    if cfg!(feature = "secret-rules") && is_closed_tooltip(state, id)? {
         let sim = borrow_state(state)?;
         let text = sim.widgets.get(id).and_then(|frame| frame.text.clone());
         drop(sim);
@@ -804,7 +804,7 @@ fn clear_frame_text(sim: &mut SimState, id: u64) {
         frame.secret_text_size = frame.has_secret_text_size();
         frame.secret_text = false;
         // `Blizzard_RaidWarning` relies on `ClearText` to remove the Text aspect.
-        #[cfg(feature = "retail-12-2-0")]
+        #[cfg(feature = "secret-rules")]
         {
             frame.explicit_secret_aspects &=
                 !crate::lua_api::frame::methods::misc::secret::TEXT_SECRET_ASPECT;

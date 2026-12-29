@@ -669,7 +669,7 @@ pub(crate) mod talent_spell;
 pub use talent_spell::spell_id_for_talent;
 pub(crate) mod aura_cancellation;
 pub(crate) mod unit_aura_access;
-#[cfg(feature = "retail-12-0-5")]
+#[cfg(any(feature = "retail-12-0-5", feature = "secret-rules"))]
 pub(crate) mod unit_comparison;
 pub mod url_texture_inputs;
 #[cfg(any(
@@ -905,7 +905,7 @@ pub(crate) use patch_retired_members::mark_retail_table_util_retirement;
 mod registration;
 mod reserved_chat_windows;
 pub(crate) mod restricted_actions;
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) mod secrecy;
 
 #[cfg(feature = "aura-instance-enumeration")]

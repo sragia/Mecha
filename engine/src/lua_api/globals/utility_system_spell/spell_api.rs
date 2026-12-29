@@ -2,9 +2,9 @@
 
 use crate::lua_api::globals::group_queries::{unit_exists_in_state, visible_party_member};
 use crate::lua_api::globals::real::heal_prediction::{PredictedValues, store_unit_values};
-use crate::lua_api::globals::unit_api::is_absent;
 #[cfg(not(feature = "retail-12-2-0"))]
 use crate::lua_api::globals::real::texture_result::stored_path;
+use crate::lua_api::globals::unit_api::is_absent;
 #[cfg(not(feature = "retail-12-2-0"))]
 use crate::lua_api::globals::unit_stats::secondary_power_max;
 use crate::lua_api::methods::{borrow_state, create_string, val_to_string};
@@ -368,7 +368,7 @@ fn unmodified(
 }
 
 /// The power type that a query is about, and how much of it the unit can have.
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) fn unit_power_type_and_max(
     state: &LuaState,
     unit: &str,

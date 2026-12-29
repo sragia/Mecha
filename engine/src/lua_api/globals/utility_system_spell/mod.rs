@@ -9,16 +9,14 @@
 mod c_addon_profiler;
 mod c_addons;
 mod spell_api;
-#[cfg(feature = "retail-12-2-0")]
+#[cfg(feature = "secret-rules")]
 pub(crate) use spell_api::unit_power_type_and_max;
 mod table_util;
 
 use crate::lua_api::methods::call_function_state_multi;
 use crate::lua_api::script_helpers::{
-    ERROR_HANDLER_KEY, call_error_handler_state,
-    protected_call_state, protected_call_with_handler,
-    registered_error_handler, root_dispatch_values, run_script_state,
-    set_registry_value,
+    ERROR_HANDLER_KEY, call_error_handler_state, protected_call_state, protected_call_with_handler,
+    registered_error_handler, root_dispatch_values, run_script_state, set_registry_value,
 };
 use crate::lua_bridge::stack_val;
 use rilua::LuaApiMut;
@@ -386,7 +384,7 @@ fn val_to_string_bytes(state: &LuaState, val: Val) -> Option<Vec<u8>> {
 pub fn type_fn(state: &mut LuaState) -> LuaResult<u32> {
     let mut val = stack_val(state, 1);
     // The type of a secret is public (warcraft.wiki.gg, "Secret Values").
-    if cfg!(feature = "retail-12-2-0") {
+    if cfg!(feature = "secret-rules") {
         val = rilua::table_security::host_secret_payload(state, val);
     }
     let type_name: &str = match val {
@@ -623,7 +621,7 @@ fn resolve_securecall_function(state: &mut LuaState) -> Val {
 /// not hide it from the function (docs/specs/secret-auras.md, WM61 S2), as on 12.2 here. The
 /// other clients clear it (simulator policy, AGENTS.md "Taint System").
 pub(crate) fn call_with_secure_taint(state: &mut LuaState, func: Val, args: &[Val]) -> u32 {
-    if cfg!(feature = "retail-12-2-0") {
+    if cfg!(feature = "secret-rules") {
         return call_and_report(state, func, args);
     }
     let saved_taints = clear_securecall_taint(state);

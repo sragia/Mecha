@@ -498,7 +498,10 @@ fn enter(state: &mut LuaState, boundary: u32) -> LuaResult<BoundaryCall> {
     if policy.is_method() && !has_receiver(state) {
         return Err(usage_error(state, 1));
     }
-    check_types(state, policy)?;
+    // Measured in 12.2. Forever's answers to wrong types are unknown.
+    if cfg!(feature = "retail-12-2-0") {
+        check_types(state, policy)?;
+    }
     if !tainted && skips_secure_call(state, boundary) {
         find_named_spell(state, policy)?;
         return Ok(BoundaryCall {
@@ -527,7 +530,7 @@ fn enter(state: &mut LuaState, boundary: u32) -> LuaResult<BoundaryCall> {
 /// A `SpellIdentifier` is an ID, a name or a link. The functions get the ID, and 0, which no
 /// spell has, for a name that the client does not find.
 fn find_named_spell(state: &mut LuaState, policy: &Policy) -> LuaResult<()> {
-    #[cfg(feature = "retail-12-2-0")]
+    #[cfg(feature = "secret-rules")]
     if let Some(index) = policy.spell_arg {
         let slot = state.base + usize::from(policy.is_method()) + index;
         if slot < state.top

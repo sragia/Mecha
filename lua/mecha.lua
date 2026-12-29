@@ -1611,6 +1611,10 @@ I.gaps = {
 	capabilities = {
 		"12.2 secret capabilities: secretwrapwithcaps returns nothing and no setter checks its required capability",
 		function()
+			-- A client without capabilities, such as Forever, has nothing to simulate here.
+			if not Enum.SecretCapability then
+				return true
+			end
 			return type(secretwrapwithcaps) == "function" and issecretvalue((secretwrapwithcaps(2, 1)))
 		end,
 	},
