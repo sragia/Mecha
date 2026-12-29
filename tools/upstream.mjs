@@ -91,7 +91,7 @@ export function describe(merges) {
 }
 
 function gitIn(root, extra = {}) {
-  const who = { GIT_AUTHOR_NAME: 'Mecha', GIT_AUTHOR_EMAIL: 'mecha@users.noreply.github.com' };
+  const who = { GIT_AUTHOR_NAME: 'github-actions[bot]', GIT_AUTHOR_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com' };
   const env = { ...process.env, ...who, GIT_COMMITTER_NAME: who.GIT_AUTHOR_NAME, GIT_COMMITTER_EMAIL: who.GIT_AUTHOR_EMAIL, ...extra };
   return (...args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'] });
 }
