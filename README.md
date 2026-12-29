@@ -47,9 +47,14 @@ On Windows, build the app too:
 It becomes `windows\target\release\Mecha.exe`. Pin it, or make a shortcut to it; it has to stay in this folder. The engine needs
 ICU from vcpkg there, see "ICU for Windows" in [build.yml](.github/workflows/build.yml).
 
+WoW Forever (1.60.1) has an engine of its own. Build it once, then add `--client forever` to any command:
+
+    cd engine && cargo build --release --bin wow-sim --bin wow-cli --no-default-features --features sound,gui,casc,tools,client-wowforever --target-dir target/forever && cd ..
+    mecha setup --client forever
+
 Without Rust: on GitHub, open **Actions**, **Build**, choose the system under **Run workflow**, and download the result from the page
 of that run. It is a folder with everything in it except Node.js; start `mecha` there. The Linux version needs a system as new as
-Ubuntu 24.04 or Debian 13.
+Ubuntu 24.04 or Debian 13. It has the Retail engine only.
 
 ## Start
 
@@ -97,7 +102,7 @@ These are for scripts and coding agents.
     mecha scenarios                        list situations: raid-boss, mythic-plus, combat, dead, ...
     mecha help                             all options
 
-Most take `--scenario <name>`, `--class`, `--spec` and `--dep <path or name>`. `test`, `check`, `shot`, `lua`, `scenarios` and `setup`
+All take `--client forever` for WoW Forever; without it they simulate Retail. Most take `--scenario <name>`, `--class`, `--spec` and `--dep <path or name>`. `test`, `check`, `shot`, `lua`, `scenarios` and `setup`
 take `--json`. A path is a folder with a `.toc`, a folder with several addons, a `.zip` file or a link to a repository on GitHub.
 
 Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the engine or the UI did not load, 4 no tests found.

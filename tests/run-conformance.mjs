@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Runs tests/conformance/MechaConformance on the engine, one process per test file.
 //
-//   MECHA_ENGINE=/path/to/wow-sim node tests/run-conformance.mjs [--json] [--failures] [--no-art] [--jobs N] [name...]
+//   MECHA_ENGINE=/path/to/wow-sim node tests/run-conformance.mjs [--json] [--failures] [--no-art] [--jobs N] [--client forever] [name...]
 //
 // A name is part of a test file name ("taint") or of a case id. --no-art is for a computer without the game, whose pictures
 // some cases need. Exit code: 0 all cases passed except the known gaps, 1 others failed, 2 the suite could not run.
+// The cases describe Retail. With --client forever, a failure is a difference to look into, not always an error.
 import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLIENTS, DEFAULT_CLIENT } from "../cli/src/clients.mjs";
+import { cacheRoot } from "../cli/src/platform.mjs";
 import { bundle } from "../lua/bundle.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,17 +36,19 @@ function fail(message) {
 	process.exit(2);
 }
 
-const flags = { json: false, failures: false, art: true, jobs: MAX_JOBS };
+const flags = { json: false, failures: false, art: true, jobs: MAX_JOBS, client: DEFAULT_CLIENT };
 const names = [];
 for (let args = process.argv.slice(2), i = 0; i < args.length; i++) {
 	if (args[i] === "--json") flags.json = true;
 	else if (args[i] === "--failures") flags.failures = true;
 	else if (args[i] === "--no-art") flags.art = false;
+	else if (args[i] === "--client") flags.client = args[++i];
 	else if (args[i] === "--jobs") flags.jobs = Number(args[++i]);
 	else if (args[i].startsWith("--")) fail(`unknown option ${args[i]}`);
 	else names.push(args[i]);
 }
 if (!Number.isInteger(flags.jobs) || flags.jobs < 1 || flags.jobs > MAX_JOBS) fail(`--jobs must be 1 to ${MAX_JOBS}`);
+const client = CLIENTS[flags.client] ?? fail(`--client must be one of ${Object.keys(CLIENTS).join(", ")}`);
 
 const engine = process.env.MECHA_ENGINE && path.resolve(process.env.MECHA_ENGINE);
 if (!engine || !existsSync(engine)) fail("set MECHA_ENGINE to the wow-sim binary");
@@ -61,7 +66,7 @@ if (!files.length) fail("no test file matches");
 
 async function manifest() {
 	if (process.env.WOW_SIM_API_MANIFEST) return process.env.WOW_SIM_API_MANIFEST;
-	const found = (await readdir(path.join(ROOT, "api")).catch(() => [])).filter((f) => /^12\.2\..*\.json$/.test(f)).sort();
+	const found = (await readdir(path.join(ROOT, "api")).catch(() => [])).filter((f) => f.startsWith(`${client.version}.`) && f.endsWith(".json")).sort();
 	return found.length ? path.join(ROOT, "api", found.at(-1)) : undefined;
 }
 const apiManifest = await manifest();
@@ -80,6 +85,10 @@ async function runFile(file) {
 
 	const env = { ...process.env, WOW_SIM_NO_SOUND: "1", WOW_SIM_NO_ERROR_DIALOG: "1",
 		WOW_SIM_ADDONS_PATH: addons, WOW_SIM_ADDONS_PATH_EXCLUSIVE: "1" };
+	if (flags.client !== DEFAULT_CLIENT) {
+		env.WOW_SIM_BLIZZARD_UI_PATH ??= path.join(cacheRoot(process.platform, process.env, homedir()), "ui", `${client.version}.${client.build}`);
+		env.WOW_SIM_LOAD_OUT_OF_DATE_ADDONS = "1"; // the suite's .toc is for Retail
+	}
 	if (apiManifest) env.WOW_SIM_API_MANIFEST = apiManifest;
 	if (!flags.art) env.WOW_SIM_CASC = "0";
 	const child = spawn(engine, ["--session-wtf-path", path.join(dir, "wtf"), "--exec-lua", `@${MECHA_LUA}`,

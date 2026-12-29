@@ -18,6 +18,9 @@ to a branch or pull request, and uses it. That is useful to compare with another
 Repeat what matters under conditions that break addons: `--scenario combat`, `raid-boss`, `mythic-plus`, `pvp-arena`
 (`mecha scenarios` lists all). They turn on combat lockdown and secret values as the game would there.
 
+For an addon that also runs in WoW Forever (1.60.1, interface 16001, `Camelot` in a .toc), repeat it with `--client forever`, which
+every command takes. Retail is the default. Much less of Forever was compared with the real client.
+
 Exit codes: 0 ok, 1 tests failed or the addon has errors, 2 wrong usage, 3 the engine, the addon or a test file did not load,
 4 no tests found. Judge by the exit code, not by the text. `shot` also exits 1 when the addon has errors; the image is still written.
 

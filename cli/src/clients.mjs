@@ -1,7 +1,8 @@
 /**
  * The clients that Mecha simulates. Each has an engine of its own, because the engine is built for one client.
  * `game` and `family` are the client's names in a .toc, `suffixes` what it looks for after an addon's name, best first
- * (engine/src/loader/mod.rs, `active_profile_toc_suffixes`).
+ * (engine/src/loader/mod.rs, `active_profile_toc_suffixes`). `spellData` is a file beside the engine that it does not start without, and
+ * the command of `wow-cli`, also beside the engine, that downloads it from Blizzard.
  */
 export const CLIENTS = {
   retail: {
@@ -11,7 +12,9 @@ export const CLIENTS = {
   },
   forever: {
     version: '1.60.1', build: '71619', interface: 16001, uiCommit: '2b3f09328bec9bc7ccc08aa3a15090d0307d86ac',
-    buildFlags: '--no-default-features --features sound,gui,casc,tools,client-wowforever --target-dir target/forever', game: 'Camelot', family: 'Mainline',
+    buildFlags: '--bin wow-cli --no-default-features --features sound,gui,casc,tools,client-wowforever --target-dir target/forever',
+    spellData: { file: 'spells/wowforever/spells.json', command: ['casc', 'sync-forever-spells', '--source', 'cdn', '--output'] },
+    game: 'Camelot', family: 'Mainline',
     suffixes: ['-camelot', '_camelot', '-forever', '_forever', '-mainline', '_mainline', ''],
   },
 };
