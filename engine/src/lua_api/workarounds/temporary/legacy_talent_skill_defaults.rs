@@ -155,7 +155,6 @@ fn apply_classic_defaults(lua: &mut rilua::Lua) -> crate::Result<()> {
 mod tests {
     use crate::lua_api::WowLuaEnv;
 
-    retail_removed_legacy_globals_fixture! {
     #[cfg(feature = "client-ptr")]
     #[test]
     fn installs_legacy_talent_skill_default_shapes() {
@@ -182,7 +181,6 @@ mod tests {
             .expect("legacy talent/skill defaults should be callable");
 
         assert_eq!(result, (0, true, true, 2, 0, 0, true, 0));
-    }
     }
 
     #[test]
