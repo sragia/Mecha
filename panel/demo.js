@@ -19,7 +19,7 @@ export function demo(receive, useDemo, setTab) {
   const broken = problem({ id: 'held:1', kind: 'syntax', path: 'ExalityUI/Locales/enUS.lua', line: 42, message: "')' expected near 'then'" });
   const place = (name, description) => ({ name, description, unmodelled: ['enemies stand in fixed places, and no camera moves their nameplates', 'no combat log or damage meter data'] });
   const session = {
-    addons: [{ name: 'ExalityUI', dir: `${home}/ExalityUI`, role: 'addon' }], workspace: null, phase: 'running', message: null, held: kind === 'broken', pendingChanges: false, autoReload: true, needsRestart: [],
+    addons: [{ name: 'ExalityUI', dir: `${home}/ExalityUI`, role: 'addon' }], client: 'retail', workspace: null, phase: 'running', message: null, held: kind === 'broken', pendingChanges: false, autoReload: true, needsRestart: [],
     lastLoad: { kind: 'reloaded', at, ms: 1870, files: ['Modules/UnitFrames/Health.lua'] }, scenario: 'party-dungeon', combat: true,
     scenarios: [
       place('combat', 'Alone in the open world, fighting three enemies. Combat lockdown and combat secrets are on.'), place('dead', 'The player died in the open world.'), place('max-auras', '40 buffs and 40 debuffs.'),
@@ -65,7 +65,8 @@ export function demo(receive, useDemo, setTab) {
   receive({ type: 'hello', home, editors: [{ id: 'vscode', name: 'Visual Studio Code' }, { id: 'default', name: 'System default' }] });
   const closed = ['welcome', 'first'].includes(kind);
   const recents = kind === 'first' ? [] : [['ExalityUI'], ['ExalityUI', 'BugSack', '!BugGrabber'], ['IsItWorth']].map((names) => ({ names, paths: pathsOf(...names) }));
-  const state = { type: 'state', session: closed ? null : session, workspaces, recents, editor: 'vscode', sound: { muted: true, volume: 0.8, live: true }, background: { kind: 'default', file: null } };
+  const clients = [{ name: 'retail', label: 'Retail', missing: [] }, { name: 'forever', label: 'WoW Forever', missing: ['engine'] }];
+  const state = { type: 'state', clients, session: closed ? null : session, workspaces, recents, editor: 'vscode', sound: { muted: true, volume: 0.8, live: true }, background: { kind: 'default', file: null } };
   if (!closed && kind !== 'broken') {
     receive({ ...state, session: { ...session, phase: 'reloading', lastLoad: null } });
     receive({ type: 'problems', problems: [problem({ kind: 'luaError', path: 'ExalityUI/Modules/Minimap.lua', line: 1926, message: "attempt to index field 'roundBorder' (a nil value)" })], dropped: 0 });

@@ -47,7 +47,7 @@ On Windows, build the app too:
 It becomes `windows\target\release\Mecha.exe`. Pin it, or make a shortcut to it; it has to stay in this folder. The engine needs
 ICU from vcpkg there, see "ICU for Windows" in [build.yml](.github/workflows/build.yml).
 
-WoW Forever (1.60.1) has an engine of its own. Build it once, then add `--client forever` to any command:
+WoW Forever (1.60.1) has an engine of its own. Build it once, then add `--client forever` to any command, or choose the client at the top of Mecha's window:
 
     cd engine && cargo build --release --bin wow-sim --bin wow-cli --no-default-features --features sound,gui,casc,tools,client-wowforever --target-dir target/forever && cd ..
     mecha setup --client forever

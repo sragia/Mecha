@@ -65,6 +65,11 @@ export function settings(state) {
     return { id: key, label, kind: 'switch', half: true, value: now[key], act: (value) => ['setLive', { [key]: value }] };
   };
   return [
+    { title: 'Client', items: [{
+      id: 'client', label: 'Client', kind: 'choice', value: session.client,
+      options: state.clients.map(({ name, label, missing }) => [name, missing.length ? `${label} (not set up)` : label]),
+      act: (client) => ['setClient', { client }],
+    }] },
     { title: 'Place', items: [
       {
         id: 'place', label: 'Place', kind: 'choice', value: session.scenario ?? 'solo-idle',

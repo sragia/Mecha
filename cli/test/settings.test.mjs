@@ -4,8 +4,9 @@ import { loadedSetting, settings } from '../../panel/settings.js';
 import { gameMenu, menuCommand } from '../src/gamemenu.mjs';
 
 const state = {
-  workspaces: [], recents: [],
+  workspaces: [], recents: [], clients: [{ name: 'retail', label: 'Retail', missing: [] }, { name: 'forever', label: 'WoW Forever', missing: ['engine'] }],
   session: {
+    client: 'retail',
     addons: [{ name: 'Mine', dir: '/a/Mine', role: 'addon' }, { name: 'Lib', dir: '/a/Lib', role: 'dependency' }], workspace: null,
     scenario: null, combat: null, scenarios: [{ name: 'dead' }, { name: 'brand-new' }, { name: 'solo-idle' }],
     classes: [{ name: 'Monk', specs: ['Brewmaster', 'Windwalker'] }, { name: 'Mage', specs: ['Fire'] }], races: ['Human', 'Orc'],
@@ -27,6 +28,8 @@ test('every setting has its current value among its options', () => {
 });
 
 test('a setting names the command that changes it', () => {
+  assert.deepEqual(find('client').act('forever'), ['setClient', { client: 'forever' }]);
+  assert.deepEqual(find('client').options, [['retail', 'Retail'], ['forever', 'WoW Forever (not set up)']]);
   assert.deepEqual(find('place').act('raid'), ['setScenario', { name: 'raid' }]);
   assert.deepEqual(find('combat').act(true), ['setCombat', { on: true }]);
   assert.deepEqual(find('players').act(20), ['setLive', { players: 20 }]);

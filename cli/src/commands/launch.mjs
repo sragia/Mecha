@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { discoverAddons } from '../addons.mjs';
+import { chosenClient } from '../clients.mjs';
 import { loadConfig } from '../config.mjs';
 import { addonsMeantBy } from '../discover.mjs';
 import { CliError, EXIT } from '../errors.mjs';
 import { findPanel } from '../panel.mjs';
-import { PANEL_APP, ROOT, WORKSPACES_DIR } from '../paths.mjs';
+import { CLIENT_NAME, PANEL_APP, RECENTS_FILE, ROOT, WORKSPACES_DIR } from '../paths.mjs';
 import { pickAddon } from '../picker.mjs';
+import { Recents, withClient } from '../recents.mjs';
 import { dim, print } from '../report.mjs';
 import { Workspaces } from '../workspaces.mjs';
 import { dev, usesWebPanel, webWindow } from './dev.mjs';
@@ -21,6 +24,13 @@ export function foldersToOpen(paths, cwd = process.cwd(), workspaces = new Works
     });
   }
   return loadConfig(cwd).addons ?? addonsMeantBy(cwd).map(({ dir }) => dir);
+}
+
+/** Remembers that these folders, or the workspace that they mean, are for this client. */
+export function preferClient(folders, client, workspaces = new Workspaces(WORKSPACES_DIR), recents = new Recents(RECENTS_FILE)) {
+  const workspace = folders.length === 1 && workspaces.at(folders[0]);
+  if (workspace) workspaces.update(workspace.id, { choices: withClient(workspace.choices, client) });
+  else if (folders.length) recents.prefer(folders, folders.flatMap(discoverAddons).map(({ name }) => name), client);
 }
 
 /** The arguments of macOS `open`: it starts the app, or brings the one that runs to the front. */
@@ -47,6 +57,8 @@ async function startApp(program, folders) {
  */
 export async function launch(paths) {
   let folders = foldersToOpen(paths);
+  // A Mecha that runs already gets only the folders, and finds there which client they are for.
+  if (chosenClient(process.argv.slice(2), {}, null)) preferClient(folders, CLIENT_NAME);
   const program = findPanel();
   if (program && process.platform === 'win32') return startApp(program, folders);
   if (program) {

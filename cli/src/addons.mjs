@@ -6,11 +6,10 @@ import { TARGET } from './paths.mjs';
 
 const isDirectory = (dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const TOC_SUFFIX = /[-_](mainline|standard|classic|vanilla|tbc|wrath|cata|mists|bcc|camelot|forever)$/i;
-/** What the client looks for after the addon's name, best first. */
-const CLIENT_SUFFIXES = TARGET.suffixes;
-/** Names of this client in a .toc: in conditions, and for the variables in a path. */
-const GAME_TYPE = new RegExp(`\\b(${TARGET.family}|${TARGET.game})\\b`, 'i');
-const PATH_VARIABLES = { family: TARGET.family, game: TARGET.game, textlocale: 'enUS' };
+/** Whether a condition in a .toc names this client. */
+const isGameType = (names) => new RegExp(`\\b(${TARGET.family}|${TARGET.game})\\b`, 'i').test(names);
+/** What stands for a variable in a path of a .toc. */
+const pathVariable = (name) => ({ family: TARGET.family, game: TARGET.game, textlocale: 'enUS' })[name.toLowerCase()];
 
 const tocFiles = (dir) =>
   readdirSync(dir).filter((name) => /\.toc$/i.test(name) && !name.startsWith('.'));
@@ -29,7 +28,7 @@ export function readAddon(dir) {
   const tocs = tocFiles(dir);
   if (!tocs.length) return null;
   const name = addonName(dir, tocs);
-  const preferred = CLIENT_SUFFIXES.map((suffix) => `${name.toLowerCase()}${suffix}.toc`);
+  const preferred = TARGET.suffixes.map((suffix) => `${name.toLowerCase()}${suffix}.toc`);
   const rank = (toc) => (preferred.indexOf(toc.toLowerCase()) + 1 || 99);
   const toc = tocs.sort((a, b) => rank(a) - rank(b))[0];
   return { name, dir, toc: path.join(dir, toc) };
@@ -130,8 +129,8 @@ export function checkXml(source) {
 function loadsHere(entry) {
   const condition = (name) => new RegExp(`\\[${name}\\s+([^\\]]+)\\]`, 'i').exec(entry)?.[1];
   const [allowed, excluded, locales] = ['AllowLoadGameType', 'ExcludeLoadGameType', 'AllowLoadTextLocale'].map(condition);
-  if (allowed && !GAME_TYPE.test(allowed)) return false;
-  if (excluded && GAME_TYPE.test(excluded)) return false;
+  if (allowed && !isGameType(allowed)) return false;
+  if (excluded && isGameType(excluded)) return false;
   return !locales || /\benUS\b/i.test(locales);
 }
 
@@ -166,7 +165,7 @@ export function inspectAddon(addon) {
   for (const entry of toc.files) {
     if (!loadsHere(entry.path)) continue;
     // Conditions such as [AllowLoadGameType mainline] follow the path; variables such as [Game] are part of it.
-    const reference = entry.path.replace(/\s+\[.*$/, '').replace(/\[(\w+)\]/g, (text, name) => PATH_VARIABLES[name.toLowerCase()] ?? text);
+    const reference = entry.path.replace(/\s+\[.*$/, '').replace(/\[(\w+)\]/g, (text, name) => pathVariable(name) ?? text);
     if (reference.includes('[')) continue;
     visit(addon.toc, addon.dir, reference, entry.line);
   }

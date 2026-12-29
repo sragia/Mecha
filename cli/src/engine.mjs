@@ -4,7 +4,7 @@ import path from 'node:path';
 import { sendRequest } from './control.mjs';
 import { CliError, EXIT } from './errors.mjs';
 import { LogParser, describeBlocked, describeError, describeUnmodelled, mergeErrors } from './log.mjs';
-import { API_MANIFEST, ENGINE, UI_DIR } from './paths.mjs';
+import { API_MANIFEST, CLIENT_NAME, ENGINE, UI_DIR } from './paths.mjs';
 
 const NEVER = '__mecha_no_such_frame__';
 
@@ -37,7 +37,7 @@ export function engineEnv(stage, { sound = false, wtf, bare = false, background 
 
 export function requireEngine() {
   if (!existsSync(ENGINE)) {
-    throw new CliError(`Engine not found: ${ENGINE}\nRun \`mecha setup\` to see what is missing, or set MECHA_ENGINE.`, EXIT.load);
+    throw new CliError(`Engine not found: ${ENGINE}\nRun \`mecha setup --client ${CLIENT_NAME}\` to see what is missing, or set MECHA_ENGINE.`, EXIT.load);
   }
   return ENGINE;
 }

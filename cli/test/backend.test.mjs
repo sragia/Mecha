@@ -13,6 +13,8 @@ const { Backend, COMMAND_NAMES } = await import('../src/backend.mjs');
 const { Downloads } = await import('../src/downloads.mjs');
 const { Recents } = await import('../src/recents.mjs');
 const { Workspaces } = await import('../src/workspaces.mjs');
+const { useClient } = await import('../src/paths.mjs');
+const { preferClient } = await import('../src/commands/launch.mjs');
 
 const PROTOCOL_DOC = fileURLToPath(new URL('../../docs/CONTROL-PROTOCOL.md', import.meta.url));
 const posix = { skip: process.platform === 'win32' && 'a script cannot stand in for an .exe' };
@@ -159,6 +161,70 @@ test('protocol: choices are remembered for the addon', posix, async (t) => {
   await second.call('open', { paths: [addon] });
   assert.equal(second.session().scenario, 'combat');
   assert.equal(second.session().workspace, null);
+});
+
+/** A session without a game, for what the backend decides on its own. */
+class NoGame {
+  constructor(options, own) {
+    Object.assign(this, { options, own, addons: own, phase: 'closed', autoReload: true, sound: { muted: false, volume: 1 }, problems: { list: () => [], dropped: 0 } });
+  }
+  async start() { this.phase = 'running'; }
+  async restart() { this.phase = 'running'; }
+  async stop() { this.phase = 'closed'; }
+  async setScenario(name) { this.options.scenario = name ?? undefined; }
+  async setCharacter({ class: className, spec }) { Object.assign(this.options, { class: className, spec }); }
+  state() {
+    const { scenario, class: className, spec, settings } = this.options;
+    return { phase: this.phase, toc: path.basename(this.own[0].toc), chosen: { scenario, class: className, spec }, settings, scenarios: [] };
+  }
+}
+const withoutGame = (missing = {}) => ({ createSession: (options, own) => new NoGame(options, own), missing: (name) => missing[name] ?? [] });
+
+test('protocol: the same addons in the game of another client', async (t) => {
+  const dir = folder(t);
+  const addon = path.join(folder(t, { 'Two/Two_Mainline.toc': '', 'Two/Two_Camelot.toc': '' }), 'Two');
+  t.after(() => useClient('retail'));
+  const first = connect(t, dir, withoutGame());
+  assert.match((await first.call('setClient', { client: 'forever' })).error, /No addon is open/);
+  await first.call('open', { paths: [addon] });
+  assert.deepEqual([first.session().client, first.session().toc], ['retail', 'Two_Mainline.toc']);
+  await first.call('setScenario', { name: 'combat' });
+  await first.call('setCharacter', { class: 'Monk', spec: 'Windwalker' });
+  assert.match((await first.call('setClient', { client: 'classic' })).error, /does not simulate/);
+
+  assert.equal((await first.call('setClient', { client: 'forever' })).error, undefined);
+  assert.deepEqual([first.session().client, first.session().toc], ['forever', 'Two_Camelot.toc']);
+  assert.deepEqual(first.session().chosen, { scenario: 'combat', class: 'Monk' }, 'a specialization of Retail is none of Forever');
+  await first.call('setCharacter', { class: 'Monk', spec: 'Monk' });
+  await first.call('quit');
+  useClient('retail');
+
+  const second = connect(t, dir, withoutGame());
+  await second.call('open', { paths: [addon] });
+  assert.deepEqual([second.session().client, second.session().chosen.spec], ['forever', 'Monk'], 'it is remembered');
+  await second.call('setClient', { client: 'retail' });
+  assert.deepEqual([second.session().client, second.session().chosen.spec], ['retail', 'Windwalker']);
+
+  // `mecha --client forever` in the folder of the open addon.
+  preferClient([addon], 'forever', new Workspaces(path.join(dir, 'workspaces')), new Recents(path.join(dir, 'recents.json')));
+  await second.call('open', { paths: [addon] });
+  assert.deepEqual([second.session().client, second.session().chosen], ['forever', { scenario: 'combat', class: 'Monk', spec: 'Monk' }]);
+
+  const { id } = (await second.call('saveWorkspace', { name: 'Both', paths: [addon], ownSettings: true })).result;
+  assert.equal(second.session().settings, path.join(dir, 'workspaces', id, 'settings-forever'));
+  await second.call('setClient', { client: 'retail' });
+  assert.equal(second.session().settings, path.join(dir, 'workspaces', id, 'settings'));
+  assert.equal(second.session().workspace, id);
+});
+
+test('protocol: a client that is not set up closes nothing', async (t) => {
+  t.after(() => useClient('retail'));
+  const addon = copyFixture(t, 'MechaFixture');
+  const { call, session, last } = connect(t, folder(t), withoutGame({ forever: ['engine', 'spell data'] }));
+  await call('open', { paths: [addon] });
+  assert.match((await call('setClient', { client: 'forever' })).error, /WoW Forever is not set up: its engine and spell data are missing\. Run: mecha setup --client forever/);
+  assert.deepEqual([session().client, session().phase], ['retail', 'running']);
+  assert.deepEqual(last('state').clients.map(({ missing }) => missing.length), [0, 2]);
 });
 
 test('protocol: a workspace keeps its addons and the choices made in it', posix, async (t) => {

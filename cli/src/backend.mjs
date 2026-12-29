@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { discoverAddons } from './addons.mjs';
 import { listEvents } from './api.mjs';
+import { CLIENTS } from './clients.mjs';
 import { loadConfig, resolveAddons, withConfig } from './config.mjs';
 import { DevSession } from './devsession.mjs';
 import { findEditors, openInEditor } from './editor.mjs';
@@ -11,8 +12,10 @@ import { Downloads, isDownload } from './downloads.mjs';
 import { CliError } from './errors.mjs';
 import { gameMenu, menuCommand } from './gamemenu.mjs';
 import { checkLive } from './livestate.mjs';
-import { DEFAULT_BACKGROUND, DOWNLOADS_DIR, RECENTS_FILE, SETTINGS_FILE, TARGET, WORKSPACES_DIR } from './paths.mjs';
-import { Recents, sameSet } from './recents.mjs';
+import {
+  CLIENT_NAME, DEFAULT_BACKGROUND, DOWNLOADS_DIR, FIRST_CLIENT, RECENTS_FILE, SETTINGS_FILE, TARGET, WORKSPACES_DIR, missingParts, useClient,
+} from './paths.mjs';
+import { Recents, sameSet, withClient } from './recents.mjs';
 import { findWtfFolders, listWtf } from './savedvars.mjs';
 import { readStore, writeStore } from './store.mjs';
 import { chooseFolder, chooseImage, showOptionsWindow } from './webpanel.mjs';
@@ -39,7 +42,7 @@ const needPaths = (paths) => {
   return paths;
 };
 /** What is remembered of a session, besides its addons. */
-const CHOICES = ['scenario', 'class', 'spec', 'race', 'size'];
+const CHOICES = ['client', 'specs', 'scenario', 'class', 'spec', 'race', 'size'];
 
 export class Backend {
   /**
@@ -50,8 +53,9 @@ export class Backend {
     say = () => {}, program, bare = Boolean(program), recents = new Recents(RECENTS_FILE), workspaces = new Workspaces(WORKSPACES_DIR), downloads = new Downloads(DOWNLOADS_DIR),
     settingsFile = SETTINGS_FILE,
     createSession = (...args) => new DevSession(...args), openFile = openInEditor, showOptions = showOptionsWindow,
+    missing = missingParts,
   } = {}) {
-    Object.assign(this, { say, program, bare, recents, workspaces, downloads, settingsFile, createSession, openFile, showOptions });
+    Object.assign(this, { say, program, bare, recents, workspaces, downloads, settingsFile, createSession, openFile, showOptions, missing });
     this.console = [];
     this.session = null;
     this.workspace = null; // the id of the one that is open
@@ -63,8 +67,22 @@ export class Backend {
   // The session ------------------------------------------------------------------------------------
 
   /** Opens addons with options as the command line gives them. Replaces the open session. */
-  async open(options) {
-    const { addons, dependencies } = resolveAddons(options, { find: findInstalled });
+  async open({ client = FIRST_CLIENT, ...given }) {
+    if (!Object.hasOwn(CLIENTS, client)) throw new CliError(`Mecha does not simulate "${client}".`);
+    const options = { ...given, client };
+    const before = CLIENT_NAME;
+    const missing = client === before ? [] : this.missing(client); // the engine that is in use has better messages of its own
+    if (missing.length) throw new CliError(`${CLIENTS[client].label} is not set up: its ${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} missing. Run: mecha setup --client ${client}`);
+    // The client decides which .toc counts, so it changes first. The session that ends does not need it any more.
+    useClient(client);
+    let resolved;
+    try {
+      resolved = resolveAddons(options, { find: findInstalled });
+    } catch (error) {
+      useClient(before);
+      throw error;
+    }
+    const { addons, dependencies } = resolved;
     if (this.session) await this.close(); // without one, the session exists before the first await
     if (this.quitting) return;
     this.workspace = options.workspace ?? null;
@@ -129,7 +147,7 @@ export class Backend {
   optionsFor(paths) {
     const dirs = [...new Set(this.addonsAt(paths).map(({ dir }) => dir))];
     const known = this.recents.find(dirs);
-    const config = known ? {} : loadConfig(dirs[0]);
+    const config = known && !known.isNew ? {} : loadConfig(dirs[0]);
     const options = withConfig({ dep: known?.dependencies }, dirs, config);
     return known ? { ...options, ...known.choices, autoReload: known.autoReload } : options;
   }
@@ -145,7 +163,7 @@ export class Backend {
     for (const item of paths) folders.push(...(isDownload(item) ? (await this.download(item)).paths : [item]));
     const options = this.optionsFor(folders);
     // `mecha` typed again in the folder of the open addon only brings it to the front.
-    if (this.isOpen(options.paths) && !this.workspace) return this.reopen();
+    if (this.isOpen(options.paths) && !this.workspace && (options.client ?? CLIENT_NAME) === CLIENT_NAME) return this.reopen();
     return this.open(options);
   }
 
@@ -155,12 +173,23 @@ export class Backend {
     const isThere = workspace.paths.map((dir) => existsSync(dir));
     const missing = workspace.names.filter((_, index) => !isThere[index]);
     if (!isThere.includes(true)) throw new CliError(`The addons of ${workspace.name} are not where they were: ${workspace.paths.join(', ')}`);
-    if (this.workspace === id) await this.reopen();
+    if (this.workspace === id && (workspace.choices.client ?? CLIENT_NAME) === CLIENT_NAME) await this.reopen();
     else {
       const options = withConfig({}, workspace.paths.filter((_, index) => isThere[index]), {});
-      await this.open({ ...options, ...workspace.choices, autoReload: workspace.autoReload, workspace: id, settings: this.workspaces.settings(workspace) });
+      await this.open({ ...options, ...workspace.choices, autoReload: workspace.autoReload, workspace: id, settings: this.workspaces.settings(workspace, workspace.choices.client ?? FIRST_CLIENT) });
     }
     return { missing };
+  }
+
+  /** Opens the same addons, with the same choices, in the game of another client. */
+  async setClient(client) {
+    const { session, workspace } = this;
+    if (client === CLIENT_NAME) return this.reopen();
+    const { fresh, 'no-sound': _, ...options } = session.options; // `fresh` was meant for the start
+    await this.open({
+      ...options, ...withClient(options, client), autoReload: session.autoReload, workspace, 'no-sound': session.sound.muted,
+      settings: workspace ? this.workspaces.settings(this.workspaces.get(workspace), client) : null,
+    });
   }
 
   /** Fetches the addons that a link means, or their newest version, and tells the window how far it is. */
@@ -222,7 +251,8 @@ export class Backend {
 
   state() {
     return {
-      type: 'state', session: this.session && { ...this.session.state(), workspace: this.workspace },
+      type: 'state', session: this.session && { ...this.session.state(), workspace: this.workspace, client: CLIENT_NAME },
+      clients: Object.entries(CLIENTS).map(([name, { label }]) => ({ name, label, missing: this.missing(name) })),
       workspaces: this.workspaces.list().map(({ id, name, names, paths, ownSettings }) => ({ id, name, names, paths, ownSettings })),
       recents: this.recents.list().map(({ paths, names, openedAt }) => ({ paths, names, openedAt })),
       editor: readStore(this.settingsFile, {}).editor ?? findEditors()[0].id, sound: this.sound(), background: this.savedBackground(),
@@ -426,6 +456,12 @@ const COMMANDS = {
   setAutoReload(backend, { on }) {
     backend.current().setAutoReload(need(on, 'boolean', 'on'));
     backend.remember();
+  },
+
+  async setClient(backend, { client }) {
+    if (!Object.hasOwn(CLIENTS, need(client, 'string', 'client'))) throw new CliError(`Mecha does not simulate "${client}".`);
+    backend.current();
+    await backend.setClient(client);
   },
 
   async setScenario(backend, { name }) {

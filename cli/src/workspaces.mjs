@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_CLIENT } from './clients.mjs';
 import { CliError } from './errors.mjs';
+import { CLIENT_NAME } from './paths.mjs';
 import { readStore, writeStore } from './store.mjs';
 
 const FILE = 'workspace.json';
@@ -30,8 +32,9 @@ export class Workspaces {
     return path.join(this.root, id);
   }
 
-  settings({ id, ownSettings }) {
-    return ownSettings ? path.join(this.folder(id), 'settings') : null;
+  /** Where it keeps settings of its own, for each client apart. */
+  settings({ id, ownSettings }, client = CLIENT_NAME) {
+    return ownSettings ? path.join(this.folder(id), client === DEFAULT_CLIENT ? 'settings' : `settings-${client}`) : null;
   }
 
   /** All of them, the one opened last first. */

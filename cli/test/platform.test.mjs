@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chosenClient } from '../src/clients.mjs';
+import { chosenClient, withoutClient } from '../src/clients.mjs';
 import { cacheRoot, dataRoot, engineBinary, enginePath, stageParent, wowInstallCandidates } from '../src/platform.mjs';
 
 test('cache folder on each platform', () => {
@@ -54,6 +54,12 @@ test('each client has its own engine', () => {
   assert.equal(enginePath('win32', {}, 'C:\\mecha', none, 'forever'), 'C:\\mecha\\engine\\target\\forever\\release\\wow-sim.exe');
   assert.equal(enginePath('linux', {}, '/mecha', all, 'forever'), '/mecha/bin/wow-sim-forever');
   assert.equal(enginePath('linux', { MECHA_ENGINE: '/e' }, '/mecha', all, 'forever'), '/e');
+});
+
+test('the choice of a client can be taken out of the arguments', () => {
+  assert.deepEqual(withoutClient(['--client', 'forever', 'A', 'B']), ['A', 'B']);
+  assert.deepEqual(withoutClient(['A', '--client=forever']), ['A']);
+  assert.deepEqual(withoutClient(['A', '--', '--client', 'x']), ['A', '--', '--client', 'x']);
 });
 
 test('the command line chooses the client, then MECHA_CLIENT', () => {

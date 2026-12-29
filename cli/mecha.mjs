@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { CLIENTS, chosenClient } from './src/clients.mjs';
+import { CLIENTS, chosenClient, withoutClient } from './src/clients.mjs';
 import { withConfig } from './src/config.mjs';
 import { CliError, EXIT } from './src/errors.mjs';
 import { addonsFor, foldersFor, isTarget, withDownloads } from './src/targets.mjs';
@@ -42,6 +42,7 @@ const HELP = `Usage: mecha                 open Mecha; in an addon's folder, wit
        mecha <addon path...> open Mecha with these addons, loaded together
        mecha <workspace>     open addons that you saved under a name in the window
        mecha <link>          download addons from GitHub, or their newest version, and open them
+       mecha --client forever ...  the same with the WoW Forever client; the window can change it too
        mecha <command> [options] [-- engine options]
 
 These need a terminal. In the window you choose the addon, scenario, character, sound and the rest.
@@ -101,6 +102,8 @@ function parse(name, argv) {
 async function main([name, ...argv]) {
   const asked = chosenClient([name ?? '', ...argv], process.env);
   if (!Object.hasOwn(CLIENTS, asked)) throw new CliError(`Unknown client "${asked}". Mecha simulates: ${Object.keys(CLIENTS).join(', ')}.`);
+  // Without a command it is for the window: `mecha --client forever MyAddon`.
+  if (!Object.hasOwn(COMMANDS, name ?? '')) [name, ...argv] = withoutClient([name ?? '', ...argv]).filter((item, index) => item || index);
   // Without a terminal nobody is there to look at a window: an agent or a CI job gets the help.
   const person = process.stdin.isTTY && process.stdout.isTTY;
   if (!name && person) return (await import('./src/commands/launch.mjs')).launch([]);

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import { DEFAULT_CLIENT } from './clients.mjs';
 import { Downloads, isDownload } from './downloads.mjs';
-import { DOWNLOADS_DIR, WORKSPACES_DIR } from './paths.mjs';
+import { CLIENT_NAME, DOWNLOADS_DIR, WORKSPACES_DIR } from './paths.mjs';
 import { dim } from './report.mjs';
 import { Workspaces } from './workspaces.mjs';
 
@@ -65,7 +66,8 @@ export function addonsFor(args, workspaces = new Workspaces(WORKSPACES_DIR)) {
   const paths = found.flatMap((item) => item.paths ?? [item]);
   const [workspace] = found.filter((item) => item.paths);
   if (!workspace) return { paths, options: {} };
-  const { size, ...choices } = workspace.choices;
+  // A command simulates the client that it was asked for, and a specialization belongs to one client.
+  const { size, client = DEFAULT_CLIENT, specs, spec, ...choices } = workspace.choices;
   const only = found.length === 1 && { workspace: workspace.id, settings: workspaces.settings(workspace) ?? undefined, autoReload: workspace.autoReload };
-  return { paths, options: { ...choices, ...(size && { size: `${size.width}x${size.height}` }), ...only } };
+  return { paths, options: { ...choices, ...(client === CLIENT_NAME && spec && { spec }), ...(size && { size: `${size.width}x${size.height}` }), ...only } };
 }

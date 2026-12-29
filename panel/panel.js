@@ -43,6 +43,7 @@ const run = (command, args) => ask(command, args).catch((error) => { say(error.m
 function buildBar() {
   $('bar').append(
     h('button', { id: 'addon', className: 'addon cut', title: 'Open other addons', onclick: showOpen }),
+    h('span', { id: 'client' }), // its list comes with the first state, see syncClient()
     h('span', { id: 'status', className: 'grow cut' }),
     h('button', { id: 'fold-situation', onclick: () => document.body.classList.toggle('situation-open') }, 'Situation'),
     h('label', {}, h('input', { id: 'auto', type: 'checkbox', onchange: (event) => run('setAutoReload', { on: event.target.checked }) }), 'Reload on save'),
@@ -73,6 +74,7 @@ function status({ phase, message, held, pendingChanges, lastLoad, needsRestart }
 function syncBar() {
   const now = session();
   $('addon').textContent = title();
+  syncClient();
   $('addon').title = `${now.addons.map(({ name }) => name).join(', ')}\nOpen other addons`;
   document.title = `${title()} – Mecha`;
   const [text, tone] = status(now);
@@ -180,9 +182,22 @@ function places(setting) {
 
 const control = (setting) => (setting.id === 'place' ? places(setting) : setting.kind === 'switch' ? toggle(setting) : choice(setting));
 
+/** The client stands in the top bar, where it is always in sight: the same addon can be right in one and wrong in the other. */
+function syncClient() {
+  const [item] = settings(state).flatMap(({ items }) => items).filter(({ id }) => id === 'client');
+  if (!controls.has('client')) {
+    const label = choice(item);
+    label.className = '';
+    label.title = 'The game that Mecha simulates. Another one starts again, with settings of its own.';
+    $('client').replaceChildren(label);
+  }
+  controls.get('client')(item);
+  $('client').querySelector('select').disabled = ['starting', 'reloading', 'closing'].includes(session().phase);
+}
+
 function syncSituation() {
-  const groups = settings(state);
-  if (!controls.size) {
+  const groups = settings(state).filter(({ title }) => title !== 'Client');
+  if (!$('situation').children.length) {
     $('situation').replaceChildren(...groups.map(({ title, items }) => {
       const half = items.filter((item) => item.half);
       return h('div', {}, h('h2', {}, title), items.filter((item) => !item.half).map(control),

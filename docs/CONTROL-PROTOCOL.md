@@ -53,6 +53,7 @@ Commands for the game run one after another, so they may be sent without waiting
 | `showGame` | | Brings the game window to the front, also a minimised one. The apps first give the game its place at the front, because the system only allows that to the app in front. |
 | `closeGame` | | Closes the game window and keeps the session. |
 | `setAutoReload` | `on` | |
+| `setClient` | `client`: `retail` or `forever` | Closes the game and opens the same addons with the same choices in the game of the other client. Refused, and nothing closes, when that is not set up. |
 | `setScenario` | `name` or null | |
 | `setCombat` | `on` | |
 | `setLive` | any of `players` 1 to 40 (the whole group; more than 5 make a raid), `enemies` 0 to 20 (creatures around the player; a boss and arena opponents do not count), `rotDamage` 0 to 4 (damage that the group takes, and in combat the enemies too), `xp` 0 to 1 or null for the maximum level, `moving`, `mounted`, `flying`, `falling`, `swimming` | Changes the simulated world at once. |
@@ -84,7 +85,7 @@ restarts the game about a second later by itself.
 A front end must ignore fields and message types that it does not know.
 
 - `hello`, once: `protocol` (1), `client`, `platform`, `home` and `editors`.
-- `state`, in full whenever something in it changed, at most every 40 ms: `session` (null when none is open), `workspaces`, `recents`,
+- `state`, in full whenever something in it changed, at most every 40 ms: `session` (null when none is open), `clients`, `workspaces`, `recents`,
   `editor`, `sound` and `background`.
 - `problems`, in full: `problems` and `dropped`, the number of further ones that were not kept.
 - `console`: one `entry` for the transcript, with `at`, `source` (`input`, `output`, `result`, `error`, `print`), `text` and `as`.
@@ -104,6 +105,13 @@ A problem has `kind` (`syntax`, `luaError`, `loadFailure`, `blocked`, `forbidden
 for Blizzard's code and for what Mecha does not simulate.
 
 `live` and `combat` last for the session, on top of the scenario. They are not remembered.
+
+## Clients
+
+`clients` lists the games that Mecha simulates: `{name, label, missing}`, where `missing` names what has to be set up first with
+`mecha setup --client <name>`. `session.client` is the one that runs. It is remembered for the addons, or in the workspace, with the
+other choices. Each client has an engine, saved settings and a specialization of its own, so changing it starts the game again.
+`hello.client` is the version of the client that the backend was started for.
 
 ## Addons and workspaces
 
