@@ -90,6 +90,12 @@ impl Drop for WowLuaEnv {
 }
 
 impl WowLuaEnv {
+    /// Ends the process as a drop would, without freeing each object of the client first.
+    pub fn exit_process(&self, code: i32) -> ! {
+        crate::lua_errors::print_suppressed_error_summary(&self.state.borrow());
+        std::process::exit(code)
+    }
+
     /// Create a new WoW Lua environment with the API initialized.
     pub fn new() -> Result<Self> {
         Self::new_with_session_storage(None, crate::screen::ScreenKind::Game)

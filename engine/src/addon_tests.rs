@@ -146,7 +146,9 @@ fn run_files_in_copies(
             eprintln!("The copy of the client could not start: {error}");
             return 1;
         }
-        run_files(env, &test_files[index..=index])
+        let code = run_files(env, &test_files[index..=index]);
+        crate::lua_errors::print_suppressed_error_summary(&env.state().borrow());
+        code
     };
     let (mut code, mut written) = (0, Ok(()));
     let on_end = |index: usize, end: End| {

@@ -746,9 +746,7 @@ fn dispatch_command(mut dispatch: CommandDispatch) -> Result<(), Box<dyn std::er
                 exec_lua_secure: dispatch.exec_lua_secure,
             };
             let code = run_addon_tests(&dispatch.env, &run, copies.as_ref())?;
-            if code != 0 {
-                std::process::exit(code);
-            }
+            dispatch.env.exit_process(code);
         }
         #[cfg(feature = "gui")]
         Some(Commands::DumpTexture { .. }) => gui_commands::dispatch_dump_texture(dispatch),
@@ -794,6 +792,7 @@ fn dispatch_dump_tree(mut dispatch: CommandDispatch) {
             exec_lua_secure: dispatch.exec_lua_secure,
         },
     );
+    dispatch.env.exit_process(0);
 }
 
 fn run_lua_errors(dispatch: &mut CommandDispatch) {

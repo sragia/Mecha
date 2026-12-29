@@ -47,6 +47,10 @@ describe('headless', { ...needsEngine, concurrency: 2 }, () => {
     end)`;
     for (const name of ['a', 'b', 'c']) writeFileSync(path.join(addon, 'tests', `${name}.lua`), source.replace('NAME', name));
     writeFileSync(path.join(addon, 'tests', 'broken.lua'), 'error("broken file")');
+    writeFileSync(path.join(addon, 'tests', 'repeated.lua'), `test('repeated', function()
+      for _ = 1, 5 do C_Timer.After(0, function() error('again and again') end) end
+      Mecha.AdvanceTime(1)
+    end)`);
     const reports = await Promise.all(['1', '0'].map(async (MECHA_COPIES) => {
       const run = await mecha(['test', addon, '--json'], { env: { ...process.env, MECHA_COPIES } });
       assert.equal(run.code, 3, run.stdout);
