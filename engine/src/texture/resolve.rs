@@ -256,11 +256,24 @@ fn lookup_casc_path(
     crate::limited_listfile::lookup_entry(path)
         .map(|entry| (entry.fdid, entry.path.to_string()))
         .or_else(|| {
-            resolver
-                .lookup_path(path)
-                .map(|fdid| (fdid, path.to_string()))
+            let missing = MISSING_PATHS.get_or_init(Default::default);
+            let key = path.to_ascii_lowercase();
+            if missing.lock().unwrap().contains(&key) {
+                return None;
+            }
+            let found = resolver.lookup_path(path);
+            if found.is_none() {
+                missing.lock().unwrap().insert(key);
+            }
+            found.map(|fdid| (fdid, path.to_string()))
         })
 }
+
+/// Paths in lower case that the listfile does not have. Without a community listfile, the
+/// resolver opens its databases again for each such question.
+#[cfg(feature = "casc")]
+static MISSING_PATHS: std::sync::OnceLock<std::sync::Mutex<rustc_hash::FxHashSet<String>>> =
+    std::sync::OnceLock::new();
 
 #[cfg(not(feature = "casc"))]
 fn try_casc_resolve(_manager: &TextureManager, _normalized_path: &str) -> Option<PathBuf> {
