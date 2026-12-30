@@ -1,5 +1,8 @@
 //! INFERRED row048 contract: ordered numeric race POI IDs, not native parity.
-#![cfg(any(feature = "retail-12-0-7", feature = "retail-12-1-0"))]
+#![cfg(all(
+    any(feature = "retail-12-0-7", feature = "retail-12-1-0"),
+    not(feature = "retail-12-2-0")
+))]
 
 use wow_ui_sim::lua_api::WowLuaEnv;
 

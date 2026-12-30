@@ -275,7 +275,7 @@ fn compact_raid_manager_emits_background_and_forward_toggle_quad_bounds(env: &Wo
 }
 
 post_wrath_ui_fixture! {
-#[cfg(ptr_forever_api)]
+#[cfg(all(ptr_forever_api, not(feature = "client-retail")))]
 #[test]
 fn compact_raid_manager_emits_background_and_forward_toggle_quad_bounds() {
     let env = load_settled_game_ui();

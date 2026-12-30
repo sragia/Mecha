@@ -580,8 +580,7 @@ mod ssp1 {
             env.state().borrow_mut().cooldowns_restricted = restricted;
             for tainted in [false, true] {
                 let aliases = ["900001", "Ssp1Alias"];
-                let aliases = aliases.iter().filter(|_| alias_aware);
-                for selector in ["19750", "Ssp1Selector"].iter().chain(aliases) {
+                for selector in ["19750", "Ssp1Selector"].iter().chain(&aliases) {
                     capture(&env, &format!("C_Spell.{api}({selector})"), tainted);
                     let query = format!("{selector}, restricted {restricted}, tainted {tainted}");
                     let secret = hides_duration(api, selector, restricted, tainted);
