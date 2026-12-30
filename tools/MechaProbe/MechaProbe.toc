@@ -19,5 +19,6 @@ Animations.lua
 Errors.lua
 CooldownCard.lua
 AnimationCard.lua
+PathCard.xml
 PathCard.lua
 MouseCard.lua

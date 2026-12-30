@@ -210,7 +210,7 @@ fn path_smooth_uses_declared_catmull_rom_geometry_through_supplied_points() {
     .expect("SMOOTH configuration, not a NONE substitution");
     env.exec("group:Play()").unwrap();
     assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
-    for expected in [[4.375, 5.625], [10.0, 10.0], [15.625, 5.625]] {
+    for expected in [[5.0, 6.25], [10.0, 10.0], [15.0, 6.25]] {
         env.fire_on_update(0.5).unwrap();
         assert_moved(&env, "PathStageIcon", expected);
         assert_moved(&env, "PathStageOwner", [0.0, 0.0]);
@@ -321,7 +321,7 @@ fn path_actual_cached_smooth_xml_configures_points_and_restores_playback() {
     env.exec("SmoothVendorOwner.Motion:Play()").unwrap();
     assert_moved(&env, "SmoothVendorIcon", [0.0, 0.0]);
     env.fire_on_update(0.25).unwrap();
-    assert_moved(&env, "SmoothVendorIcon", [-3.75, 13.125]);
+    assert_moved(&env, "SmoothVendorIcon", [-4.6875, 15.0]);
     env.fire_on_update(0.25).unwrap();
     assert_moved(&env, "SmoothVendorIcon", [-15.0, 30.0]);
     env.fire_on_update(0.5).unwrap();

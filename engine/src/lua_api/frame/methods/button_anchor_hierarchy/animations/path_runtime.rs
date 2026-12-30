@@ -126,6 +126,9 @@ fn interpolate_translation(animation: &AnimState, progress: f64) -> [f32; 2] {
         .map(|offset| (offset * progress) as f32)
 }
 
+/// `SMOOTH` is a Catmull-Rom spline that goes on in a straight line before its first point and
+/// behind its last one (measured in 12.2.0.71601 with /pathcard: one point gives a straight way at
+/// an even pace, and the dots of the other ways agree within half a unit).
 fn interpolate_path(animation: &AnimState, progress: f64) -> Option<[f32; 2]> {
     let points = animation.ordered_control_points();
     let way: Vec<[f64; 2]> = std::iter::once([0.0; 2])
@@ -138,11 +141,16 @@ fn interpolate_path(animation: &AnimState, progress: f64) -> Option<[f32; 2]> {
     let segment_position = progress * segment_count as f64;
     let index = (segment_position.floor() as usize).min(segment_count - 1);
     let fraction = segment_position - index as f64;
+    let (start, end) = (way[index], way[index + 1]);
+    let beyond = |from: [f64; 2], to: [f64; 2]| [2.0 * to[0] - from[0], 2.0 * to[1] - from[1]];
+    let previous = index.checked_sub(1).map(|before| way[before]);
     let offsets = [
-        way[index.saturating_sub(1)],
-        way[index],
-        way[index + 1],
-        way[(index + 2).min(segment_count)],
+        previous.unwrap_or_else(|| beyond(end, start)),
+        start,
+        end,
+        way.get(index + 2)
+            .copied()
+            .unwrap_or_else(|| beyond(start, end)),
     ];
     interpolate_segment(&animation.curve, offsets, fraction)
 }

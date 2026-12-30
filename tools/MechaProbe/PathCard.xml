@@ -1,0 +1,13 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- The four points of PathCard.lua, for /pathcard 2. -->
+	<AnimationGroup name="MechaProbePath" virtual="true">
+		<Path duration="60" order="1" curve="NONE">
+			<ControlPoints>
+				<ControlPoint offsetX="0" offsetY="80"/>
+				<ControlPoint offsetX="100" offsetY="100"/>
+				<ControlPoint offsetX="80" offsetY="10"/>
+				<ControlPoint offsetX="40" offsetY="45"/>
+			</ControlPoints>
+		</Path>
+	</AnimationGroup>
+</Ui>
