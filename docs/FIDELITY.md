@@ -22,6 +22,7 @@ The conformance tests compare Mecha with them.
 | Status bars that move, follow a timer or are hidden: when the value and when the texture changes | client answers, frame by frame |
 | Times and countdown texts of cooldowns, and when animations run their scripts | client answers |
 | What `debugstack` and `debuglocals` show | client answers |
+| Nameplates: type, protection, strata and levels, secrets of the health bar, hit-test points, which frame is used again, CVars | client answers in the open world (PTR) |
 | Order of mouse scripts: clicks, drags, sliders, focus, and what frames below hear | `/mousecard` of `tools/MechaProbe`, 19 tasks done by hand |
 
 Situations that were measured: open world, combat, party, follower dungeon, Mythic dungeon, Mythic+ with a boss, delve.
@@ -45,7 +46,7 @@ error reports of 2024 to 2026, public wikis and the tests that wowless ran on th
 | A template, frame type, event or font file that does not exist | `CreateFrame(): Couldn't find inherited node 'X'` and the like, without file and line, as in the game |
 | A frame anchored to itself or to one that depends on it, a secure frame anchored to a text or texture | `Action[SetPoint] failed because[...]` |
 | A point that ties a frame to a second place on the screen, such as `UIParent` and a window that was dragged | `Action[SetPoint] failed because[SetPoint would result in anchor family connection]` |
-| Asking for the place of a frame that hangs on a nameplate | `Action[FrameMeasurement] failed because[Can't measure restricted regions]` |
+| Asking for the place of a frame that hangs on a nameplate, or for the hit-test points of one | `Action[FrameMeasurement] failed because[Can't measure restricted regions]` |
 | A text without a font | `FontString:SetText(): Font not set` |
 | `SetPoint` with the name of a region that does not exist | `Frame:SetPoint(): Couldn't find region named 'X'` |
 
@@ -61,7 +62,9 @@ Assumed: the ranges of most enumerations, that a line with one end at a nameplat
 - **All other functions** follow Blizzard's documentation of the API and the way Blizzard's own code uses them.
 - **Raids.** An encounter restricts as much as the measured Mythic+ boss, the rest of the raid as much as a dungeon.
 - **Arena and battleground.** The restrictions follow Blizzard's documentation. Nobody measured them.
-- **Nameplates, and what a cooldown or an animation looks like while it runs,** follow the documentation and Blizzard's own code, corrected where a screenshot of
+- **Where nameplates stand, their size and alpha, and which plate is on top** follow the documentation and the descriptions of the
+  CVars; there is no camera. Why `UnitFrame` has level 2 is not known.
+- **What a cooldown or an animation looks like while it runs** follows the documentation and Blizzard's own code, corrected where a screenshot of
   the client showed something else.
 - **Spell tooltips.** The client builds the lines for cost, range, cast time, cooldown and remaining time itself, so their order and
   colours are assumed. The numbers in a description follow the formulas in the client's tables with the stats of the simulated

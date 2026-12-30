@@ -1176,6 +1176,14 @@ fn mark_texture(state: &LuaState) -> LuaResult<()> {
     Ok(())
 }
 
+/// The value of a bar that the client's secure code filled with a secret.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn mark_secret_bar_value(bar: &mut Frame) {
+    if !bar.prevent_secret_values {
+        bar.explicit_secret_aspects |= aspect::BAR_VALUE;
+    }
+}
+
 pub(crate) fn has_secret_bar_value(state: &LuaState, id: u64) -> LuaResult<bool> {
     Ok((borrow_state(state)?.widgets.get(id)).is_some_and(bar_value_is_secret))
 }

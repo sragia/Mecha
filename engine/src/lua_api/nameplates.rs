@@ -5,16 +5,27 @@
 //! from Blizzard_NamePlates and from addons, which learn of the plates through the events and
 //! `C_NamePlate`. `placement` says where a plate stands, `hit_test` where it takes the mouse.
 //!
-//! No probe has measured the frames yet; tools/MechaProbe/NamePlates.lua asks for them. What is
-//! INFERRED from the documentation and Blizzard's code, all in one list, with the place to correct
-//! and the question of the probe that answers it:
-//! - Names are `NamePlateN` and `ForbiddenNamePlateN`, the object type is `Frame`, strata and level
-//!   are those of a child of `WorldFrame` (`create`; `nameplate.1.frame`, `.layer`).
-//! - The lowest free token and the lowest free frame are used first (`add`; `nameplate.events`,
-//!   `.tokens`).
-//! - A plate is shown already at `NAME_PLATE_UNIT_ADDED` and still at `NAME_PLATE_UNIT_REMOVED`, and
-//!   `GetNamePlateForUnit` answers at both: Blizzard's code needs it (`add`, `remove`;
-//!   `nameplate.events`).
+//! MEASURED (12.2.0.71601, PTR, open world; `tests/conformance/client/*-probe9.json`): the object
+//! type `NamePlate`; the plate is protected and its `UnitFrame` is not; the plate has strata
+//! `WORLD` and the shown plates have the levels from 100 up; an addon's child of a plate has
+//! `MEDIUM` and the level above the plate, `UnitFrame` has `MEDIUM` and level 2; the health bar's
+//! values are secret; `GetHitTestPoints` is refused to tainted code; a plate is shown already at
+//! `NAME_PLATE_CREATED`; a new unit takes the frame that was freed last and the lowest free token.
+//!
+//! What is still INFERRED from the documentation and Blizzard's code, all in one list, with the
+//! place to correct and the question of the probe that answers it:
+//! - `IsObjectType` answers true for `Frame` and `NamePlate` (`identity.rs`).
+//! - Which plate has which level: the target the highest, then the nearer the higher
+//!   (`placement::levels`; `nameplate.tokens`).
+//! - Why `UnitFrame` has level 2: here a frame with `useParentLevel` that `SetParent` puts on a
+//!   plate gets it, and does not follow the plate's level (`nameplate_rules::PLATE_SHARED_CHILD_LEVEL`).
+//! - `MEDIUM` for children holds for plates only; other children of `WorldFrame` are UNKNOWN
+//!   (`nameplate_rules::child_strata`).
+//! - `WorldFrame:IsProtected` stays false with plates; the client's answer is UNKNOWN
+//!   (`methods_helpers::frame_blocks_protected_state`).
+//! - A plate is shown still at `NAME_PLATE_UNIT_REMOVED`, and `GetNamePlateForUnit` answers at
+//!   both events: Blizzard's code needs it (`add`, `remove`; `nameplate.events`). After that it is
+//!   hidden.
 //! - The dead have no plate. In combat everybody else has one, also a unit that does not fight. Out
 //!   of combat only the target has one, unless `nameplateShowAll` is on (`shown_units`).
 //! - In instances the plates of friendly units are the forbidden ones (`shown_units`;
@@ -25,7 +36,7 @@
 //!   on the target's plate: `SetNamePlateSize` times both scales.
 //! - Without hit-test points a plate does not take the mouse: Blizzard's code clears them where only
 //!   the name shows. Offsets and insets are in units of the plate, and the area ends at its edge
-//!   (`hit_test::area`; `nameplate.1.hit-test`).
+//!   (`hit_test::area`).
 //! - The text of the error for a change of the points that is not permitted
 //!   (`hit_test::changeable_plate`).
 //! - A click with either button selects the unit, the mouse on it makes it `mouseover` and shows its
@@ -56,9 +67,36 @@ const FRIENDLY: i32 = 5;
 /// Handlers of the events may change the units again.
 const PASSES: usize = 4;
 
+/// MEASURED: tainted code gets secrets from the health bar of a plate, also in the open world.
+/// The client gets there because Blizzard's code itself receives secrets from `UnitHealth`, which
+/// Mecha gives to tainted code only. So the bar is marked when Blizzard's code puts a unit frame
+/// on a plate, before any addon hears of the unit. `UnitHealth` is `SecretReturns`, so this holds
+/// for every unit.
+pub(crate) fn mark_secret_health(
+    state: &mut LuaState,
+    frame: u64,
+    parent: Option<u64>,
+) -> LuaResult<()> {
+    if !rilua::api::state_is_secure(state) {
+        return Ok(());
+    }
+    let mut sim = borrow_state_mut(state)?;
+    if !parent.is_some_and(|parent| sim.nameplates.token_of(parent).is_some()) {
+        return Ok(());
+    }
+    let child = |id: u64, key: &str| sim.widgets.get(id)?.children_keys.get(key).copied();
+    let bar = child(frame, "HealthBarsContainer").and_then(|bars| child(bars, "healthBar"));
+    if let Some(bar) = bar.and_then(|bar| sim.widgets.get_mut(bar)) {
+        crate::lua_api::secret_boundary::mark_secret_bar_value(bar);
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 pub struct NamePlates {
     plates: Vec<Plate>,
+    /// Counts the plates that lost their unit.
+    removals: u64,
     updating: bool,
     outdated: bool,
     drift: placement::Drift,
@@ -71,6 +109,8 @@ struct Plate {
     /// What the frame was last set to.
     geometry: Option<placement::Geometry>,
     hit_test: hit_test::HitTest,
+    /// When it lost its unit, as a number of `NamePlates::removals`.
+    freed: u64,
 }
 
 struct PlateUnit {
@@ -259,7 +299,12 @@ fn add(state: &mut LuaState, unit: ShownUnit) -> LuaResult<()> {
         };
         let place = (0..).find(|place| !used(place, |unit| unit.place, false));
         let is_free = |plate: &Plate| plate.forbidden == forbidden && plate.unit.is_none();
-        let plate = sim.nameplates.plates.iter().position(is_free);
+        // MEASURED: the frame that was freed last is used first.
+        let plates = sim.nameplates.plates.iter().enumerate();
+        let free = plates.filter(|(_, plate)| is_free(plate));
+        let plate = free
+            .max_by_key(|(_, plate)| plate.freed)
+            .map(|(index, _)| index);
         (token, place.unwrap_or_default(), plate)
     };
     let index = match plate {
@@ -314,12 +359,14 @@ fn create(state: &mut LuaState, forbidden: bool) -> LuaResult<usize> {
         true,
         None,
     )?;
-    show_or_hide(state, frame, false)?;
+    // MEASURED: the frame is shown when `NAME_PLATE_CREATED` fires, without size and points.
     let index = {
         let mut sim = borrow_state_mut(state)?;
         if let Some(widget) = sim.widgets.get_mut(frame) {
             widget.forbidden = forbidden;
             widget.owner_addon = None;
+            // MEASURED: `IsProtected` answers true, true.
+            widget.is_protected = true;
             // Its anchors belong to the client: what hangs on it is restricted too.
             widget.anchor_propagation = true;
             widget.anchor_propagation_guard = true;
@@ -330,6 +377,7 @@ fn create(state: &mut LuaState, forbidden: bool) -> LuaResult<usize> {
             unit: None,
             geometry: None,
             hit_test: Default::default(),
+            freed: 0,
         });
         sim.nameplates.plates.len() - 1
     };
@@ -352,6 +400,9 @@ fn remove(state: &mut LuaState, index: usize) -> LuaResult<()> {
     fire(state, forbidden, "NAME_PLATE_UNIT_REMOVED", payload)?;
     {
         let mut sim = borrow_state_mut(state)?;
+        sim.nameplates.removals += 1;
+        let removals = sim.nameplates.removals;
+        sim.nameplates.plates[index].freed = removals;
         sim.nameplates.plates[index].unit = None;
         sim.world_units.set_nameplate(token, None);
         sim.nameplate_configuration.simplified.remove(&name);

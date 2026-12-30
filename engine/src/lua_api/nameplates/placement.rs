@@ -28,6 +28,8 @@ const GAP: (f64, f64) = (24.0, 40.0);
 const PLACES: f64 = 20.0;
 /// Yards to the units that move most when the player moves.
 const NEAREST: f64 = 15.0;
+/// Frame level of the lowest plate (MEASURED).
+const LOWEST_LEVEL: i32 = 100;
 
 /// The way that the player has moved, on the clock of `GetTime`.
 #[derive(Default)]
@@ -42,6 +44,7 @@ pub(super) struct Geometry {
     center: [f64; 2],
     scale: f64,
     alpha: f64,
+    level: i32,
 }
 
 /// What is the same for all plates.
@@ -144,7 +147,24 @@ fn geometry(sim: &SimState, view: &View, unit: &PlateUnit) -> Geometry {
         center: view.center(unit),
         scale: (view.interface * scale).max(0.01),
         alpha: alpha.clamp(0.0, 1.0),
+        // Set by `levels`, which needs all plates.
+        level: LOWEST_LEVEL,
     }
+}
+
+/// MEASURED: the shown plates have the levels 100, 101... without gaps, and the target had the
+/// highest. INFERRED: of the others, the nearer one is higher.
+fn levels<'a>(sim: &SimState, units: impl Iterator<Item = &'a PlateUnit>) -> Vec<(usize, i32)> {
+    let target = sim.current_target.as_ref().map(|unit| &unit.guid);
+    let mut units: Vec<_> = units.collect();
+    units.sort_by(|a, b| {
+        (target == Some(&a.guid))
+            .cmp(&(target == Some(&b.guid)))
+            .then(b.distance.total_cmp(&a.distance))
+            .then(b.token.cmp(&a.token))
+    });
+    let tokens = units.iter().map(|unit| unit.token);
+    tokens.zip(LOWEST_LEVEL..).collect()
 }
 
 /// Bring the frames up to date. Only what changed is written, so an addon that dims a plate is
@@ -154,8 +174,19 @@ pub(super) fn apply(state: &mut LuaState) -> LuaResult<()> {
         let mut sim = borrow_state_mut(state)?;
         advance_drift(&mut sim);
         let view = View::of(&sim);
+        let levels = levels(&sim, sim.nameplates.in_use().map(|(_, unit)| unit));
+        let level = |unit: &PlateUnit| {
+            let found = levels.iter().find(|(token, _)| *token == unit.token);
+            found.map_or(LOWEST_LEVEL, |(_, level)| *level)
+        };
         let new: Vec<_> = (sim.nameplates.plates.iter())
-            .map(|plate| Some(geometry(&sim, &view, plate.unit.as_ref()?)))
+            .map(|plate| {
+                let unit = plate.unit.as_ref()?;
+                Some(Geometry {
+                    level: level(unit),
+                    ..geometry(&sim, &view, unit)
+                })
+            })
             .collect();
         (sim.nameplates.plates.iter_mut().zip(new))
             .filter_map(|(plate, new)| note_change(plate, new?))
@@ -188,6 +219,10 @@ fn write(state: &mut LuaState, frame: u64, old: Option<Geometry>, new: Geometry)
     }
     if differs(|geometry| [geometry.scale, 0.0]) {
         call(state, frame, "SetScale", &[Val::Num(new.scale)])?;
+    }
+    if differs(|geometry| [f64::from(geometry.level), 0.0]) {
+        let level = Val::Num(f64::from(new.level));
+        call(state, frame, "SetFrameLevel", &[level])?;
     }
     if differs(|geometry| [geometry.alpha, 0.0]) {
         call(state, frame, "SetAlpha", &[Val::Num(new.alpha)])?;

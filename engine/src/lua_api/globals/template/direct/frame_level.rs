@@ -132,7 +132,7 @@ fn set_frame_strata_to_parent(state: &Rc<RefCell<SimState>>, frame_id: u64) {
         .get(frame_id)
         .and_then(|frame| frame.parent_id)
         .and_then(|parent_id| sim.widgets.get(parent_id))
-        .map(|parent| parent.frame_strata)
+        .map(crate::lua_api::nameplate_rules::child_strata)
         .unwrap_or_default();
     if let Some(frame) = sim.widgets.get_mut_visual(frame_id) {
         frame.frame_strata = parent_strata;

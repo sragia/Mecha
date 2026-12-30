@@ -95,6 +95,8 @@ fn reparent_frame_and_notify(
         let mut sim = borrow_state_mut(state)?;
         apply_parent_change(&mut sim, id, new_parent_id);
     }
+    #[cfg(feature = "retail-12-2-0")]
+    crate::lua_api::nameplates::mark_secret_health(state, id, new_parent_id)?;
     super::super::text_attribute_event::refresh_text_wrap_after_scale_change(state, id);
     let is_visible = borrow_state(state)?.widgets.is_ancestor_visible(id);
     release_invisible_focus(state)?;

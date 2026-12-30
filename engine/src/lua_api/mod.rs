@@ -53,6 +53,7 @@ pub mod message_frame;
 pub(crate) mod methods;
 pub(crate) mod mouse_drag;
 pub(crate) mod mouseover;
+pub(crate) mod nameplate_rules;
 #[cfg(feature = "retail-12-2-0")]
 pub(crate) mod nameplates;
 pub(crate) mod on_update;

@@ -101,6 +101,28 @@ function situation(key) {
 	};
 }
 
+/** The player's own nameplate settings, which the probe may note in one run of a file only. Its answers are `ok: "current", "default"`. */
+function nameplateSettings(runs) {
+	const settings = {};
+	for (const [question, answer] of Object.values(runs).flatMap((client) => Object.entries(client))) {
+		const name = /^nameplate\.cvar\.(.+)$/.exec(question)?.[1];
+		const [, current, byDefault] = /^ok: "([^"]*)", "([^"]*)"$/.exec(answer) ?? [];
+		if (name && current !== undefined && current !== byDefault) settings[name] = current;
+	}
+	return settings;
+}
+
+/** The creatures with a nameplate that the client listed, and the token of the one that was the target. */
+function nameplatesOf(client) {
+	// The list is a quoted text in the answer: its quotes have a backslash.
+	const list = (client["nameplate.tokens"] ?? "").replace(/\\"/g, '"');
+	const count = Number(/^ok: (\d+),/.exec(list)?.[1] ?? 0);
+	const target = /(?:"|; )(\d+) "NamePlate\d+" target\(true\)/.exec(list)?.[1];
+	// The list has the tokens in order, and Mecha gives the lowest free one: the target's place in the list.
+	const place = [...list.matchAll(/(\d+) "NamePlate\d+"/g)].findIndex((entry) => entry[1] === target) + 1;
+	return { count, target: place };
+}
+
 /** The Lua that brings the client into the situation and lets the probe ask everything once. */
 function script(run) {
 	const { kind, difficulty, map, combat, encounter, keystone, pvp, target } = situation(run.key);
@@ -112,15 +134,21 @@ function script(run) {
 	}
 	if (pvp) steps.push("A_Admin.SetRestrictionContext(false, 0, 3, 0, 0, false)");
 	if (keystone) steps.push("Mecha.StartKeystone()");
+	const plates = nameplatesOf(run.client);
 	const knownTarget = run.client["unit.target.UnitName"]?.startsWith('ok: "') && run.client["unit.target.UnitGUID"]?.startsWith('ok: "');
 	if (run.client["unit.target.UnitIsUnit"] === "ok: true") steps.push(`TargetUnit("player")`);
 	// On a restricted map only the names of the group are public.
 	else if (target && map && knownTarget && "unit.party1.UnitName" in run.client) steps.push(`TargetUnit("party1")`);
-	else if (target) steps.push(`A_Admin.SetTarget("Probe Target", 90, 1, ${target === "creature"})`);
+	else if (target && !plates.target) steps.push(`A_Admin.SetTarget("Probe Target", 90, 1, ${target === "creature"})`);
 	// The boss has the first nameplate. What else had one while the player did not fight was the target or shown by a setting.
-	if ("unit.nameplate1.UnitName" in run.client && !encounter) steps.push(`SetCVar("nameplateShowAll", 1)`, "Mecha.SetEnemies(1)");
+	if ("unit.nameplate1.UnitName" in run.client && !encounter) {
+		for (const [name, value] of Object.entries(run.settings)) steps.push(`SetCVar(${luaString(name)}, ${luaString(value)})`);
+		steps.push(`SetCVar("nameplateShowAll", 1)`, `Mecha.SetEnemies(${plates.count || 1})`);
+	}
 	if (encounter) steps.push("Mecha.StartEncounter()");
 	else if (combat) steps.push("Mecha.EnterCombat()");
+	// Where the target had a nameplate, it is the creature of that plate.
+	if (plates.target) steps.push("Mecha.AdvanceTime(0.1)", `A_Admin.TargetWorldUnit(UnitGUID("nameplate${plates.target}"))`);
 	// These answers come some seconds later, and one from the chat that the player opens before the logout.
 	const late = "slot.after-chat" in run.client || "alpha.after" in run.client
 		? `Mecha.AdvanceTime(${"clock.elapsed" in run.client ? 5 : 1.5}) ChatFrameUtil.ActivateChat(ChatFrame1EditBox) A_Admin.FireEvent("PLAYER_LOGOUT")`
@@ -168,8 +196,8 @@ async function ask(run, index) {
 	Object.assign(run, { mecha, moments, mechaKey });
 }
 
-async function simulate({ key, client }, index) {
-	const run = { key, client };
+async function simulate({ key, client, settings }, index) {
+	const run = { key, client, settings };
 	const file = path.join(work, `${index}.lua`);
 	const wtf = path.join(work, `wtf${index}`);
 	mkdirSync(wtf);
@@ -266,7 +294,8 @@ try {
 	const runs = files.flatMap((file) => {
 		const data = JSON.parse(readFileSync(file, "utf8"));
 		clientMoments[path.basename(file)] = data.moments;
-		return Object.entries(data.runs).map(([key, client]) => ({ file: path.basename(file), key, client }));
+		const settings = nameplateSettings(data.runs);
+		return Object.entries(data.runs).map(([key, client]) => ({ file: path.basename(file), key, client, settings }));
 	});
 	const queue = runs.map((run, index) => () => ask(run, index));
 	await Promise.all(Array.from({ length: Math.min(MAX_JOBS, queue.length) }, async () => {

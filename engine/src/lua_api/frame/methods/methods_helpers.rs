@@ -3,6 +3,7 @@
 use super::button_anchor_hierarchy::place_button_texture;
 use crate::lua_api::globals::state_backed_queries::dispatch_event_now;
 use crate::lua_api::methods::borrow_state;
+use crate::lua_api::nameplate_rules::is_nameplate;
 use crate::widget::{Anchor, AnchorPoint, Frame, WidgetRegistry, WidgetType};
 use rilua::Val;
 use rilua::vm::state::LuaState;
@@ -101,6 +102,7 @@ pub(crate) fn lockdown_covers_frame(sim: &crate::lua_api::SimState, id: u64) -> 
 /// Derived on demand: the cost is the subtree plus the anchor dependents of `id`,
 /// never a registry scan. Gates must test taint and lockdown first.
 pub fn frame_blocks_protected_state(widgets: &WidgetRegistry, id: u64) -> bool {
+    let asked = id;
     let mut pending = vec![id];
     let mut seen = FxHashSet::default();
     while let Some(id) = pending.pop() {
@@ -110,7 +112,9 @@ pub fn frame_blocks_protected_state(widgets: &WidgetRegistry, id: u64) -> bool {
         if !seen.insert(id) {
             continue;
         }
-        if frame.is_protected {
+        // A nameplate protects itself, not `WorldFrame` above it, which keeps its answer:
+        // what the client says there is UNKNOWN. What is inside a plate still counts.
+        if frame.is_protected && (id == asked || !is_nameplate(frame)) {
             return true;
         }
         let children = frame.children.iter().copied();

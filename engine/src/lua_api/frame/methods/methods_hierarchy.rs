@@ -1,5 +1,6 @@
 //! Pure hierarchy helpers shared by the rilua frame method modules.
 
+use crate::lua_api::nameplate_rules::{PLATE_SHARED_CHILD_LEVEL, child_strata, is_nameplate};
 use crate::widget::{FrameStrata, WidgetRegistry};
 
 /// A proposed parent creates a cycle when its ancestry already contains the child.
@@ -65,7 +66,7 @@ fn read_parent_props(
     new_parent_id.and_then(|pid| {
         widgets.get(pid).map(|parent| {
             (
-                parent.frame_strata,
+                child_strata(parent),
                 parent.frame_level,
                 parent.effective_alpha,
                 parent.effective_scale,
@@ -81,6 +82,9 @@ fn update_child_parent_link(
     same_parent: bool,
     parent_props: Option<(FrameStrata, i32, f32, f32)>,
 ) {
+    let on_plate = new_parent_id
+        .and_then(|parent| widgets.get(parent))
+        .is_some_and(is_nameplate);
     let Some(frame) = widgets.get_mut_visual(child_id) else {
         return;
     };
@@ -94,7 +98,11 @@ fn update_child_parent_link(
         }
         if !frame.has_fixed_frame_level {
             let offset = frame.frame_level_offset.unwrap_or(1);
-            frame.frame_level = parent_level + offset;
+            frame.frame_level = if on_plate && frame.uses_parent_level {
+                PLATE_SHARED_CHILD_LEVEL
+            } else {
+                parent_level + offset
+            };
         }
     } else if !frame.has_fixed_frame_level {
         frame.frame_level = 0;
@@ -123,13 +131,18 @@ fn propagate_strata_level(widgets: &mut WidgetRegistry, root_id: u64, delta: i32
     let Some(root) = widgets.get(root_id) else {
         return;
     };
-    let root_strata = root.frame_strata;
+    let root_strata = child_strata(root);
+    // On a plate, a `useParentLevel` child that is not on the plate's level stays where it is.
+    let shared_level = is_nameplate(root).then(|| root.frame_level - delta);
     let mut queue = root.children.clone();
     while let Some(child_id) = queue.pop() {
         let Some(child) = widgets.get_mut_visual(child_id) else {
             continue;
         };
-        if child.frame_strata != root_strata || child.has_fixed_frame_level {
+        let apart = child.parent_id == Some(root_id)
+            && child.uses_parent_level
+            && shared_level.is_some_and(|level| child.frame_level != level);
+        if child.frame_strata != root_strata || child.has_fixed_frame_level || apart {
             continue;
         }
         shift_level(child, delta);
@@ -160,7 +173,11 @@ fn move_descendants_with_reparented_root(
         if !child.has_fixed_frame_strata {
             child.frame_strata = parent_strata;
         }
-        let delta = if child.has_fixed_frame_level { 0 } else { delta };
+        let delta = if child.has_fixed_frame_level {
+            0
+        } else {
+            delta
+        };
         shift_level(child, delta);
         let strata = child.frame_strata;
         queue.extend(child.children.iter().map(|&id| (id, strata, delta)));
@@ -172,14 +189,18 @@ fn move_descendants_with_reparented_root(
 fn shift_level(frame: &mut crate::widget::Frame, delta: i32) {
     const MAX_LEVEL: i32 = 10_000;
     let level = frame.frame_level + delta;
-    frame.frame_level = if level < 0 { MAX_LEVEL } else { level.min(MAX_LEVEL) };
+    frame.frame_level = if level < 0 {
+        MAX_LEVEL
+    } else {
+        level.min(MAX_LEVEL)
+    };
 }
 
 fn recalculate_strata_level(widgets: &mut WidgetRegistry, root_id: u64) {
     let Some(root) = widgets.get(root_id) else {
         return;
     };
-    let root_strata = root.frame_strata;
+    let root_strata = child_strata(root);
     let root_level = root.frame_level;
     let mut queue: Vec<(u64, FrameStrata, i32)> = root
         .children

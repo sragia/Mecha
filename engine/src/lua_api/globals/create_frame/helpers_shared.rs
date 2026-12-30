@@ -295,7 +295,7 @@ fn inherit_parent_render_state(
     let Some(parent) = sim.widgets.get(parent_id) else {
         return;
     };
-    let parent_strata = parent.frame_strata;
+    let parent_strata = crate::lua_api::nameplate_rules::child_strata(parent);
     let parent_level = parent.frame_level;
     let parent_alpha = parent.effective_alpha;
     let parent_scale = parent.effective_scale;

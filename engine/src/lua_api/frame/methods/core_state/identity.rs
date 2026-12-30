@@ -9,6 +9,7 @@ use crate::lua_api::frame::methods::methods_helpers::{
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, frame_ref, val_to_string,
 };
+use crate::lua_api::nameplate_rules::is_nameplate;
 use crate::lua_bridge::{FromStack, stack_val};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
@@ -250,6 +251,9 @@ pub(crate) fn visible_object_type(frame: &crate::widget::Frame) -> &str {
     if matches!(frame.widget_type, crate::widget::WidgetType::WorldFrame) {
         return "Frame";
     }
+    if is_nameplate(frame) {
+        return object_type_name(frame);
+    }
     if let Some(client_type) = frame.client_type() {
         return client_type.object_type;
     }
@@ -311,6 +315,10 @@ pub fn is_object_type(state: &mut LuaState) -> LuaResult<u32> {
                     return requested.eq_ignore_ascii_case("WorldFrame")
                         || requested.eq_ignore_ascii_case("Region")
                         || as_frame.is_some_and(|frame| frame.is_a(&requested));
+                }
+                // INFERRED: a nameplate is a `NamePlate` and still a `Frame`.
+                if is_nameplate(frame) && requested.eq_ignore_ascii_case("NamePlate") {
+                    return true;
                 }
                 if let Some(client_type) = frame.client_type() {
                     return client_type.is_a(&requested);

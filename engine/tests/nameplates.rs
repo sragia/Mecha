@@ -1,5 +1,5 @@
-//! The frames that the client keeps over the units of the world. The rules that no client has
-//! answered yet are listed in src/lua_api/nameplates.rs.
+//! The frames that the client keeps over the units of the world. What was measured and what is
+//! still inferred is listed in src/lua_api/nameplates.rs.
 #![cfg(feature = "retail-12-2-0")]
 
 use wow_ui_sim::lua_api::WowLuaEnv;
@@ -85,7 +85,7 @@ fn plates_come_and_go_with_the_fight_and_are_used_again() {
         same(UnitGUID("nameplate3"), third, "the others keep their tokens")
         add()
         same(events(), "ADDED nameplate1", "the free token")
-        same(plate("nameplate1"), NamePlate1, "the free frame")
+        same(plate("nameplate1"), NamePlate2, "the frame that was freed last")
     "#);
 }
 
@@ -104,7 +104,7 @@ fn a_plate_answers_during_its_events() {
         end)
         fight(1)
         A_Admin.SetInCombat(false)
-        same(table.concat(seen, ", "), "CREATED NamePlate1 false -, ADDED NamePlate1 true true, REMOVED NamePlate1 true true")
+        same(table.concat(seen, ", "), "CREATED NamePlate1 true -, ADDED NamePlate1 true true, REMOVED NamePlate1 true true")
         same(NamePlate1:IsShown(), false, "afterwards")
         same(plate("nameplate1"), nil, "afterwards")
     "#);
@@ -114,9 +114,11 @@ fn a_plate_answers_during_its_events() {
 fn a_plate_is_a_frame_of_the_world() {
     run(r#"
         fight(1)
-        same(NamePlate1:GetObjectType(), "Frame"); same(NamePlate1:IsObjectType("Frame"), true)
+        same(NamePlate1:GetObjectType(), "NamePlate"); same(NamePlate1:IsObjectType("Frame"), true)
+        same(NamePlate1:IsObjectType("NamePlate"), true)
         same(NamePlate1:GetParent(), WorldFrame); same(NamePlate1:IsForbidden(), false)
-        same(NamePlate1:IsProtected(), false)
+        same(NamePlate1:IsProtected(), true); same(select(2, NamePlate1:IsProtected()), true)
+        same(WorldFrame:IsProtected(), false, "a plate does not protect the world")
         same(issecurevariable(_G, "NamePlate1"), true, "made by the client")
         for _, method in ipairs({ "CanChangeHitTestPoints", "ClearAllHitTestPoints", "GetHitTestPoints",
             "SetAllHitTestPoints", "SetHitTestPoints", "SetStackingBoundsFrame" }) do
@@ -124,6 +126,62 @@ fn a_plate_is_a_frame_of_the_world() {
             same(CreateFrame("Frame")[method], nil, method .. " of another frame")
         end
         same(pcall(CreateFrame, "NamePlate"), false, "addons cannot make one")
+    "#);
+}
+
+#[test]
+fn plates_have_the_levels_from_100_and_the_target_the_highest() {
+    run(r#"
+        add({ distance = 30 }); add({ distance = 5 }); add({ distance = 20 })
+        A_Admin.SetInCombat(true)
+        local function levels()
+            local list = {}
+            for i = 1, 3 do list[i] = plate("nameplate" .. i):GetFrameLevel() end
+            return table.concat(list, " ")
+        end
+        same(levels(), "100 102 101", "the nearer the higher")
+        local child = CreateFrame("Frame", nil, NamePlate1)
+        local moved = CreateFrame("Frame")
+        moved:SetParent(NamePlate1)
+        same(child:GetFrameStrata(), "MEDIUM"); same(moved:GetFrameStrata(), "MEDIUM")
+        same(child:GetFrameLevel(), 101); same(moved:GetFrameLevel(), 101)
+        A_Admin.TargetWorldUnit("nameplate1")
+        A_Admin.AdvanceTime(0.1)
+        same(levels(), "102 101 100", "the target")
+        same(child:GetFrameLevel(), 103, "a child follows its plate"); same(moved:GetFrameLevel(), 103)
+        local unit_frame = NamePlate1.UnitFrame
+        if unit_frame then
+            same(unit_frame:GetFrameStrata(), "MEDIUM"); same(unit_frame:GetFrameLevel(), 2)
+        end
+        same(NamePlate1:GetFrameStrata(), "WORLD")
+    "#);
+}
+
+#[test]
+fn only_secure_code_reads_the_hit_test_points() {
+    run(r#"
+        fight(1)
+        same(#NamePlate1:GetHitTestPoints(), 0)
+        local ok, message = addon(function() return NamePlate1:GetHitTestPoints() end)
+        same(ok, false)
+        same(message, "NamePlate1:GetHitTestPoints(): Action[FrameMeasurement] failed because[Can't measure restricted regions]:"
+            .. " attempted from: Frame:GetHitTestPoints().\nLua Taint: TestAddon")
+    "#);
+}
+
+#[test]
+fn an_addon_works_on_and_beside_a_protected_plate_in_combat() {
+    run(r#"
+        fight(1)
+        local ok, message = addon(function()
+            local beside = CreateFrame("Frame", nil, UIParent)
+            beside:SetPoint("BOTTOM", NamePlate1, "TOP")
+            local inside = CreateFrame("Frame", nil, NamePlate1)
+            inside:SetPoint("CENTER")
+            inside:Hide(); inside:Show()
+        end)
+        same(ok, true, message)
+        same(WorldFrame:IsProtected(), false)
     "#);
 }
 

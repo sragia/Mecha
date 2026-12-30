@@ -4,6 +4,7 @@
 
 use super::{Plate, PlateUnit};
 use crate::LayoutRect;
+use crate::lua_api::frame::methods::core_state::identity::object_label;
 use crate::lua_api::layout::anchor_position;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, create_table, extract_frame_id,
@@ -18,8 +19,7 @@ use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
 use rilua::{LuaResult, Val, runtime_error};
 
-/// `Frame::object_type_name` of a nameplate; `GetObjectType` answers `Frame`.
-pub(crate) const OBJECT_TYPE: &str = "NamePlate";
+pub(crate) use crate::lua_api::nameplate_rules::OBJECT_TYPE;
 
 #[derive(Default)]
 pub(super) struct HitTest {
@@ -188,12 +188,28 @@ fn read_binding(state: &mut LuaState, entry: Val) -> LuaResult<Option<Binding>> 
     )
 }
 
+/// MEASURED: tainted code may not read the points, in combat or not.
+fn refuse_tainted(state: &LuaState, frame: u64) -> LuaResult<()> {
+    if rilua::api::stack_taint_origin(state).is_none() {
+        return Ok(());
+    }
+    let label = object_label(&*borrow_state(state)?, frame);
+    let method = "GetHitTestPoints";
+    let reason = format!(
+        "Action[FrameMeasurement] failed because[Can't measure restricted regions]: attempted from: Frame:{method}()."
+    );
+    Err(crate::lua_api::taint::method_error(
+        state, &label, method, &reason,
+    ))
+}
+
 fn get_points(state: &mut LuaState) -> LuaResult<u32> {
     let frame = frame_id_from_stack(state, 1)?;
     let points = plate(&*borrow_state(state)?, frame)?
         .hit_test
         .points
         .clone();
+    refuse_tainted(state, frame)?;
     let list = create_table(state);
     state.push(list);
     let Val::Table(list) = list else { return Ok(1) };

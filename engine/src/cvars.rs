@@ -468,6 +468,13 @@ fn parse_default_cvars() -> (
     insert_profile_cvars(&mut defaults, &mut original_names);
     insert_script_bucket_cvars(&mut defaults, &mut original_names);
     remove_profile_cvars(&mut defaults, &mut original_names);
+    // After the removals: `nameplateMotionSpeed` left in 12.0.0 and is back.
+    #[cfg(feature = "retail-12-2-0")]
+    insert_cvar_defaults(
+        &mut defaults,
+        &mut original_names,
+        PATCH_12_2_MEASURED_CVARS,
+    );
     #[cfg(not(modern_retail_api))]
     remove_classic_absent_cvars(&mut defaults, &mut original_names);
     (defaults, original_names, no_default)
@@ -1048,6 +1055,20 @@ const PATCH_12_2_CVARS: &[(&str, &str)] = &[
     ("TTSUseCharacterSettings", "1"),
     ("worldMapShowCursorCoords", "1"),
     ("worldMapShowPlayerCoords", "1"),
+];
+/// MEASURED on 12.2.0.71601 (a PTR build), values and defaults
+/// (`tests/conformance/client/*-probe9.json`).
+#[cfg(feature = "retail-12-2-0")]
+const PATCH_12_2_MEASURED_CVARS: &[(&str, &str)] = &[
+    ("nameplateBottomInset", "0.100000"),
+    ("nameplateEnemyNpcAuraDisplay", "\u{2}G"),
+    ("nameplateEnemyPlayerAuraDisplay", "\u{2}G"),
+    ("nameplateMotionSpeed", "0.025000"),
+    ("nameplateTopInset", "0.080000"),
+    ("SoftTargetInteractOnlyInRange", "0"),
+    ("SoftTargetReticle", "0"),
+    ("SoftTargetReticleColor", "ffffffff"),
+    ("SoftTargetReticleOffset", "100"),
 ];
 /// Whether one of the clients has a built-in CVar with this lower-case name.
 fn is_client_cvar(key: &str) -> bool {
