@@ -259,4 +259,23 @@ C.inferred("edit-box.disabled", "wiki:API:EditBox_SetEnabled", function()
 	C.eq(box:HasFocus(), true, "focus after Enable")
 end)
 
+C.inferred("mouse.region-events", "ui:Blizzard_APIDocumentationGenerated/SystemDocumentation.lua", function()
+	local button = CreateFrame("Button", nil, UIParent)
+	button:SetSize(20, 20)
+	button:SetPoint("CENTER")
+	local log = {}
+	button:SetScript("OnMouseDown", function() log[#log + 1] = "down" end)
+	button:SetScript("OnClick", function() log[#log + 1] = "click" end)
+	local listener = CreateFrame("Frame")
+	listener:RegisterEvent("GLOBAL_REGION_MOUSE_DOWN")
+	listener:RegisterEvent("GLOBAL_REGION_MOUSE_UP")
+	listener:SetScript("OnEvent", function(_, event, region, mouseButton)
+		log[#log + 1] = event:match("_(%u+)$") .. " " .. tostring(region == button) .. " " .. mouseButton
+	end)
+	Mecha.Click(button, "LeftButton")
+	listener:UnregisterAllEvents()
+	button:Hide()
+	C.eq(table.concat(log, ", "), "DOWN true LeftButton, down, UP true LeftButton, click", "order")
+end)
+
 C.done()

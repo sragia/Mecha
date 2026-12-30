@@ -310,6 +310,13 @@ fn pet_has_action_bar(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// `GetPetActionsUsable()`. MEASURED on 12.2.0.71601: false without a pet.
+/// INFERRED from its name: true with the action bar of a pet.
+#[cfg(feature = "retail-12-2-0")]
+fn get_pet_actions_usable(state: &mut LuaState) -> LuaResult<u32> {
+    pet_has_action_bar(state)
+}
+
 /// `GetPetIcon()` — current summoned pet portrait texture, or nil when no pet
 /// is summoned.
 fn get_pet_icon(state: &mut LuaState) -> LuaResult<u32> {
@@ -377,6 +384,8 @@ pub fn register_all(lua: &mut rilua::Lua) -> crate::Result<()> {
         LuaApiMut::register_function(lua, "IsPetAttackAction", is_pet_attack_action)?;
         commands::register(lua)?;
     }
+    #[cfg(feature = "retail-12-2-0")]
+    LuaApiMut::register_function(lua, "GetPetActionsUsable", get_pet_actions_usable)?;
     if crate::client_profile::ACTIVE.is_classic() {
         commands::register_classic(lua)?;
     }

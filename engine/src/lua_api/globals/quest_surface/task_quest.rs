@@ -351,6 +351,16 @@ pub fn build_task_quest_info(state: &mut LuaState) -> LuaResult<u32> {
         };
         table_set(state, info, "numObjectives", Val::Num(f64::from(count)));
         table_set(state, info, "isMapIndicatorQuest", Val::Bool(false));
+        let in_progress = {
+            let sim = borrow_state(state)?;
+            let mut entries = sim.quest_log_entries.entries.iter();
+            entries.any(|entry| entry.quest_id == quest.quest_id)
+        };
+        table_set(state, info, "inProgress", Val::Bool(in_progress));
+        // INFERRED: a world quest starts nowhere and is not one of the daily quests.
+        for name in ["isQuestStart", "isDaily", "isCombatAllyQuest", "isMeta"] {
+            table_set(state, info, name, Val::Bool(false));
+        }
         set_array_value(state, result_ref, out_index, info);
     }
 

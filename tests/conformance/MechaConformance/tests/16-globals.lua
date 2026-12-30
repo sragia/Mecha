@@ -163,4 +163,29 @@ C.documented("macro.state-driver-of-a-bar", "ui:Blizzard_FrameXML/SecureStateDri
 	UnregisterStateDriver(bar, "page")
 end)
 
+C.documented("camera.info", "client:12.2.0.71601-probe9 default.GetUICameraInfo", function()
+	local values = { GetUICameraInfo(82) }
+	C.eq(#values, 10, "values")
+	assertTrue(math.abs(values[1] - 3.2697367668152) < 1e-9, "x of 82")
+	C.eq(values[8], -1, "variation of 82")
+	C.eq(values[10], false, "centre of 82")
+	C.eq((select(10, GetUICameraInfo(238))), true, "centre of 238")
+	C.eq((GetUICameraInfo(0)), 0, "no such camera")
+end)
+
+C.documented("unit.no-battle-pet", "client:12.2.0.71601-probe9 unit.*", function()
+	C.eq(UnitBattlePetType("player"), nil, "type")
+	C.eq(UnitExists("boss5"), false, "nobody")
+	C.eq((UnitDistanceSquared("boss5")), 0, "distance to nobody")
+	C.eq((select(2, UnitDistanceSquared("boss5"))), false, "not known")
+end)
+
+C.inferred("unit.distance-in-a-group", "wiki:API UnitDistanceSquared", function()
+	Mecha.ApplyScenario("party-dungeon")
+	local distance, checked = UnitDistanceSquared("party1")
+	C.eq(checked, true, "known")
+	C.eq(distance < 40 * 40, true, "within the range of heals")
+	Mecha.Reset()
+end)
+
 C.done()

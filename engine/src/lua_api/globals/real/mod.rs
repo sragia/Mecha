@@ -411,6 +411,8 @@ pub mod totems;
 #[cfg(any(feature = "client-wrath", feature = "client-mists"))]
 pub(crate) mod tracked_achievements;
 pub(crate) mod trainer_services;
+#[cfg(any(feature = "retail-12-2-0", feature = "client-wowforever"))]
+pub(crate) mod ui_camera;
 pub mod ui_widget_container;
 #[cfg(feature = "charged-power-points")]
 pub(crate) mod unit_charged_power_points;

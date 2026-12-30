@@ -1,0 +1,22 @@
+{
+  "build": "1.60.1.71139",
+  "sources": {
+    "UiCamera.csv": {
+      "url": "https://wago.tools/db2/UiCamera/csv?build=1.60.1.71139",
+      "sha256": "6327021cca4fb82e3e11bf8a9723a533753f252233b5aa2b1235f4f9cdf9161d",
+      "columns": [
+        "ID",
+        "Pos_0",
+        "Pos_1",
+        "Pos_2",
+        "LookAt_0",
+        "LookAt_1",
+        "LookAt_2",
+        "AnimID",
+        "AnimVariation",
+        "AnimFrame",
+        "Flags"
+      ]
+    }
+  }
+}

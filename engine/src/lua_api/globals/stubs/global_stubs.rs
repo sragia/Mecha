@@ -126,7 +126,6 @@ static GLOBAL_FALSE_STUBS: &[&str] = &[
     // PlayerIsTimerunning is SimState-backed in rilua_timerunning.rs, not a stub.
     "ShouldShowLevelSquishDialog",
     "UnitCanAssist",
-    "UnitDistanceSquared",
     "UnitInAura",
     "UnitIsOtherPlayersBattlePet",
     "UnitIsQuestBoss",
@@ -224,7 +223,6 @@ static GLOBAL_ZERO_STUBS: &[&str] = &[
     // UnitResistance / UnitRangedAttackPower / UnitRangedCriticalStrike /
     // UnitRangedDamage / UnitReaction / UnitHealthMax / UnitPowerMax /
     // UnitXP / UnitXPMax are SimState-backed in unit_stats.rs, not stubs.
-    "UnitBattlePetType",
     "UnitIsAFK",
     "UnitIsDND",
     "UnitIsUnit",
@@ -240,10 +238,11 @@ static GLOBAL_CUSTOM_STUBS: &[(&'static str, RustFn)] = &[
     // true so model-reload paths progress instead of bailing out. We don't
     // simulate model load timing — the model is always "ready".
     ("IsUnitModelReadyForUI", stub_true),
-    // GetUICameraInfo returns nothing; callers nil-check the first return
-    // and skip the camera setup branch when unset. This is fine for a
-    // headless 2D simulator that doesn't render 3D models anyway.
+    // The other clients have it in real/ui_camera.rs.
+    #[cfg(not(any(feature = "retail-12-2-0", feature = "client-wowforever")))]
     ("GetUICameraInfo", stub_nil),
+    // MEASURED on 12.2.0.71601 (`unit.*`): nil for a unit that is no battle pet, and there are none.
+    ("UnitBattlePetType", stub_nil),
 ];
 
 /// The expansion of a client is a constant in the client too.

@@ -96,7 +96,7 @@ pub(crate) fn constant_answer(
     let constant = Val::Function(state.gc.alloc_closure(closure));
     let in_client = crate::api_manifest::active()
         .is_some_and(|manifest| manifest.has_function(api_name) == Some(true));
-    if in_client {
+    if in_client && !crate::lua_api::manifest_api::is_right_by_default(api_name) {
         crate::lua_api::manifest_api::fixed_answer(state, api_name, constant)
     } else {
         constant

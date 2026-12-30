@@ -27,7 +27,8 @@ Until then Mecha assumes an answer. All of this works on the PTR.
   inside an escape sequence stops the game with a fatal error, so Mecha should report one.
 - The speed with very long texts was not measured.
 
-**Cooldowns and animations.** Compared by eye with screenshots of the client. Not compared:
+**Cooldowns and animations.** Compared by eye with screenshots of the client. Not compared, `/nextcard` of
+`tools/MechaProbe` shows all of it on one page:
 
 - `SetUseCircularEdge` with another scale than the default, and `SetRadialProgressBarFeather` in reverse or on a full circle.
 - Whether the cut of a frame with `SetClipsChildren` moves along while an animation moves it. In Mecha it does.
@@ -36,7 +37,8 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 **Windows and mouse**
 
 - Dragging a clamped window against the edge of the screen is not exact.
-- The events `GLOBAL_REGION_MOUSE_DOWN` and `GLOBAL_REGION_MOUSE_UP` never come.
+- When `GLOBAL_REGION_MOUSE_DOWN` and `GLOBAL_REGION_MOUSE_UP` come, and which of several frames they name, is assumed: before the
+  scripts, and the topmost. Squares 21 to 24 of `/nextcard` ask.
 - Who takes the mouse beside a frame with `SetToplevel` is assumed: its siblings are not compared by level across it.
 
 **Macros and fights**
@@ -53,10 +55,9 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 - Housing filters are remembered but change nothing. Trading and the guild bank show few details.
 
 **Functions that only give a default answer.** `mecha check` lists them as `unmodelledCalls` when an addon calls one. Blizzard's
-windows and public addons came across these: `IsWargame`, `InCinematic`, `UnitBattlePetType`, `UnitDistanceSquared`, `IsChatAFK`,
-`IsChatDND`, `FlashClientIcon`, `Screenshot`, `PickupCompanion`, `GetPetActionsUsable`, `GetUICameraInfo`, `BNRequestInviteFriend`,
-`Sound_GameSystem_RestartSoundSystem`, `C_Club.GetInfoFromLastCommunityChatLine`, `C_VoiceChat.SetPortraitTexture`,
-`C_TaskQuest.GetQuestsOnMap` and parts of `C_QuestLog.GetInfo`.
+windows call `UnitPredictedPowerCost`, `GetActionBarToggles`, `GetTotemInfo` (`modRate`, `spellID`), `UnitTrialBankedLevels` and
+`C_Container.GetContainerItemInfo` (`hasLoot`) at every login. Assumed: `UnitDistanceSquared` is 10 yards for members of the group in
+range and 60 for others, and `GetPetActionsUsable` holds when the pet has an action bar.
 
 ## WoW Forever
 

@@ -409,7 +409,12 @@ fn write_quest_row(
     table_set(state, table, "isBounty", Val::Bool(flags.is_bounty));
     table_set(state, table, "campaignID", Val::Num(f64::from(campaign)));
     table_set(state, table, "isAutoComplete", Val::Bool(auto_complete));
-    table_set(state, table, "questClassification", Val::Num(classification));
+    table_set(
+        state,
+        table,
+        "questClassification",
+        Val::Num(classification),
+    );
     Ok(())
 }
 
@@ -623,6 +628,17 @@ fn write_quest_constant_stub_fields(state: &mut LuaState, t: Val, is_header: boo
     table_set(state, t, "isScaling", Val::Bool(false));
     table_set(state, t, "readyForTranslation", Val::Bool(false));
     table_set(state, t, "suggestedGroup", Val::Num(0.0));
+    if ACTIVE.shares_retail_12_api() {
+        // MEASURED on 12.2.0.71601 (`default.quest-log`): false for quests and plain headers.
+        for name in [
+            "useMinimalHeader",
+            "sortAsNormalQuest",
+            "isInternalOnly",
+            "isAbandonOnDisable",
+        ] {
+            table_set(state, t, name, Val::Bool(false));
+        }
+    }
 }
 
 fn write_header_constant_fields(state: &mut LuaState, t: Val) {

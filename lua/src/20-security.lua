@@ -260,8 +260,14 @@ local function isEnabled(frame)
 end
 
 -- Every press sends its event before the scripts of the frame, every release after them. Menus close on it.
-local function pressed(button)
+-- The events that name the frame come before its scripts.
+local function pressed(button, frame)
 	I.fire("GLOBAL_MOUSE_DOWN", button)
+	I.fire("GLOBAL_REGION_MOUSE_DOWN", frame, button)
+end
+
+local function letGo(button, frame)
+	I.fire("GLOBAL_REGION_MOUSE_UP", frame, button)
 end
 
 local function released(button)
@@ -343,9 +349,10 @@ Mecha.Click = I.entry(function(frame, button)
 	if isEnabled(frame) then
 		onDown, onUp = clickEdges(frame, button)
 	end
-	pressed(button)
+	pressed(button, frame)
 	-- The event can have hidden or disabled the frame.
 	if not frame:IsVisible() then
+		letGo(button)
 		released(button)
 		return false
 	end
@@ -359,6 +366,7 @@ Mecha.Click = I.entry(function(frame, button)
 		end
 		push(frame, frame:IsVisible())
 	end
+	letGo(button, frame:IsVisible() and frame or nil)
 	releaseText()
 	-- A frame that was hidden meanwhile hears nothing of the release.
 	if frame:IsVisible() then
@@ -475,8 +483,9 @@ Mecha.Drag = I.entry(function(frame, target, y)
 
 	local button = "LeftButton"
 	pointAt(frame)
-	pressed(button)
+	pressed(button, frame)
 	if not frame:IsVisible() then
+		letGo(button)
 		released(button)
 		interactive(frame, "drag")
 	end
@@ -497,6 +506,8 @@ Mecha.Drag = I.entry(function(frame, target, y)
 			Mecha.AdvanceTime(0.1)
 		end
 	end
+	local over = byDistance and frame or target
+	letGo(button, over ~= WorldFrame and over:IsVisible() and over or nil)
 	releaseText()
 	if dragged then
 		-- The dragged frame hears no OnMouseUp, one that let the press through does.

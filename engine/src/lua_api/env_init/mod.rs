@@ -145,6 +145,8 @@ fn register_runtime_surface_bootstrap(lua: &mut rilua::Lua) -> crate::Result<()>
     bootstrap::init_runtime_surface_bootstrap(lua)?;
     super::globals::real::display_scale::register(lua)?;
     super::globals::real::screenshot::register(lua)?;
+    #[cfg(any(feature = "retail-12-2-0", feature = "client-wowforever"))]
+    super::globals::real::ui_camera::register(lua)?;
     super::env_runtime::register_screen_dimensions(lua.state_mut());
     #[cfg(feature = "retail-12-1-5")]
     super::globals::real::profession_spell_selection::register(lua)?;

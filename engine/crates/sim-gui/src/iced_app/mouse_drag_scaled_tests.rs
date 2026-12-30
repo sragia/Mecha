@@ -178,6 +178,37 @@ fn a_title_bar_hears_the_end_of_the_drag_that_moves_its_window() {
 }
 
 #[test]
+fn an_event_names_the_frame_under_a_mouse_button_and_nothing_for_the_world() {
+    let mut app = app_with_window();
+    let listen = r#"
+        local events = CreateFrame("Frame")
+        events:RegisterEvent("GLOBAL_REGION_MOUSE_DOWN")
+        events:RegisterEvent("GLOBAL_REGION_MOUSE_UP")
+        events:SetScript("OnEvent", function(_, event, region, button)
+            local name = region and region:GetName() or "nothing"
+            table.insert(Log, event:match("_(%u+)$") .. " " .. name .. " " .. button)
+        end)
+    "#;
+    app.env.borrow().exec(listen).expect("listener");
+    let mut click = |x: f32, y: f32| {
+        app.handle_mouse_move(Point::new(x, y));
+        app.handle_mouse_down(Point::new(x, y));
+        app.handle_mouse_up(Point::new(x, y));
+        log_and_place(&app).0
+    };
+    assert_eq!(
+        click(285.0, 115.0),
+        "event GLOBAL_MOUSE_DOWN LeftButton, DOWN CloseButton LeftButton, \
+         UP CloseButton LeftButton, click, event GLOBAL_MOUSE_UP LeftButton"
+    );
+    assert_eq!(
+        click(600.0, 500.0),
+        "event GLOBAL_MOUSE_DOWN LeftButton, DOWN nothing LeftButton, \
+         UP nothing LeftButton, event GLOBAL_MOUSE_UP LeftButton"
+    );
+}
+
+#[test]
 fn a_window_follows_the_mouse_until_it_is_stopped_or_hidden() {
     let mut app = app_with_window();
     app.env.borrow().exec("Window:StartMoving()").unwrap();

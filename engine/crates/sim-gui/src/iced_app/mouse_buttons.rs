@@ -123,6 +123,7 @@ impl App {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state(button.name(), true);
         self.fire_global_mouse_event(button.name(), true);
+        self.fire_region_mouse_event(Some(pos), button.name(), true);
         self.press_other_button(pos, button);
     }
 
@@ -186,6 +187,7 @@ impl App {
         }
         self.sync_mouse_position(pos);
         self.set_mouse_button_state(button.name(), false);
+        self.fire_region_mouse_event(Some(pos), button.name(), false);
         self.release_other_button(Some(pos), button);
         self.fire_global_mouse_event(button.name(), false);
     }
@@ -199,6 +201,7 @@ impl App {
         if is_down {
             self.set_mouse_button_state(button.name(), false);
             self.handle_mouse_leave();
+            self.fire_region_mouse_event(None, button.name(), false);
             self.release_other_button(None, button);
             self.fire_global_mouse_event(button.name(), false);
         }

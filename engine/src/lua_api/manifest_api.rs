@@ -513,21 +513,34 @@ fn is_function(
 
 /// Functions whose default is the true answer here, because the simulated character has nothing
 /// that they could tell about: no garrison followers, no quest with a time limit, no unit that a
-/// quest names as its boss. Their calls do not count as unmodelled.
+/// quest names as its boss, no battle pets, no war games, no cinematics, no voice chat and no
+/// lines from communities. Others only act outside of the interface, such as on the sound.
+/// Their calls do not count as unmodelled.
 const RIGHT_BY_DEFAULT: &[&str] = &[
+    "BNRequestInviteFriend",
+    "C_Club.GetInfoFromLastCommunityChatLine",
     "C_Garrison.GetFollowerAbilities",
     "C_Garrison.GetFollowerAbilityInfo",
     "C_Garrison.GetFollowerInfo",
     "C_Garrison.IsFollowerCollected",
     "C_QuestLog.GetQuestTimers",
     "C_TrainingRoom.IsInTrainingRoom",
+    "C_VoiceChat.SetPortraitTexture",
     "FlashClientIcon",
     "GetEvictionTimeRemaining",
     "GetRewardSkillLineID",
+    "InCinematic",
+    "IsWargame",
     "PlayAutoAcceptQuestSound",
+    "Sound_GameSystem_RestartSoundSystem",
+    "UnitBattlePetType",
     "UnitDefenseSkill",
     "UnitIsQuestBoss",
 ];
+
+pub(crate) fn is_right_by_default(name: &str) -> bool {
+    RIGHT_BY_DEFAULT.contains(&name)
+}
 
 fn install_stub(
     state: &mut LuaState,
@@ -536,7 +549,7 @@ fn install_stub(
     member: &str,
     name: &str,
 ) {
-    let answer = if RIGHT_BY_DEFAULT.contains(&name) {
+    let answer = if is_right_by_default(name) {
         call_right_default
     } else {
         call_stub

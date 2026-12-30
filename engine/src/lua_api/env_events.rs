@@ -300,6 +300,20 @@ impl WowLuaEnv {
     }
 
     /// Fire an event with arguments to all registered frames.
+    /// `GLOBAL_REGION_MOUSE_DOWN` or `_UP`: the frame that a mouse button meets, nil for none.
+    pub fn fire_region_mouse_event(
+        &self,
+        event: &str,
+        frame: Option<u64>,
+        button: &str,
+    ) -> Result<()> {
+        let region = match frame {
+            Some(id) => frame_ref(self.lua.borrow_mut().state_mut(), id)?,
+            None => Val::Nil,
+        };
+        self.fire_event_with_args(event, &[region, self.lua_string(button)])
+    }
+
     pub fn fire_event_with_args(&self, event: &str, args: &[Val]) -> Result<()> {
         let saved_top = {
             let mut lua = self.lua.borrow_mut();

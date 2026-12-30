@@ -161,11 +161,10 @@ pub(in crate::lua_api::globals) fn is_flagged_for_pvp(sim: &SimState, unit: &str
     }
     let is_pvp = unit == "player" && sim.player.pvp_actual;
     #[cfg(feature = "retail-12-1-5")]
-    let is_pvp = is_pvp
-        || visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
+    let is_pvp =
+        is_pvp || visible_party_member(sim, unit).is_some_and(|member| member.pvp.unwrap_or(false));
     is_pvp
 }
-
 
 /// The value of `LE_REALM_RELATION_SAME`.
 pub(super) const SAME_REALM: f64 = 1.0;
@@ -314,6 +313,33 @@ pub(super) fn unit_in_range(state: &mut LuaState) -> LuaResult<u32> {
     let in_range = unit_is_in_range(state, &unit)?;
     state.push(Val::Bool(in_range));
     state.push(Val::Bool(!unit.is_empty()));
+    Ok(2)
+}
+
+/// `UnitDistanceSquared(unit)`: "Returns the squared distance to a unit in your group"
+/// (warcraft.wiki.gg), and whether it is known. MEASURED on 12.2.0.71601 (`unit.absent`): 0 and
+/// false for a unit that is not there.
+///
+/// The simulator knows only who is in range. INFERRED: 10 yards for them and 60 for the others,
+/// on both sides of the 40 yards of `UnitInRange`; the player is 0 away from itself.
+pub(super) fn unit_distance_squared(state: &mut LuaState) -> LuaResult<u32> {
+    let unit = String::from_stack(state, 1)?;
+    let yards = {
+        let st = borrow_state(state)?;
+        match canonical_unit(&st, &unit) {
+            "player" => Some(0.0),
+            other => active_group_member_index(&st, other).map(|index| {
+                if st.raid.out_of_range.contains(&index) {
+                    60.0
+                } else {
+                    10.0
+                }
+            }),
+        }
+    };
+    let yards: Option<f64> = yards;
+    state.push(Val::Num(yards.map_or(0.0, |yards| yards * yards)));
+    state.push(Val::Bool(yards.is_some()));
     Ok(2)
 }
 
