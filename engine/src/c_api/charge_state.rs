@@ -313,8 +313,14 @@ fn select_recharge_times(charge: SpellChargeState, now: f64) -> Option<(f64, f64
     }
     // Forever SpellDocumentation.lua:274 and SpellBookDocumentation.lua:198;
     // R17 confirms supported inactive charge systems return a zero duration object.
+    // MEASURED (12.2.0.71601, `open.charge-duration`): the client's start is 0 with all charges.
+    let start = if cfg!(feature = "retail-12-2-0") {
+        0.0
+    } else {
+        now
+    };
     (cfg!(feature = "retail-12-0-5") || super::c_spell::uses_r17_duration_behavior()).then_some((
-        now,
+        start,
         0.0,
         charge.charge_mod_rate,
     ))

@@ -55,14 +55,35 @@ pub(crate) fn active_totem(state: &LuaState, slot: usize) -> LuaResult<Option<To
     Ok(totem.filter(|totem| totem.is_active_at(now)).cloned())
 }
 
+/// `modRate` and `spellID`: documented for 12.2 and Forever.
+const RETURNS_RATE_AND_SPELL: bool =
+    cfg!(feature = "retail-12-2-0") || cfg!(feature = "client-wowforever");
+
+/// MEASURED (12.2.0.71601, `secrets.totem`): an empty slot has the name "", and 0 as rate and
+/// spell. The other clients keep five values without a name.
+fn push_empty_totem(state: &mut LuaState) -> u32 {
+    let measured = cfg!(feature = "retail-12-2-0");
+    state.push(Val::Bool(false));
+    let name = if measured {
+        create_string(state, "")
+    } else {
+        Val::Nil
+    };
+    state.push(name);
+    state.push(Val::Num(0.0));
+    state.push(Val::Num(0.0));
+    state.push(Val::Nil);
+    if !measured {
+        return 5;
+    }
+    state.push(Val::Num(0.0));
+    state.push(Val::Num(0.0));
+    7
+}
+
 fn get_totem_info(state: &mut LuaState) -> LuaResult<u32> {
     let Some(totem) = read_totem(state)? else {
-        state.push(Val::Bool(false));
-        state.push(Val::Nil);
-        state.push(Val::Num(0.0));
-        state.push(Val::Num(0.0));
-        state.push(Val::Nil);
-        return Ok(5);
+        return Ok(push_empty_totem(state));
     };
 
     state.push(Val::Bool(true));
@@ -71,7 +92,7 @@ fn get_totem_info(state: &mut LuaState) -> LuaResult<u32> {
     state.push(Val::Num(totem.start_time));
     state.push(Val::Num(totem.duration));
     push_texture(state, totem.icon);
-    if ACTIVE == ClientProfile::WowForever {
+    if RETURNS_RATE_AND_SPELL {
         state.push(Val::Num(totem.mod_rate));
         state.push(Val::Num(f64::from(totem.spell_id)));
         return Ok(7);

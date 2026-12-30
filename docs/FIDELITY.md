@@ -21,6 +21,7 @@ The conformance tests compare Mecha with them.
 | Textures, borders, backdrops, fonts, status bars, masks, buttons | screenshots of `tools/RenderCard`, point by point |
 | Status bars that move, follow a timer or are hidden: when the value and when the texture changes | client answers, frame by frame |
 | Times and countdown texts of cooldowns, and when animations run their scripts | client answers |
+| Auras of a new target, heal prediction, `EnumerateFrames`, radial progress, where a moved or sized window hangs | client answers in the open world (PTR) |
 | What `debugstack` and `debuglocals` show | client answers |
 | Nameplates: type, protection, strata and levels, secrets of the health bar, hit-test points, which frame is used again, CVars | client answers in the open world (PTR) |
 | Order of mouse scripts: clicks, drags, sliders, focus, and what frames below hear | `/mousecard` of `tools/MechaProbe`, 19 tasks done by hand |

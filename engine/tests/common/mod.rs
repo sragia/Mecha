@@ -29,6 +29,7 @@ pub mod secret_results;
 pub mod spell_tooltip;
 #[cfg(feature = "client-retail")]
 pub mod store_catalog_fixture;
+pub mod target_debuffs;
 pub mod test_addon;
 #[cfg(target_os = "linux")]
 mod timeout_reexec;

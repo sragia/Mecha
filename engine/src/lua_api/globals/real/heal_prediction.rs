@@ -44,6 +44,24 @@ const FIELDS: &[(&str, Field)] = &[
     }),
 ];
 
+/// MEASURED (12.2.0.71601, `heal-prediction.defaults`): 1.05 as a float32. 1 on the other
+/// clients, which were not asked.
+const DEFAULT_OVERFLOW_PERCENT: f64 = if cfg!(feature = "retail-12-2-0") {
+    1.05_f32 as f64
+} else {
+    1.0
+};
+
+/// The number as the client keeps it: MEASURED on 12.2.0.71601 (`heal-prediction.*`), the overflow
+/// and the percentages are float32.
+fn client_float(value: f64) -> f64 {
+    if cfg!(feature = "retail-12-2-0") {
+        f64::from(value as f32)
+    } else {
+        value
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Settings {
     damage_absorb_clamp_mode: f64,
@@ -61,7 +79,7 @@ impl Default for Settings {
             heal_absorb_clamp_mode: 0.0,
             heal_absorb_mode: 0.0,
             incoming_heal_clamp_mode: 0.0,
-            incoming_heal_overflow_percent: 1.0,
+            incoming_heal_overflow_percent: DEFAULT_OVERFLOW_PERCENT,
             maximum_health_mode: 0.0,
         }
     }
@@ -125,15 +143,21 @@ impl Calculator {
         }
     }
 
-    /// `UnitIncomingHealClampMode`: MissingHealth, MaximumHealth. INFERRED: the overflow
-    /// percentage raises the maximum health that heals may fill.
+    /// `UnitIncomingHealClampMode`: MissingHealth, MaximumHealth. The overflow percentage
+    /// raises the maximum health that heals may fill; on 12.2 in both modes (MEASURED).
     fn incoming_heals(&self) -> Limited {
         let overflow = self.settings.incoming_heal_overflow_percent;
+        let filled = self.maximum_health() * overflow;
+        let maximum_mode = if cfg!(feature = "retail-12-2-0") {
+            filled
+        } else {
+            self.maximum_health()
+        };
         Limited {
             total: self.reduced(self.values.incoming_heals, self.values.heal_absorbs),
             boundary: match self.settings.incoming_heal_clamp_mode as i32 {
-                1 => self.maximum_health(),
-                _ => (self.maximum_health() * overflow - self.values.health).max(0.0),
+                1 => maximum_mode,
+                _ => (filled - self.values.health).max(0.0),
             },
         }
     }
@@ -163,16 +187,22 @@ impl Calculator {
     }
 
     fn current_health_percent(&self) -> f64 {
-        percent(self.values.health, self.maximum_health())
+        client_float(percent(self.values.health, self.maximum_health()))
     }
 
+    /// MEASURED (12.2.0.71601): the rest of the current percentage in float32, so 1 without any
+    /// health and 0.39999997615814 for 60 of 100.
     fn missing_health_percent(&self) -> f64 {
-        percent(self.missing_health(), self.maximum_health())
+        if cfg!(feature = "retail-12-2-0") {
+            client_float(1.0 - self.current_health_percent())
+        } else {
+            percent(self.missing_health(), self.maximum_health())
+        }
     }
 
     #[cfg(feature = "retail-12-2-0")]
     fn effective_health_percent(&self) -> f64 {
-        percent(self.effective_health(), self.values.health_max)
+        client_float(percent(self.effective_health(), self.values.health_max))
     }
 }
 
@@ -236,7 +266,11 @@ const METHODS: &[(&str, RustFn)] = &[
     ("SetIncomingHealOverflowPercent", |state| {
         configure(state, |settings| {
             &mut settings.incoming_heal_overflow_percent
-        })
+        })?;
+        let settings = &mut receiver(state)?.settings;
+        settings.incoming_heal_overflow_percent =
+            client_float(settings.incoming_heal_overflow_percent);
+        Ok(0)
     }),
     ("GetMaximumHealthMode", |state| {
         number(state, |object| object.settings.maximum_health_mode)

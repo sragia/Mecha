@@ -37,9 +37,14 @@ fn read(state: &mut LuaState, get: fn(RadialProgress) -> Val) -> LuaResult<u32> 
 
 fn number(value: Val) -> f64 {
     match value {
-        Val::Num(value) => value,
+        Val::Num(value) => f64::from(value as f32),
         _ => 0.0,
     }
+}
+
+/// MEASURED (12.2.0.71601, `radial.limits`): percent and offsets are float32 from 0 to 1.
+fn fraction(value: Val) -> f64 {
+    number(value).clamp(0.0, 1.0)
 }
 
 pub(super) fn clear_radial_progress_bar(state: &mut LuaState) -> LuaResult<u32> {
@@ -51,7 +56,7 @@ pub(super) fn clear_radial_progress_bar(state: &mut LuaState) -> LuaResult<u32> 
 }
 
 pub(super) fn set_radial_progress_bar_percent(state: &mut LuaState) -> LuaResult<u32> {
-    change(state, |radial, value| radial.percent = number(value))
+    change(state, |radial, value| radial.percent = fraction(value))
 }
 
 /// A StatusBar in the radial mode works "by driving the managed texture's radial progress fill
@@ -80,7 +85,7 @@ pub(super) fn get_radial_progress_bar_percent(state: &mut LuaState) -> LuaResult
 }
 
 pub(super) fn set_radial_progress_bar_start_offset(state: &mut LuaState) -> LuaResult<u32> {
-    change(state, |radial, value| radial.start_offset = number(value))
+    change(state, |radial, value| radial.start_offset = fraction(value))
 }
 
 pub(super) fn get_radial_progress_bar_start_offset(state: &mut LuaState) -> LuaResult<u32> {
@@ -88,7 +93,7 @@ pub(super) fn get_radial_progress_bar_start_offset(state: &mut LuaState) -> LuaR
 }
 
 pub(super) fn set_radial_progress_bar_end_offset(state: &mut LuaState) -> LuaResult<u32> {
-    change(state, |radial, value| radial.end_offset = number(value))
+    change(state, |radial, value| radial.end_offset = fraction(value))
 }
 
 pub(super) fn get_radial_progress_bar_end_offset(state: &mut LuaState) -> LuaResult<u32> {

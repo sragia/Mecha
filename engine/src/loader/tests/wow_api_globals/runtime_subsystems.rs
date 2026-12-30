@@ -307,7 +307,8 @@ fn hiding_parent_stops_active_child_animation_group() {
         "hiding a parent should stop playing child animations"
     );
     assert!(!paused, "stopped child animations should not remain paused");
-    assert!(done, "stopped child animations should be marked done");
+    // MEASURED on 12.2.0.71601 (`anim.life.*`): false after `Stop` too.
+    assert!(!done, "a stopped group is not done");
 }
 
 #[test]

@@ -624,7 +624,11 @@ impl WidgetRegistry {
         ids.iter().copied().find(|id| {
             self.widgets
                 .get(id)
-                .is_some_and(|frame| !frame.forbidden && is_frame_type(frame))
+                // As `IsForbidden` answers, so also without Blizzard's locked-down frames
+                // (MEASURED on 12.2.0.71601, `enumerate-frames`).
+                .is_some_and(|frame| {
+                    !frame.forbidden && !frame.is_fully_locked_down() && is_frame_type(frame)
+                })
         })
     }
 

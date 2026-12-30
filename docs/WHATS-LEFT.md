@@ -7,7 +7,7 @@ State of 30 December 2026. Mecha is ready for everyday addon work. This page lis
 
 Until then Mecha assumes an answer. All of this works on the PTR.
 
-- About 630 answers of the open world differ from Mecha's or have no function in Mecha yet. Many depend on the character, others are
+- About 600 answers of the open world differ from Mecha's or have no function in Mecha yet. Many depend on the character, others are
   real gaps: `node tests/conformance/run-client-probe.mjs tests/conformance/client/12.2.0.71601-probe9.json` lists them. The largest
   groups are text tooltips, animations and auras.
 - When a text to speech begins and ends. The voice of the measured computer answered with an internal error.
@@ -53,7 +53,7 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 - Housing filters are remembered but change nothing. Trading and the guild bank show few details.
 
 **Functions that only give a default answer.** `mecha check` lists them as `unmodelledCalls` when an addon calls one. Blizzard's
-windows call `UnitPredictedPowerCost`, `GetActionBarToggles`, `GetTotemInfo` (`modRate`, `spellID`), `UnitTrialBankedLevels` and
+windows call `UnitPredictedPowerCost`, `GetActionBarToggles`, `UnitTrialBankedLevels` and
 `C_Container.GetContainerItemInfo` (`hasLoot`) at every login. Assumed: `UnitDistanceSquared` is 10 yards for members of the group in
 range and 60 for others, and `GetPetActionsUsable` holds when the pet has an action bar.
 

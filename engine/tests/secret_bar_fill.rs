@@ -155,6 +155,10 @@ fn a_duration_of_a_restricted_cooldown_hides_its_times_from_addon_code() {
         local function hidden(spell)
             return as_addon(function() return C_Spell.GetSpellCooldownDuration(spell):HasSecretValues() end)
         end
+        -- A duration without a time hides nothing (measured), so give the spell a cooldown. It
+        -- needs a start after 0 to count.
+        A_Admin.AdvanceTime(1)
+        A_Admin.SetSpellCooldown(8690, 30)
         same(hidden(8690), false, "out of combat")
         A_Admin.SetInCombat(true)
         same(hidden(8690), true, "in combat")

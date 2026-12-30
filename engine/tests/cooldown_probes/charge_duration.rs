@@ -224,12 +224,18 @@ fn charge_duration_at_max_is_zero_span_fully_elapsed_at_query_time() {
             function() return C_ActionBar.GetActionChargeDuration(17) end,
             function() return C_SpellBook.GetSpellBookItemChargeDuration(BookSlot, 0) end,
         }
+        -- 12.2 gives the start 0 with all charges (measured), the other clients now.
+        local StartsAtZero = select(4, GetBuildInfo()) >= 120200
         for _, produce in ipairs(producers) do
             local before = GetTime()
             local d = produce()
             local after = GetTime()
             assert(d ~= nil, 'configured maximum charges must return a duration')
-            assert(d:GetStartTime() >= before and d:GetStartTime() <= after)
+            if StartsAtZero then
+                assert(d:GetStartTime() == 0)
+            else
+                assert(d:GetStartTime() >= before and d:GetStartTime() <= after)
+            end
             assert(d:GetStartTime() == d:GetEndTime())
             assert(d:GetTotalDuration() == 0 and d:GetModRate() == 2)
             assert(d:IsZero() and d:HasExpired() and not d:IsActive())

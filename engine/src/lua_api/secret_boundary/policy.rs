@@ -338,7 +338,7 @@ impl Policies {
                 .or_else(|| stride_start(&doc.args)),
             return_stride: stride_start(&doc.returns),
             never_returns: doc.never_secret_returns || queries_caps,
-            secret_returns: doc.secret_returns,
+            secret_returns: doc.secret_returns && measured_predicate(full_name).is_none(),
             predicates: predicates(full_name, doc),
             unit_args: (0..doc.args.len())
                 .filter(|index| {
@@ -609,7 +609,10 @@ fn split_result(
     let structure = manifest.structures.values().find(|fields| {
         fields.len() == returns.len()
             && fields.iter().any(|field| !field.secret_caps.is_empty())
-            && fields.iter().zip(returns).all(|(field, value)| same(field, value))
+            && fields
+                .iter()
+                .zip(returns)
+                .all(|(field, value)| same(field, value))
     });
     structure.map_or(documented, |fields| fields.iter().collect())
 }
@@ -666,7 +669,21 @@ fn predicates(name: &str, doc: &FunctionDoc) -> Vec<Predicate> {
     .into_iter()
     .filter_map(|(documented, predicate)| documented.then_some(predicate))
     .chain(duration_predicate(name, doc))
+    .chain(measured_predicate(name))
     .collect()
+}
+
+/// Functions whose secrecy the client decides by the unit, against or beyond their documentation
+/// (MEASURED on 12.2.0.71601, `unit-secrets.*`).
+fn measured_predicate(name: &str) -> Option<Predicate> {
+    if !cfg!(feature = "retail-12-2-0") {
+        return None;
+    }
+    match name {
+        "UnitGetIncomingHeals" => Some(Predicate::UnitIncomingHeals),
+        "UnitStagger" => Some(Predicate::UnitStagger),
+        _ => None,
+    }
 }
 
 /// INFERRED: a duration object hides its times where the function that gives the same times as

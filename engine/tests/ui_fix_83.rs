@@ -467,6 +467,7 @@ fn ui_fix_83_target_debuff_113746_publishes_fixture_aura_text() {
     let env = tooltip_full_env_helpers::setup_full_env();
     env.exec("A_Admin.SetTarget('Defias Pillager', 12, 1, true)")
         .unwrap();
+    crate::common::target_debuffs::seed_target_debuffs(&env);
     seed_target_debuff_control(&env);
     env.exec(TARGET_DEBUFF_113746).unwrap();
 }

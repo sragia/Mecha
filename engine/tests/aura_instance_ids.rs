@@ -1,5 +1,6 @@
 #![cfg(feature = "aura-instance-enumeration")]
 
+use crate::common::target_debuffs::seed_target_debuffs;
 use wow_ui_sim::lua_api::WowLuaEnv;
 
 fn seeded_env() -> WowLuaEnv {
@@ -35,6 +36,7 @@ fn seeded_env() -> WowLuaEnv {
 #[test]
 fn aura_instance_ids_follow_live_filters_and_blocking() {
     let env = seeded_env();
+    seed_target_debuffs(&env);
     // The `target` expectations read the stored target aura state, so the
     // selected target must be a hostile unit: `target` projects the targeted
     // unit's own auras. `player` queries do not depend on the selection.

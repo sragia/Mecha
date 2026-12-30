@@ -748,7 +748,9 @@ type BuffFixture<'a> = (&'a str, i32, i32, f64, &'a str, bool);
 /// The buffs of the player at the start: those that the default party can give, and food. Always
 /// the same ones, so that two runs look alike.
 const DEFAULT_PLAYER_BUFFS: &[BuffFixture<'_>] = &[
-    ("Devotion Aura", 465, 135893, 0.0, "party1", false),
+    // The player is a paladin and casts it: the client reads "player" as the caster of the first
+    // buff (MEASURED on 12.2.0.71601, `aura.player.HELPFUL.sourceUnit`).
+    ("Devotion Aura", 465, 135893, 0.0, "player", true),
     ("Battle Shout", 6673, 132333, 3600.0, "party2", true),
     ("Arcane Intellect", 1459, 135932, 3600.0, "party4", true),
     ("Well Fed", 104280, 136000, 3600.0, "player", false),

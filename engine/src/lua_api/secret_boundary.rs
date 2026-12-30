@@ -1278,15 +1278,14 @@ fn secret_table(
     if undocumented && (!context.secret_args || source.metatable().is_some()) {
         return None;
     }
-    // INFERRED: the documentation of `UnitHealthPercent` and its like names the capabilities of
-    // a number. With a color curve the result is a color, made for textures and bars.
+    // The documentation of `UnitHealthPercent` and its like names the capabilities of a number.
+    // With a color curve the result is a color. On 12.2 its channels have the Color capability
+    // alone (MEASURED, `caps.colour-curve`); before, INFERRED: the number's capabilities as well.
     let caps = match rule.shape {
-        Shape::CurveResult => caps.map(|caps| {
-            if caps == 0 {
-                0
-            } else {
-                caps | secret_caps::COLOR
-            }
+        Shape::CurveResult => caps.map(|caps| match caps {
+            0 => 0,
+            _ if cfg!(feature = "retail-12-2-0") => secret_caps::COLOR,
+            _ => caps | secret_caps::COLOR,
         }),
         _ => caps,
     };

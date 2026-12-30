@@ -218,7 +218,7 @@ pub(crate) fn stop_animation_groups_for_hidden_subtree(
         if let Some(group) = sim.animation_groups.get_mut(&group_id) {
             stop_group(group);
         }
-        super::release_group_alpha(sim, group_id);
+        super::stop_group_alpha(sim, group_id);
         super::apply_group_motion_state(sim, group_id);
         super::apply_group_radial_progress(sim, group_id);
         super::apply_group_texture_shift(sim, group_id);

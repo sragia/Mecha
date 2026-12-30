@@ -68,8 +68,8 @@ secrets. `settablesecurity` options 0 to 2 are enforced.
 - The presence of a secret is public: `secret == nil` is a public false for text and numbers (wiki) and tables (inferred).
 - `secretwrap` gives none (measured).
 - API results get the documented `SecretCaps`. Values derived by Lua operators or string functions get none (inferred).
-- A colour that a colour curve gives for a secret, as in `UnitHealthPercent(unit, true, curve)`, can colour a texture or a
-  bar (inferred: the documentation names only Scalar and Format, but the wiki's example and ElvUI use it that way).
+- The channels of a colour that a colour curve gives for a secret, as in `UnitHealthPercent(unit, true, curve)`, have the
+  Color capability alone (measured), so they can colour a texture or a bar. The documentation names only Scalar and Format.
 - `hasallsecretcaps` and `hasanysecretcaps` accept secrets from addon code and return public booleans (measured), although
   the documentation marks them `AllowedWhenUntainted`.
 
@@ -96,7 +96,8 @@ Checked before the call, so a rejected call changes nothing:
 - A duration object is no secret itself. With secret times its getters give secrets with the documented capabilities
   (inferred). Addon code gets such an object where the function with the same times as numbers returns secrets: for casts,
   channels, cooldowns, charges, loss of control and totems (documented for `UnitCastingDuration`, inferred for the others).
-  `C_UnitAuras.GetAuraDuration` needs access to the aura instead.
+  `C_UnitAuras.GetAuraDuration` needs access to the aura instead. A duration without a time stays public, also in combat
+  and also for a secret spell (measured for a cooldown and for charges).
 - After a secret value, range or timer the texture of a linear StatusBar has a secret size, place and texture coordinates,
   and so has what is anchored to it. The bar itself has not, and neither has a radial bar (inferred).
 - `OnSizeChanged` passes a secret size as a secret (inferred).
@@ -122,7 +123,11 @@ function with such a predicate, for addon code only. `C_UnitAuras` and `C_Toolti
 - Cooldowns: Combat, Encounter, ChallengeMode or PvPMatch. The global cooldown (61304) never (measured).
 - Identity (name, GUID, class, group role): on a restricted map, units outside the group that are not the player's. Names of
   players stay public in PvP.
-- Unit stats: with auras and cooldowns, by the same condition (measured). Totem slots: likewise (inferred).
+- Unit stats: with auras and cooldowns, by the same condition (measured). Totem slots: likewise (inferred); `GetTotemInfo` gives secrets then also for an empty slot, for which
+  `C_Secrets.ShouldTotemSlotBeSecret` still says false (measured).
+- `UnitStagger`: secret for every unit but the player and its own units, also outside of combat (measured).
+  `UnitGetIncomingHeals`: public for a creature (measured) and for a missing unit, secret for the units of players (measured
+  for the player, inferred for the others), although its documentation says `SecretReturns`.
 - Power: never combo points, runes, soul shards, holy power, chi, arcane charges and essence (measured). The other types are
   secret if the unit has them; a type that the class lacks is a public 0 with maximum 0. The alternate types are always secret.
   Which class has which type is measured for a Monk and a Warrior only, without their specializations. No flag per spell is known.

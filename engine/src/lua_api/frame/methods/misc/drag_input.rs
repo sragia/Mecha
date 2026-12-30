@@ -156,9 +156,7 @@ pub fn start_moving(state: &mut LuaState) -> LuaResult<u32> {
     if sim.moving_frame.is_some() {
         return Ok(0);
     }
-    if uses_retail_clamp_producers() {
-        anchor_movement_to_coordinate_root(&mut sim, id);
-    }
+    take_with_pointer(&mut sim, id);
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.is_moving = true;
     }
@@ -186,12 +184,26 @@ pub fn start_sizing(state: &mut LuaState) -> LuaResult<u32> {
     if sim.moving_frame.is_some() {
         return Ok(0);
     }
+    take_with_pointer(&mut sim, id);
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.is_sizing = true;
         frame.sizing_point = sizing_point;
     }
     sim.moving_frame = Some(id);
     Ok(0)
+}
+
+/// MEASURED (12.2.0.71601, `moved.*`): from the start of a movement or a sizing the frame hangs by
+/// its `TOPLEFT` on the screen's and counts as placed by the user. Where it is dropped, the nearest
+/// point decides.
+fn take_with_pointer(sim: &mut crate::lua_api::SimState, id: u64) {
+    if !uses_retail_clamp_producers() {
+        return;
+    }
+    anchor_movement_to_coordinate_root(sim, id, MovementAnchor::TopLeft);
+    if let Some(frame) = sim.widgets.get_mut_visual(id) {
+        frame.user_placed = true;
+    }
 }
 
 fn require_allowed(
@@ -229,7 +241,7 @@ pub(crate) fn stop_following_pointer(sim: &mut crate::lua_api::SimState, id: u64
         return;
     }
     if uses_retail_clamp_producers() && !sim.widgets.has_window_movement_context(Some(id)) {
-        anchor_movement_to_coordinate_root(sim, id);
+        anchor_movement_to_coordinate_root(sim, id, MovementAnchor::Nearest);
     }
     if let Some(frame) = sim.widgets.get_mut_visual(id) {
         frame.user_placed = true;
@@ -239,7 +251,17 @@ pub(crate) fn stop_following_pointer(sim: &mut crate::lua_api::SimState, id: u64
     sim.moving_frame = None;
 }
 
-fn anchor_movement_to_coordinate_root(sim: &mut crate::lua_api::SimState, id: u64) {
+#[derive(Clone, Copy)]
+enum MovementAnchor {
+    TopLeft,
+    Nearest,
+}
+
+fn anchor_movement_to_coordinate_root(
+    sim: &mut crate::lua_api::SimState,
+    id: u64,
+    anchor: MovementAnchor,
+) {
     // Read layout without an eager script/rect notification. Retain its
     // position and size when replacing any opposing anchors with one point.
     let mut cache = crate::layout::LayoutCache::default();
@@ -250,7 +272,7 @@ fn anchor_movement_to_coordinate_root(sim: &mut crate::lua_api::SimState, id: u6
         sim.screen_height,
         &mut cache,
     );
-    reanchor_resolved_movement(sim, id, layout);
+    reanchor_resolved_movement(sim, id, layout, anchor);
     // Also covers an accepted movement with no resolved geometry. This equal
     // request cannot repeat the suppression write on an already false frame.
     sim.widgets.request_anchor_propagation(id, false);
@@ -281,6 +303,7 @@ fn reanchor_resolved_movement(
     sim: &mut crate::lua_api::SimState,
     id: u64,
     layout: crate::layout::CachedFrameLayout,
+    anchor: MovementAnchor,
 ) {
     let screen = [sim.screen_width, sim.screen_height];
     if layout.rect_valid
@@ -289,7 +312,10 @@ fn reanchor_resolved_movement(
         && let Some(frame) = sim.widgets.get_mut_for_anchor_edit(id)
     {
         let scale = layout.eff_scale;
-        let (point, x, y) = nearest_screen_point(layout.rect, screen);
+        let (point, x, y) = match anchor {
+            MovementAnchor::TopLeft => (AnchorPoint::TopLeft, layout.rect.x, layout.rect.y),
+            MovementAnchor::Nearest => nearest_screen_point(layout.rect, screen),
+        };
         frame.clear_all_points();
         frame.set_size(layout.rect.width / scale, layout.rect.height / scale);
         frame.set_point(point, Some(COORDINATE_ROOT), point, x / scale, -y / scale);

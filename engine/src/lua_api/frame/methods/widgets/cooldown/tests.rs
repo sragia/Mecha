@@ -212,9 +212,10 @@ fn a_paused_cooldown_stands_still_and_goes_on_from_there() {
 }
 
 /// `CooldownFrame_SetDisplayAsPercentage` pauses a cooldown and sets a time that has passed.
-/// "Setting it to 100 automatically "finishes" it and hides the cooldown" (RadialWheel.lua).
+/// MEASURED on 12.2.0.71601 (`cooldown.*` of MechaProbe): it stays at 100 percent, although
+/// RadialWheel.lua says that this hides it.
 #[test]
-fn a_paused_cooldown_shows_a_share_and_ends_at_the_whole() {
+fn a_paused_cooldown_shows_a_share_and_stays_at_the_whole() {
     let env = setup("cooldown:Pause(); start(60, 100)");
     apply_delay_with_tick(&env, Some(500));
     assert_eq!(number(&env).as_deref(), Some("40"));
@@ -223,7 +224,7 @@ fn a_paused_cooldown_shows_a_share_and_ends_at_the_whole() {
         "assert(done == 0 and cooldown:IsShown()); start(100, 100)",
     );
     apply_delay_with_tick(&env, Some(100));
-    check(&env, "assert(done == 1 and not cooldown:IsShown())");
+    check(&env, "assert(done == 0 and cooldown:IsShown())");
 }
 
 #[test]
@@ -250,11 +251,14 @@ fn every_setter_starts_on_the_same_clock() {
     for start in [
         "cooldown:SetCooldown(GetTime() - 2, 10)",
         "cooldown:SetCooldownFromExpirationTime(GetTime() + 8, 10)",
-        "cooldown:SetCooldownUNIX(GetServerTime() - 2, 10)",
         "cooldown:SetCooldownDuration(8)",
     ] {
         assert_eq!(number_after(&env, start).as_deref(), Some("8"), "{start}");
     }
+    // MEASURED on 12.2.0.71601 (`cooldown.state.unix`): it runs, but has no number.
+    let unix = number_after(&env, "cooldown:SetCooldownUNIX(GetServerTime() - 2, 10)");
+    assert_eq!(unix, None);
+    check(&env, "assert(cooldown:IsShown())");
 }
 
 #[cfg(feature = "retail-12-0-5")]
@@ -389,8 +393,10 @@ mod formatters {
                 formatter:SetDefaultAbbreviation(2)
                 formatter:SetMaxIntervalCurve({Evaluate = replacement_curve(pair[2])})
                 pair[1]:SetCountdownFormatter(formatter)
-                pair[1]:SetCooldown(GetTime(), 1234.5)
             end
+            -- The number is written, and the formatter asked, in the call.
+            cooldown:SetCooldown(GetTime(), 1234.5)
+            other:SetCooldown(GetTime(), 1234.5)
         "#,
         );
         number(&env);

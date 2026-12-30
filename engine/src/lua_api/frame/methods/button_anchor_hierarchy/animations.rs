@@ -52,7 +52,7 @@ pub(crate) use runtime::{
     stop_animation_groups_for_hidden_subtree,
 };
 
-use alpha::release_group_alpha;
+use alpha::stop_group_alpha;
 pub(crate) use path::CONTROL_POINT_METHODS;
 
 use fields::{push_anim_field, with_animation_state_mut};
@@ -381,7 +381,7 @@ pub(super) fn animation_group_stop(state: &mut LuaState) -> LuaResult<u32> {
             None
         };
         refresh_active_animation_group(&mut sim, group_id);
-        release_group_alpha(&mut sim, group_id);
+        stop_group_alpha(&mut sim, group_id);
         // VERIFIED (clean-room 136): the last sampled FlipBook cell stays.
         apply_group_motion_state(&mut sim, group_id);
         apply_group_radial_progress(&mut sim, group_id);
@@ -902,10 +902,13 @@ fn group_position(group: &crate::lua_api::animation::AnimGroupState) -> f64 {
 
 fn group_elapsed_progress(group: &crate::lua_api::animation::AnimGroupState) -> f64 {
     let duration = current_group_total_duration(group);
-    if duration <= 0.0 {
+    let position = group_position(group);
+    // MEASURED (12.2.0.71601, `anim.life.*`): 0 in `OnFinished` of the animations, which see the
+    // group at its end and still playing.
+    if duration <= 0.0 || (group.playing && position >= duration) {
         0.0
     } else {
-        (group_position(group) / duration).clamp(0.0, 1.0)
+        (position / duration).clamp(0.0, 1.0)
     }
 }
 

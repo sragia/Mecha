@@ -9,6 +9,8 @@ pub(super) struct AnimatedAlphas(FxHashMap<u64, CoveredAlpha>);
 #[derive(Debug)]
 struct CoveredAlpha {
     own: f32,
+    /// The region's alpha when the first group covered it.
+    before: f32,
     /// The alpha of each animation group. INFERRED: the group that came last shows.
     shown: Vec<(u64, f32)>,
 }
@@ -38,6 +40,7 @@ impl WidgetRegistry {
         let covered = self.animated_alphas.0.entry(id);
         let covered = covered.or_insert_with(|| CoveredAlpha {
             own: region.alpha,
+            before: region.alpha,
             shown: Vec::new(),
         });
         match covered.shown.iter_mut().find(|(other, _)| *other == group) {
@@ -59,6 +62,17 @@ impl WidgetRegistry {
         for covered in self.animated_alphas.0.values_mut() {
             if let Some((_, shown)) = covered.shown.iter().find(|(other, _)| *other == group) {
                 covered.own = *shown;
+                covered.before = *shown;
+            }
+        }
+    }
+
+    /// Forget what a script set below the animation of this group, if no other group covers
+    /// the region.
+    pub(crate) fn restore_alphas_before(&mut self, group: u64) {
+        for covered in self.animated_alphas.0.values_mut() {
+            if matches!(covered.shown.as_slice(), [(only, _)] if *only == group) {
+                covered.own = covered.before;
             }
         }
     }

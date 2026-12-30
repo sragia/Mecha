@@ -379,7 +379,8 @@ pub(crate) fn secondary_power_max(power_type: i32) -> i32 {
 
 // ── Stat probes ──────────────────────────────────────────────────────────────
 
-/// `UnitArmor(unit)` — retail: `(base, effectiveArmor, armor, posBuff, negBuff)`.
+/// `UnitArmor(unit)` — 12.2: `(base, effective, real, bonus)`, as documented and measured; the
+/// other clients: `(base, effectiveArmor, armor, posBuff, negBuff)`.
 /// We model armor as a single value and report it as base/effective/total,
 /// with zero buffs.
 fn unit_armor(state: &mut LuaState) -> LuaResult<u32> {
@@ -388,6 +389,9 @@ fn unit_armor(state: &mut LuaState) -> LuaResult<u32> {
     push_stat_number(state, stats.armor as f64)?;
     push_stat_number(state, stats.armor as f64)?;
     push_stat_number(state, 0.0)?;
+    if cfg!(feature = "retail-12-2-0") {
+        return Ok(4);
+    }
     push_stat_number(state, 0.0)?;
     Ok(5)
 }
@@ -454,7 +458,7 @@ fn unit_ranged_damage(state: &mut LuaState) -> LuaResult<u32> {
     Ok(6)
 }
 
-/// `UnitAttackSpeed(unit)` — `(mainHandSpeed, offHandSpeed)`.
+/// `UnitAttackSpeed(unit)` — `(mainHandSpeed, offHandSpeed)`, on 12.2 also the ranged speed.
 fn unit_attack_speed(state: &mut LuaState) -> LuaResult<u32> {
     let stats = stats_for(state);
     push_stat_number(state, stats.attack_speed)?;
@@ -462,7 +466,12 @@ fn unit_attack_speed(state: &mut LuaState) -> LuaResult<u32> {
         Some(speed) => push_stat_number(state, speed)?,
         None => state.push(Val::Nil),
     }
-    Ok(2)
+    if !cfg!(feature = "retail-12-2-0") {
+        return Ok(2);
+    }
+    // Ranged weapons are not modelled: nil, as measured for a unit without one.
+    state.push(Val::Nil);
+    Ok(3)
 }
 
 /// `UnitRangedAttack(unit)` — `(baseSkill, modifier)`.

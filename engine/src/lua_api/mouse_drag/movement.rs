@@ -202,6 +202,11 @@ fn reanchor_to_fixed_corner(
     let Some(frame) = state.widgets.get(id) else {
         return;
     };
+    // MEASURED (12.2.0.71601, `moved.sized`): a sized frame stays by its `TOPLEFT` on the screen's.
+    if uses_retail_clamp_producers() {
+        anchor_top_left_to_screen(state, id, fixed_anchor, (fixed_x, fixed_y));
+        return;
+    }
     let parent_id = frame.parent_id;
     let scale = frame.effective_scale.max(1e-6);
     let (parent_x, parent_y) = parent_id
@@ -224,6 +229,29 @@ fn reanchor_to_fixed_corner(
         );
     }
     state.widgets.mark_rect_dirty(id);
+}
+
+/// The new size is set already; the corner or side that is not dragged stays at `fixed`.
+fn anchor_top_left_to_screen(
+    state: &mut SimState,
+    id: u64,
+    fixed_anchor: AnchorPoint,
+    (fixed_x, fixed_y): (f32, f32),
+) {
+    let Some(frame) = state.widgets.get(id) else {
+        return;
+    };
+    let scale = frame.effective_scale.max(1e-6);
+    let size = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: frame.width * scale,
+        height: frame.height * scale,
+    };
+    let (from_left, from_top) = anchor_screen_position(fixed_anchor, &size);
+    let root = Some(COORDINATE_ROOT as u64);
+    let (left, top) = (fixed_x - from_left, fixed_y - from_top);
+    reanchor_moving_frame(state, id, root, left / scale, -top / scale);
 }
 
 #[cfg(test)]

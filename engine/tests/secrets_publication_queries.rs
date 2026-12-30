@@ -210,6 +210,12 @@ fn secrets_publication_unmodeled_aspects_match_public_existing_outputs() {
             state.player.in_combat = restricted;
         }
         env.exec(&format!("Restricted = {restricted}")).unwrap();
+        // 12.2 answers false for an empty totem slot, also in combat (measured).
+        env.exec(&format!(
+            "EmptySlotIsPublic = {}",
+            cfg!(feature = "retail-12-2-0")
+        ))
+        .unwrap();
         env.exec(
             r#"
             assert(C_Secrets.HasSecretRestrictions())
@@ -224,7 +230,7 @@ fn secrets_publication_unmodeled_aspects_match_public_existing_outputs() {
                 { function() return C_Secrets.ShouldUnitComparisonBeSecret('player', 'player') end,
                   function() return UnitIsUnit('player', 'player') end },
                 { function() return C_Secrets.ShouldTotemSlotBeSecret(1) end,
-                  function() return (GetTotemInfo(1)) end, Restricted },
+                  function() return (GetTotemInfo(1)) end, Restricted and not EmptySlotIsPublic, Restricted },
                 { function() return C_Secrets.ShouldUnitSpellCastBeSecret('player', 19750) end,
                   function() return UnitCastingInfo('player') end },
             }
@@ -233,7 +239,9 @@ fn secrets_publication_unmodeled_aspects_match_public_existing_outputs() {
                     local query = pair[1]()
                     assert(not issecretvalue(query))
                     assert(query == (pair[3] or false), 'query of pair ' .. index)
-                    assert(issecretvalue((pair[2]())) == query, 'getter of pair ' .. index)
+                    local getter = query
+                    if pair[4] ~= nil then getter = pair[4] end
+                    assert(issecretvalue((pair[2]())) == getter, 'getter of pair ' .. index)
                 end
                 assert(C_Secrets.ShouldTotemSpellBeSecret(19750) == Restricted, 'totem spell')
             end)

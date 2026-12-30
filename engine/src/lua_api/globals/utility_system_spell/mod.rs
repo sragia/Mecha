@@ -914,7 +914,8 @@ mod tests {
                 local joined = strjoin(",", "a", 1.5, "b")
                 local ok_nil, err_nil = pcall(strjoin, ",", "a", nil)
                 local ok_bool, err_bool = pcall(strjoin, ",", "a", true)
-                return joined .. "|" .. strjoin(",") .. "|" .. strjoin(nil, "solo")
+                local _, err_separator = pcall(strjoin, nil, "solo")
+                return joined .. "|" .. strjoin(",") .. "|" .. err_separator
                     .. "|" .. tostring(ok_nil) .. ":" .. tostring(err_nil)
                     .. "|" .. tostring(ok_bool) .. ":" .. tostring(err_bool)
                 "#,
@@ -922,7 +923,7 @@ mod tests {
             .expect("strjoin probe should run");
         assert_eq!(
             result,
-            "a,1.5,b||solo|false:attempt to concatenate a nil value\
+            "a,1.5,b||bad argument #1 to '?' (string expected, got nil)|false:attempt to concatenate a nil value\
              |false:attempt to concatenate a boolean value"
         );
     }

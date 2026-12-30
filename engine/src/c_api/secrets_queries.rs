@@ -378,10 +378,25 @@ fn should_unit_spell_cast_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_bool(state, false)
 }
 
+/// MEASURED (12.2.0.71601, `secrets.totem`): false for an empty slot, also in combat, although
+/// `GetTotemInfo` gives secrets then. INFERRED: an occupied slot follows the predicate.
 #[cfg(feature = "secret-rules")]
 fn should_totem_slot_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     authenticate_arguments(state, 1)?;
+    if cfg!(feature = "retail-12-2-0") && totem_slot_is_empty(state)? {
+        return push_bool(state, false);
+    }
     push_predicate(state, Predicate::TotemSlot, 0)
+}
+
+#[cfg(feature = "secret-rules")]
+fn totem_slot_is_empty(state: &LuaState) -> LuaResult<bool> {
+    let slot = rilua::table_security::unwrap_secret(state, crate::lua_bridge::stack_val(state, 1))?;
+    let Val::Num(slot) = slot else {
+        return Ok(false);
+    };
+    let totem = crate::lua_api::globals::real::totems::active_totem(state, slot as usize)?;
+    Ok(totem.is_none())
 }
 
 #[cfg(not(feature = "secret-rules"))]
@@ -392,7 +407,14 @@ fn should_totem_slot_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     push_bool(state, false)
 }
 
+/// INFERRED: a totem's spell is as secret as a slot with a totem.
+#[cfg(feature = "secret-rules")]
 fn should_totem_spell_be_secret(state: &mut LuaState) -> LuaResult<u32> {
-    // INFERRED: a totem's spell is as secret as its slot.
+    authenticate_arguments(state, 1)?;
+    push_predicate(state, Predicate::TotemSlot, 0)
+}
+
+#[cfg(not(feature = "secret-rules"))]
+fn should_totem_spell_be_secret(state: &mut LuaState) -> LuaResult<u32> {
     should_totem_slot_be_secret(state)
 }

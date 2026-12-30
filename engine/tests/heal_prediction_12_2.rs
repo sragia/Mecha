@@ -12,6 +12,8 @@ fn run(script: &str) {
 fn every_limit_reports_what_does_not_fit() {
     run(r##"
         local c = CreateUnitHealPredictionCalculator()
+        -- Limits without overhealing; the default overflow of 12.2 is 1.05 (conformance covers it).
+        c:SetIncomingHealOverflowPercent(1)
         c:SetPredictedValues({ health = 60, healthMax = 100, totalIncomingHeals = 65, totalIncomingHealsFromHealer = 20,
             totalDamageAbsorbs = 70, totalHealAbsorbs = 10, totalModifiedMaxHealthPercent = 0.25 })
         local function check(name, ...)
@@ -19,7 +21,10 @@ fn every_limit_reports_what_does_not_fit() {
             assert(#got == select("#", ...), name)
             for i, value in ipairs(got) do
                 local want = select(i, ...)
-                assert(value == want, ("%s: result %d is %s, not %s"):format(name, i, tostring(value), tostring(want)))
+                -- 12.2 computes the percentages in float32.
+                local same = value == want
+                    or type(want) == "number" and math.abs(value - want) < 1e-6
+                assert(same, ("%s: result %d is %s, not %s"):format(name, i, tostring(value), tostring(want)))
             end
         end
         -- Ten points of healing go into the heal absorbs; 40 health are missing.

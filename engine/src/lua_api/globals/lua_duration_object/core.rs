@@ -161,12 +161,20 @@ pub(super) fn has_secret_values(state: &LuaState, object: Val) -> bool {
         .any(|value| is_secret_value(state, value))
 }
 
+/// MEASURED (12.2.0.71601, `accessor.duration`, `open.charge-duration`): a duration without a time
+/// hides nothing, also in combat and also for a secret spell.
 pub(super) fn hide_timing(state: &mut LuaState, object: Val) -> LuaResult<()> {
-    if has_secret_values(state, object) {
+    if has_secret_values(state, object) || holds_no_time(state, object) {
         return Ok(());
     }
     let values = read_slots(state, object);
     write_protected_slots(state, object, values, true)
+}
+
+fn holds_no_time(state: &LuaState, object: Val) -> bool {
+    [ENDPOINT, DURATION]
+        .into_iter()
+        .all(|slot| read_slot(state, object, slot) == Val::Num(0.0))
 }
 
 pub(super) fn require_secret_access(state: &LuaState, object: Val) -> LuaResult<()> {

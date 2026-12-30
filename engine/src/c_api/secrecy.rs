@@ -41,6 +41,9 @@ pub(crate) enum Predicate {
     TotemSlot,
     UnitComparison,
     UnitHealthMax,
+    /// Not documented as predicates: `UnitGetIncomingHeals` and `UnitStagger`.
+    UnitIncomingHeals,
+    UnitStagger,
     UnitIdentity,
     UnitName,
     UnitPossession,
@@ -81,9 +84,10 @@ pub(crate) fn is_secret(
         predicate,
         Predicate::UnitPower | Predicate::UnitPredictedPowerCost
     ) {
-        return Ok((predicate == Predicate::UnitPredictedPowerCost
-            && !is_own_unit(state, first)?)
-            || power_is_secret(state, first, subject.power_type));
+        return Ok(
+            (predicate == Predicate::UnitPredictedPowerCost && !is_own_unit(state, first)?)
+                || power_is_secret(state, first, subject.power_type),
+        );
     }
     if predicate == Predicate::UnitPowerMax {
         let (power_type, _) = unit_power_type_and_max(state, first, subject.power_type);
@@ -95,6 +99,14 @@ pub(crate) fn is_secret(
     if predicate == Predicate::UnitHealthMax {
         let exists = existing_guid_for_unit(&*borrow_state(state)?, first).is_some();
         return Ok(exists && !is_known_own_unit(state, first)?);
+    }
+    // MEASURED (12.2.0.71601, `unit-secrets.*`): the stagger of the player is public, also behind
+    // `targettarget`, and secret for every other unit, also outside of combat.
+    if predicate == Predicate::UnitStagger {
+        return Ok(!is_known_own_unit(state, first)?);
+    }
+    if predicate == Predicate::UnitIncomingHeals {
+        return incoming_heals_are_secret(state, first);
     }
     let sim = borrow_state(state)?;
     Ok(match predicate {
@@ -177,6 +189,16 @@ fn is_own_unit(state: &LuaState, unit: &str) -> LuaResult<bool> {
         existing_guid_for_unit(&sim, "player").as_deref() == Some(guid.as_str())
             || sim.player_owned_or_controlled_unit_guids.contains(&guid)
     }))
+}
+
+/// MEASURED (12.2.0.71601, `unit-secrets.*`): secret for the player, not for a creature as target
+/// or nameplate; `unit.absent` has a plain nil. INFERRED: secret for every unit of a player,
+/// which includes pets.
+fn incoming_heals_are_secret(state: &LuaState, unit: &str) -> LuaResult<bool> {
+    let sim = borrow_state(state)?;
+    let unit = normalize_unit_token(unit);
+    let exists = existing_guid_for_unit(&sim, &unit).is_some();
+    Ok(exists && unit_is_player_controlled(&sim, &unit))
 }
 
 /// Measured in 12.2.0.71601: maxima and casts of other units are secret, also of players in

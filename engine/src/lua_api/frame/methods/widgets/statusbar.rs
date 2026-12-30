@@ -519,11 +519,29 @@ fn set_render_mode(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let radial = stack_val(state, 2) == Val::Num(1.0);
     let mut sim = borrow_state_mut(state)?;
+    let mut left_radial = None;
     if let Some(bar) = sim.widgets.get_mut_visual(id) {
+        if bar.statusbar_radial && !radial {
+            left_radial = bar.statusbar_bar_id;
+        }
         bar.statusbar_radial = radial;
+    }
+    if let Some(texture) = left_radial {
+        show_whole_circle(&mut sim, texture);
     }
     fill_changed(&mut sim, id);
     Ok(0)
+}
+
+/// MEASURED (12.2.0.71601, `radial.bar-own-percent`): back in the linear mode the bar's texture has
+/// a percent of 1. INFERRED: its offsets and direction stay.
+#[cfg(feature = "retail-12-1-0")]
+fn show_whole_circle(sim: &mut crate::lua_api::SimState, texture: u64) {
+    if let Some(texture) = sim.widgets.get_mut_visual(texture)
+        && let Some(radial) = texture.radial_progress.as_mut()
+    {
+        radial.percent = 1.0;
+    }
 }
 
 #[cfg(feature = "retail-12-1-0")]

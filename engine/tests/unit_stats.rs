@@ -14,15 +14,26 @@ fn env() -> WowLuaEnv {
 // ── Armor / AP / Ranged AP ────────────────────────────────────────────────────
 
 #[test]
-fn unit_armor_returns_five_values_for_player() {
+fn unit_armor_returns_the_values_of_the_client_for_player() {
     let env = env();
-    let (base, effective, armor, pos, neg): (i32, i32, i32, i32, i32) =
+    let (base, effective, armor, pos): (i32, i32, i32, i32) =
         env.eval(r#"return UnitArmor("player")"#).unwrap();
     assert!(armor > 0, "seeded player has gear-derived armor");
     assert_eq!(base, effective);
     assert_eq!(base, armor);
     assert_eq!(pos, 0);
-    assert_eq!(neg, 0);
+    // 12.2: (base, effective, real, bonus); the other clients add a negative buff.
+    let count: i32 = env
+        .eval(r##"return select("#", UnitArmor("player"))"##)
+        .unwrap();
+    assert_eq!(
+        count,
+        if cfg!(feature = "retail-12-2-0") {
+            4
+        } else {
+            5
+        }
+    );
 }
 
 #[test]

@@ -997,7 +997,8 @@ macro_rules! build_empty_sim_state {
             aura_filter_facts: Default::default(),
             #[cfg(feature = "aura-instance-enumeration")]
             group_buff_settings: Default::default(),
-            target_auras: crate::lua_api::globals::auras::target_fixture_auras(),
+            // MEASURED (12.2.0.71601, `aura.target.HARMFUL`): a new target has no debuffs of its own.
+            target_auras: Vec::new(),
             made_unit_guids: 0,
             moving_status_bars: Default::default(),
             status_bars_moved: false,

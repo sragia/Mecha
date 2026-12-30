@@ -519,6 +519,7 @@ fn target_frame_displays_target_auras_through_its_managed_container() {
         )
         .unwrap()
     };
+    crate::common::target_debuffs::seed_target_debuffs(&env);
     env.exec("TargetUnit('enemy1')").unwrap();
     for _ in 0..3 {
         settle(&env);

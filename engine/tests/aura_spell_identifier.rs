@@ -55,6 +55,7 @@ fn fixture_party() -> PartyMember {
 
 fn seeded_env() -> WowLuaEnv {
     let env = WowLuaEnv::new().expect("create aura lookup environment");
+    crate::common::target_debuffs::seed_target_debuffs(&env);
     {
         let mut state = env.state().borrow_mut();
         state.party_group_active = true;

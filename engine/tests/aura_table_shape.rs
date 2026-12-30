@@ -3,6 +3,7 @@
 //! `src/lua_api/globals/auras.rs`. Exercises `C_UnitAuras.GetAuraDataBySlot`
 //! against the fixture BUFF/DEBUFF slots.
 
+use crate::common::target_debuffs::seed_target_debuffs;
 use wow_ui_sim::lua_api::WowLuaEnv;
 use wow_ui_sim::lua_api::state::{AuraInfo, PartyMember};
 
@@ -53,6 +54,7 @@ fn buff_slot_table_has_every_documented_field() {
 #[test]
 fn debuff_slot_table_reports_harmful() {
     let env = env();
+    seed_target_debuffs(&env);
     // Slot 2 of the stored target aura state is the seeded Expose Weakness
     // debuff, so the selected target must be a hostile unit rather than the
     // player: `UnitAura('target')` projects the targeted unit's own auras.
@@ -173,6 +175,7 @@ fn classification_env() -> WowLuaEnv {
     // selected target must not be the player or a group member: `target`
     // projects the targeted unit's own auras.
     env.exec("TargetUnit('enemy1')").unwrap();
+    seed_target_debuffs(&env);
     let helpful = helpful_non_raid_fixture();
     let harmful = harmful_raid_fixture();
     let mut party_helpful = helpful.clone();

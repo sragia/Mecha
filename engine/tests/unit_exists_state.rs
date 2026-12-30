@@ -1,8 +1,11 @@
 //! Unit liveness and aura queries share the supplied simulator state.
+use crate::common::target_debuffs::seed_target_debuffs;
 use wow_ui_sim::lua_api::{WowLuaEnv, state::TargetInfo};
 
 fn env() -> WowLuaEnv {
-    WowLuaEnv::new().expect("unit existence environment")
+    let env = WowLuaEnv::new().expect("unit existence environment");
+    seed_target_debuffs(&env);
+    env
 }
 
 fn target() -> TargetInfo {
@@ -255,6 +258,7 @@ fn compact_unit_frame_pet_visibility_tracks_summon_and_dismiss() {
 #[test]
 fn blizzard_aura_util_visits_only_selected_target_debuffs() {
     let env = consumer_env("Blizzard_FrameXMLUtil/AuraUtil.lua");
+    seed_target_debuffs(&env);
     env.exec(
         r#"
         function TargetDebuffNames()
