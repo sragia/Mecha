@@ -8,6 +8,7 @@ use rilua::{LuaApiMut, LuaResult, Val, runtime_error};
 use crate::lua_api::editbox_update::flush_at_host_boundary;
 use crate::lua_api::env::WowLuaEnv;
 use crate::lua_api::env_events::fire_script_handler_state;
+use crate::lua_api::frame::methods::button_anchor_hierarchy::set_button_pushed;
 use crate::lua_api::frame::methods::misc::drag_input::stop_following_pointer;
 use crate::lua_api::methods::{borrow_state, borrow_state_mut, create_string};
 use crate::lua_api::script_helpers::get_script;
@@ -24,6 +25,12 @@ impl WowLuaEnv {
         Ok(started)
     }
 
+    /// The pressed frame that the drag started on, also when a script has ended the drag or
+    /// handed it on.
+    pub fn drag_source(&self) -> Option<u64> {
+        self.state().borrow().drag_source
+    }
+
     /// The button of a drag was let go over a frame, or over none. `target` is that frame and
     /// those that its clicks go on to.
     pub fn finish_drag(&self, target: &[u64]) -> crate::Result<()> {
@@ -32,20 +39,38 @@ impl WowLuaEnv {
     }
 }
 
-fn start(state: &mut LuaState, pressed: &[u64], button: &str) -> LuaResult<bool> {
-    let source = listener(state, pressed, |state, frame| {
-        let registered = borrow_state(state)?
-            .widgets
-            .get(frame)
-            .is_some_and(|frame| frame.registered_drag_buttons.contains(button));
+/// The one of the pressed frames that a drag belongs to. A hidden one hears nothing.
+fn source(state: &mut LuaState, pressed: &[u64], button: &str) -> LuaResult<Option<u64>> {
+    listener(state, pressed, |state, frame| {
+        let registered = {
+            let sim = borrow_state(state)?;
+            sim.widgets.is_ancestor_visible(frame)
+                && (sim.widgets.get(frame))
+                    .is_some_and(|frame| frame.registered_drag_buttons.contains(button))
+        };
         Ok(registered && get_script(state, frame, "OnDragStart").is_some())
-    })?;
-    let Some(source) = source else {
+    })
+}
+
+/// MEASURED on 12.2.0.71601 (tests/conformance/client/12.2.0.71601-mousecard.txt): a button is no
+/// longer pushed in when its drag starts, and a disabled one is dragged without `OnDragStart`.
+fn start(state: &mut LuaState, pressed: &[u64], button: &str) -> LuaResult<bool> {
+    let Some(source) = source(state, pressed, button)? else {
         return Ok(false);
     };
-    borrow_state_mut(state)?.set_active_drag_frame(Some(source));
-    let button = create_string(state, button);
-    run_script(state, source, "OnDragStart", vec![button])?;
+    set_button_pushed(state, source, false)?;
+    let enabled = {
+        let mut sim = borrow_state_mut(state)?;
+        sim.set_active_drag_frame(Some(source));
+        sim.drag_source = Some(source);
+        sim.widgets
+            .get(source)
+            .is_some_and(|frame| frame.is_enabled())
+    };
+    if enabled {
+        let button = create_string(state, button);
+        run_script(state, source, "OnDragStart", vec![button])?;
+    }
     Ok(true)
 }
 
@@ -120,7 +145,8 @@ fn with_parents(state: &mut LuaState, frame: u64) -> LuaResult<Vec<u64>> {
     }
 }
 
-/// `A_Admin.StartDrag(frame, button)`: whether that starts a drag.
+/// `A_Admin.StartDrag(frame, button)`: whether that starts a drag, and whether it is the frame
+/// itself that is dragged.
 #[cfg(feature = "retail-12-2-0")]
 pub(crate) fn start_from_lua(state: &mut LuaState) -> LuaResult<u32> {
     use crate::lua_bridge::FromStack;
@@ -128,8 +154,10 @@ pub(crate) fn start_from_lua(state: &mut LuaState) -> LuaResult<u32> {
     let button = String::from_stack(state, 2)?;
     let pressed = with_parents(state, frame)?;
     let started = start(state, &pressed, &button)?;
+    let is_source = started && borrow_state(state)?.drag_source == Some(frame);
     state.push(Val::Bool(started));
-    Ok(1)
+    state.push(Val::Bool(is_source));
+    Ok(2)
 }
 
 /// `A_Admin.FinishDrag(frame)`: the button is let go over a frame, or over none for nil.

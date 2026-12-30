@@ -36,6 +36,14 @@ pub(super) fn click_nameplate(env: &wow_ui_sim::lua_api::WowLuaEnv, frame_id: u6
     }
 }
 
+fn hold_slider(env: &wow_ui_sim::lua_api::WowLuaEnv, id: u64, value: f64) {
+    let mut lua = env.rilua_mut();
+    if let Err(error) = wow_ui_sim::lua_api::set_slider_value_from_drag(lua.state_mut(), id, value)
+    {
+        wow_ui_sim::lua_api::call_error_handler_state(lua.state_mut(), &error.to_string());
+    }
+}
+
 /// Does nothing for frames that are no edit boxes.
 pub(super) fn press_edit_box(env: &wow_ui_sim::lua_api::WowLuaEnv, frame_id: u64) {
     report(env.press_edit_box(frame_id));
@@ -97,12 +105,7 @@ impl App {
             (id, value)
         };
         if let Some(value) = value {
-            let mut lua = env.rilua_mut();
-            if let Err(error) =
-                wow_ui_sim::lua_api::set_slider_value_from_drag(lua.state_mut(), id, value)
-            {
-                wow_ui_sim::lua_api::call_error_handler_state(lua.state_mut(), &error.to_string());
-            }
+            hold_slider(&env, id, value);
         }
         true
     }
@@ -153,7 +156,7 @@ impl App {
         {
             if is_drag_distance(down_pos, pos) && !self.other_presses.is_dragging() {
                 let mut pressed = vec![down_frame];
-                pressed.extend(self.taking_input(&self.mouse_down_beneath));
+                pressed.extend(&self.mouse_down_beneath);
                 self.dragging = self.fire_drag_start(&pressed, "LeftButton");
                 self.flush_post_script_updates();
             }
@@ -302,13 +305,13 @@ impl App {
     pub(super) fn handle_mouse_down(&mut self, pos: Point) {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state("LeftButton", true);
-        self.press_left_button(pos);
         self.fire_global_mouse_event("LeftButton", true);
+        self.press_left_button(pos);
     }
 
-    /// A button went down or up, wherever the pointer is. The event comes after the scripts of
-    /// the frame: Blizzard_CooldownViewer listens from its `OnMouseUp` on and skips the event of
-    /// that release.
+    /// A button went down or up, wherever the pointer is. MEASURED on 12.2.0.71601 (`click.order`
+    /// in tests/conformance/client): the press comes before the scripts of the frame, the release
+    /// after them.
     pub(super) fn fire_global_mouse_event(&mut self, button: &str, down: bool) {
         let event = if down {
             "GLOBAL_MOUSE_DOWN"
@@ -343,17 +346,14 @@ impl App {
             return;
         };
 
-        if !self.is_frame_enabled(frame_id) {
-            return;
-        }
-
         self.mouse_down_frame = Some(frame_id);
         self.mouse_down_pos = Some(pos);
         self.dragging = false;
         let slider = std::iter::once(frame_id)
             .chain(self.taking_input(&beneath))
             .find(|id| self.is_slider(*id));
-        self.begin_slider_drag(slider.unwrap_or(frame_id), pos);
+        let slider = slider.filter(|id| self.is_frame_enabled(*id));
+        self.begin_slider_drag(slider, pos);
         self.mouse_down_beneath = beneath;
         self.fire_left_press(frame_id);
         self.push_frame_in(frame_id);
@@ -375,14 +375,11 @@ impl App {
     }
 
     /// A press on a Slider drags its thumb; a press elsewhere ends that drag.
-    fn begin_slider_drag(&mut self, frame_id: u64, pos: Point) {
+    fn begin_slider_drag(&mut self, slider: Option<u64>, pos: Point) {
         let env = self.env.borrow();
         let mut state = env.state().borrow_mut();
         state.set_active_drag_frame(None);
-        let slider = state
-            .widgets
-            .get(frame_id)
-            .filter(|frame| frame.widget_type == wow_ui_sim::widget::WidgetType::Slider);
+        let slider = slider.and_then(|id| state.widgets.get(id));
         self.slider_thumb_grab_offset = slider.and_then(|slider| {
             SliderDragTrack::new(&state.widgets, slider)?.grab_offset(slider, pos)
         });
@@ -392,16 +389,9 @@ impl App {
 
     /// The scripts of a left press on `frame_id`.
     fn fire_left_press(&self, frame_id: u64) {
-        let clicks_on_down = self.frame_clicks_on_edge(frame_id, "LeftButton", true);
         let env = self.env.borrow();
         let button_val = env.lua_string_static("LeftButton");
-        if self.frame_mouse_on_edge(frame_id, "LeftButton", true) {
-            let _ = env.fire_script_handler(frame_id, "OnMouseDown", vec![button_val.clone()]);
-        }
-        press_edit_box(&env, frame_id);
-        if clicks_on_down {
-            self.fire_click_sequence(frame_id, &env, &button_val, true);
-        }
+        self.press_frame(frame_id, &env, "LeftButton", &button_val);
         self.press_frames_beneath(&self.mouse_down_beneath, &env, "LeftButton", &button_val);
     }
 
@@ -433,9 +423,10 @@ impl App {
         let released_on = pos.and_then(|pos| self.hit_test_mouse_button(pos, "LeftButton", false));
 
         let targets = self.drop_targets(released_on, pos, "LeftButton");
+        let mut pressed = Vec::from_iter(self.mouse_down_frame);
+        pressed.extend(&self.mouse_down_beneath);
         if was_dragging {
-            self.last_button_click = None;
-            self.finish_drag(&targets);
+            self.finish_drag(&pressed, &targets, "LeftButton", Button::Left);
         }
         // Finish the drop before mouse-up scripts can change the held thing.
         let over_world = pos.is_some_and(|pos| self.world_at(pos));
@@ -448,7 +439,7 @@ impl App {
         // cursor in `OnClick`, and AceGUI and LibActionButton handle both for that reason.
         // A drag has neither `OnMouseUp` nor `OnClick` (Blizzard_TimeManager.lua).
         if !was_dragging {
-            self.dispatch_left_mouse_release(&targets);
+            self.dispatch_left_mouse_release(&pressed, &targets);
         }
         self.mouse_down_frame = None;
         self.mouse_down_pos = None;
@@ -495,51 +486,64 @@ impl App {
     }
 
     /// `released_on` are the frames that the button came up on.
-    fn dispatch_left_mouse_release(&mut self, released_on: &[u64]) {
-        let Some(frame_id) = self.mouse_down_frame else {
+    fn dispatch_left_mouse_release(&mut self, pressed: &[u64], released_on: &[u64]) {
+        let Some(&frame_id) = pressed.first() else {
             self.last_button_click = None;
             return;
         };
         let clicks_on_up = self.frame_clicks_on_edge(frame_id, "LeftButton", false);
         self.log_click_dispatch_if_enabled(frame_id, clicks_on_up);
-        let mut pressed = vec![frame_id];
-        pressed.extend(&self.mouse_down_beneath);
-        self.release_on_frames(&pressed, released_on, "LeftButton", Button::Left);
+        self.release_on_frames(pressed, Some(released_on), "LeftButton", Button::Left);
     }
 
     /// For each frame that the button went down on, the top one first: `OnMouseUp`, then the
-    /// click if the button also came up on it. The order is the same for every button (whoa,
+    /// click if the button also came up inside it. The order is the same for every button (whoa,
     /// `CSimpleButton::OnLayerMouseUp`). A frame that was hidden meanwhile hears nothing.
+    /// Without `released_on` nothing is clicked.
+    ///
+    /// MEASURED on 12.2.0.71601 (tests/conformance/client/12.2.0.71601-mousecard.txt): another frame
+    /// on top where the button comes up does not matter, and a disabled button hears `OnMouseDown`
+    /// and `OnMouseUp`. INFERRED: both also for the frame that was pressed itself.
     pub(super) fn release_on_frames(
         &mut self,
         pressed: &[u64],
-        released_on: &[u64],
+        released_on: Option<&[u64]>,
         button_name: &str,
         button: Button,
     ) {
-        let clicks = |id: &u64| {
-            released_on.contains(id) && self.frame_clicks_on_edge(*id, button_name, false)
+        let inside = |id: u64| {
+            let is_inside = |pos| self.mouse_release_inside(id, pos);
+            released_on.is_some_and(|targets| {
+                targets.contains(&id) || self.mouse_position.is_some_and(is_inside)
+            })
+        };
+        let clicks = |id: u64| {
+            inside(id)
+                && self.is_frame_enabled(id)
+                && self.frame_clicks_on_edge(id, button_name, false)
         };
         let clicked = pressed
             .iter()
             .copied()
-            .find(|id| self.is_frame_visible(*id) && clicks(id));
+            .find(|id| self.is_frame_visible(*id) && clicks(*id));
+        // Scripts may move frames: the place of the release counts.
+        let released: Vec<(u64, bool)> = pressed.iter().map(|&id| (id, inside(id))).collect();
         let double_click = self.record_button_release(clicked, button);
         let env = self.env.borrow();
         let argument = env.lua_string(button_name);
-        for (index, &id) in pressed.iter().enumerate() {
-            // The top frame was enabled when it was pressed.
-            if !self.is_frame_visible(id) || (index > 0 && !self.is_frame_enabled(id)) {
+        for (index, &(id, inside)) in released.iter().enumerate() {
+            if !self.is_frame_visible(id) {
                 continue;
             }
             if self.frame_mouse_on_edge(id, button_name, false) {
                 self.fire_mouse_up(id, &env, &argument);
             }
-            if released_on.contains(&id) {
+            if inside {
                 if matches!(button, Button::Left | Button::Right) {
                     click_nameplate(&env, id);
                 }
-                if self.frame_clicks_on_edge(id, button_name, false)
+                if self.is_frame_enabled(id)
+                    && self.frame_clicks_on_edge(id, button_name, false)
                     && !dispatch_double_click(&env, id, &argument, double_click)
                 {
                     self.fire_click_sequence(id, &env, &argument, false);
@@ -675,19 +679,47 @@ impl App {
         button_val: &Val,
     ) {
         for &id in beneath {
-            if !self.is_frame_visible(id) || !self.is_frame_enabled(id) {
+            if !self.is_frame_visible(id) {
                 continue;
             }
-            let clicks = self.frame_clicks_on_edge(id, button_name, true);
-            if self.frame_mouse_on_edge(id, button_name, true) {
-                let _ = env.fire_script_handler(id, "OnMouseDown", vec![button_val.clone()]);
-            }
-            press_edit_box(env, id);
-            if clicks {
-                self.fire_click_sequence(id, env, button_val, true);
-            }
+            self.press_frame(id, env, button_name, button_val);
             env.push_button(id, true);
             mark_button_state_visuals_dirty(&mut env.state().borrow_mut(), Some(id));
+        }
+    }
+
+    /// The scripts of a press on one frame. A disabled one hears `OnMouseDown` and no more.
+    pub(super) fn press_frame(
+        &self,
+        id: u64,
+        env: &wow_ui_sim::lua_api::WowLuaEnv,
+        button_name: &str,
+        button_val: &Val,
+    ) {
+        let enabled = self.is_frame_enabled(id);
+        let clicks = enabled && self.frame_clicks_on_edge(id, button_name, true);
+        self.press_slider(id, env);
+        if self.frame_mouse_on_edge(id, button_name, true) {
+            let _ = env.fire_script_handler(id, "OnMouseDown", vec![button_val.clone()]);
+        }
+        if enabled {
+            press_edit_box(env, id);
+        }
+        if clicks {
+            self.fire_click_sequence(id, env, button_val, true);
+        }
+    }
+
+    /// A slider whose thumb the mouse takes tells its value before `OnMouseDown`.
+    fn press_slider(&self, id: u64, env: &wow_ui_sim::lua_api::WowLuaEnv) {
+        let value = {
+            let state = env.state().borrow();
+            let held = state.active_slider_thumb_drag_frame == Some(id);
+            let slider = state.widgets.get(id).filter(|_| held);
+            slider.map(|slider| slider.slider_value)
+        };
+        if let Some(value) = value.filter(|_| self.slider_thumb_grab_offset.is_some()) {
+            hold_slider(env, id, value);
         }
     }
 
@@ -737,7 +769,22 @@ impl App {
         })
     }
 
-    pub(super) fn finish_drag(&mut self, target: &[u64]) {
+    /// The dragged frame hears neither `OnMouseUp` nor a click, the others that were pressed with
+    /// it do, before `OnDragStop` (MEASURED: 12.2.0.71601-mousecard.txt, for a release outside
+    /// them. That a release inside clicks them is INFERRED).
+    pub(super) fn finish_drag(
+        &mut self,
+        pressed: &[u64],
+        target: &[u64],
+        button_name: &str,
+        button: Button,
+    ) {
+        let source = self.env.borrow().drag_source();
+        let others: Vec<u64> = (pressed.iter().copied())
+            .filter(|id| Some(*id) != source)
+            .collect();
+        self.release_on_frames(&others, Some(target), button_name, button);
+        self.last_button_click = None;
         if let Err(error) = self.env.borrow().finish_drag(target) {
             eprintln!("end of a drag failed: {error}");
         }

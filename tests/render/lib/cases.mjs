@@ -24,7 +24,7 @@ const EVIDENCE = {
 	fill: "Measured: the fill is a whole number of units long, and shows that part of the file from its left end",
 	bias: "Measured: a sample moves 0.3 of the way to the middle of its texel. Only TRILINEAR uses mipmaps, at the logarithm of the scale",
 	crop: "Measured: the margins lie inside the part that SetTexCoord chose",
-	maskwhite: "Seen in game: EllesmereUI cuts its one pixel outlines out of a fill with sliced CLAMPTOWHITE masks that are smaller than the fill",
+	maskwhite: "Measured: with CLAMPTOWHITE and CLAMPTOBLACK, the texture is whole outside the mask",
 	maskclamp: "Measured: without a wrap mode and with CLAMP, the mask's edge texels go on outside it",
 	statusbar: "Blizzard's health bar art shows its right end only on a full bar: the fill is cut, not squeezed",
 	margins: "SimpleTextureBaseAPIDocumentation.lua, SetTextureSliceMargins, and UITextureSliceMode in UITextureConstantsDocumentation.lua",
@@ -235,8 +235,8 @@ open("mask-two", 32, 32, "Two masks on one texture");
 add("mask-white", 32, 32, "maskwhite", (x, y) => {
 	const over = inside(x - 4, y - 4, 24, 24);
 	return blend(nearest(noise, x, y), BACKGROUND, { alpha: over ? nearest(images["ramp-alpha.tga"], x - 4, y - 4)[3] / 255 : 1 });
-}, inferred);
-add("mask-white-sliced", 32, 32, "maskwhite", (x, y) => (inside(x - 5, y - 7, 22, 18) ? BACKGROUND : nearest(noise, x, y)), inferred);
+}, measured);
+add("mask-white-sliced", 32, 32, "maskwhite", (x, y) => (inside(x - 5, y - 7, 22, 18) ? BACKGROUND : nearest(noise, x, y)), measured);
 open("mask-black", 32, 32, "Mask outside its own rectangle, CLAMPTOBLACK");
 open("mask-unit", 32 * UNIT, 32 * UNIT, "Rounding of the mask rectangle");
 
@@ -292,13 +292,14 @@ answer("slice-cropped", "crop", within(100, 60, (x, y) => blend(linear(images["r
 /** The noise texture under masks. A mask is a file at left, top with a size. */
 const maskedBy = (...masks) => within(32, 32, (x, y) => {
 	const alpha = masks.map(([file, left, top, w, h, edge]) => {
-		if (edge === "black" && !inside(x - left, y - top, w, h)) return 0;
+		if (edge !== "clamp" && !inside(x - left, y - top, w, h)) return edge === "black" ? 0 : 1;
 		const mask = images[file];
 		return linear(mask, ((x + 0.5 - left) * mask.width) / w, ((y + 0.5 - top) * mask.height) / h, edge)[3] / 255;
 	});
 	return blend(nearest(noise, x, y), BACKGROUND, { alpha: alpha.reduce((a, b) => a * b) });
 });
 for (const wrap of ["clamp", "default-wrap"]) answer(`mask-${wrap}`, "maskclamp", maskedBy(["ramp-alpha.tga", 8, 8, 16, 16, "clamp"]));
+answer("mask-black", "maskwhite", maskedBy(["ramp-alpha.tga", 8, 8, 16, 16, "opaque"]));
 answer("mask-two", "mask", maskedBy(["ramp-alpha.tga", 0, 0, 24, 32, "black"], ["white.tga", 8, 8, 24, 12, "black"]));
 
 // ---- text -------------------------------------------------------------------------------------

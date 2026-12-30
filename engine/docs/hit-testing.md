@@ -8,7 +8,7 @@ Hit testing uses the screen-space pointer position and the input event to select
 
 ## Hittable Frame Collection
 
-`frame_collect.rs::collect_hittable_frames()` filters the renderer's flattened strata buckets. Bucket position is the hit-order key; collection does not independently sort raw frame strata or levels.
+`frame_collect.rs::collect_hittable_frames()` filters the frames of the renderer's strata buckets in the order of `mouse_order` (`src/lua_api/state_render_order.rs`). The position there is the hit-order key: strata and frame level decide, also between a parent and its child, inside the same groups as the drawing (MEASURED on 12.2.0.71601, `click-higher-parent` of the mouse card).
 
 A frame is **hittable** when all four conditions are met:
 
@@ -25,7 +25,7 @@ Iterating the list in **reverse** yields the topmost eligible frame. Parent-owne
 
 The ordered hittable list feeds a `HitGrid` (64px cells) stored in `App::cached_hittable`. Each cell stores overlapping frame IDs in render-rank order; a rectangle map supports direct lookup.
 
-Once per input-update batch, current bucket ranks replace cached keys, frames no longer in the order are removed, and changed cell ordering is refreshed. Geometry/visibility changes then update affected subtrees using those same ranks. Unchanged siblings are rekeyed too, since inserting or moving a render group changes their ordinal positions. The grid retains its spatial cells rather than rebuilding for order or layout updates; initial construction and screen-size changes still construct a grid.
+Once per input-update batch, the current ranks replace cached keys, frames no longer in the order are removed, and changed cell ordering is refreshed. Geometry/visibility changes then update affected subtrees using those same ranks. Unchanged siblings are rekeyed too, since inserting or moving a render group changes their ordinal positions. The grid retains its spatial cells rather than rebuilding for order or layout updates; initial construction and screen-size changes still construct a grid.
 
 ### Grid Construction
 
@@ -38,15 +38,9 @@ Once per input-update batch, current bucket ranks replace cached keys, frames no
 
 ## Hit Test Algorithm
 
-The selectors in `view/hit_testing.rs` use two phases.
+The selectors in `view/hit_testing.rs` look the point up in the grid.
 
-### Phase 1: Find topmost frame (grid lookup)
-
-Computes which cell contains `pos`, then iterates that cell's frames in **reverse** (highest render rank first). Returns the first frame whose rectangle contains the point. This is O(1) cell lookup + O(k) scan where k is the number of frames in that cell (typically 10–30).
-
-### Phase 2: Drill down to deepest child
-
-Starting from the initial hit, the selector descends through visible children whose bounds contain the pointer. It checks scroll offsets and ancestor clipping. Traversal can cross a container that accepts no input to reach an eligible child.
+Computes which cell contains `pos`, then iterates that cell's frames in **reverse** (highest render rank first). Returns the first frame whose rectangle contains the point, that takes this input and that no ancestor clips away there. This is O(1) cell lookup + O(k) scan where k is the number of frames in that cell (typically 10–30).
 
 ## Hit Rect Insets
 

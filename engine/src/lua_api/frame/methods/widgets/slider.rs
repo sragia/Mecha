@@ -202,19 +202,20 @@ fn apply_slider_value(
     Some(clamped)
 }
 
+/// The mouse holds a slider at `value`. MEASURED on 12.2.0.71601
+/// (tests/conformance/client/12.2.0.71601-mousecard.txt): `OnValueChanged` runs at the press and at
+/// each movement, also when the value stays the same.
 pub fn set_slider_value_from_drag(state: &mut LuaState, id: u64, value: f64) -> LuaResult<()> {
-    let changed = {
+    let value = {
         let mut sim = borrow_state_mut(state)?;
         let Some(slider) = sim.widgets.get(id) else {
             return Ok(());
         };
         let obey_step = slider.slider_obey_step_on_drag;
-        apply_slider_value(&mut sim, id, value, obey_step)
+        let unchanged = slider.slider_value;
+        apply_slider_value(&mut sim, id, value, obey_step).unwrap_or(unchanged)
     };
-    if let Some(value) = changed {
-        fire_value_changed(state, id, value, Some(true), ScriptSource::Stored)?;
-    }
-    Ok(())
+    fire_value_changed(state, id, value, Some(true), ScriptSource::Stored)
 }
 
 pub(super) fn shared_set_value(state: &mut LuaState) -> LuaResult<u32> {

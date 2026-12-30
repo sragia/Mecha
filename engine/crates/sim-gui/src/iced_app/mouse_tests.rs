@@ -711,7 +711,7 @@ fn vertical_slider_thumb_drag_scrolls_without_dragging_its_parent() {
                 SliderDragBar:IsDraggingThumb(), SliderDragChanges, ParentDragStarts"
             )
             .unwrap(),
-        (200.0, 200.0, false, 2, 0)
+        (200.0, 200.0, false, 3, 0)
     );
 }
 
@@ -808,7 +808,7 @@ fn pass_through_buttons_reroute_clicks_and_can_be_cleared() {
 }
 
 #[test]
-fn hover_and_click_use_child_render_order_when_parent_wins_phase_one() {
+fn the_child_with_the_higher_level_takes_the_mouse_not_the_newest() {
     let mut app = build_test_app(ScreenKind::Game);
 
     {
@@ -818,12 +818,12 @@ fn hover_and_click_use_child_render_order_when_parent_wins_phase_one() {
             HitOrderParent = CreateFrame("Button", "HitOrderParent", UIParent)
             HitOrderParent:SetSize(100, 100)
             HitOrderParent:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
-            HitOrderParent:SetFrameLevel(10)
+            HitOrderParent:SetFrameLevel(2)
             HitOrderParent:EnableMouse(true)
 
             HitOrderHigh = CreateFrame("Button", "HitOrderHigh", HitOrderParent)
             HitOrderHigh:SetAllPoints(HitOrderParent)
-            HitOrderHigh:SetFrameLevel(3)
+            HitOrderHigh:SetFrameLevel(5)
             HitOrderHigh:EnableMouse(true)
             HitOrderHigh:SetScript("OnClick", function()
                 __hit_order_high_clicks = (__hit_order_high_clicks or 0) + 1
@@ -831,7 +831,7 @@ fn hover_and_click_use_child_render_order_when_parent_wins_phase_one() {
 
             HitOrderLow = CreateFrame("Button", "HitOrderLow", HitOrderParent)
             HitOrderLow:SetAllPoints(HitOrderParent)
-            HitOrderLow:SetFrameLevel(1)
+            HitOrderLow:SetFrameLevel(3)
             HitOrderLow:EnableMouse(true)
             HitOrderLow:SetScript("OnClick", function()
                 __hit_order_low_clicks = (__hit_order_low_clicks or 0) + 1
@@ -873,7 +873,7 @@ fn hover_and_click_use_child_render_order_when_parent_wins_phase_one() {
         .expect("click counters should be readable");
     assert_eq!(
         high_clicks, 1.0,
-        "click should go to the highest-rendered child when the parent wins phase one"
+        "click should go to the highest-rendered child"
     );
     assert_eq!(
         low_clicks, 0.0,
@@ -1103,7 +1103,7 @@ fn run(app: &App, code: &str) {
 }
 
 #[test]
-fn a_click_goes_on_only_to_frames_that_the_button_also_comes_up_on() {
+fn a_frame_on_top_at_the_release_does_not_stop_a_click() {
     // Another window covers a part of the button below.
     let mut app = build_stacked_frames(
         "Frame",
@@ -1114,7 +1114,7 @@ fn a_click_goes_on_only_to_frames_that_the_button_also_comes_up_on() {
     app.handle_mouse_up(Point::new(180.0, 150.0));
     let events = heard(&app);
     assert!(events.contains("MiddleOnMouseUp;"), "{events}");
-    assert!(!events.contains("OnClick"), "{events}");
+    assert!(events.contains("MiddleOnClick;"), "{events}");
 }
 
 #[test]
@@ -1154,7 +1154,7 @@ fn a_double_click_goes_on_like_a_click() {
 }
 
 #[test]
-fn a_disabled_button_below_starts_no_drag() {
+fn a_disabled_button_below_hears_the_press_but_no_drag_start() {
     let mut app = build_stacked_frames(
         "Frame",
         "Top:SetPropagateMouseClicks(true) Middle:RegisterForDrag('LeftButton') Middle:Disable()
@@ -1163,19 +1163,24 @@ fn a_disabled_button_below_starts_no_drag() {
     app.handle_mouse_down(Point::new(150.0, 150.0));
     app.handle_mouse_move(Point::new(180.0, 150.0));
     let events = heard(&app);
+    assert!(events.contains("MiddleOnMouseDown;"), "{events}");
     assert!(!events.contains("OnDragStart"), "{events}");
+    // It is dragged all the same, so no OnMouseUp comes.
+    app.handle_mouse_up(Point::new(180.0, 150.0));
+    let events = heard(&app);
+    assert!(events.contains("TopOnMouseUp;"), "{events}");
+    assert!(!events.contains("MiddleOnMouseUp;"), "{events}");
 }
 
-/// The hit test prefers a child to its parent, so the parent comes next even if it is higher.
 #[test]
-fn input_goes_on_to_a_parent_with_a_higher_level() {
+fn a_parent_with_a_higher_level_gets_the_press_before_its_child() {
     let mut app = build_stacked_frames(
         "Frame",
-        "Low:SetParent(Top) Low:SetFrameLevel(10) Low:SetPropagateMouseClicks(true)",
+        "Low:SetParent(Top) Low:SetPropagateMouseClicks(true)",
     );
     run(&app, "Low:SetFrameStrata('DIALOG') Low:SetFrameLevel(10)");
     app.handle_mouse_down(Point::new(150.0, 150.0));
-    assert_eq!(heard(&app), "LowOnMouseDown;TopOnMouseDown;");
+    assert_eq!(heard(&app), "TopOnMouseDown;");
 }
 
 #[test]
@@ -1194,4 +1199,75 @@ fn a_right_click_that_clears_the_cursor_clicks_no_button_below() {
         app.handle_other_button_up(point, OtherButton::Right);
         assert_eq!(heard(&app).matches("MiddleOnClick;").count(), clicks);
     }
+}
+
+/// One frame that lets clicks through above one that can be dragged, both at 100..200.
+const LAYERED_DRAG: &str = r#"
+    Heard = ""
+    local function square(name, level)
+        local f = CreateFrame("Button", name, UIParent)
+        f:SetSize(100, 100)
+        f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
+        f:SetFrameLevel(level)
+        for _, script in ipairs({ "OnMouseUp", "OnClick", "OnDragStart", "OnDragStop" }) do
+            f:SetScript(script, function() Heard = Heard .. name .. script .. ";" end)
+        end
+        return f
+    end
+    DragTop, DragBelow = square("Top", 30), square("Below", 20)
+    DragTop:SetPropagateMouseClicks(true)
+    DragBelow:RegisterForDrag("LeftButton")
+"#;
+
+fn heard_in_a_drag(setup: &str) -> String {
+    let mut app = build_test_app(ScreenKind::Game);
+    app.env.borrow().exec(LAYERED_DRAG).unwrap();
+    app.env.borrow().exec(setup).unwrap();
+    rebuild_hittable_cache(&app);
+    app.handle_mouse_move(Point::new(120.0, 120.0));
+    app.handle_mouse_down(Point::new(120.0, 120.0));
+    app.handle_mouse_move(Point::new(140.0, 120.0));
+    app.handle_mouse_up(Point::new(140.0, 120.0));
+    let env = app.env.borrow();
+    env.eval("return Heard").unwrap()
+}
+
+#[test]
+fn a_frame_that_the_press_hid_is_not_dragged() {
+    let heard =
+        heard_in_a_drag("DragTop:SetScript('OnMouseDown', function() DragBelow:Hide() end)");
+    assert_eq!(heard, "TopOnMouseUp;TopOnClick;");
+}
+
+#[test]
+fn a_frame_that_unregisters_in_its_drag_start_is_still_the_dragged_one() {
+    let heard = heard_in_a_drag(
+        "DragTop:Hide()
+         DragBelow:HookScript('OnDragStart', function(self) self:RegisterForDrag() end)",
+    );
+    assert_eq!(heard, "BelowOnDragStart;BelowOnDragStop;");
+}
+
+#[test]
+fn a_map_takes_the_mouse_from_the_frame_that_holds_it() {
+    let app = build_test_app(ScreenKind::Game);
+    app.env
+        .borrow()
+        .exec(
+            r#"
+            MapHolder = CreateFrame("Frame", "MapHolder", UIParent)
+            MapHolder:SetSize(100, 100)
+            MapHolder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
+            MapHolder:EnableMouse(true)
+            local map = CreateFrame("Minimap", "HeldMap", MapHolder)
+            map:SetAllPoints()
+            map:EnableMouse(true)
+            "#,
+        )
+        .unwrap();
+    rebuild_hittable_cache(&app);
+    let hit = app.hit_test(Point::new(150.0, 150.0));
+    let env = app.env.borrow();
+    let map = env.state().borrow().widgets.get_id_by_name("HeldMap");
+    assert_eq!(hit, map);
 }

@@ -26,7 +26,7 @@ pub(super) fn apply_hit_grid_batch(
     geometry_roots: impl IntoIterator<Item = u64>,
     visibility_changes: &[(u64, bool)],
 ) {
-    grid.update_render_order(strata_buckets);
+    grid.update_render_order(strata_buckets, registry);
     let mut layouts = wow_ui_sim::layout::RenderLayouts::default();
     let visibility_roots = visibility_changes.iter().map(|&(root, _)| root);
     for id in collect_touched_subtrees(registry, geometry_roots.into_iter().chain(visibility_roots))

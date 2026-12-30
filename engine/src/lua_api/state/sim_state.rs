@@ -978,6 +978,9 @@ pub struct SimState {
     pub(crate) mouseover: crate::lua_api::mouseover::MouseoverState,
     /// The frame that gets `OnDragStop`.
     pub active_drag_frame: Option<u64>,
+    /// The frame that the last drag started on. It keeps that place when a script ends the drag
+    /// or hands it on.
+    pub drag_source: Option<u64>,
     /// What a mouse button that is down selects in an edit box.
     pub text_drag: Option<crate::lua_api::edit_box_mouse::TextDrag>,
     /// The frame that follows the pointer after `StartMoving` or `StartSizing`.

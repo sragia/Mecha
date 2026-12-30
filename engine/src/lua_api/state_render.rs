@@ -16,7 +16,7 @@ use state_render_buckets::{
     dfs_emit, is_region, is_strata_root_boundary, should_trace_strata_invalidations,
 };
 use state_render_order::order_group_regions;
-pub use state_render_order::own_content_frame;
+pub use state_render_order::{mouse_order, own_content_frame};
 use state_render_repairs::{build_strata_bucket_repair_plan, splice_strata_bucket_repair};
 
 struct ToplevelOwnerCache {

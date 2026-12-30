@@ -113,7 +113,7 @@ C.inferred("drag.a-child-does-not-drag-its-parent", "ui:Blizzard_SharedXML/Share
 	logged()
 	child:SetPropagateMouseClicks(true)
 	Mecha.Drag(child, 10, 10)
-	has(logged(), "parent OnDragStart LeftButton, parent OnDragStop")
+	has(logged(), "parent OnDragStart LeftButton, child OnMouseUp LeftButton true, parent OnDragStop")
 	child:SetPropagateMouseClicks(false)
 	Mecha.Drag(parent, child)
 	C.eq(logged():find("parent OnReceiveDrag", 1, true), nil, "nor does it hand over what it is given")
@@ -189,7 +189,7 @@ C.documented("moving.sizing-keeps-the-other-corner", "wiki:API Frame StartSizing
 	frame:Hide()
 end)
 
-C.documented("mouse.global-events-come-after-the-scripts", "ui:Blizzard_CooldownViewer/CooldownViewerSettings.lua eatNextGlobalMouseUp", function()
+C.documented("mouse.global-events-surround-the-scripts", "client:12.2.0.71601-probe9.json click.order", function()
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("GLOBAL_MOUSE_DOWN")
 	events:RegisterEvent("GLOBAL_MOUSE_UP")
@@ -198,10 +198,36 @@ C.documented("mouse.global-events-come-after-the-scripts", "ui:Blizzard_Cooldown
 	button:SetScript("OnClick", function() log[#log + 1] = "click" end)
 	button:RegisterForClicks("AnyUp")
 	Mecha.Click(button, "RightButton")
-	C.eq(logged(), "button OnMouseDown RightButton, event GLOBAL_MOUSE_DOWN RightButton, "
+	C.eq(logged(), "event GLOBAL_MOUSE_DOWN RightButton, button OnMouseDown RightButton, "
 		.. "button OnMouseUp RightButton true, click, event GLOBAL_MOUSE_UP RightButton", "click")
 	events:UnregisterAllEvents()
 	button:Hide()
+end)
+
+C.documented("mouse.a-secure-button-of-an-addon-acts-on-the-press", "ui:Blizzard_FrameXML/SecureTemplates.lua SecureActionButton_OnClick; client:12.2.0.71601-mousecard.txt OnClick has two arguments", function()
+	local count = 0
+	for _, edge in ipairs({ "AnyUp", "AnyDown" }) do
+		local button = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+		button:SetSize(40, 40)
+		button:SetPoint("CENTER")
+		button:RegisterForClicks(edge)
+		button:SetAttribute("useOnKeyDown", true)
+		button:SetAttribute("type", "count")
+		button:SetAttribute("_count", function() count = count + 1 end)
+		Mecha.Click(button)
+		C.eq(count, edge == "AnyDown" and 1 or 0, edge)
+		button:Hide()
+	end
+end)
+
+C.documented("mouse.an-event-that-hides-a-button-ends-the-click", "client:12.2.0.71601-probe9.json click.order", function()
+	local events = CreateFrame("Frame")
+	local button = box("button", "Button")
+	events:RegisterEvent("GLOBAL_MOUSE_DOWN")
+	events:SetScript("OnEvent", function() button:Hide() end)
+	Mecha.Click(button)
+	C.eq(logged(), "", "scripts")
+	events:UnregisterAllEvents()
 end)
 
 C.documented("mouse.a-click-elsewhere-closes-a-menu", "ui:Blizzard_Menu/Menu.lua HandleGlobalMouseEvent", function()

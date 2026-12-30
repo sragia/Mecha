@@ -11,12 +11,13 @@ const crc32 = (data) => {
   return (crc ^ 0xffffffff) >>> 0;
 };
 
-/** Decodes the 8-bit RGBA, non-interlaced PNGs the engine writes. */
+/** Decodes 8-bit, non-interlaced PNGs to RGBA: the engine writes RGBA, screenshots of Windows are RGB. */
 export function decodePng(file) {
   if (!file.subarray(0, 8).equals(SIGNATURE)) throw new Error('not a PNG file');
   const data = [];
   let width;
   let height;
+  let channels;
   for (let at = 8; at < file.length; ) {
     const length = file.readUInt32BE(at);
     const type = file.toString('latin1', at + 4, at + 8);
@@ -24,21 +25,22 @@ export function decodePng(file) {
     if (type === 'IHDR') {
       width = body.readUInt32BE(0);
       height = body.readUInt32BE(4);
-      if (body[8] !== 8 || body[9] !== 6 || body[12] !== 0) throw new Error('unsupported PNG format');
+      channels = { 2: 3, 6: 4 }[body[9]];
+      if (body[8] !== 8 || !channels || body[12] !== 0) throw new Error('unsupported PNG format');
     } else if (type === 'IDAT') data.push(body);
     at += length + 12;
   }
   const raw = inflateSync(Buffer.concat(data));
-  const stride = width * 4;
+  const stride = width * channels;
   const pixels = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
     const source = y * (stride + 1) + 1;
     const row = y * stride;
     for (let x = 0; x < stride; x++) {
-      const left = x >= 4 ? pixels[row + x - 4] : 0;
+      const left = x >= channels ? pixels[row + x - channels] : 0;
       const up = y ? pixels[row - stride + x] : 0;
-      const corner = x >= 4 && y ? pixels[row - stride + x - 4] : 0;
+      const corner = x >= channels && y ? pixels[row - stride + x - channels] : 0;
       let predicted = 0;
       if (filter === 1) predicted = left;
       else if (filter === 2) predicted = up;
@@ -51,7 +53,10 @@ export function decodePng(file) {
       pixels[row + x] = raw[source + x] + predicted;
     }
   }
-  return { width, height, pixels };
+  if (channels === 4) return { width, height, pixels };
+  const rgba = Buffer.alloc(width * height * 4, 255);
+  for (let i = 0; i < width * height; i++) pixels.copy(rgba, i * 4, i * 3, i * 3 + 3);
+  return { width, height, pixels: rgba };
 }
 
 function chunk(type, body) {

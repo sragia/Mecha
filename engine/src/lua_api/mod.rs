@@ -96,7 +96,7 @@ pub mod state;
 mod state_defaults;
 mod state_hit_grid;
 pub(crate) mod state_render;
-pub use state_render::own_content_frame;
+pub use state_render::{mouse_order, own_content_frame};
 pub(crate) mod state_types;
 pub(crate) mod string_format;
 pub(crate) mod string_format_legacy;

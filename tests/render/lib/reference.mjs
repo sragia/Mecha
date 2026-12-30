@@ -5,9 +5,10 @@ export const BACKGROUND = [24, 40, 64];
 const mod = (value, size) => ((value % size) + size) % size;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
-/** Texel at whole coordinates. Beyond the edge lies the edge texel, the other side with `repeat`, or nothing with `black`. */
+/** Texel at whole coordinates. Beyond the edge lies the edge texel, the other side with `repeat`, nothing with `black`, or `opaque` black. */
 function texel({ width, height, pixels }, x, y, edge) {
-	if (edge === "black" && (x < 0 || y < 0 || x >= width || y >= height)) return [0, 0, 0, 0];
+	const outside = { black: [0, 0, 0, 0], opaque: [0, 0, 0, 255] }[edge];
+	if (outside && (x < 0 || y < 0 || x >= width || y >= height)) return outside;
 	const at = edge === "repeat" ? [mod(x, width), mod(y, height)] : [clamp(x, 0, width - 1), clamp(y, 0, height - 1)];
 	const i = (at[1] * width + at[0]) * 4;
 	return [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]];

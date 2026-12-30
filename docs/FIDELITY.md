@@ -19,6 +19,7 @@ The conformance tests compare Mecha with them.
 | Which restrictions are active | client answers, also at the moment they change |
 | Sizes of texts in the fonts of the client | client answers |
 | Textures, borders, backdrops, fonts, status bars, masks, buttons | screenshots of `tools/RenderCard`, point by point |
+| Order of mouse scripts: clicks, drags, sliders, focus, and what frames below hear | `/mousecard` of `tools/MechaProbe`, 19 tasks done by hand |
 
 Situations that were measured: open world, combat, party, follower dungeon, Mythic dungeon, Mythic+ with a boss, delve.
 

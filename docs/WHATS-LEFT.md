@@ -11,8 +11,6 @@ Until then Mecha assumes an answer. All of this works on the PTR.
   real gaps: `node tests/conformance/run-client-probe.mjs tests/conformance/client/12.2.0.71601-probe9.json` lists them. The largest
   groups are nameplates, moving status bars, text tooltips and errors without file and line.
 - Screenshots of `/cooldowncard` and `/animationcard` were taken on 27 December and not compared yet.
-- What frames below hear when the one on top lets clicks or the pointer through is partly assumed (clicks, drags, double clicks, disabled
-  frames). `/mousecard` of `tools/MechaProbe` asks for it in the game.
 - When a text to speech begins and ends. The voice of the measured computer answered with an internal error.
 - The restrictions in raids, arenas and battlegrounds. A raid encounter counts as the Mythic+ boss that was measured, arenas and
   battlegrounds follow Blizzard's documentation.
@@ -36,6 +34,7 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 - Dragging a clamped window against the edge of the screen is not exact.
 - The events `GLOBAL_REGION_MOUSE_DOWN` and `GLOBAL_REGION_MOUSE_UP` never come.
+- Who takes the mouse beside a frame with `SetToplevel` is assumed: its siblings are not compared by level across it.
 
 **Macros and fights**
 

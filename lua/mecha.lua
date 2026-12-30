@@ -482,21 +482,6 @@ local function interactive(frame, verb)
 	end
 end
 
--- A mouse click tells SecureActionButton_OnClick that it is a mouse press, which makes the button act
--- on release whatever ActionButtonUseKeyDown says. Frame:Click cannot pass that, so the check is
--- answered here instead.
-local function mouseClick(frame, button, down)
-	local original = SecureActionButton_ShouldUseOnKeyDown
-	SecureActionButton_ShouldUseOnKeyDown = function()
-		return false
-	end
-	local ok, err = pcall(frame.Click, frame, button, down)
-	SecureActionButton_ShouldUseOnKeyDown = original
-	if not ok then
-		error(err, 0)
-	end
-end
-
 local function takesMouse(frame, verb)
 	if not frame:IsMouseEnabled() then
 		error(("cannot %s %s: it ignores the mouse"):format(verb, nameOf(frame)), 0)
@@ -507,7 +492,7 @@ local function isEnabled(frame)
 	return not frame.IsEnabled or frame:IsEnabled()
 end
 
--- Every press and release sends its event after the scripts of the frame. Menus close on it.
+-- Every press sends its event before the scripts of the frame, every release after them. Menus close on it.
 local function pressed(button)
 	I.fire("GLOBAL_MOUSE_DOWN", button)
 end
@@ -587,24 +572,32 @@ Mecha.Click = I.entry(function(frame, button)
 	end
 	takesMouse(frame, "click")
 	pointAt(frame)
-	local enabled = isEnabled(frame)
 	local onDown, onUp
-	if enabled then
+	if isEnabled(frame) then
 		onDown, onUp = clickEdges(frame, button)
-		runScript(frame, "OnMouseDown", button)
+	end
+	pressed(button)
+	-- The event can have hidden or disabled the frame.
+	if not frame:IsVisible() then
+		released(button)
+		return false
+	end
+	local enabled = isEnabled(frame)
+	-- A disabled button hears the press and the release, but is not clicked.
+	runScript(frame, "OnMouseDown", button)
+	if enabled then
 		pressText(frame)
 		if onDown then
-			mouseClick(frame, button, true)
+			frame:Click(button, true)
 		end
 		push(frame, frame:IsVisible())
 	end
-	pressed(button)
 	releaseText()
 	-- A frame that was hidden meanwhile hears nothing of the release.
-	if enabled and frame:IsVisible() then
+	if frame:IsVisible() then
 		runScript(frame, "OnMouseUp", button, true)
-		if onUp then
-			mouseClick(frame, button, false)
+		if onUp and isEnabled(frame) then
+			frame:Click(button, false)
 		end
 		push(frame, false)
 	end
@@ -715,11 +708,15 @@ Mecha.Drag = I.entry(function(frame, target, y)
 
 	local button = "LeftButton"
 	pointAt(frame)
+	pressed(button)
+	if not frame:IsVisible() then
+		released(button)
+		interactive(frame, "drag")
+	end
 	runScript(frame, "OnMouseDown", button)
 	local selects = pressText(frame)
 	push(frame, frame:IsVisible())
-	pressed(button)
-	local dragged = startDrag(frame, button)
+	local dragged, isSource = startDrag(frame, button)
 	-- A window can also follow the mouse from its OnMouseDown on.
 	local moved = byDistance and movePointer(target, y) or selects
 	if dragged or moved then
@@ -735,6 +732,10 @@ Mecha.Drag = I.entry(function(frame, target, y)
 	end
 	releaseText()
 	if dragged then
+		-- The dragged frame hears no OnMouseUp, one that let the press through does.
+		if not isSource and frame:IsVisible() then
+			runScript(frame, "OnMouseUp", button, frame:IsMouseOver())
+		end
 		A_Admin.FinishDrag(not byDistance and target ~= WorldFrame and target or nil)
 		if target == WorldFrame then
 			A_Admin.DropOnWorld()

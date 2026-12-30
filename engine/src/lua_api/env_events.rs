@@ -570,15 +570,15 @@ impl WowLuaEnv {
         let button_val = self.lua_string_static("LeftButton");
         self.fire_script_handler(frame_id, "OnMouseDown", vec![button_val])?;
         self.press_edit_box(frame_id)?;
-        self.fire_click(frame_id, button_val, false)?;
         self.release_edit_box()?;
         self.fire_script_handler(frame_id, "OnMouseUp", vec![button_val, Val::Bool(true)])?;
+        self.fire_click(frame_id, button_val, false)?;
         Ok(())
     }
 
     /// Run the click scripts of a mouse click.
     pub fn fire_click(&self, frame_id: u64, button: Val, down: bool) -> Result<()> {
-        let args = click_arguments(button, down, false);
+        let args = click_arguments(button, down);
         for script in ["PreClick", "OnClick", "PostClick"] {
             self.fire_script_handler(frame_id, script, args.clone())?;
         }
@@ -620,15 +620,11 @@ impl WowLuaEnv {
     }
 }
 
-/// The arguments of the click scripts after the button itself. Retail's secure buttons tell
-/// the mouse, a key and `Button:Click()` apart by `isKeyPress` and `isSecureAction`
-/// (`SecureActionButton_OnClick`, SecureTemplates.lua).
-pub(crate) fn click_arguments(button: Val, down: bool, is_key_press: bool) -> Vec<Val> {
-    let mut arguments = vec![button, Val::Bool(down)];
-    if crate::client_profile::ACTIVE == crate::client_profile::ClientProfile::Retail {
-        arguments.extend([Val::Bool(is_key_press), Val::Bool(true)]);
-    }
-    arguments
+/// The arguments of the click scripts after the button itself. MEASURED on 12.2.0.71601
+/// (tests/conformance/client/12.2.0.71601-mousecard.txt): no more than these. Blizzard's own
+/// action buttons add `isKeyPress` and `isSecureAction` themselves (ActionButton.lua).
+pub(crate) fn click_arguments(button: Val, down: bool) -> Vec<Val> {
+    vec![button, Val::Bool(down)]
 }
 
 /// Run a script of a widget for its addon, also while Lua runs. Errors go to the error handler.

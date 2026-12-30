@@ -5,6 +5,10 @@ What the buttons besides the left one do, and the wheel. Code: `crates/sim-gui/s
 ## Buttons
 
 - [x] `RightButton`, `MiddleButton`, `Button4` and `Button5` go to the frame under the pointer like the left button: `OnMouseDown`, `OnMouseUp`, then `OnClick` or `OnDoubleClick` for the clicks that it is registered for. The order is the same for every button (whoa, `CSimpleButton::OnLayerMouseDown` and `OnLayerMouseUp`).
+- [x] MEASURED (`tests/conformance/client/12.2.0.71601-mousecard.txt`): a disabled button hears `OnMouseDown` and `OnMouseUp`, but no click. The click scripts get two arguments, button and `down`.
+- [x] MEASURED: a release inside the rectangle of the pressed frame clicks it, also when another frame lies on top there. `OnMouseUp` says `true` for that.
+- [x] MEASURED: the frame level decides who is hit, also between a parent and its child: a parent with the higher level gets the press.
+- [x] MEASURED: `OnEditFocusGained` and `OnEditFocusLost` get `true` for a click.
 - [x] Any click changes a `CheckButton` before its scripts run (whoa, `CSimpleCheckbox::OnClick`), except for the action buttons of the action bar, which show their own state.
 - [x] Each can drag a frame that has it in `RegisterForDrag`. One drag at a time.
 - [x] Where no frame takes the mouse, the scripts of `WorldFrame` run, then the key binding of the button: `BUTTON1` to `BUTTON5`, with the modifiers that are held, such as `SHIFT-BUTTON4`. A binding that `OnMouseDown` of the world sets runs with that same press (addons for fishing).

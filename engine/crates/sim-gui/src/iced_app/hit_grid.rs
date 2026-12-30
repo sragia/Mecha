@@ -71,12 +71,15 @@ impl HitGrid {
 
     /// Refresh ranks once per update batch without rebuilding spatial cells.
     /// Frames no longer present in the render order are removed from hit testing.
-    pub fn update_render_order(&mut self, strata_buckets: &[Vec<u64>]) {
-        let next_keys: FxHashMap<_, _> = strata_buckets
-            .iter()
-            .flatten()
+    pub fn update_render_order(
+        &mut self,
+        strata_buckets: &[Vec<u64>],
+        registry: &wow_ui_sim::widget::WidgetRegistry,
+    ) {
+        let next_keys: FxHashMap<_, _> = wow_ui_sim::lua_api::mouse_order(strata_buckets, registry)
+            .into_iter()
             .enumerate()
-            .map(|(rank, &id)| (id, rank))
+            .map(|(rank, id)| (id, rank))
             .collect();
         let order_changed = self
             .rects

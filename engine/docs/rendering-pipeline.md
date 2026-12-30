@@ -366,11 +366,11 @@ frame-level sort.
 
 ### Hit-Test Building (`frame_collect.rs` lines 156-190)
 
-`collect_hittable_frames()` filters visible, mouse-enabled, non-excluded frames. Hit ordering consumes flattened render-bucket rank rather than reconstructing raw strata/level order, so grouped descendants cannot steal input through an independent panel. The rank persists through coalesced Hide→Show and is invalidated when reparenting changes owner groups.
+`collect_hittable_frames()` filters visible, mouse-enabled, non-excluded frames. Hit ordering is `mouse_order` of the render buckets: by strata and level inside each render group, so grouped descendants cannot steal input through an independent panel. The rank persists through coalesced Hide→Show and is invalidated when reparenting changes owner groups.
 
 ### Query (`view/hit_testing.rs` lines 34-47)
 
-`hit_test()` asks `HitGrid::topmost_matching_at()` for the topmost mouse-accepting frame, then descends to the deepest eligible child under the pointer.
+`hit_test()` asks `HitGrid::topmost_matching_at()` for the topmost mouse-accepting frame.
 
 ---
 

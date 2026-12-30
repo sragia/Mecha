@@ -170,7 +170,7 @@ fn a_title_bar_hears_the_end_of_the_drag_that_moves_its_window() {
     app.handle_mouse_move(Point::new(160.0, 110.0));
     app.handle_mouse_move(Point::new(180.0, 110.0));
     app.handle_mouse_up(Point::new(180.0, 110.0));
-    let scripts = "down LeftButton, event GLOBAL_MOUSE_DOWN LeftButton, start LeftButton, \
+    let scripts = "event GLOBAL_MOUSE_DOWN LeftButton, down LeftButton, start LeftButton, \
                    true false, stop, event GLOBAL_MOUSE_UP LeftButton";
     assert_eq!(log_and_place(&app), (scripts.to_string(), 130.0));
     app.handle_mouse_move(Point::new(300.0, 110.0));

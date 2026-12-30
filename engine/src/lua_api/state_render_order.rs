@@ -12,7 +12,31 @@ enum RegionScope {
     SpecialEmitter,
 }
 
-type ScopeCache = FxHashMap<u64, RegionScope>;
+/// What a list puts in order.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Listing {
+    /// What is drawn. The entries of frames keep their places in the tree.
+    #[default]
+    Regions,
+    /// What the mouse can meet: the frames, and the regions that take it.
+    Mouse,
+}
+
+#[derive(Default)]
+struct ScopeCache {
+    scopes: FxHashMap<u64, RegionScope>,
+    listing: Listing,
+}
+
+impl ScopeCache {
+    fn new(listing: Listing) -> Self {
+        Self {
+            listing,
+            ..Self::default()
+        }
+    }
+}
+
 // Internal ordering classes, not native numeric draw-layer constants.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum CommandLayer {
@@ -29,8 +53,7 @@ const TEXT_SUBLEVEL: i32 = 8;
 const OWN_CONTENT: u64 = 1 << 63;
 
 /// The frame whose own content is drawn at this entry of a render bucket. Such an entry
-/// follows the order of regions, while the frame's plain ID keeps its place in the tree,
-/// which decides mouse hits.
+/// follows the order of regions, while the frame's plain ID keeps its place in the tree.
 pub fn own_content_frame(entry: u64) -> Option<u64> {
     (entry & OWN_CONTENT != 0).then_some(entry & !OWN_CONTENT)
 }
@@ -48,9 +71,31 @@ struct RegionSlots {
 /// Forever uses the same rule by inference from the matching native key.
 pub(super) fn order_group_regions(tree: &[u64], widgets: &WidgetRegistry) -> Vec<u64> {
     let tree = insert_own_content(tree, widgets);
-    let mut ordered = order_region_list(&tree, widgets, None);
-    sink_map_pictures(&mut ordered, widgets);
+    let mut ordered = order_region_list(&tree, widgets, Listing::Regions, None);
+    sink_map_pictures(&mut ordered, widgets, Listing::Regions);
     ordered
+}
+
+/// What the mouse can meet in the render buckets, in the order in which it lies above each other,
+/// from the bottom up.
+///
+/// MEASURED on 12.2.0.71601 (click-higher-parent in
+/// tests/conformance/client/12.2.0.71601-mousecard.txt): the frame level decides between a parent
+/// and its child as well. The groups are those of the drawing, by inference.
+pub fn mouse_order(buckets: &[Vec<u64>], widgets: &WidgetRegistry) -> Vec<u64> {
+    let mut all = Vec::new();
+    for bucket in buckets {
+        let meets_mouse = |id: &u64| {
+            widgets
+                .get(*id)
+                .is_some_and(|frame| !is_region(frame.widget_type) || frame.has_hit_grid_input())
+        };
+        let entries: Vec<u64> = bucket.iter().copied().filter(meets_mouse).collect();
+        let mut ordered = order_region_list(&entries, widgets, Listing::Mouse, None);
+        sink_map_pictures(&mut ordered, widgets, Listing::Mouse);
+        all.extend(ordered);
+    }
+    all
 }
 
 fn insert_own_content(tree: &[u64], widgets: &WidgetRegistry) -> Vec<u64> {
@@ -85,8 +130,8 @@ fn own_content_key(frame: &Frame) -> Option<DrawKey> {
 /// INFERRED from screenshots of the client: the picture of a Minimap lies below everything else
 /// of its strata, also below frames with a lower level. Buttons at level 1 of the same strata
 /// cover the edge of a Minimap at level 2 there. The rule stays inside the group of a top-level
-/// frame, and mouse hits follow the same order.
-fn sink_map_pictures(ordered: &mut Vec<u64>, widgets: &WidgetRegistry) {
+/// frame. Mouse hits follow the same order, but the frames that hold the map stay below it.
+fn sink_map_pictures(ordered: &mut Vec<u64>, widgets: &WidgetRegistry, listing: Listing) {
     let mut cache = ScopeCache::default();
     let mut index = 0;
     while index < ordered.len() {
@@ -100,7 +145,14 @@ fn sink_map_pictures(ordered: &mut Vec<u64>, widgets: &WidgetRegistry) {
                 widgets,
             )
         {
-            ordered[bottom..=index].rotate_right(1);
+            let holds_map = |&id: &u64| is_descendant_of(map.id, id, widgets);
+            let above_holders = match listing {
+                Listing::Regions => 0,
+                Listing::Mouse => {
+                    (ordered[..index].iter().rposition(holds_map)).map_or(0, |i| i + 1)
+                }
+            };
+            ordered[bottom.max(above_holders)..=index].rotate_right(1);
         }
         index += 1;
     }
@@ -138,9 +190,10 @@ fn strata_bottom(
 fn order_region_list(
     tree: &[u64],
     widgets: &WidgetRegistry,
+    listing: Listing,
     enclosing_scroll_child: Option<u64>,
 ) -> Vec<u64> {
-    let groups = collect_region_slots(tree, widgets, enclosing_scroll_child);
+    let groups = collect_region_slots(tree, widgets, listing, enclosing_scroll_child);
     let mut ordered = Vec::with_capacity(tree.len());
     let mut cursor = 0;
     for mut slots in groups {
@@ -149,7 +202,7 @@ fn order_region_list(
             ordered.extend_from_slice(&tree[cursor..position.start]);
             let ids = &tree[command];
             if ids.len() > 1 {
-                ordered.extend(order_region_list(ids, widgets, Some(ids[0])));
+                ordered.extend(order_region_list(ids, widgets, listing, Some(ids[0])));
             } else {
                 ordered.extend_from_slice(ids);
             }
@@ -163,10 +216,11 @@ fn order_region_list(
 fn collect_region_slots(
     tree: &[u64],
     widgets: &WidgetRegistry,
+    listing: Listing,
     enclosing_scroll_child: Option<u64>,
 ) -> Vec<RegionSlots> {
     let mut groups = Vec::<RegionSlots>::new();
-    let mut scope_cache = ScopeCache::default();
+    let mut scope_cache = ScopeCache::new(listing);
     let mut previous_scope = None;
     let mut position = 0;
     while position < tree.len() {
@@ -213,7 +267,7 @@ fn classify_command(
     let parent = frame.parent_id.and_then(|id| widgets.get(id));
     let is_region = is_region(frame.widget_type);
     if Some(frame.id) != enclosing_scroll_child
-        && let Some(layer) = nested_group_layer(frame, parent)
+        && let Some(layer) = nested_group_layer(frame, parent, cache.listing)
     {
         let scope = parent.and_then(|owner| shared_scope(owner, widgets, cache));
         if scope.is_some() {
@@ -224,16 +278,22 @@ fn classify_command(
     }
     let owner = if is_region { parent } else { Some(frame) };
     let scope = owner.and_then(|owner| shared_scope(owner, widgets, cache));
-    let key = owner
-        .filter(|_| is_region)
-        .map(|owner| draw_key(owner, frame));
+    let key = match owner {
+        Some(owner) if cache.listing == Listing::Mouse => Some(mouse_key(owner)),
+        Some(owner) if is_region => Some(draw_key(owner, frame)),
+        _ => None,
+    };
     (span, scope, key)
 }
 
-fn nested_group_layer(frame: &Frame, parent: Option<&Frame>) -> Option<CommandLayer> {
+fn nested_group_layer(
+    frame: &Frame,
+    parent: Option<&Frame>,
+    listing: Listing,
+) -> Option<CommandLayer> {
     if is_scroll_child(frame, parent) {
         Some(CommandLayer::ScrollChild)
-    } else if frame.clips_children && !is_special_emitter(frame) {
+    } else if frame.clips_children && !is_special_emitter(frame, listing) {
         Some(CommandLayer::ClippedGroup)
     } else {
         None
@@ -277,7 +337,7 @@ fn shared_scope(
 }
 
 fn resolve_scope(owner: &Frame, widgets: &WidgetRegistry, cache: &mut ScopeCache) -> RegionScope {
-    if let Some(&scope) = cache.get(&owner.id) {
+    if let Some(&scope) = cache.scopes.get(&owner.id) {
         return scope;
     }
     let parent = owner.parent_id.and_then(|id| widgets.get(id));
@@ -285,21 +345,24 @@ fn resolve_scope(owner: &Frame, widgets: &WidgetRegistry, cache: &mut ScopeCache
         Some(frame) if !is_strata_root_boundary(frame) => resolve_scope(frame, widgets, cache),
         _ => RegionScope::Shared(None),
     };
-    let scope = if matches!(inherited, RegionScope::SpecialEmitter) || is_special_emitter(owner) {
+    let scope = if matches!(inherited, RegionScope::SpecialEmitter)
+        || is_special_emitter(owner, cache.listing)
+    {
         RegionScope::SpecialEmitter
     } else if starts_render_group(owner, parent) {
         RegionScope::Shared(Some(owner.id))
     } else {
         inherited
     };
-    cache.insert(owner.id, scope);
+    cache.scopes.insert(owner.id, scope);
     scope
 }
 
-fn is_special_emitter(frame: &Frame) -> bool {
+fn is_special_emitter(frame: &Frame, listing: Listing) -> bool {
     // These widgets emit internal text/skin commands in one frame slot.
     // Preserve their existing DFS placement, including tooltip NineSlice.
-    draws_frames_in_one_piece()
+    listing == Listing::Regions
+        && draws_frames_in_one_piece()
         && matches!(
             frame.widget_type,
             WidgetType::EditBox | WidgetType::GameTooltip
@@ -327,5 +390,15 @@ fn draw_key(owner: &Frame, region: &Frame) -> DrawKey {
         owner.frame_level,
         CommandLayer::Region(region.draw_layer),
         sublevel,
+    )
+}
+
+/// Only the level counts. Within one, the tree puts a child on its parent.
+fn mouse_key(frame: &Frame) -> DrawKey {
+    (
+        frame.frame_strata.as_index(),
+        frame.frame_level,
+        CommandLayer::Region(DrawLayer::Background),
+        i32::MIN,
     )
 }

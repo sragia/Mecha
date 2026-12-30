@@ -12,7 +12,7 @@ pub const HIT_TEST_EXCLUDED: &[&str] = &["UIParent", "WorldFrame"];
 static HIT_TEST_EXCLUDED_NAMES: LazyLock<FxHashSet<&'static str>> =
     LazyLock::new(|| HIT_TEST_EXCLUDED.iter().copied().collect());
 
-/// Frame position in the flattened, low-to-high render buckets.
+/// Position of a frame in `mouse_order`, low to high.
 pub type HitOrderKey = usize;
 
 /// Result of collecting frames for hit testing.
@@ -20,7 +20,7 @@ pub type HitOrderKey = usize;
 /// Rects are in unscaled WoW coordinates (caller applies UI_SCALE).
 pub struct CollectedFrames {
     /// Frames eligible for hit testing with their render-order key, sorted
-    /// by the renderer's bucket order (low to high).
+    /// by `mouse_order` (low to high).
     pub hittable: Vec<(u64, HitOrderKey, wow_ui_sim::LayoutRect)>,
 }
 
@@ -150,11 +150,10 @@ pub fn collect_hittable_frames(
     strata_buckets: &[Vec<u64>],
 ) -> CollectedFrames {
     let mut layouts = wow_ui_sim::layout::RenderLayouts::default();
-    let hittable = strata_buckets
-        .iter()
-        .flatten()
+    let hittable = wow_ui_sim::lua_api::mouse_order(strata_buckets, registry)
+        .into_iter()
         .enumerate()
-        .filter_map(|(rank, &id)| {
+        .filter_map(|(rank, id)| {
             hittable_frame_rect(registry, id, &mut layouts).map(|rect| (id, rank, rect))
         })
         .collect();

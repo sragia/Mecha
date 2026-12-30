@@ -111,7 +111,7 @@ fn click(state: &mut LuaState, frame: u64, button: &str, down: bool) -> crate::R
     toggle_checkbutton_for_click(state, frame)?;
     for script in ["PreClick", "OnClick", "PostClick"] {
         let button = create_string(state, button);
-        let arguments = click_arguments(button, down, true);
+        let arguments = click_arguments(button, down);
         fire_script_handler_state(state, frame, script, arguments)?;
     }
     Ok(())

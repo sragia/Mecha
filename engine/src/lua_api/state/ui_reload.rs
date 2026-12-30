@@ -151,6 +151,7 @@ impl SimState {
         self.hovered_frame = None;
         self.mouseover = Default::default();
         self.active_drag_frame = None;
+        self.drag_source = None;
         self.text_drag = None;
         self.moving_frame = None;
         self.active_slider_thumb_drag_frame = None;

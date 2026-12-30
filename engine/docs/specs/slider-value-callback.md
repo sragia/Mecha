@@ -12,6 +12,10 @@
 
 The cached Forever `SimpleSliderAPIDocumentation.lua` documents `SetValue(value, treatAsMouseEvent=false)`. Dispatch/order/error behavior follows the simulator's existing script model and unchanged addon usage, not a new native-client probe claim.
 
+## The mouse
+
+- [x] MEASURED (`tests/conformance/client/12.2.0.71601-mousecard.txt`): a press sets the value and calls `OnValueChanged(value, true)` before `OnMouseDown`. Every move while the button is held calls it again, also with the same value.
+
 ## Clean-room step assignment follow-up
 
 C1 defines a shared clean-room simulator policy, not a recovered native algorithm or verified all-profile completion. Current positive default step remains unchanged. For finite ordered bounds and positive finite step, choose the nearest minimum-relative lattice value or the maximum endpoint; ties choose the greater numeric value. Step zero is continuous. Thus `[0,10]`, step2, value3 becomes4; step4, value9 becomes10 rather than8.

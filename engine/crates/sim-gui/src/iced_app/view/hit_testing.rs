@@ -1,6 +1,6 @@
 use crate::iced_app::app::App;
 use crate::iced_app::frame_collect::frame_accepts_mouse_button;
-use crate::iced_app::hit_area::{line_contains, passes_line_test};
+use crate::iced_app::hit_area::passes_line_test;
 use crate::iced_app::mouse::{mouse_propagation_forced, mouse_wheel_handler};
 use rustc_hash::FxHashSet;
 use wow_ui_sim::lua_api::hyperlinks::LinkArea;
@@ -17,11 +17,7 @@ impl App {
         }
         let env = self.env.borrow();
         let state = env.state().borrow();
-        state
-            .widgets
-            .get(frame_id)
-            .is_some_and(|frame| passes_line_test(&state.widgets, frame, pos))
-            && ancestor_clips_contain(&state.widgets, frame_id, pos)
+        target_contains_point(&state.widgets, frame_id, pos)
     }
 
     /// The link at a point where `mouse_frame` takes the mouse.
@@ -35,12 +31,9 @@ impl App {
 
     /// Hit test to find frame under cursor (uses cached rects from render pass).
     ///
-    /// After finding the topmost frame at the cursor position (highest strata/level),
-    /// drills down through child frames to find the deepest mouse-enabled descendant.
-    /// This matches WoW behavior where child frames always receive clicks over parents,
-    /// regardless of the parent's frame level. Descent walks through any visible child
-    /// whose visual rect contains the point — even non-mouse-enabled containers — so
-    /// hittable descendants of a transparent panning/scroll container are still reachable.
+    /// The highest strata and level wins. MEASURED on 12.2.0.71601
+    /// (tests/conformance/client/12.2.0.71601-mousecard.txt): that is so between a parent and its
+    /// child as well.
     pub(crate) fn hit_test(&self, pos: iced::Point) -> Option<u64> {
         self.apply_hit_grid_changes();
         let cache = self.cached_hittable.borrow();
@@ -50,13 +43,10 @@ impl App {
         let state = env.state().borrow();
         let topmost = grid.topmost_matching_at(pos, |id| {
             state.widgets.get(id).is_some_and(|frame| {
-                frame.accepts_mouse() && passes_line_test(&state.widgets, frame, pos)
+                frame.mouse_motion_enabled && target_contains_point(&state.widgets, id, pos)
             })
         });
-        match topmost {
-            Some(id) => deepest_hover_target_through_visible_children(&state.widgets, id, pos),
-            None => state.nameplate_at(pos.x, pos.y),
-        }
+        topmost.or_else(|| state.nameplate_at(pos.x, pos.y))
     }
 
     /// No frame that takes the mouse is here, only the world behind the UI. A frame counts even
@@ -84,18 +74,14 @@ impl App {
 
         let env = self.env.borrow();
         let state = env.state().borrow();
-        grid.topmost_target_at(pos, |id| {
-            let takes_input = (state.widgets.get(id))
-                .is_some_and(|frame| frame.accepts_mouse() || frame.mouse_wheel_enabled);
-            if !takes_input || !target_contains_point(&state.widgets, id, pos) {
-                return None;
-            }
-            deepest_target_through_visible_children(&state.widgets, id, pos, |frame, id| {
+        grid.topmost_matching_at(pos, |id| {
+            let takes_wheel = state.widgets.get(id).is_some_and(|frame| {
                 frame.mouse_motion_enabled
                     || frame.mouse_wheel_enabled
                     || (frame.mouse_enabled
                         && mouse_wheel_handler(&state.widgets, &env, id).is_some())
-            })
+            });
+            takes_wheel && target_contains_point(&state.widgets, id, pos)
         })
     }
 
@@ -111,22 +97,10 @@ impl App {
 
         let env = self.env.borrow();
         let state = env.state().borrow();
-        let frame = grid.topmost_target_at(pos, |id| {
-            if !state
-                .widgets
-                .get(id)
-                .is_some_and(|frame| frame.accepts_mouse())
-            {
-                return None;
-            }
-            deepest_click_target_through_visible_children(
-                &state.widgets,
-                &env,
-                id,
-                pos,
-                button_name,
-                down,
-            )
+        let frame = grid.topmost_matching_at(pos, |id| {
+            state.widgets.get(id).is_some_and(|frame| {
+                frame_has_mouse_button_action(frame, &env, id, button_name, down)
+            }) && target_contains_point(&state.widgets, id, pos)
         });
         frame.or_else(|| state.nameplate_at(pos.x, pos.y))
     }
@@ -161,13 +135,7 @@ impl App {
             if !goes_on {
                 return beneath;
             }
-            // A hit test prefers a child to its parent, whatever their levels are.
-            let is_below = |id| {
-                id != top
-                    && !beneath.contains(&id)
-                    && (grid.render_order_key(id) < grid.render_order_key(above)
-                        || is_ancestor(widgets, id, above))
-            };
+            let is_below = |id| grid.render_order_key(id) < grid.render_order_key(above);
             let next = grid.topmost_matching_at(pos, |id| {
                 let takes_it = widgets.get(id).is_some_and(|frame| match input {
                     PointerInput::Button(name) => frame_accepts_mouse_button(frame, name),
@@ -186,11 +154,6 @@ impl App {
     }
 }
 
-fn is_ancestor(widgets: &wow_ui_sim::widget::WidgetRegistry, id: u64, of: u64) -> bool {
-    let parent = |id: &u64| widgets.get(*id)?.parent_id;
-    std::iter::successors(parent(&of), parent).any(|ancestor| ancestor == id)
-}
-
 /// What `frames_beneath` asks about.
 #[derive(Clone, Copy)]
 pub(crate) enum PointerInput<'a> {
@@ -198,74 +161,7 @@ pub(crate) enum PointerInput<'a> {
     Motion,
 }
 
-fn deepest_hover_target_through_visible_children(
-    widgets: &wow_ui_sim::widget::WidgetRegistry,
-    frame_id: u64,
-    pos: iced::Point,
-) -> Option<u64> {
-    deepest_target_through_visible_children(widgets, frame_id, pos, |frame, _| {
-        frame.mouse_motion_enabled
-    })
-}
-
-fn deepest_click_target_through_visible_children(
-    widgets: &wow_ui_sim::widget::WidgetRegistry,
-    env: &wow_ui_sim::lua_api::WowLuaEnv,
-    frame_id: u64,
-    pos: iced::Point,
-    button_name: &str,
-    down: bool,
-) -> Option<u64> {
-    deepest_target_through_visible_children(widgets, frame_id, pos, |frame, id| {
-        frame_has_mouse_button_action(frame, env, id, button_name, down)
-    })
-}
-
-fn deepest_target_through_visible_children(
-    widgets: &wow_ui_sim::widget::WidgetRegistry,
-    frame_id: u64,
-    pos: iced::Point,
-    accepts_frame: impl Fn(&wow_ui_sim::widget::Frame, u64) -> bool,
-) -> Option<u64> {
-    let mut stack = vec![HitVisit::Enter(frame_id)];
-    let mut seen = FxHashSet::default();
-
-    while let Some(visit) = stack.pop() {
-        match visit {
-            HitVisit::Enter(current_id) => {
-                if !seen.insert(current_id) {
-                    continue;
-                }
-                let Some(frame) = widgets.get(current_id) else {
-                    continue;
-                };
-                stack.push(HitVisit::Check(current_id));
-                let mut child_ids = visible_descendants_at_point_by_z_order(widgets, frame, pos);
-                while let Some(child_id) = child_ids.pop() {
-                    stack.push(HitVisit::Enter(child_id));
-                }
-            }
-            HitVisit::Check(current_id) => {
-                let Some(frame) = widgets.get(current_id) else {
-                    continue;
-                };
-                if target_contains_point(widgets, current_id, pos)
-                    && accepts_frame(frame, current_id)
-                {
-                    return Some(current_id);
-                }
-            }
-        }
-    }
-
-    None
-}
-
-enum HitVisit {
-    Enter(u64),
-    Check(u64),
-}
-
+/// Whether a frame whose hit rectangle has the point in the hit grid is there to be hit.
 fn target_contains_point(
     widgets: &wow_ui_sim::widget::WidgetRegistry,
     frame_id: u64,
@@ -273,59 +169,8 @@ fn target_contains_point(
 ) -> bool {
     widgets
         .get(frame_id)
-        .is_some_and(|frame| frame_visually_contains(widgets, frame_id, frame, pos))
-}
-
-fn visible_descendants_at_point_by_z_order(
-    widgets: &wow_ui_sim::widget::WidgetRegistry,
-    frame: &wow_ui_sim::widget::Frame,
-    pos: iced::Point,
-) -> Vec<u64> {
-    let mut child_ids: Vec<_> = frame
-        .children
-        .iter()
-        .copied()
-        .filter(|&child_id| {
-            widgets
-                .get(child_id)
-                .is_some_and(|child| child_visually_contains(widgets, child, pos))
-                && direct_parent_clip_contains(frame, child_id, pos)
-        })
-        .collect();
-    child_ids.sort_by_key(|&child_id| {
-        widgets
-            .get(child_id)
-            .map(|child| hit_sort_key(child, child_id))
-            .unwrap_or_default()
-    });
-    child_ids.reverse();
-    child_ids
-}
-
-/// Whether the child's visual bounds (visible+layout_rect, scaled by UI_SCALE)
-/// contain the screen-space point. Used for hit-test descent through any
-/// visible frame, regardless of mouse-enabled status.
-fn child_visually_contains(
-    widgets: &wow_ui_sim::widget::WidgetRegistry,
-    child: &wow_ui_sim::widget::Frame,
-    pos: iced::Point,
-) -> bool {
-    if !child.visible {
-        return false;
-    }
-    if child.widget_type == wow_ui_sim::widget::WidgetType::Line {
-        return line_contains(widgets, child, pos);
-    }
-    rect_contains_screen_point(child.layout_rect, pos)
-}
-
-fn frame_visually_contains(
-    widgets: &wow_ui_sim::widget::WidgetRegistry,
-    frame_id: u64,
-    frame: &wow_ui_sim::widget::Frame,
-    pos: iced::Point,
-) -> bool {
-    child_visually_contains(widgets, frame, pos) && ancestor_clips_contain(widgets, frame_id, pos)
+        .is_some_and(|frame| passes_line_test(widgets, frame, pos))
+        && ancestor_clips_contain(widgets, frame_id, pos)
 }
 
 fn direct_parent_clip_contains(
@@ -381,13 +226,6 @@ fn rect_contains_screen_point(rect: Option<wow_ui_sim::LayoutRect>, pos: iced::P
     pos.x >= x && pos.x < x + w && pos.y >= y && pos.y < y + h
 }
 
-fn hit_sort_key(
-    frame: &wow_ui_sim::widget::Frame,
-    id: u64,
-) -> (wow_ui_sim::widget::FrameStrata, i32, i32, u64) {
-    (frame.frame_strata, frame.frame_level, frame.raise_order, id)
-}
-
 fn frame_has_mouse_button_action(
     frame: &wow_ui_sim::widget::Frame,
     env: &wow_ui_sim::lua_api::WowLuaEnv,
@@ -414,11 +252,7 @@ fn frame_has_mouse_button_action(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        deepest_click_target_through_visible_children,
-        deepest_hover_target_through_visible_children, frame_visually_contains,
-    };
-    use iced::Point;
+    use super::target_contains_point;
     use wow_ui_sim::widget::{Frame, WidgetRegistry, WidgetType};
 
     fn register_frame(
@@ -448,13 +282,6 @@ mod tests {
         }
     }
 
-    fn set_mouse_enabled(registry: &mut WidgetRegistry, frame_id: u64) {
-        registry
-            .get_mut_visual(frame_id)
-            .expect("frame should exist")
-            .set_mouse_enabled(true);
-    }
-
     #[test]
     fn scroll_child_descendant_outside_scroll_frame_is_not_visually_hittable() {
         let mut registry = WidgetRegistry::new();
@@ -481,14 +308,8 @@ mod tests {
             .expect("scroll frame should exist")
             .scroll_child_id = Some(scroll_child);
 
-        let button_frame = registry.get(button).expect("button should exist");
         assert!(
-            !frame_visually_contains(
-                &registry,
-                button,
-                button_frame,
-                iced::Point::new(20.0, 160.0),
-            ),
+            !target_contains_point(&registry, button, iced::Point::new(20.0, 160.0)),
             "scroll-frame clipped descendants below the viewport should not be hit-test candidates"
         );
     }
@@ -519,59 +340,9 @@ mod tests {
             .expect("scroll frame should exist")
             .scroll_child_id = Some(scroll_child);
 
-        let button_frame = registry.get(button).expect("button should exist");
         assert!(
-            frame_visually_contains(
-                &registry,
-                button,
-                button_frame,
-                iced::Point::new(20.0, 60.0),
-            ),
+            target_contains_point(&registry, button, iced::Point::new(20.0, 60.0)),
             "scroll-frame clipped descendants inside the viewport should remain hittable"
-        );
-    }
-
-    #[test]
-    fn click_hit_testing_handles_deep_visible_child_chain_iteratively() {
-        let env = wow_ui_sim::lua_api::WowLuaEnv::new().expect("Lua env should initialize");
-        let mut registry = WidgetRegistry::new();
-        let hit_rect = rect(0.0, 0.0, 100.0, 100.0);
-        let root = register_frame(&mut registry, WidgetType::Frame, None, hit_rect);
-        let mut parent = root;
-
-        for _ in 0..20_000 {
-            parent = register_frame(&mut registry, WidgetType::Frame, Some(parent), hit_rect);
-        }
-        let leaf = register_frame(&mut registry, WidgetType::Button, Some(parent), hit_rect);
-        set_mouse_enabled(&mut registry, leaf);
-        assert_eq!(
-            deepest_click_target_through_visible_children(
-                &registry,
-                &env,
-                root,
-                Point::new(50.0, 50.0),
-                "LeftButton",
-                true
-            ),
-            Some(leaf)
-        );
-    }
-
-    #[test]
-    fn hover_hit_testing_handles_deep_visible_child_chain_iteratively() {
-        let mut registry = WidgetRegistry::new();
-        let hit_rect = rect(0.0, 0.0, 100.0, 100.0);
-        let root = register_frame(&mut registry, WidgetType::Frame, None, hit_rect);
-        set_mouse_enabled(&mut registry, root);
-        let mut parent = root;
-
-        for _ in 0..20_000 {
-            parent = register_frame(&mut registry, WidgetType::Frame, Some(parent), hit_rect);
-            set_mouse_enabled(&mut registry, parent);
-        }
-        assert_eq!(
-            deepest_hover_target_through_visible_children(&registry, root, Point::new(50.0, 50.0)),
-            Some(parent)
         );
     }
 }

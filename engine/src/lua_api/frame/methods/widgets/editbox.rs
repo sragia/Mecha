@@ -10,6 +10,7 @@ pub(crate) use security::ensure_lua_text_allowed;
 pub(super) use history::{add_history_line, clear_history, get_history_lines, set_history_lines};
 
 use super::shared::{opt_string, val_to_bool, val_to_f64};
+use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::frame::methods::forbidden_aspects::ensure_forbidden_aspect_absent;
 use crate::lua_api::frame::methods::text_attribute_event::{
     MeasurementInputChange, refresh_after_measurement_input_change,
@@ -142,9 +143,15 @@ fn fire_focus_script(state: &mut LuaState, id: u64, handler_name: &str) -> LuaRe
     if handlers.is_empty() {
         return Ok(());
     }
-    let args = [frame_ref(state, id)?];
-    for_each_dispatch_script(state, &handlers, &args, |state, handler| {
-        run_script_entry(state, handler, &args, run_script_state);
+    // MEASURED on 12.2.0.71601 (tests/conformance/client/12.2.0.71601-mousecard.txt): both scripts
+    // get `true`. INFERRED: always, and on Forever as well.
+    let args = [frame_ref(state, id)?, Val::Bool(true)];
+    let args = match ACTIVE {
+        ClientProfile::Retail | ClientProfile::Ptr | ClientProfile::WowForever => &args[..],
+        _ => &args[..1],
+    };
+    for_each_dispatch_script(state, &handlers, args, |state, handler| {
+        run_script_entry(state, handler, args, run_script_state);
         Ok(())
     })
 }

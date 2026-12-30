@@ -5,7 +5,7 @@
 use iced::{Point, mouse};
 
 use super::app::App;
-use super::mouse::{press_edit_box, release_edit_box};
+use super::mouse::release_edit_box;
 use super::view::hit_testing::PointerInput;
 
 /// A trackpad scrolls by window points; so many are one step of a wheel.
@@ -122,8 +122,8 @@ impl App {
         }
         self.sync_mouse_position(pos);
         self.set_mouse_button_state(button.name(), true);
-        self.press_other_button(pos, button);
         self.fire_global_mouse_event(button.name(), true);
+        self.press_other_button(pos, button);
     }
 
     fn press_other_button(&mut self, pos: Point, button: OtherButton) {
@@ -137,9 +137,6 @@ impl App {
             self.press_mouse_key(button.key());
             return;
         };
-        if !self.is_frame_enabled(frame) {
-            return;
-        }
         let beneath = self.frames_beneath(frame, pos, PointerInput::Button(name));
         self.other_presses.take(button);
         self.other_presses.0.push(Press {
@@ -149,17 +146,10 @@ impl App {
             pos,
             dragging: false,
         });
-        let clicks_on_down = self.frame_clicks_on_edge(frame, name, true);
         {
             let env = self.env.borrow();
             let argument = env.lua_string(name);
-            if self.frame_mouse_on_edge(frame, name, true) {
-                let _ = env.fire_script_handler(frame, "OnMouseDown", vec![argument]);
-            }
-            press_edit_box(&env, frame);
-            if clicks_on_down {
-                self.fire_click_sequence(frame, &env, &argument, true);
-            }
+            self.press_frame(frame, &env, name, &argument);
             self.press_frames_beneath(&beneath, &env, name, &argument);
         }
         self.push_frame_in(frame);
@@ -177,7 +167,7 @@ impl App {
                 continue;
             }
             let mut pressed = vec![press.frame];
-            pressed.extend(self.taking_input(&press.beneath));
+            pressed.extend(press.beneath);
             let started = self.fire_drag_start(&pressed, press.button.name());
             // The script may have let go of the buttons.
             if let Some(press) = self.other_presses.0.get_mut(index) {
@@ -235,16 +225,15 @@ impl App {
         }
         let released_on = pos.and_then(|pos| self.hit_test_mouse_button(pos, name, false));
         let targets = self.drop_targets(released_on, pos, name);
+        let mut pressed = Vec::new();
+        if let Some(press) = &press {
+            pressed.push(press.frame);
+            pressed.extend(&press.beneath);
+        }
         if was_dragging {
-            self.last_button_click = None;
-            self.finish_drag(&targets);
+            self.finish_drag(&pressed, &targets, name, button.iced());
         } else {
-            let mut pressed = Vec::new();
-            if let Some(press) = &press {
-                pressed.push(press.frame);
-                pressed.extend(&press.beneath);
-            }
-            let clicked = if clears_cursor { &[][..] } else { &targets };
+            let clicked = (!clears_cursor).then_some(&targets[..]);
             self.release_on_frames(&pressed, clicked, name, button.iced());
         }
         if let Some(press) = press {

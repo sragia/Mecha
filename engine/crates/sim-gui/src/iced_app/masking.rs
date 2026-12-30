@@ -229,31 +229,27 @@ fn resolve_mask_info(
     let path = mask_frame.texture.clone()?;
     // MEASURED on 12.2.0.71601 (tests/render/reference): CLAMP, the default,
     // carries the mask's edge texels on for ever. CLAMPTOBLACKADDITIVE hides what
-    // is outside and blends the edge texels with that. SEEN in a screenshot of the
-    // client (the rounded borders of EllesmereUI): CLAMPTOWHITE shows what is
-    // outside. The shader does all three, so the texture stays whole and the mask
-    // moves with it onto the pixel grid. INFERRED: CLAMPTOBLACK is as
-    // CLAMPTOBLACKADDITIVE. Not modelled: masks that repeat, and the edge of an
-    // atlas entry, whose neighbours in the file would show here.
-    let black = |mode| {
-        matches!(
-            mode,
-            WrapMode::ClampToBlack | WrapMode::ClampToBlackAdditive
-        )
-    };
+    // is outside and blends the edge texels with that. CLAMPTOWHITE and
+    // CLAMPTOBLACK show what is outside: both colours are opaque, and only the
+    // alpha of a mask counts. The shader does all three, so the texture stays
+    // whole and the mask moves with it onto the pixel grid. Not modelled: masks
+    // that repeat, and the edge of an atlas entry, whose neighbours in the file
+    // would show here.
+    let black = |mode| mode == WrapMode::ClampToBlackAdditive;
+    let opaque = |mode| matches!(mode, WrapMode::ClampToWhite | WrapMode::ClampToBlack);
     let in_atlas = mask_frame.atlas_tex_coords.is_some();
     let edges = mask_frame.wrap_modes.map(|mode| {
         if in_atlas {
             TextureEdge::Clamp
         } else if black(mode) {
             TextureEdge::Black
-        } else if mode == WrapMode::ClampToWhite {
+        } else if opaque(mode) {
             TextureEdge::White
         } else {
             TextureEdge::Clamp
         }
     });
-    let shows_outside = |mode| matches!(mode, WrapMode::Clamp | WrapMode::ClampToWhite);
+    let shows_outside = |mode| mode == WrapMode::Clamp || opaque(mode);
     let hides_outside = mask_frame
         .wrap_modes
         .map(|mode| in_atlas || !shows_outside(mode));
