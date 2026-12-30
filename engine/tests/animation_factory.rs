@@ -73,7 +73,8 @@ fn create_animation_named_result_uses_its_owner_timeline() {
     )
     .unwrap();
     env.fire_on_update(0.5).unwrap();
-    env.exec("assert(finished == 1 and group:IsDone()); assert(created:GetParent() == group)")
+    // MEASURED (12.2.0.71601, anim.life.*): IsDone of a group stays false after the end.
+    env.exec("assert(finished == 1 and not group:IsPlaying() and not group:IsDone()); assert(created:GetParent() == group)")
         .unwrap();
     env.fire_on_update(0.25).unwrap();
     env.exec("assert(finished == 1)").unwrap();

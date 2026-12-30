@@ -56,7 +56,8 @@ fn pending_finish_completes_at_cycle_boundary() {
         .unwrap();
     env.fire_on_update(0.5).unwrap();
     env.exec(
-        "assert(testPendingTickGroup:IsDone() and not testPendingTickGroup:IsPendingFinish())",
+        "assert(not testPendingTickGroup:IsPlaying() and not testPendingTickGroup:IsDone()); \
+         assert(not testPendingTickGroup:IsPendingFinish())",
     )
     .unwrap();
 }

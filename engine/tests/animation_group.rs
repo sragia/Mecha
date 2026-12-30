@@ -79,7 +79,8 @@ fn stop_sets_done() {
         ag:Play()
         ag:Stop()
         assert(ag:IsPlaying() == false, "Should not be playing after Stop()")
-        assert(ag:IsDone() == true, "Should be done after Stop()")
+        -- MEASURED (12.2.0.71601, anim.life.*): false also after Stop.
+        assert(ag:IsDone() == false, "IsDone after Stop()")
     "#,
     )
     .unwrap();
@@ -99,7 +100,7 @@ fn stop_dispatches_on_stop_after_settling_state_and_allows_reentrant_play() {
         group:SetScript("OnFinished", function() finished = finished + 1 end)
         group:SetScript("OnStop", function(self)
             stops = stops + 1
-            assert(not self:IsPlaying() and not self:IsPaused() and self:IsDone())
+            assert(not self:IsPlaying() and not self:IsPaused() and not self:IsDone())
             assert(self:GetElapsed() == 0)
             glow:Hide()
             self:Play()
@@ -132,7 +133,7 @@ fn stop_routes_handler_errors_without_aborting_caller() {
         local ok = pcall(function() group:Stop() end)
         assert(ok, "OnStop errors must not abort the Stop caller")
         assert(#errors == 1 and errors[1]:find("stop callback failure", 1, true))
-        assert(group:IsDone() and not group:IsPlaying())
+        assert(not group:IsDone() and not group:IsPlaying())
     "#,
     )
     .unwrap();
@@ -389,10 +390,13 @@ fn tick_finishes_group() {
 
     // Tick enough to finish the animation (0.1s duration)
     env.fire_on_update(0.2).unwrap();
-    let is_done: bool = env.eval("return _G.testAG19:IsDone()").unwrap();
+    // MEASURED (12.2.0.71601, anim.life.*): IsDone stays false after the end.
+    let ended: bool = env
+        .eval("return not _G.testAG19:IsPlaying() and not _G.testAG19:IsDone()")
+        .unwrap();
     assert!(
-        is_done,
-        "Animation group should be done after ticking past duration"
+        ended,
+        "Animation group should have ended after ticking past duration"
     );
 }
 
@@ -637,7 +641,7 @@ fn restart_resets_and_plays() {
         anim:SetDuration(1.0)
         ag:Play()
         ag:Stop()
-        assert(ag:IsDone() == true)
+        assert(ag:IsDone() == false)
         ag:Restart()
         assert(ag:IsPlaying() == true, "Should be playing after Restart()")
         assert(ag:IsDone() == false, "Should not be done after Restart()")

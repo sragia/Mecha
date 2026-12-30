@@ -424,7 +424,6 @@ fn duration_core_end_span_reset_and_validation() {
             function() d:SetTimeFromStart(1, -1) end,
             -- A negative rate: simulator policy, native UNKNOWN.
             function() d:SetTimeFromEnd(1, 4, -1) end,
-            function() d:SetTimeSpan(5, 4) end,
             function() d:SetTimeFromStart(0/0, 1) end,
             function() d:SetTimeFromStart(0, math.huge) end,
         }) do

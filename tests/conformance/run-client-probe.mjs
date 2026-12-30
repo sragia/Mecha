@@ -54,9 +54,8 @@ const groupOf = (question) => Object.keys(GROUPS).find((g) => GROUPS[g].includes
  * situation itself have to be right. */
 const PERSONAL = /^(unit|aura|cooldown|power|cvar|moment|default|macro(?!\.(line\.(?!target$).*|(no)?combat|exists|group|group:party|@player,(?!raid$).*|@target,exists|@none,exists)$))\./;
 /** Not comparable: another addon had moved the minimap, the client names its own render target, the time of a frame is not exact, only the client has a mouse, and how
- * fast power and speech go depends on the character and the computer. Only the PTR refuses to divide by zero and names what was
- * called in "attempt to call a nil value". */
-const NOT_COMPARABLE = /^(layers\.minimap|portrait\.texture|alpha\.during|points\.parent-without-points\.mouse|pace\..*|click\..*|error\.lua\.(index\.nan-key|call\..*))$/;
+ * fast power and speech go depends on the character and the computer. Only the PTR refuses to divide by zero. */
+const NOT_COMPARABLE = /^(layers\.minimap|portrait\.texture|alpha\.during|points\.parent-without-points\.mouse|pace\..*|click\..*|error\.lua\.index\.nan-key)$/;
 /** The first version of the probe asked these without a second unit. */
 const CHANGED_SINCE_FIRST = /^unit\..*\.(UnitCanAttack|UnitReaction|UnitThreatSituation)$/;
 
@@ -207,7 +206,11 @@ async function simulate({ key, client }, index) {
 }
 
 /** The probe's own line numbers change with its version. */
-const normal = (answer) => answer.replace(/(MechaProbe\.lua):\d+:/g, "$1:N:");
+const normal = (answer) =>
+	answer
+		.replace(/(MechaProbe\.lua):\d+:/g, "$1:N:")
+		// The PTR names what was called. The released clients, and so Mecha, do not.
+		.replace(/attempt to call \w+ '[^']*' \((a \w+ value)\)/g, "attempt to call $1");
 /** The answer without its public amounts: ok: 5, "a" becomes ok: number, string. */
 const kind = (answer) =>
 	answer.startsWith("ERROR") ? answer : answer.replace(/"(?:[^"\\]|\\.)*"/g, "string").replace(/(^|[\s,])-?\d[\d.e+-]*/g, "$1number").replace(/\b(true|false)\b/g, "boolean");

@@ -22,7 +22,8 @@ fn setup() -> WowLuaEnv {
             for _, object in ipairs({group, animation}) do
                 assert(object:IsPlaying() == playing)
                 assert(object:IsPaused() == paused)
-                assert(object:IsDone() == done)
+                -- MEASURED (12.2.0.71601, anim.life.*): never true for a group.
+                assert(object:IsDone() == (done and object == animation))
             end
             assert(group:IsPendingFinish() == pending)
             assert(animation:IsStopped() == not playing)
@@ -47,7 +48,8 @@ fn owner_queries_follow_pause_resume_restart_and_stop() {
         near(group:GetProgress(), 0.25)
         near(animation:GetElapsed(), 0.25)
         near(animation:GetProgress(), 0.25)
-        near(animation:GetSmoothProgress(), 0.25)
+        -- MEASURED (12.2.0.71601, anim.smoothing.*): IN is a part of a sine.
+        near(animation:GetSmoothProgress(), 1 - math.cos(0.25 * math.pi / 2))
         animation:Pause()
         state(false, true, false, false)
         "#,
@@ -67,7 +69,7 @@ fn owner_queries_follow_pause_resume_restart_and_stop() {
     env.exec(
         r#"
         near(group:GetProgress(), 0.5)
-        near(animation:GetSmoothProgress(), 0.5)
+        near(animation:GetSmoothProgress(), 1 - math.cos(0.5 * math.pi / 2))
         animation:Restart()
         state(true, false, false, false)
         near(group:GetElapsed(), 0)
@@ -96,7 +98,7 @@ const PENDING_FINISH_CALLBACK_LUA: &str = r#"
     group:SetScript("OnFinished", function(self)
         assert(self == group)
         state(false, false, true, false)
-        near(group:GetProgress(), 1)
+        near(group:GetProgress(), 0) -- MEASURED (anim.life.*): 0 once it ended
         near(animation:GetElapsed(), 1)
         near(animation:GetSmoothProgress(), 1)
         finished = finished + 1
@@ -144,7 +146,7 @@ fn reverse_and_repeat_queries_follow_playback_direction() {
         near(group:GetElapsed(), 0.5)
         near(animation:GetElapsed(), 0.5)
         near(group:GetProgress(), 0.5)
-        near(animation:GetSmoothProgress(), 0.5)
+        near(animation:GetSmoothProgress(), 1 - math.cos(0.5 * math.pi / 2))
         group:Stop()
         group:SetLooping("REPEAT")
         group:Play()
@@ -168,8 +170,9 @@ fn reverse_and_repeat_queries_follow_playback_direction() {
         r#"
         state(true, false, false, false)
         assert(group:IsReverse() and group:GetLoopState() == "REPEAT")
-        near(group:GetProgress(), 0.75)
-        near(animation:GetSmoothProgress(), 0.75)
+        -- MEASURED (anim.life.*): the group counts from the start of its loop, also backwards.
+        near(group:GetProgress(), 0.25)
+        near(animation:GetSmoothProgress(), 1 - math.cos(0.75 * math.pi / 2))
         "#,
     )
     .unwrap();
@@ -239,7 +242,7 @@ fn delayed_animation_queries_use_local_active_elapsed() {
         near(group:GetProgress(), 0.625)
         near(animation:GetElapsed(), 0.75)
         near(animation:GetProgress(), 0.75)
-        near(animation:GetSmoothProgress(), 0.75)
+        near(animation:GetSmoothProgress(), 1 - math.cos(0.75 * math.pi / 2))
         "#,
     )
     .unwrap();
@@ -255,7 +258,7 @@ fn delayed_animation_queries_use_local_active_elapsed() {
     )
     .unwrap();
     env.fire_on_update(0.25).unwrap();
-    env.exec("state(false, false, true, false); near(group:GetProgress(), 1)")
+    env.exec("state(false, false, true, false); near(group:GetProgress(), 0)")
         .unwrap();
 }
 

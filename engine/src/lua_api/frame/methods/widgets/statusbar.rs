@@ -59,6 +59,7 @@ fn create_bar_texture_child(state: &mut LuaState, id: u64) -> LuaResult<u64> {
             parent.statusbar_bar_id = Some(child_id);
         }
         sim.invalidate_strata_buckets();
+        motion::new_texture(&mut sim, id, child_id);
     }
     Ok(child_id)
 }
@@ -94,6 +95,11 @@ fn apply_bar_texture(
 fn adopt_bar_texture(sim: &mut crate::lua_api::SimState, id: u64, bar_id: u64) {
     if let Some(replaced) = statusbar_child_id(sim, id).filter(|&old| old != bar_id) {
         // Without the bar it has no place, unless it has points of its own.
+        let gave_points = (sim.widgets.get(id)).is_some_and(|bar| bar.statusbar_gave_points);
+        if gave_points && let Some(texture) = sim.widgets.get_mut_for_anchor_edit(replaced) {
+            texture.clear_all_points();
+            sim.widgets.remove_all_anchor_dependents_for(replaced);
+        }
         sim.widgets.queue_geometry_change(replaced);
     }
     if sim
@@ -122,6 +128,7 @@ fn adopt_bar_texture(sim: &mut crate::lua_api::SimState, id: u64, bar_id: u64) {
             apply_bar_texture_rotation(bar, true);
         }
     }
+    motion::new_texture(sim, id, bar_id);
     fill_changed(sim, id);
 }
 
@@ -378,8 +385,9 @@ pub(super) fn set_timer_duration(state: &mut LuaState) -> LuaResult<u32> {
     let timer = StatusBarTimer {
         remaining: stack_val(state, 4) == Val::Num(1.0),
         smooth: is_smooth(state, 3),
+        distance: None,
     };
-    motion::start_timer(state, id, timer)?;
+    motion::start_timer(&mut *borrow_state_mut(state)?, id, timer);
     Ok(0)
 }
 

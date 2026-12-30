@@ -162,10 +162,13 @@ Stack, Locals = debugstack(thread), debuglocals(thread)
 "#);
     let (stack, locals): (String, String) = env.eval("return Stack, Locals").unwrap();
     assert!(
-        stack.starts_with("[Interface/AddOns/Probe/probe.lua]:1: in function <"),
+        stack.starts_with(
+            "[C]: in function 'yield'\n[Interface/AddOns/Probe/probe.lua]:1: in function <"
+        ),
         "{stack}"
     );
-    assert!(locals.starts_with("inside=7\n"), "{locals}");
+    // It still shows the function that asks.
+    assert!(!locals.contains("inside"), "{locals}");
 }
 
 #[test]
@@ -189,17 +192,16 @@ Shown = inner("one", nil)
         locals,
         "argOne=\"one\"\nargTwo=nil\nn=42\ns=\"closed-over-value\"\nb=true\n\
          t=<table>{\n 1=1\n 2=2\n 3=<table>\n x=0.250000\n}\n\
-         nested=<function> defined @Interface/AddOns/Probe/probe.lua:7\n\
          upvalue=\"closed-over\"\n"
     );
 }
 
 #[test]
-fn functions_and_userdata_can_be_left_out() {
+fn functions_and_userdata_do_not_show() {
     let locals = shown(
         r#"
 local function inner(callback, proxy, count)
-    local dump = debuglocals(1, true)
+    local dump = debuglocals(1)
     return dump
 end
 Shown = inner(print, newproxy(), 3)

@@ -14,8 +14,13 @@ const STANDARD_NO_RANGE_FILL: u8 = 1;
 const CENTER: u8 = 2;
 const REVERSE: u8 = 3;
 
+/// The bar that places `frame` on its filled part.
+pub(super) fn filled_bar<'a>(registry: &'a WidgetRegistry, frame: &Frame) -> Option<&'a Frame> {
+    bar_of_texture(registry, frame).filter(|bar| !bar.statusbar_new_texture)
+}
+
 /// The bar that shows its value with `frame`.
-pub(crate) fn filled_bar<'a>(registry: &'a WidgetRegistry, frame: &Frame) -> Option<&'a Frame> {
+pub(crate) fn bar_of_texture<'a>(registry: &'a WidgetRegistry, frame: &Frame) -> Option<&'a Frame> {
     let bar = registry.get(frame.parent_id?)?;
     (bar.statusbar_bar_id == Some(frame.id)).then_some(bar)
 }
@@ -58,6 +63,9 @@ pub(super) fn status_bar_fill_rect(
 
 /// Where the shown value of a bar lies between its ends, from 0 to 1.
 pub fn status_bar_value_fraction(bar: &Frame) -> f32 {
+    if let Some(part) = bar.statusbar_held_part {
+        return part;
+    }
     let range = bar.statusbar_max - bar.statusbar_min;
     let fraction = if range > 0.0 {
         ((bar.statusbar_interpolated_value - bar.statusbar_min) / range) as f32

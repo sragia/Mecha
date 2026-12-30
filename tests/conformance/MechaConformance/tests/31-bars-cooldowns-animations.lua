@@ -1,0 +1,185 @@
+-- What a script reads from a bar, a cooldown or an animation, and when it changes.
+local C = MechaConformance
+local PROBE = "client:12.2.0.71601-probe9.json "
+local ICON, EASE = "Interface\\Icons\\INV_Misc_QuestionMark", Enum.StatusBarInterpolation.ExponentialEaseOut
+local FRAME = 1 / 60
+
+local function bar(parent)
+	local b = CreateFrame("StatusBar", nil, parent or UIParent)
+	b:SetSize(100, 10)
+	b:SetPoint("CENTER")
+	b:SetStatusBarTexture(ICON)
+	b:SetMinMaxValues(0, 100)
+	return b, b:GetStatusBarTexture()
+end
+local function near(actual, expected, what)
+	C.eq(math.abs(actual - expected) < 0.01, true, ("%s: %s is about %s"):format(what, tostring(actual), tostring(expected)))
+end
+
+C.documented("bar.picture-changes-once-a-frame", PROBE .. "bar.fill.*, bar.moving.*.start", function()
+	local b, fill = bar()
+	b:SetValue(50)
+	C.eq(b:GetValue(), 50, "GetValue at once")
+	C.eq(b:GetInterpolatedValue(), 0, "GetInterpolatedValue at once")
+	C.eq(fill:GetNumPoints(), 2, "points of a new texture")
+	near(fill:GetWidth(), 100, "width at once")
+	Mecha.AdvanceTime(FRAME)
+	C.eq(b:GetInterpolatedValue(), 50, "GetInterpolatedValue in the next frame")
+	near(fill:GetWidth(), 50, "width in the next frame")
+end)
+
+C.documented("bar.hidden-stays", PROBE .. "bar.moving.smooth-hidden.*, bar.own-texture", function()
+	local parent = CreateFrame("Frame", nil, UIParent)
+	parent:SetAllPoints()
+	parent:Hide()
+	local b, fill = bar(parent)
+	b:SetValue(50, EASE)
+	Mecha.AdvanceTime(1)
+	C.eq(b:IsInterpolating(), true, "IsInterpolating")
+	near(fill:GetWidth(), 100, "width while hidden")
+	local own = b:CreateTexture()
+	own:SetPoint("TOPLEFT", 10, -2)
+	own:SetSize(30, 4)
+	b:SetStatusBarTexture(own)
+	near(own:GetWidth(), 30, "width of an own texture while hidden")
+	parent:Show()
+	Mecha.AdvanceTime(1)
+	near(own:GetWidth(), 50, "width when shown")
+end)
+
+C.documented("bar.smooth-speed", PROBE .. "bar.smooth", function()
+	local b = bar()
+	b:SetValue(100, EASE)
+	Mecha.AdvanceTime(0.1)
+	near(b:GetInterpolatedValue(), 100 - 100 * math.exp(-1.8), "a tenth of a second later")
+	C.eq(b:IsInterpolating(), true, "on its way")
+	Mecha.AdvanceTime(0.3)
+	C.eq(b:GetInterpolatedValue(), 100, "0.4 seconds later")
+	C.eq(b:IsInterpolating(), false, "arrived")
+end)
+
+C.documented("bar.timer-has-no-value", PROBE .. "bar.moving.timer*", function()
+	local b, fill = bar()
+	local changes, duration = 0, C_DurationUtil.CreateDuration()
+	b:SetScript("OnValueChanged", function() changes = changes + 1 end)
+	duration:SetTimeFromStart(GetTime(), 2)
+	b:SetTimerDuration(duration)
+	b:SetValue(5)
+	Mecha.AdvanceTime(1)
+	C.eq(b:GetValue(), 0, "GetValue")
+	C.eq(select(2, b:GetMinMaxValues()), 0, "the largest value")
+	C.eq(changes, 0, "OnValueChanged")
+	near(fill:GetWidth(), 50, "half of the time")
+end)
+
+local function cooldown(template)
+	local cd = CreateFrame("Cooldown", nil, UIParent, template)
+	cd:SetSize(36, 36)
+	cd:SetPoint("CENTER")
+	return cd
+end
+
+C.documented("cooldown.numbers-from-the-start", PROBE .. "cooldown.state.*", function()
+	local cd = cooldown()
+	local text = cd:GetRegions()
+	C.eq(cd:GetNumRegions(), 1, "regions")
+	C.eq(text == cd:GetCountdownFontString() and text:IsShown(), true, "the FontString is there and shown")
+	C.eq(text:GetText(), nil, "its text")
+	cd:SetCooldown(GetTime(), 10)
+	C.eq(text:GetText(), "10", "at once")
+	text:Hide()
+	Mecha.AdvanceTime(FRAME)
+	C.eq(text:IsShown(), true, "shown again with the next number")
+	cd:Clear()
+	C.eq(text:GetText(), "10", "after Clear")
+	cd:SetHideCountdownNumbers(true)
+	cd:SetCooldown(GetTime(), 10)
+	C.eq(text:IsShown(), false, "without numbers")
+end)
+
+C.documented("cooldown.new-one-hides", PROBE .. "cooldown.state.new-plain*, percent-full*", function()
+	local cd = cooldown()
+	C.eq(cd:IsShown(), true, "new")
+	Mecha.AdvanceTime(FRAME)
+	C.eq(cd:IsShown(), false, "a frame later")
+	local done, full = 0, cooldown("CooldownFrameTemplate")
+	full:SetScript("OnCooldownDone", function() done = done + 1 end)
+	CooldownFrame_SetDisplayAsPercentage(full, 1)
+	Mecha.AdvanceTime(1)
+	C.eq(full:IsShown(), true, "a paused one stays")
+	C.eq(done, 0, "OnCooldownDone")
+end)
+
+C.documented("cooldown.display-duration", PROBE .. "cooldown.state.rate, unix", function()
+	local cd = cooldown()
+	cd:SetCooldown(GetTime(), 10, 2)
+	C.eq(cd:GetCooldownDuration(), 10000, "GetCooldownDuration")
+	C.eq(cd:GetCooldownDisplayDuration(), 5000, "GetCooldownDisplayDuration")
+	cd:SetCooldownUNIX(GetServerTime(), 10)
+	C.eq(cd:GetCooldownDisplayDuration(), 10, "with Unix time")
+	local duration, now = C_DurationUtil.CreateDuration(), GetTime()
+	duration:SetTimeSpan(now, now - 5)
+	C.eq(duration:GetTotalDuration(), 0, "a span that ends before its start")
+end)
+
+-- The scripts of a group whose animation takes 0.3 seconds, each with the alpha of the frame and IsPlaying.
+local function life(set, seconds)
+	local frame, seen = CreateFrame("Frame", nil, UIParent), {}
+	frame:SetAlpha(0.6)
+	local group = frame:CreateAnimationGroup()
+	local alpha = group:CreateAnimation("Alpha")
+	alpha:SetDuration(0.3)
+	alpha:SetFromAlpha(0.2)
+	alpha:SetToAlpha(0.8)
+	local function note(what)
+		return function() seen[#seen + 1] = ("%s %.1f %s"):format(what, frame:GetAlpha(), tostring(group:IsPlaying())) end
+	end
+	for _, script in ipairs({ "OnPlay", "OnStop", "OnFinished", "OnLoop" }) do group:SetScript(script, note(script)) end
+	alpha:SetScript("OnFinished", note("animation"))
+	if set then set(group) end
+	group:Play()
+	note("played")()
+	Mecha.AdvanceTime(seconds)
+	C.eq(group:IsDone(), false, "IsDone")
+	return table.concat(seen, ", "), group
+end
+
+C.documented("animation.order-of-scripts", PROBE .. "anim.life.*", function()
+	local once, group = life(nil, 0.5)
+	C.eq(once, "OnPlay 0.6 true, played 0.2 true, animation 0.8 true, OnFinished 0.6 false", "once")
+	C.eq(group:GetProgress(), 0, "GetProgress after the end")
+	C.eq(life(function(g) g:SetToFinalAlpha(true) end, 0.5), "OnPlay 0.6 true, played 0.2 true, animation 0.8 true, OnFinished 0.8 false", "final alpha")
+	C.eq(life(function(g) g:SetLooping("REPEAT") end, 0.4), "OnPlay 0.6 true, played 0.2 true, animation 0.8 true, OnLoop 0.8 true", "a loop")
+end)
+
+C.documented("animation.smoothing", PROBE .. "anim.smoothing.*", function()
+	local group = CreateFrame("Frame", nil, UIParent):CreateAnimationGroup()
+	local animation = group:CreateAnimation("Animation")
+	animation:SetDuration(100)
+	group:Play(false, 50)
+	for smoothing, expected in pairs({ NONE = 0.5, IN = 1 - math.cos(math.pi / 4), OUT = math.sin(math.pi / 4), IN_OUT = 0.5 }) do
+		animation:SetSmoothing(smoothing)
+		near(animation:GetSmoothProgress(), expected, smoothing)
+	end
+end)
+
+C.documented("debug.locals", PROBE .. "debuglocals.kinds, and error logs of released Retail", function()
+	local function look(...)
+		local whole, fraction, large, word, call, frame = 5, 1.23456789, 1e15, "one\ntwo", print, CreateFrame("Frame")
+		local text = debuglocals(1)
+		return text, whole, fraction, large, word, call, frame
+	end
+	local text = look("argument")
+	C.contains(text, "whole=5\nfraction=1.234568\nlarge=1000000000000000\nword=\"one\"\nframe=Frame <", "locals")
+	C.eq(text:find("arg=", 1, true), nil, "no implicit arg")
+	C.eq(text:find("<userdata>", 1, true), nil, "no userdata")
+end)
+
+C.documented("debug.stack", PROBE .. "debugstack.text, debugstack.coroutine", function()
+	C.contains(debugstack("before", 1, 2), "before12[Interface/AddOns/MechaConformance", "a text in front")
+	local waiting = coroutine.create(function() coroutine.yield() end)
+	coroutine.resume(waiting)
+	C.contains(debugstack(waiting), "[C]: in function 'yield'\n[Interface", "a coroutine that waits")
+end)
+
+C.done()

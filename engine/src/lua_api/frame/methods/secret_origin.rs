@@ -136,7 +136,7 @@ pub(crate) fn size_arguments(state: &mut LuaState, id: u64, size: [f32; 2]) -> L
 /// managed texture's radial progress fill percent" instead.
 pub(crate) fn shows_secret_bar_value(widgets: &WidgetRegistry, texture: &Frame) -> bool {
     cfg!(feature = "secret-rules")
-        && crate::layout::filled_bar(widgets, texture).is_some_and(|bar| {
+        && crate::layout::bar_of_texture(widgets, texture).is_some_and(|bar| {
             !bar.statusbar_radial && crate::lua_api::secret_boundary::bar_value_is_secret(bar)
         })
 }

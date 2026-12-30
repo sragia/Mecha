@@ -7,8 +7,7 @@ use crate::lua_api::methods::{
     frame_id_from_stack, frame_ref, table_get,
 };
 use crate::lua_api::script_helpers::{
-    for_each_dispatch_script, get_scripts_for_dispatch, run_script_entry,
-    run_script_state,
+    for_each_dispatch_script, get_scripts_for_dispatch, run_script_entry, run_script_state,
 };
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -467,16 +466,19 @@ pub(super) fn animation_group_finish(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
+/// MEASURED (12.2.0.71601, `anim.life.*`): false for a group in every script, after the end and after
+/// `Stop`. UNKNOWN when it is true. INFERRED for an animation, which was not asked: it says whether
+/// its group came to its end or was stopped.
 pub(super) fn animation_group_is_done(state: &mut LuaState) -> LuaResult<u32> {
     let frame_id = frame_id_from_stack(state, 1)?;
     let done = {
         let sim = borrow_state(state)?;
-        resolve_animation_group_id(&sim, frame_id)
-            .and_then(|group_id| sim.animation_groups.get(&group_id).map(|group| group.done))
-            .unwrap_or(false)
+        sim.anim_frame_to_anim
+            .get(&frame_id)
+            .and_then(|(group_id, _)| sim.animation_groups.get(group_id))
+            .is_some_and(|group| group.done)
     };
-    state.push(Val::Bool(done));
-    Ok(1)
+    push_group_bool(state, done)
 }
 
 pub(super) fn animation_group_get_duration(state: &mut LuaState) -> LuaResult<u32> {
@@ -610,7 +612,7 @@ pub(super) fn animation_group_get_elapsed(state: &mut LuaState) -> LuaResult<u32
         let sim = borrow_state(state)?;
         resolve_animation_group_id(&sim, group_frame_id)
             .and_then(|group_id| sim.animation_groups.get(&group_id))
-            .map(|group| group.elapsed)
+            .map(group_position)
             .unwrap_or(0.0)
     };
     push_group_num(state, value)
@@ -793,7 +795,19 @@ pub(super) fn animation_get_progress(state: &mut LuaState) -> LuaResult<u32> {
 }
 
 pub(super) fn animation_get_smooth_progress(state: &mut LuaState) -> LuaResult<u32> {
-    animation_get_progress(state)
+    let animation_frame_id = frame_id_from_stack(state, 1)?;
+    let value = {
+        let sim = borrow_state(state)?;
+        let progress = animation_progress_for_frame(&sim, animation_frame_id);
+        let place = sim.anim_frame_to_anim.get(&animation_frame_id);
+        let animation = place.and_then(|(group_id, index)| {
+            sim.animation_groups.get(group_id)?.animations.get(*index)
+        });
+        animation.map_or(progress, |animation| {
+            vertex_color::smooth_progress(progress, &animation.smoothing)
+        })
+    };
+    push_group_num(state, value)
 }
 
 pub(super) fn animation_is_stopped(state: &mut LuaState) -> LuaResult<u32> {
@@ -874,12 +888,24 @@ pub(super) fn current_group_total_duration(
     animation_group_total_duration(group)
 }
 
+/// MEASURED (12.2.0.71601, `anim.life.*`): the seconds since the group or its loop began, also
+/// backwards, and 0 once it has ended.
+fn group_position(group: &crate::lua_api::animation::AnimGroupState) -> f64 {
+    if !group.playing && !group.paused {
+        0.0
+    } else if group.reverse {
+        current_group_total_duration(group) - group.elapsed
+    } else {
+        group.elapsed
+    }
+}
+
 fn group_elapsed_progress(group: &crate::lua_api::animation::AnimGroupState) -> f64 {
     let duration = current_group_total_duration(group);
     if duration <= 0.0 {
         0.0
     } else {
-        (group.elapsed / duration).clamp(0.0, 1.0)
+        (group_position(group) / duration).clamp(0.0, 1.0)
     }
 }
 

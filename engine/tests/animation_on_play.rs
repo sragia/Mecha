@@ -23,7 +23,7 @@ fn animation_on_play_observes_committed_group_and_preserves_reentrant_stop() {
         end)
         animation:Play(true)
         assert(calls == 1, "OnPlay must target the resolved group")
-        assert(not group:IsPlaying() and group:IsDone(), "callback state must survive Play return")
+        assert(not group:IsPlaying() and not group:IsDone(), "callback state must survive Play return")
         finished = 0
         group:SetScript("OnFinished", function() finished = finished + 1 end)
     "#,

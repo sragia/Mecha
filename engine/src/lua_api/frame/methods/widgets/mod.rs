@@ -11,7 +11,7 @@
 mod browser;
 mod checkout;
 mod cooldown;
-pub(crate) use cooldown::tick_cooldowns;
+pub(crate) use cooldown::{begin_cooldown, tick_cooldowns};
 mod editbox;
 pub(crate) use editbox::{
     acquire_editbox_focus, auto_focus_new_editboxes, auto_focus_shown_editbox,

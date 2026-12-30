@@ -8,12 +8,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// How a StatusBar follows the duration given to `SetTimerDuration`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StatusBarTimer {
     /// `Enum.StatusBarTimerDirection.RemainingTime` instead of `ElapsedTime`.
     pub remaining: bool,
     /// `Enum.StatusBarInterpolation.ExponentialEaseOut` instead of `Immediate`.
     pub smooth: bool,
+    /// The part of the bar that a smooth bar is still away from its duration.
+    pub distance: Option<f64>,
 }
 
 /// A Frame is the base widget type in WoW's UI system.
@@ -474,6 +476,13 @@ pub struct FrameCold {
     pub statusbar_interpolation_target: Option<f64>,
     /// How the bar follows the duration given to SetTimerDuration.
     pub statusbar_timer: Option<StatusBarTimer>,
+    /// The part of the bar that its texture shows, when that is not the part of its value: the
+    /// value is new in this frame, or the bar follows a duration.
+    pub statusbar_held_part: Option<f32>,
+    /// The bar has not placed its texture yet, which so lies on its own points.
+    pub statusbar_new_texture: bool,
+    /// The bar gave its texture the points, and takes them away again with the next one.
+    pub statusbar_gave_points: bool,
     /// `Enum.StatusBarRenderMode.Radial` instead of `Linear`.
     pub statusbar_radial: bool,
     /// StatusBar color.
@@ -775,9 +784,16 @@ impl Frame {
     /// The seconds that the countdown numbers show at `now`, if they show at all.
     pub fn cooldown_countdown_seconds(&self, now: f64) -> Option<f64> {
         let shows = !self.cooldown_hide_countdown
-            && self.cooldown_duration * 1000.0 > self.cooldown_min_countdown_duration_ms;
+            && self.cooldown_duration * self.cooldown_units()
+                > self.cooldown_min_countdown_duration_ms;
         let elapsed = self.cooldown_elapsed(now).filter(|_| shows)?;
-        Some(self.cooldown_duration - elapsed)
+        Some(self.cooldown_duration - elapsed).filter(|&left| left > 0.0)
+    }
+
+    /// The client counts in milliseconds, but takes the seconds of Unix time as they are, so
+    /// those are always too short for numbers (measured in 12.2.0.71601).
+    pub fn cooldown_units(&self) -> f64 {
+        if self.cooldown_unix { 1.0 } else { 1000.0 }
     }
 
     pub fn cooldown_remaining_seconds(&self, elapsed_secs: f64) -> Option<f64> {

@@ -1,9 +1,9 @@
 //! The countdown numbers of a Cooldown. The client writes them into a FontString of the frame,
 //! which addons find with GetRegions or GetCountdownFontString and change like any other.
 //!
-//! INFERRED, not measured: the FontString exists from the first number or the first call for it
-//! on; its place and default font; how the seconds are rounded; that the client shows the
-//! FontString with every number that it writes and leaves it alone after the end.
+//! MEASURED on 12.2.0.71601 (`cooldown.state.*` of MechaProbe): the FontString exists and is shown
+//! from the start, `SetCooldown` writes the number at once, every number shows it again, and
+//! `Clear` leaves the last number in it.
 
 #[cfg(feature = "retail-12-0-5")]
 use super::countdown_formatter::formatted_countdown;
@@ -19,6 +19,11 @@ use crate::widget::{AnchorPoint, DrawLayer, Frame, WidgetType};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
+/// Not measured in the older clients, where the FontString comes with the first number.
+pub(super) const NUMBERS_FROM_THE_START: bool = cfg!(any(
+    feature = "retail-12-2-0",
+    feature = "client-wowforever"
+));
 /// The Font that Blizzard chooses for icons of 50 pixels.
 const DEFAULT_FONT: &str = "GameFontHighlightHugeOutline";
 const MINUTE: f64 = 60.0;
@@ -57,7 +62,7 @@ fn in_unit(seconds: f64, at_least: f64) -> Option<String> {
 
 /// Write the time that is left at `now`, or hide the numbers when none are to be shown.
 pub(super) fn update_numbers(state: &mut LuaState, cooldown_id: u64, now: f64) -> LuaResult<()> {
-    let (seconds, secret, font_string) = {
+    let (seconds, secret, font_string, hidden) = {
         let sim = borrow_state(state)?;
         let Some(cooldown) = sim.widgets.get(cooldown_id) else {
             return Ok(());
@@ -66,6 +71,7 @@ pub(super) fn update_numbers(state: &mut LuaState, cooldown_id: u64, now: f64) -
             cooldown.cooldown_countdown_seconds(now),
             cooldown.secret_timing,
             cooldown.cooldown_countdown_font_string_id,
+            cooldown.cooldown_hide_countdown,
         )
     };
     let text = match seconds {
@@ -77,6 +83,10 @@ pub(super) fn update_numbers(state: &mut LuaState, cooldown_id: u64, now: f64) -
             let id = font_string_of(state, cooldown_id)?;
             write_native_text(state, id, Some(text), secret)?;
             show_or_hide(state, id, true)
+        }
+        (None, Some(id)) if NUMBERS_FROM_THE_START && !hidden => {
+            write_native_text(state, id, None, secret)?;
+            Ok(())
         }
         (None, Some(id)) => show_or_hide(state, id, false),
         (None, None) => Ok(()),
@@ -100,6 +110,15 @@ fn text_of(
         return Ok(formatted_countdown(state, cooldown_id, seconds, secret));
     }
     Ok(own_text)
+}
+
+/// What a new Cooldown brings along.
+pub(super) fn begin(state: &mut LuaState, cooldown_id: u64) -> LuaResult<()> {
+    if NUMBERS_FROM_THE_START {
+        font_string_of(state, cooldown_id)?;
+        borrow_state_mut(state)?.widgets.arm_cooldown(cooldown_id);
+    }
+    Ok(())
 }
 
 fn font_string_of(state: &mut LuaState, cooldown_id: u64) -> LuaResult<u64> {

@@ -578,6 +578,13 @@ impl WowLuaEnv {
             | crate::client_profile::ClientProfile::WowForever => false,
         };
         lua.state_mut().set_named_calls(named_calls);
+        if cfg!(any(
+            feature = "retail-12-2-0",
+            feature = "client-wowforever"
+        )) {
+            rilua::compiler::codegen::IMPLICIT_ARG
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         lua.state_mut().host_chunk = Some(super::callstack::is_host_chunk);
         lua.state_mut().on_contained_error = Some(super::script_helpers::report_contained_error);
         lua.state_mut().set_app_data(WowLuaAppData::new(state));

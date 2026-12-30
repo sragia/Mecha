@@ -93,7 +93,7 @@ fn tainted_cooldown_transfer_keeps_secret_timing_out_of_lua() {
     "#).unwrap();
     assert_eq!(
         cooldown_timing(&env, "CooldownTransferProbe"),
-        (13.0, 14.0, 42000.0, 3.0)
+        (13.0, 14.0, 14000.0, 3.0)
     );
 }
 
@@ -121,7 +121,7 @@ fn cooldown_clear_resets_timing_and_rate() {
     .unwrap();
     assert_eq!(
         cooldown_timing(&env, "DirectClear"),
-        (12.5, 2.5, 6250.0, 2.5)
+        (12.5, 2.5, 2500.0, 2.5)
     );
     env.exec(
         r#"
@@ -149,11 +149,11 @@ fn cooldown_set_cooldown_stores_timing_and_defaults_rate() {
         local oldEnd = (start + duration) / 1000
         assert(oldEnd == 12.5 + 6.25)
         assert(DirectSet:GetCooldownDuration() == 6250)
-        assert(DirectSet:GetCooldownDisplayDuration() == 6250)
+        assert(DirectSet:GetCooldownDisplayDuration() == 2500)
         "#,
     )
     .unwrap();
-    assert_eq!(cooldown_timing(&env, "DirectSet"), (12.5, 2.5, 6250.0, 2.5));
+    assert_eq!(cooldown_timing(&env, "DirectSet"), (12.5, 2.5, 2500.0, 2.5));
     env.exec("DirectSet:SetCooldown(20.25, 3.5); assert(DirectSet:GetCooldownDuration() == 3500)")
         .unwrap();
     assert_eq!(
@@ -198,7 +198,7 @@ fn cooldown_rates_without_a_meaning_become_one() {
             .unwrap();
         assert_eq!(
             cooldown_timing(&env, "InvalidRate"),
-            (20.0, 10.0 / stored, 10000.0, stored),
+            (20.0, 10.0 / stored, 10000.0 / stored, stored),
             "rate {rate}"
         );
     }
@@ -216,14 +216,14 @@ fn cooldown_set_duration_starts_now_and_defaults_rate() {
         local start, duration = DirectDuration:GetCooldownTimes()
         assert(start == 100000 and duration == 4751, "native rounds two times")
         assert(DirectDuration:GetCooldownDuration() == 4751)
-        assert(DirectDuration:GetCooldownDisplayDuration() == 4750)
+        assert(DirectDuration:GetCooldownDisplayDuration() == 3167)
         "#,
     )
     .unwrap();
     let now = env.state().borrow().clock_elapsed().as_secs_f64();
     assert_eq!(
         cooldown_timing(&env, "DirectDuration"),
-        (100.0, 3.167, 4750.0, 1.5)
+        (100.0, 3.167, 3167.0, 1.5)
     );
     env.exec("DirectDuration:SetCooldownDuration(2.25); DirectDuration:SetCooldownDuration(0)")
         .unwrap();
@@ -244,19 +244,19 @@ fn cooldown_set_unix_stores_whole_unix_seconds() {
         DirectUnix:SetCooldownUNIX(GetServerTime() - 3, 8.5, 2)
         local start, duration = DirectUnix:GetCooldownTimes()
         assert(start == 1700000000 and duration == 8)
-        assert(DirectUnix:GetCooldownDisplayDuration() == 4000)
+        assert(DirectUnix:GetCooldownDisplayDuration() == 4)
         "#,
     )
     .unwrap();
     assert_eq!(
         cooldown_timing(&env, "DirectUnix"),
-        (1700000000.0, 4.0, 4000.0, 2.0)
+        (1700000000.0, 4.0, 4.0, 2.0)
     );
     env.exec("DirectUnix:SetCooldownUNIX(1700000100.5, 3.25)")
         .unwrap();
     assert_eq!(
         cooldown_timing(&env, "DirectUnix"),
-        (1700000100.0, 3.0, 3000.0, 1.0)
+        (1700000100.0, 3.0, 3.0, 1.0)
     );
 }
 
@@ -276,11 +276,11 @@ fn cooldown_zero_duration_respects_clear_if_zero() {
     .unwrap();
     assert_eq!(
         cooldown_timing(&env, "PreserveCooldown"),
-        (7.0, 4.5, 9000.0, 2.0)
+        (7.0, 4.5, 4500.0, 2.0)
     );
     assert_eq!(
         cooldown_timing(&env, "ClearCooldown"),
-        (11.0, 5.0, 15000.0, 3.0)
+        (11.0, 5.0, 5000.0, 3.0)
     );
     for arguments in ["ZeroDuration", "ZeroDuration, true"] {
         env.exec(&format!(
@@ -290,7 +290,7 @@ fn cooldown_zero_duration_respects_clear_if_zero() {
         assert_eq!(cooldown_timing(&env, "ClearCooldown"), (0.0, 0.0, 0.0, 1.0));
         assert_eq!(
             cooldown_timing(&env, "PreserveCooldown"),
-            (7.0, 4.5, 9000.0, 2.0)
+            (7.0, 4.5, 4500.0, 2.0)
         );
     }
 }
@@ -319,11 +319,11 @@ fn cooldown_nonzero_duration_updates_regardless_of_clear_flag() {
         .unwrap();
         assert_eq!(
             cooldown_timing(&env, "UpdatedCooldown"),
-            (30.0, 4.0, 12000.0, 3.0)
+            (30.0, 4.0, 4000.0, 3.0)
         );
         assert_eq!(
             cooldown_timing(&env, "OtherCooldown"),
-            (7.0, 4.5, 9000.0, 2.0)
+            (7.0, 4.5, 4500.0, 2.0)
         );
     }
 }
@@ -518,7 +518,7 @@ fn cooldown_widget_methods_persist_runtime_state() {
             if startTime ~= 12000 or duration ~= 8000 then
                 return "expiration_time_should_convert_to_start_and_duration"
             end
-            if cd:GetCooldownDisplayDuration() ~= 8000 then
+            if cd:GetCooldownDisplayDuration() ~= 6400 then
                 return "display_duration_should_be_milliseconds"
             end
             if cd:GetDrawBling() ~= false then
@@ -559,7 +559,7 @@ fn cooldown_widget_methods_persist_runtime_state() {
             if startTime ~= 30000 or duration ~= 4000 then
                 return "duration_object_should_update_cooldown"
             end
-            if cd:GetCooldownDisplayDuration() ~= 4000 then
+            if cd:GetCooldownDisplayDuration() ~= 2000 then
                 return "duration_object_display_duration_should_use_milliseconds"
             end
 
@@ -649,7 +649,7 @@ fn cooldown_from_rated_duration_object_ends_at_start_plus_duration() {
         cd:SetCooldownFromDurationObject(d)
         local start, total = cd:GetCooldownTimes()
         assert(start == 100000 and total == 20000)
-        assert(cd:GetCooldownDisplayDuration() == 20000)
+        assert(cd:GetCooldownDisplayDuration() == 10000)
     "#,
     )
     .unwrap();

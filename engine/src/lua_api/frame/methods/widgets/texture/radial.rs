@@ -64,6 +64,7 @@ pub(super) fn get_radial_progress_bar_percent(state: &mut LuaState) -> LuaResult
         parent
             .and_then(|parent| sim.widgets.get(parent))
             .filter(|bar| bar.statusbar_radial && bar.statusbar_bar_id == Some(id))
+            .filter(|bar| !bar.statusbar_new_texture)
             .map(|bar| (bar.id, f64::from(status_bar_value_fraction(bar))))
     };
     let Some((bar, percent)) = driven else {

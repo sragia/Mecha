@@ -170,7 +170,7 @@ fn vertex_color_animation_interpolates_all_channels_through_natural_completion()
         assert_vertex_bytes(&env, "texture", [128, 101, 126, 127]);
         env.exec("assert(finished == '')").unwrap();
         env.fire_on_update(1.0).unwrap();
-        env.exec("assert(group:IsDone() and finished == 'ag')")
+        env.exec("assert(not group:IsPlaying() and not group:IsDone() and finished == 'ag')")
             .unwrap();
         assert_vertex_bytes(&env, "texture", [0, 153, 255, 191]);
     }
@@ -184,7 +184,7 @@ fn vertex_color_animation_zero_duration_applies_end_color_on_completion() {
     env.exec("animation:SetDuration(0); group:Play(); assert(finished == '')")
         .unwrap();
     env.fire_on_update(0.0).unwrap();
-    env.exec("assert(group:IsDone() and finished == 'ag')")
+    env.exec("assert(not group:IsPlaying() and not group:IsDone() and finished == 'ag')")
         .unwrap();
     assert_vertex_bytes(&env, "texture", [0, 153, 255, 191]);
 }
@@ -266,13 +266,14 @@ fn vertex_color_animation_smoothing_and_delays_follow_modeled_time_progress() {
     env.fire_on_update(0.5).unwrap();
     assert_vertex_bytes(&env, "texture", [255, 51, 0, 64]);
     env.fire_on_update(0.5).unwrap();
-    assert_vertex_bytes(&env, "texture", [240, 56, 14, 71]);
+    // MEASURED (12.2.0.71601, anim.smoothing.*): the curves are parts of a sine.
+    assert_vertex_bytes(&env, "texture", [236, 58, 18, 73]);
     env.fire_on_update(1.5).unwrap();
     assert_vertex_bytes(&env, "texture", [0, 153, 255, 191]);
     for (mode, bytes) in [
         ("NONE", [192, 76, 62, 95]),
-        ("OUT", [144, 95, 110, 119]),
-        ("IN_OUT", [224, 63, 30, 79]),
+        ("OUT", [158, 89, 96, 112]),
+        ("IN_OUT", [218, 65, 36, 82]),
     ] {
         env.exec(&format!(
             "group:Stop(); animation:SetStartDelay(0); animation:SetEndDelay(0); \
@@ -340,7 +341,7 @@ fn verify_pending_finish_at_cycle_end(env: &WowLuaEnv) {
         .unwrap();
     assert_vertex_bytes(env, "owner.Icon", [128, 101, 126, 127]);
     env.fire_on_update(1.0).unwrap();
-    env.exec("assert(group:IsDone() and not group:IsPendingFinish())")
+    env.exec("assert(not group:IsPlaying() and not group:IsPendingFinish())")
         .unwrap();
     assert_vertex_bytes(env, "owner.Icon", [0, 153, 255, 191]);
     assert_vertex_bytes(env, "owner.Other", [255, 255, 255, 255]);

@@ -67,6 +67,7 @@ fn the_texture_of_a_bar_with_a_secret_value_has_a_secret_size_and_place() {
         end
         geometry(bar, false, "the bar itself")
         same(bar:IsAnchoringSecret(), false); same(fill:IsAnchoringSecret(), true)
+        A_Admin.AdvanceTime(1 / 60)
         same(math.floor(fill:GetWidth() + 0.5), 20, "Blizzard's code reads it")
     "#);
 }

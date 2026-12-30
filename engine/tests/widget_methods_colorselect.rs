@@ -866,6 +866,7 @@ fn test_statusbar_interpolation_methods_track_target_and_displayed_value() {
             local sb = CreateFrame("StatusBar", "TestStatusBarInterpolation", UIParent)
             sb:SetMinMaxValues(0, 1)
             sb:SetValue(0.25)
+            A_Admin.SetManualClock(1); A_Admin.AdvanceTime(1 / 60)
             sb:SetValue(0.75, 1)
             local targetValue = sb:GetValue()
             local displayedValue = sb:GetInterpolatedValue()

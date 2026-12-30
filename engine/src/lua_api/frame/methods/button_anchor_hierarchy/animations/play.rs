@@ -30,7 +30,26 @@ pub(crate) fn animation_group_play(state: &mut LuaState) -> LuaResult<u32> {
             Ok(())
         })?;
     }
+    show_first_values(state, caller_id)?;
     Ok(0)
+}
+
+/// MEASURED (12.2.0.71601, `anim.life.*`): `OnPlay` still sees the region as it was.
+fn show_first_values(state: &LuaState, caller_id: u64) -> LuaResult<()> {
+    if !is_playing(&*borrow_state(state)?, caller_id) {
+        return Ok(());
+    }
+    let mut sim = borrow_state_mut(state)?;
+    let Some(group_id) = resolve_animation_group_id(&sim, caller_id) else {
+        return Ok(());
+    };
+    apply_group_alpha(&mut sim, group_id);
+    apply_group_flipbook_state(&mut sim, group_id);
+    apply_group_vertex_color_state(&mut sim, group_id);
+    apply_group_motion_state(&mut sim, group_id);
+    apply_group_radial_progress(&mut sim, group_id);
+    apply_group_texture_shift(&mut sim, group_id);
+    Ok(())
 }
 
 /// `Restart(reverse, offset)` begins anew, whatever the group does at the time.
@@ -49,6 +68,7 @@ pub(in crate::lua_api::frame::methods::button_anchor_hierarchy) fn animation_gro
         }
     }
     start_group(state, caller_id, reverse, offset)?;
+    show_first_values(state, caller_id)?;
     Ok(0)
 }
 
@@ -91,12 +111,6 @@ fn start_group(
         .map(|group| update_group_playback(group, reverse, offset))
         .unwrap_or(None);
     refresh_active_animation_group(&mut sim, group_id);
-    apply_group_alpha(&mut sim, group_id);
-    apply_group_flipbook_state(&mut sim, group_id);
-    apply_group_vertex_color_state(&mut sim, group_id);
-    apply_group_motion_state(&mut sim, group_id);
-    apply_group_radial_progress(&mut sim, group_id);
-    apply_group_texture_shift(&mut sim, group_id);
     sync_action_bar_busy_for_group(&mut sim, group_id);
     Ok(notification)
 }
@@ -115,8 +129,7 @@ fn update_group_playback(
     let reverse = requested_reverse.unwrap_or(resuming && group.reverse);
     if started && !resuming {
         // INFERRED (R88g7): offset is elapsed timeline time; reverse mirrors it.
-        group.elapsed =
-            animation_group_start_elapsed(group, offset.min(LATEST_START), reverse);
+        group.elapsed = animation_group_start_elapsed(group, offset.min(LATEST_START), reverse);
         // VERIFIED (clean-room 136): reverse play starts with every animation at
         // progress 1.
         sync_animation_elapsed(group);

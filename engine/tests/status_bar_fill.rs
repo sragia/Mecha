@@ -6,6 +6,8 @@ const HELPERS: &str = r#"
     function near(actual, expected, what)
         assert(math.abs(actual - expected) < 0.01, ('%s: %s instead of %s'):format(what, tostring(actual), tostring(expected)))
     end
+    -- A bar places its texture once in a frame.
+    function nextFrame() A_Admin.AdvanceTime(1 / 60) end
     function newBar(width, height)
         local bar = CreateFrame('StatusBar', nil, UIParent)
         bar:SetSize(width or 100, height or 10)
@@ -15,6 +17,7 @@ const HELPERS: &str = r#"
         return bar, bar:GetStatusBarTexture()
     end
     function place(bar, expectedLeft, expectedBottom, expectedWidth, expectedHeight)
+        nextFrame()
         local fill = bar:GetStatusBarTexture()
         near(fill:GetLeft() - bar:GetLeft(), expectedLeft, 'left')
         near(fill:GetBottom() - bar:GetBottom(), expectedBottom, 'bottom')
@@ -77,12 +80,12 @@ fn regions_anchored_to_the_fill_follow_the_value() {
         rest:SetPoint('TOPLEFT', fill, 'TOPRIGHT'); rest:SetPoint('BOTTOMRIGHT', bar)
         rest:SetStatusBarTexture('Interface\\Buttons\\WHITE8X8'); rest:SetMinMaxValues(0, 1); rest:SetValue(0.5)
         for _, value in ipairs({ 0, 40, 90 }) do
-            bar:SetValue(value)
+            bar:SetValue(value); nextFrame()
             near((spark:GetCenter()) - bar:GetLeft(), value, 'spark')
             near(rest:GetWidth(), 100 - value, 'rest')
             near(rest:GetStatusBarTexture():GetWidth(), math.floor((100 - value) / 2 + 0.5), 'fill of the rest')
         end
-        bar:SetMinMaxValues(0, 180); near((spark:GetCenter()) - bar:GetLeft(), 50, 'after another range')
+        bar:SetMinMaxValues(0, 180); nextFrame(); near((spark:GetCenter()) - bar:GetLeft(), 50, 'after another range')
         bar:SetWidth(200); near((spark:GetCenter()) - bar:GetLeft(), 100, 'after another size')
     "#,
     );
@@ -125,14 +128,13 @@ fn a_smooth_bar_moves_to_its_value() {
         smooth:SetScript('OnValueChanged', function() calls = calls + 1 end)
         smooth:SetValue(100, Enum.StatusBarInterpolation.ExponentialEaseOut)
         assert(smooth:GetValue() == 100 and smooth:GetInterpolatedValue() == 0 and smooth:IsInterpolating())
-        place(smooth, 0, 0, 0, 10)
     "#,
     );
     apply_delay_with_tick(&env, Some(48));
     env.exec(
         r#"
         shown = smooth:GetInterpolatedValue()
-        assert(shown > 50 and shown < 65 and smooth:IsInterpolating(), shown)
+        near(shown, 100 - 100 * math.exp(-18 * 0.048), 'after 48 milliseconds'); assert(smooth:IsInterpolating())
         near(smooth:GetStatusBarTexture():GetWidth(), math.floor(shown + 0.5), 'width')
         -- Another range at once shows another part, a smooth one starts with the same part.
         smooth:SetMinMaxValues(0, 200, Enum.StatusBarInterpolation.ExponentialEaseOut)
@@ -146,7 +148,7 @@ fn a_smooth_bar_moves_to_its_value() {
         assert(smooth:GetInterpolatedValue() == 100 and not smooth:IsInterpolating() and calls == 1)
         smooth:SetValue(200, Enum.StatusBarInterpolation.ExponentialEaseOut); smooth:SetToTargetValue()
         assert(smooth:GetInterpolatedValue() == 200 and not smooth:IsInterpolating())
-        smooth:SetValue(50, Enum.StatusBarInterpolation.Immediate)
+        smooth:SetValue(50, Enum.StatusBarInterpolation.Immediate); nextFrame()
         assert(smooth:GetInterpolatedValue() == 50 and not smooth:IsInterpolating())
     "#,
     )
@@ -161,22 +163,22 @@ fn a_timer_moves_the_bar() {
         duration:SetTimeFromStart(GetTime() - 1, 4)
         cast:SetTimerDuration(duration)
         channel:SetTimerDuration(duration, nil, Enum.StatusBarTimerDirection.RemainingTime)
-        function look(bar, value, width)
+        function look(bar, value, width, largest)
             local min, max = bar:GetMinMaxValues()
-            assert(min == 0 and max == 4, max)
+            assert(min == 0 and max == (largest or 0), max)
             near(bar:GetValue(), value, 'value'); near(bar:GetInterpolatedValue(), value, 'shown value')
             near(bar:GetStatusBarTexture():GetWidth(), width, 'width')
         end
-        look(cast, 1, 25); look(channel, 3, 75)
+        nextFrame(); look(cast, 0, 25); look(channel, 0, 75)
         assert(cast:GetTimerDuration() == duration)
     "#,
     );
     apply_delay_with_tick(&env, Some(2000));
-    env.exec("look(cast, 3, 75); look(channel, 1, 25)").unwrap();
+    env.exec("look(cast, 0, 75); look(channel, 0, 25)").unwrap();
     apply_delay_with_tick(&env, Some(2000));
     env.exec(
         r#"
-        look(cast, 4, 100); look(channel, 0, 0)
+        look(cast, 0, 100); look(channel, 0, 0)
         duration:SetTimeFromStart(GetTime(), 4)
         cast:SetValue(1)
         assert(cast:GetTimerDuration() == duration, 'a value does not end the timer')
@@ -186,14 +188,15 @@ fn a_timer_moves_the_bar() {
     apply_delay_with_tick(&env, Some(2000));
     env.exec(
         r#"
-        look(cast, 2, 50); look(channel, 2, 50)
+        look(cast, 0, 50); look(channel, 0, 50)
         cast:SetMinMaxValues(0, 4); cast:SetValue(1)
         assert(cast:GetTimerDuration() == nil, 'a range ends the timer')
     "#,
     )
     .unwrap();
     apply_delay_with_tick(&env, Some(1000));
-    env.exec("look(cast, 1, 25); look(channel, 1, 25)").unwrap();
+    env.exec("look(cast, 1, 25, 4); look(channel, 0, 25)")
+        .unwrap();
 }
 
 #[test]
@@ -206,7 +209,7 @@ fn a_timer_follows_the_clock_of_its_duration() {
     "#,
     );
     apply_delay_with_tick(&env, Some(1000));
-    env.exec("assert(bar:GetValue() == 0, 'the clock stands still')")
+    env.exec("near(bar:GetStatusBarTexture():GetWidth(), 0, 'the clock stands still')")
         .unwrap();
 }
 
@@ -222,7 +225,7 @@ fn an_addon_cannot_read_a_bar_with_a_secret_timer() {
     apply_delay_with_tick(&env, Some(2000));
     env.exec(
         r#"
-        near(secret:GetValue(), 2, 'value for secure code')
+        near(secret:GetStatusBarTexture():GetWidth(), 50, 'width for secure code')
         local function addon()
             local value = secret:GetValue()
             assert(issecretvalue(value) and issecretvalue((select(2, secret:GetMinMaxValues()))))

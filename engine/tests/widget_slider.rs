@@ -76,7 +76,7 @@ fn statusbar_reversed_range_clamps_pending_interpolation() {
         bar:SetMinMaxValues(0, 10)
         bar:SetValue(1)
         bar:SetValue(7, 1)
-        assert(bar:GetValue() == 7 and bar:GetInterpolatedValue() == 1,
+        assert(bar:GetValue() == 7 and bar:GetInterpolatedValue() == 0,
             'pending interpolation must have distinct target and displayed values')
         assert(bar:IsInterpolating(), 'interpolation must be pending before the range change')
 

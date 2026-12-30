@@ -2,6 +2,9 @@
 //!
 //! VERIFIED text formats: the client tests of wowless (`data/test/debugstack.lua`,
 //! `data/test/debuglocals.lua`, `addon/Wowless/debugapis.lua`) and error reports that a client wrote.
+//! MEASURED on 12.2.0.71601 (`debugstack.*` and `debuglocals.*` of MechaProbe), and the same in error
+//! reports of the released client: functions and userdata never show, and a text ends at its line
+//! break.
 //!
 //! NOT MODELLED: for some errors a client returned secret texts (BugGrabber then notes
 //! `debugstack() returned secrets.`). The rule for it is unknown.
@@ -50,11 +53,22 @@ fn get_source_location(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-/// `debugstack([thread,] [start [, count1 [, count2]]])`
+/// `debugstack([thread,] [start [, count1 [, count2]]])`, or `debugstack(text, ...)`: all
+/// arguments in a row in front of the usual stack.
 fn debugstack(state: &mut LuaState) -> LuaResult<u32> {
+    if let Some(mut text) = text_arguments(state) {
+        if let Some((stack, levels)) = inspected_stack(state, None) {
+            let shown = levels.get(1..).unwrap_or_default();
+            text.extend(stack_text(stack, shown, FIRST_LEVELS, LAST_LEVELS).into_bytes());
+        }
+        let text = create_string_bytes(state, &text);
+        state.push(text);
+        return Ok(1);
+    }
     let (thread, first) = thread_argument(state);
     let count = |index, default| number_argument(state, index).map_or(default, natural);
-    let start = count(first, 1);
+    // A coroutine that waits does so in `yield`, and that shows.
+    let start = count(first, usize::from(thread.is_none()));
     let first_levels = count(first + 1, FIRST_LEVELS);
     let last_levels = count(first + 2, LAST_LEVELS);
     let text = inspected_stack(state, thread).map_or_else(String::new, |(stack, levels)| {
@@ -79,18 +93,29 @@ fn stack_text(stack: ThreadStack<'_>, levels: &[Level], count1: usize, count2: u
     format!("{}...{}", lines(first), lines(last))
 }
 
-/// `debuglocals([thread,] [level [, skipFunctionsAndUserdata]])`
-fn debuglocals(state: &mut LuaState) -> LuaResult<u32> {
-    let (thread, first) = thread_argument(state);
-    let level = natural(number_argument(state, first).unwrap_or(1).max(1));
-    let skip = !matches!(stack_val(state, first + 1), Val::Nil | Val::Bool(false));
+/// The arguments of a call whose first one is a text that is no number.
+fn text_arguments(state: &LuaState) -> Option<Vec<u8>> {
+    if !matches!(stack_val(state, 1), Val::Str(_)) || number_argument(state, 1).is_some() {
+        return None;
+    }
     let mut text = Vec::new();
-    if let Some((stack, levels)) = inspected_stack(state, thread) {
-        let dump = LocalsDump {
-            state,
-            stack,
-            skip_functions_and_userdata: skip,
-        };
+    for value in state.stack.get(state.base..state.top)? {
+        match value {
+            Val::Str(string) => text.extend_from_slice(state.gc.string_arena.get(*string)?.data()),
+            Val::Num(_) => text.extend(value.to_string().into_bytes()),
+            _ => {}
+        }
+    }
+    Some(text)
+}
+
+/// `debuglocals([thread,] [level])`: with a coroutine it still shows the running functions.
+fn debuglocals(state: &mut LuaState) -> LuaResult<u32> {
+    let (_, first) = thread_argument(state);
+    let level = natural(number_argument(state, first).unwrap_or(1).max(1));
+    let mut text = Vec::new();
+    if let Some((stack, levels)) = inspected_stack(state, None) {
+        let dump = LocalsDump { state, stack };
         match levels.get(level) {
             Some(Level::Lua(frame)) => dump.lua_function(&mut text, *frame),
             Some(Level::Native(frame)) => dump.native_function(&mut text, *frame),
@@ -158,7 +183,6 @@ enum Place {
 struct LocalsDump<'a> {
     state: &'a LuaState,
     stack: ThreadStack<'a>,
-    skip_functions_and_userdata: bool,
 }
 
 impl LocalsDump<'_> {
@@ -216,7 +240,7 @@ impl LocalsDump<'_> {
             return;
         }
         let secret = self.secret_type(value, place);
-        if secret.is_none() && self.is_skipped(value) {
+        if secret.is_none() && is_skipped(value) {
             return;
         }
         if place != Place::Function {
@@ -239,14 +263,6 @@ impl LocalsDump<'_> {
             .or_else(|| (place == Place::SecretTable).then(|| value.type_name()))
     }
 
-    fn is_skipped(&self, value: Val) -> bool {
-        self.skip_functions_and_userdata
-            && matches!(
-                value,
-                Val::Function(_) | Val::Userdata(_) | Val::LightUserdata(_)
-            )
-    }
-
     fn simple_value(&self, text: &mut Vec<u8>, value: Val) {
         match value {
             Val::Nil => text.extend_from_slice(b"nil"),
@@ -255,22 +271,14 @@ impl LocalsDump<'_> {
             Val::Str(string) => {
                 text.push(b'"');
                 if let Some(string) = self.state.gc.string_arena.get(string) {
-                    text.extend_from_slice(string.data());
+                    let mut lines = string.data().split(|&byte| byte == b'\n');
+                    text.extend_from_slice(lines.next().unwrap_or_default());
                 }
                 text.push(b'"');
             }
-            Val::Function(function) => {
-                let closure = self.state.gc.closures.get(function);
-                let place = match closure.and_then(Closure::as_lua) {
-                    Some(lua) => format!("{}:{}", lua.proto.source, lua.proto.line_defined),
-                    None => "=[C]:-1".to_owned(),
-                };
-                text.extend_from_slice(format!("<function> defined {place}").as_bytes());
-            }
             Val::Thread(_) => text.extend_from_slice(b"<no value>"),
-            Val::Table(_) | Val::Userdata(_) | Val::LightUserdata(_) => {
-                text.extend_from_slice(b"<userdata>");
-            }
+            // Skipped, or written by `table`.
+            Val::Function(_) | Val::Table(_) | Val::Userdata(_) | Val::LightUserdata(_) => {}
         }
     }
 
@@ -327,9 +335,20 @@ impl LocalsDump<'_> {
     }
 }
 
-/// Whole numbers without a fraction, the others with six digits after the point.
+fn is_skipped(value: Val) -> bool {
+    matches!(
+        value,
+        Val::Function(_) | Val::Userdata(_) | Val::LightUserdata(_)
+    )
+}
+
+/// Whole numbers with all their digits, the others with six after the point.
 fn number_text(number: f64) -> String {
-    if number.fract() == 0.0 {
+    /// UNKNOWN from where on the client writes another form.
+    const LARGEST_WHOLE: f64 = 9_007_199_254_740_992.0;
+    if number.fract() == 0.0 && number.abs() <= LARGEST_WHOLE {
+        format!("{number:.0}")
+    } else if number.fract() == 0.0 || !number.is_finite() {
         Val::Num(number).to_string()
     } else {
         format!("{number:.6}")

@@ -26,7 +26,7 @@ pub(crate) use layout_natural_size::{depends_on_natural_size, or_natural_size};
 pub use layout_render_eligibility::{RenderLayouts, frame_has_layout_anchor};
 pub(crate) use layout_slider_thumb::has_sized_slider_thumb_binding;
 pub use layout_slider_thumb::resolved_slider_thumb_rect;
-pub(crate) use layout_status_bar_fill::filled_bar;
+pub(crate) use layout_status_bar_fill::bar_of_texture;
 pub use layout_status_bar_fill::{status_bar_fill_fraction, status_bar_value_fraction};
 
 /// Resolved edge constraints from multiple anchors.

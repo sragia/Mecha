@@ -46,6 +46,10 @@ const HOST_CHUNKS: &[&str] = &[
 /// Names of native closures that the client has nothing for.
 const JOINING_CLOSURES: &[&str] = &[SCRIPT_RUNNER_NAME, SECURE_DELEGATE_TARGET_NAME];
 
+/// Names of native closures that let time pass. In the client nothing of a script lies below a
+/// timer, an event or OnUpdate.
+const CLOCK_CLOSURES: &[&str] = &["AdvanceTime"];
+
 /// Name of the native closure in the place of the client's C++ error handler, which calls the
 /// Lua error handler on top of the failing code.
 pub(crate) const ERROR_HANDLER_FRAME_NAME: &str = "C++ error handler";
@@ -100,6 +104,7 @@ enum FrameKind {
     Native,
     ErrorHandler,
     Joining,
+    Clock,
 }
 
 /// The stack of one thread.
@@ -169,6 +174,9 @@ impl<'a> ThreadStack<'a> {
             Some(Closure::Rust(closure)) if JOINING_CLOSURES.contains(&closure.name.as_str()) => {
                 FrameKind::Joining
             }
+            Some(Closure::Rust(closure)) if CLOCK_CLOSURES.contains(&closure.name.as_str()) => {
+                FrameKind::Clock
+            }
             _ => FrameKind::Native,
         }
     }
@@ -197,6 +205,7 @@ impl<'a> ThreadStack<'a> {
                     levels.push(Level::Native(frame));
                 }
                 FrameKind::ErrorHandler => levels.push(Level::Native(frame)),
+                FrameKind::Clock => break,
                 FrameKind::HostLua | FrameKind::Native | FrameKind::Joining => {}
             }
         }
@@ -287,8 +296,14 @@ impl<'a> ThreadStack<'a> {
 }
 
 /// The number of levels on the stack while an error of the running function is on its way.
+/// MEASURED (12.2.0.71601, `delivered.*`): from the script on, without the `error` that it called.
+/// Error reports of players of the released clients begin with the script for other C functions as well.
 pub(crate) fn error_height(state: &LuaState) -> usize {
-    ThreadStack::running(state).levels_from(state.ci).len()
+    let levels = ThreadStack::running(state).levels_from(state.ci);
+    let inner = levels
+        .iter()
+        .take_while(|level| matches!(level, Level::Native(_)));
+    levels.len() - inner.count()
 }
 
 /// The visible stack from the running function outwards, one line a level. A long stack loses

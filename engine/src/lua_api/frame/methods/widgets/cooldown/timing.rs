@@ -2,9 +2,9 @@
 //! cooldown. See `docs/specs/toy-cooldown-visibility.md`.
 //!
 //! The frame shows itself when it starts and hides itself at the end. Blizzard's code relies
-//! on both ("Cooldown frames automatically show & hide themselves", UIWidgetTemplateBase.lua),
-//! also for a paused one ("setting it to 100 automatically "finishes" it and hides the
-//! cooldown", RadialWheel.lua).
+//! on both ("Cooldown frames automatically show & hide themselves", UIWidgetTemplateBase.lua).
+//! MEASURED on 12.2.0.71601 (`cooldown.*` of MechaProbe): a paused one stays, also at 100 percent,
+//! and a new one without a time hides itself in its first frame.
 
 use super::{UPDATE_COOLDOWN_VISIBILITY, clear_cooldown_timing, countdown};
 use crate::client_profile::{ACTIVE, ClientProfile};
@@ -116,17 +116,18 @@ fn start_cooldown(state: &mut LuaState, id: u64, timing: Timing) -> LuaResult<()
         frame.cooldown_start = timing.start;
         frame.cooldown_duration = timing.stored_duration();
         frame.cooldown_mod_rate = timing.mod_rate;
-        let shown_seconds = if timing.unix {
-            frame.cooldown_duration
-        } else {
-            timing.duration
-        };
-        frame.cooldown_display_duration_ms = shown_seconds * 1000.0;
+        // MEASURED on 12.2.0.71601: with the rate, and whole seconds of Unix time as they are.
+        frame.cooldown_display_duration_ms = frame.cooldown_duration * frame.cooldown_units();
     }
     if UPDATE_COOLDOWN_VISIBILITY {
         sim.widgets.arm_cooldown(id);
-        drop(sim);
+    }
+    drop(sim);
+    if UPDATE_COOLDOWN_VISIBILITY {
         core_state::show(state)?;
+    }
+    if countdown::NUMBERS_FROM_THE_START {
+        countdown::update_numbers(state, id, elapsed)?;
     }
     Ok(())
 }
@@ -239,8 +240,10 @@ fn due_of(frame: &Frame, now: f64) -> Option<Due> {
     if frame.cooldown_duration <= 0.0 {
         return Some(Due::Ended);
     }
+    if frame.cooldown_paused_at.is_some() {
+        return None;
+    }
     let elapsed = frame.cooldown_elapsed_since_start(now);
-    // A paused cooldown stands still, so it is over only when it was set that way.
     (elapsed >= frame.cooldown_duration).then_some(Due::Expired)
 }
 
@@ -275,6 +278,10 @@ fn expire(state: &mut LuaState, id: u64) -> crate::Result<()> {
         if let Some(frame) = sim.widgets.get_mut_visual(id) {
             end_timing(frame, Some(now));
         }
+    }
+    if countdown::NUMBERS_FROM_THE_START {
+        // INFERRED: no number stays while the bling runs.
+        countdown::update_numbers(state, id, 0.0)?;
     }
     fire_script_handler_state(state, id, "OnCooldownDone", Vec::new())?;
     Ok(hide_ended(state, id)?)

@@ -141,6 +141,9 @@ fn install_default_children(
     if widget_type == WidgetType::EditBox {
         return install_editbox_regions(state, frame_id);
     }
+    if widget_type == WidgetType::Cooldown {
+        return crate::lua_api::frame::methods::widgets::begin_cooldown(state, frame_id);
+    }
 
     if widget_type == WidgetType::Slider
         && !crate::client_profile::ACTIVE.creates_slider_thumb_lazily()

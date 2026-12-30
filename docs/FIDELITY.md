@@ -19,6 +19,9 @@ The conformance tests compare Mecha with them.
 | Which restrictions are active | client answers, also at the moment they change |
 | Sizes of texts in the fonts of the client | client answers |
 | Textures, borders, backdrops, fonts, status bars, masks, buttons | screenshots of `tools/RenderCard`, point by point |
+| Status bars that move, follow a timer or are hidden: when the value and when the texture changes | client answers, frame by frame |
+| Times and countdown texts of cooldowns, and when animations run their scripts | client answers |
+| What `debugstack` and `debuglocals` show | client answers |
 | Order of mouse scripts: clicks, drags, sliders, focus, and what frames below hear | `/mousecard` of `tools/MechaProbe`, 19 tasks done by hand |
 
 Situations that were measured: open world, combat, party, follower dungeon, Mythic dungeon, Mythic+ with a boss, delve.
@@ -58,7 +61,7 @@ Assumed: the ranges of most enumerations, that a line with one end at a nameplat
 - **All other functions** follow Blizzard's documentation of the API and the way Blizzard's own code uses them.
 - **Raids.** An encounter restricts as much as the measured Mythic+ boss, the rest of the raid as much as a dungeon.
 - **Arena and battleground.** The restrictions follow Blizzard's documentation. Nobody measured them.
-- **Nameplates, cooldown and animation details** follow the documentation and Blizzard's own code, corrected where a screenshot of
+- **Nameplates, and what a cooldown or an animation looks like while it runs,** follow the documentation and Blizzard's own code, corrected where a screenshot of
   the client showed something else.
 - **Spell tooltips.** The client builds the lines for cost, range, cast time, cooldown and remaining time itself, so their order and
   colours are assumed. The numbers in a description follow the formulas in the client's tables with the stats of the simulated

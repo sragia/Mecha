@@ -1776,6 +1776,10 @@ impl Compiler {
     }
 }
 
+/// Whether a vararg function that does not use `...` has the local `arg` (LUA_COMPAT_VARARG).
+/// The WoW client is compiled without it: `debuglocals` names none (measured in 12.2.0.71601).
+pub static IMPLICIT_ARG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 /// Compiles a Lua source string into a Proto (function prototype).
 pub fn compile(source: &[u8], name: &str) -> LuaResult<ProtoRef> {
     let block = parser::parse(source, name)?;
@@ -2553,7 +2557,8 @@ fn compile_funcbody(
         let num_params = body.params.len() as u8 + u8::from(need_self);
         compiler.fs_mut().proto.num_params = num_params;
     }
-    if body.has_varargs && body.params.iter().any(|param| param == "arg") {
+    let without_arg = !IMPLICIT_ARG.load(std::sync::atomic::Ordering::Relaxed);
+    if body.has_varargs && (without_arg || body.params.iter().any(|param| param == "arg")) {
         compiler.fs_mut().proto.is_vararg = VARARG_ISVARARG;
     } else if body.has_varargs {
         // LUA_COMPAT_VARARG: add implicit 'arg' local and set all flags.

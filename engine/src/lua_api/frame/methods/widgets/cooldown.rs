@@ -7,6 +7,11 @@ mod countdown_formatter;
 mod tests;
 mod timing;
 pub(crate) use timing::tick_cooldowns;
+
+pub(crate) fn begin_cooldown(state: &mut LuaState, id: u64) -> LuaResult<()> {
+    countdown::begin(state, id)
+}
+
 use timing::{
     BLING_SECONDS, Timing, clamp_start, clear_widget, keep_secret_mark, set_timing, start_now,
 };

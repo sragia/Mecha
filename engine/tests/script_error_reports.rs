@@ -218,9 +218,13 @@ end)
     let reports = reports(&env);
     let messages: Vec<_> = reports.iter().map(|report| report.0.as_str()).collect();
     assert_eq!(messages, ["timer", "update"]);
+    // MEASURED (12.2.0.71601, delivered.*): the handler's level is the script, not its `error`.
     for (_, stack, _) in &reports {
-        assert_eq!(stack.lines().count(), 2, "{stack}");
-        assert!(stack.starts_with("[C]: in function 'error'\n"), "{stack}");
+        assert_eq!(stack.lines().count(), 1, "{stack}");
+        assert!(
+            stack.starts_with("[Interface/AddOns/Probe/probe.lua]:"),
+            "{stack}"
+        );
     }
 }
 
@@ -322,8 +326,10 @@ fn scripts_of_xml_files_report_their_errors_and_loading_goes_on() {
     let reports = reports(&env);
     let messages: Vec<_> = reports.iter().map(|report| report.0.as_str()).collect();
     assert_eq!(messages, ["texture", "text", "frame"]);
+    // MEASURED (12.2.0.71601, delivered.*): the handler's level is the script, not its `error`.
     for (_, stack, _) in &reports {
-        assert_eq!(stack.lines().count(), 2, "{stack}");
+        assert_eq!(stack.lines().count(), 1, "{stack}");
+        assert!(stack.starts_with("[*probe.xml:"), "{stack}");
     }
     let complete =
         "return ReportProbeLoaded and ReportProbeTexture ~= nil and ReportProbeText ~= nil";

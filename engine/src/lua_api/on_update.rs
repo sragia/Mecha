@@ -136,7 +136,6 @@ fn begin_tick(state: &mut LuaState, elapsed: f64) -> crate::Result<()> {
     #[cfg(feature = "retail-12-1-5")]
     super::globals::real::vehicle_seats::pitch::tick(state, elapsed)?;
     super::channeling::tick(state)?;
-    super::frame::methods::widgets::tick_moving_status_bars(state, elapsed)?;
     #[cfg(any(feature = "retail-12-1-0", feature = "client-wowforever"))]
     crate::c_api::c_encounter_timeline::begin_tick(state, elapsed)?;
     {
@@ -207,6 +206,7 @@ fn dispatch_tick_handlers(
     let started = Instant::now();
     super::frame::methods::button_anchor_hierarchy::advance_animation_groups_state(state, elapsed)?;
     timings.animation_groups = started.elapsed();
+    super::frame::methods::widgets::tick_moving_status_bars(state, elapsed)?;
     fire_layout_size_changes(state)?;
     super::frame::methods::widgets::tick_scroll_ranges(state)?;
     let started = Instant::now();

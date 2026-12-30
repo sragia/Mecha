@@ -374,7 +374,8 @@ fn set_span(state: &mut LuaState) -> LuaResult<u32> {
     let end = finite_arg(state, 3, None)?;
     let timing = validate(Timing {
         endpoint: start,
-        duration: end - start,
+        // MEASURED on 12.2.0.71601: a span that ends before its start has no length.
+        duration: (end - start).max(0.0),
         rate: 1.0,
         from_end: false,
     })?;

@@ -265,22 +265,14 @@ fn blend_channel(start: u8, end: u8, weight: i32) -> u8 {
     (i32::from(start) + (difference >> 8)) as u8
 }
 
-/// INFERRED: quadratic curves. OUT_IN brakes in the middle, where IN_OUT is fastest.
-fn smooth_progress(progress: f64, smoothing: &str) -> f64 {
-    let speeding_up = |progress: f64| progress * progress;
-    let braking = |progress: f64| 1.0 - speeding_up(1.0 - progress);
-    let halves = |first: &dyn Fn(f64) -> f64, second: &dyn Fn(f64) -> f64| {
-        if progress < 0.5 {
-            first(progress * 2.0) / 2.0
-        } else {
-            0.5 + second(progress * 2.0 - 1.0) / 2.0
-        }
-    };
+/// MEASURED (12.2.0.71601, `anim.smoothing.*`): parts of a sine. The measured place is near the
+/// start; there OUT_IN is the same as IN_OUT, and INFERRED everywhere else.
+pub(super) fn smooth_progress(progress: f64, smoothing: &str) -> f64 {
+    use std::f64::consts::{FRAC_PI_2, PI};
     match smoothing {
-        "IN" => speeding_up(progress),
-        "OUT" => braking(progress),
-        "IN_OUT" => halves(&speeding_up, &braking),
-        "OUT_IN" => halves(&braking, &speeding_up),
+        "IN" => 1.0 - (progress * FRAC_PI_2).cos(),
+        "OUT" => (progress * FRAC_PI_2).sin(),
+        "IN_OUT" | "OUT_IN" => (1.0 - (progress * PI).cos()) / 2.0,
         _ => progress,
     }
 }
@@ -291,13 +283,21 @@ mod tests {
 
     #[test]
     fn smoothing_brakes_and_speeds_up() {
-        let quarters =
-            |smoothing| [0.0, 0.25, 0.75, 1.0].map(|part| smooth_progress(part, smoothing));
-        assert_eq!(quarters("NONE"), [0.0, 0.25, 0.75, 1.0]);
-        assert_eq!(quarters("IN"), [0.0, 0.0625, 0.5625, 1.0]);
-        assert_eq!(quarters("OUT"), [0.0, 0.4375, 0.9375, 1.0]);
-        assert_eq!(quarters("IN_OUT"), [0.0, 0.125, 0.875, 1.0]);
-        assert_eq!(quarters("OUT_IN"), [0.0, 0.375, 0.625, 1.0]);
+        for (smoothing, expected) in [
+            ("NONE", 0.0615),
+            ("IN", 0.0047),
+            ("OUT", 0.0965),
+            ("IN_OUT", 0.0093),
+            ("OUT_IN", 0.0093),
+        ] {
+            let measured = smooth_progress(0.0615, smoothing);
+            assert!(
+                (measured - expected).abs() < 0.0001,
+                "{smoothing}: {measured}"
+            );
+            assert!(smooth_progress(0.0, smoothing).abs() < 1e-12);
+            assert!((smooth_progress(1.0, smoothing) - 1.0).abs() < 1e-12);
+        }
     }
 
     /// A fade in and, after a delay in the same order, the fade out that the

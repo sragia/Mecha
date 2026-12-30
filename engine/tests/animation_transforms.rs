@@ -237,7 +237,8 @@ fn a1_translation_ticks_restore_and_replay() {
     env.fire_on_update(0.5).unwrap();
     assert_shift(&env, "A1Icon", replay, -10.0, 5.0);
     env.fire_on_update(1.5).unwrap();
-    env.exec("assert(group:IsDone())").unwrap();
+    env.exec("assert(not group:IsPlaying() and not group:IsDone())")
+        .unwrap();
     assert_shift(&env, "A1Icon", replay, 0.0, 0.0);
 }
 
@@ -263,11 +264,13 @@ fn a1_translation_xml_out_moves_only_declared_child() {
     let owner = frame_rect(&env, "A1GlowOwner");
     env.exec("A1GlowOwner.Motion:Play()").unwrap();
     env.fire_on_update(0.375).unwrap();
-    // Existing VertexColor OUT policy gives 0.75 progress at half time.
-    assert_shift(&env, "A1Glow", glow, -262.5, 0.0);
+    // OUT is a part of a sine (MEASURED anim.smoothing.*, INFERRED for Translation): sin(45 degrees).
+    let half_way = -350.0 * std::f32::consts::FRAC_1_SQRT_2;
+    assert_shift(&env, "A1Glow", glow, half_way, 0.0);
     assert_shift(&env, "A1GlowOwner", owner, 0.0, 0.0);
     env.fire_on_update(0.375).unwrap();
-    env.exec("assert(A1GlowOwner.Motion:IsDone())").unwrap();
+    env.exec("assert(not A1GlowOwner.Motion:IsPlaying() and not A1GlowOwner.Motion:IsDone())")
+        .unwrap();
     assert_shift(&env, "A1Glow", glow, 0.0, 0.0);
 }
 
@@ -681,7 +684,9 @@ fn flipbook_cell_of_a_later_order_stays_until_its_next_sample() {
     env.fire_on_update(1.6).unwrap();
     env.exec("cell(0, 0.5)").unwrap();
     env.fire_on_update(0.7).unwrap();
-    env.exec("assert(group:IsPlaying()); cell(0, 0.5)").unwrap();
+    // MEASURED (anim.life.*): a loop ends with the last values shown, INFERRED for the last cell.
+    env.exec("assert(group:IsPlaying()); cell(0.5, 0.5)")
+        .unwrap();
     env.fire_on_update(1.0).unwrap();
     env.exec("cell(0.5, 0)").unwrap();
 }
