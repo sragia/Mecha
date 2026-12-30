@@ -130,7 +130,7 @@ fn interpolate_translation(animation: &AnimState, progress: f64) -> [f32; 2] {
 /// behind its last one (measured in 12.2.0.71601 with /pathcard: one point gives a straight way at
 /// an even pace, and the dots of the other ways agree within half a unit).
 fn interpolate_path(animation: &AnimState, progress: f64) -> Option<[f32; 2]> {
-    let points = animation.ordered_control_points();
+    let points = animation.control_points.on_the_way();
     let way: Vec<[f64; 2]> = std::iter::once([0.0; 2])
         .chain(points.iter().map(|point| point.offset))
         .collect();

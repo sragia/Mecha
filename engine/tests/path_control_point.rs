@@ -1,8 +1,5 @@
-//! Supplied Path points and modeled NONE/SMOOTH playback.
-//! Catmull–Rom geometry is simulator policy, not native or historical parity.
-//!
-//! INFERRED: the way starts at the region's own place and not at the first point. The icon that
-//! flies to its bag plays its path backwards, and has to end on the button.
+//! The points of Path animations and the ways that NONE and SMOOTH take through them, measured in
+//! 12.2.0.71601 with `/pathcard`. The way starts at the region's own place.
 #![cfg(feature = "retail-12-0-0")]
 
 use wow_ui_sim::LayoutRect;
@@ -73,36 +70,62 @@ fn assert_moved(env: &WowLuaEnv, name: &str, expected: [f32; 2]) {
     assert!(close(0) && close(1), "{name}: {actual:?} {expected:?}");
 }
 
+/// What `/pathcard` and `/pathcard 2` showed in 12.2.0.71601: the orders that four points ask for
+/// when they are created, those of a later `SetOrder`, and then `GetControlPoints` as
+/// "point:order" with `GetMaxControlPointOrder`. A dash is no order.
+const MEASURED_ORDERS: &[(&str, &str, &str)] = &[
+    ("1 3 2 4", "- - - -", "4:4 3:2 1:1 2:3 max 3"),
+    ("2 1 4 3", "- - - -", "1:2 2:3 3:4 4:5 max 5"),
+    ("2 3 1 4", "- - - -", "1:2 2:3 3:4 4:5 max 5"),
+    ("3 1 4 2", "- - - -", "1:3 2:4 3:5 4:6 max 6"),
+    ("4 1 3 2", "- - - -", "1:4 2:5 3:6 4:7 max 7"),
+    ("1 2 3 4", "- - - -", "4:4 3:3 1:1 2:2 max 2"),
+    ("10 20 30 40", "- - - -", "4:40 3:30 1:10 2:20 max 20"),
+    ("1 1 2 2", "- - - -", "1:1 2:2 3:3 4:4 max 4"),
+    ("1 2 2 3", "- - - -", "1:1 2:2 3:3 4:4 max 4"),
+    ("2 2 2 2", "- - - -", "1:2 2:3 3:4 4:5 max 5"),
+    ("1 - 2 -", "- - - -", "1:1 2:2 3:3 4:4 max 4"),
+    ("- - - -", "- - - -", "1:99 max 99"),
+    ("- - - -", "4 3 2 1", "1:4 2:5 3:6 4:7 max 7"),
+    ("- - - -", "2 1 4 3", "1:2 4:3 2:4 3:5 max 5"),
+    ("- - - -", "1 1 2 2", "2:1 4:2 3:3 1:4 max 4"),
+    ("- - - -", "- - - 1", "4:1 1:99 max 99"),
+    ("1 2 3 4", "1 2 3 4", "4:4 3:3 1:1 2:2 max 2"),
+    ("1 2 3 4", "4 3 2 1", "1:4 2:5 3:6 4:7 max 7"),
+    ("4 3 2 1", "- - - -", "1:4 2:5 3:6 4:7 max 7"),
+    ("0 1 2 3", "- - - -", "4:3 3:2 1:0 2:1 max 1"),
+    // Page 1 showed only the way, without the orders.
+    ("- - - -", "1 2 3 4", "1:1 2:2 3:3 4:4 max 4"),
+];
+
 #[test]
-fn path_supplied_point_order_and_offsets_survive_creation_and_mutation() {
+fn path_points_take_the_orders_that_the_client_gives_them() {
     let env = new_env();
     create_path_scene(&env);
-    env.exec(
-        r#"
-        local later = path:CreateControlPoint(nil, nil, 9)
-        later:SetOffset(-30, 12)
-        local earlier = path:CreateControlPoint(nil, nil, 2)
-        earlier:SetOffset(14, -8)
-        assert(later:GetOrder() == 9)
-        assert(earlier:GetOrder() == 2)
-        point_offset(later, -30, 12)
-        point_offset(earlier, 14, -8)
-        assert(select('#', path:GetControlPoints()) == 2)
-        local first, second = path:GetControlPoints()
-        assert(first == earlier and second == later)
-        assert(path:GetMaxControlPointOrder() == 9)
-
-        later:SetOrder(1)
-        later:SetOffset(-6, 18)
-        first, second = path:GetControlPoints()
-        assert(first == later and second == earlier)
-        assert(first:GetOrder() == 1 and second:GetOrder() == 2)
-        assert(path:GetMaxControlPointOrder() == 2)
-        point_offset(first, -6, 18)
-        point_offset(second, 14, -8)
-        "#,
-    )
-    .unwrap();
+    for (created, set, expected) in MEASURED_ORDERS {
+        let answer: String = env
+            .eval(&format!(
+                r#"return (function()
+                local path, made = group:CreateAnimation("Path"), {{}}
+                for order in ("{created}"):gmatch("%S+") do
+                    made[#made + 1] = path:CreateControlPoint(nil, nil, tonumber(order))
+                    made[#made]:SetOffset(#made, 0)
+                end
+                local index = 0
+                for order in ("{set}"):gmatch("%S+") do
+                    index = index + 1
+                    if tonumber(order) then made[index]:SetOrder(tonumber(order)) end
+                end
+                local all = {{}}
+                for _, point in ipairs({{ path:GetControlPoints() }}) do
+                    all[#all + 1] = point:GetOffset() .. ":" .. point:GetOrder()
+                end
+                return table.concat(all, " ") .. " max " .. path:GetMaxControlPointOrder()
+                end)()"#
+            ))
+            .unwrap();
+        assert_eq!(answer, *expected, "created {created}, set {set}");
+    }
 }
 
 #[test]
@@ -142,8 +165,8 @@ fn path_xml_declared_points_reach_public_queries_and_none_playback() {
         local first, second = route:GetControlPoints()
         assert(first:GetName() == 'PathStageXmlFirst')
         assert(second:GetName() == 'PathStageXmlSecond')
-        assert(first:GetOrder() == 1 and second:GetOrder() == 2)
-        assert(route:GetMaxControlPointOrder() == 2)
+        assert(first:GetOrder() == 0 and second:GetOrder() == 1)
+        assert(route:GetMaxControlPointOrder() == 1)
         point_offset(first, 12, -6)
         point_offset(second, -20, 10)
         "#,
@@ -162,7 +185,7 @@ fn path_xml_declared_points_reach_public_queries_and_none_playback() {
 }
 
 #[test]
-fn path_none_walks_sorted_supplied_points_without_moving_owner_or_sibling() {
+fn path_none_walks_supplied_points_without_moving_owner_or_sibling() {
     let env = new_env();
     create_path_scene(&env);
     env.exec(
@@ -171,12 +194,12 @@ fn path_none_walks_sorted_supplied_points_without_moving_owner_or_sibling() {
         path:SetSmoothing('NONE')
         assert(path:GetCurveType() == 'NONE')
         assert(path:GetTarget() == owner.Icon)
-        local last = path:CreateControlPoint(nil, nil, 9)
-        last:SetOffset(-10, 20)
-        local first = path:CreateControlPoint(nil, nil, 2)
+        local first = path:CreateControlPoint(nil, nil, 1)
         first:SetOffset(10, -4)
-        local middle = path:CreateControlPoint(nil, nil, 5)
+        local middle = path:CreateControlPoint()
         middle:SetOffset(30, 8)
+        local last = path:CreateControlPoint()
+        last:SetOffset(-10, 20)
         "#,
     )
     .unwrap();
@@ -314,7 +337,7 @@ fn path_actual_cached_smooth_xml_configures_points_and_restores_playback() {
         local first, second = route:GetControlPoints()
         point_offset(first, -15, 30)
         point_offset(second, -75, 60)
-        assert(first:GetOrder() == 1 and second:GetOrder() == 2)
+        assert(first:GetOrder() == 0 and second:GetOrder() == 1)
         "#,
     )
     .expect("actual SMOOTH XML must not abort configuration before its points");

@@ -1,5 +1,5 @@
-//! Supplied Path points. Ordering and curve motion are simulator policies.
-use crate::lua_api::animation::{AnimState, AnimationType, ControlPointState};
+//! Path animations and their points. `ControlPoints` says which way they take.
+use crate::lua_api::animation::{AnimState, AnimationType, ControlPointState, ControlPoints};
 use crate::lua_api::globals::create_frame::validate_optional_child_template;
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, frame_id_from_stack, frame_ref,
@@ -9,13 +9,6 @@ use crate::widget::{Frame, WidgetType};
 use rilua::vm::closure::RustFn;
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val, runtime_error};
-
-/// Points without an order come after the ordered ones in the 12.2 client.
-const DEFAULT_POINT_ORDER: u32 = if crate::client_profile::is_active_retail_12_2_0() {
-    99
-} else {
-    1
-};
 
 pub(super) const PATH_METHODS: &[(&str, RustFn)] = &[
     ("CreateControlPoint", create_control_point),
@@ -67,7 +60,7 @@ fn create_control_point(state: &mut LuaState) -> LuaResult<u32> {
     let name_raw = Option::<String>::from_stack(state, 2)?;
     let template = Option::<String>::from_stack(state, 3)?;
     let template = validate_optional_child_template(state, template.as_deref())?;
-    let order = Option::<u32>::from_stack(state, 4)?.unwrap_or(DEFAULT_POINT_ORDER);
+    let order = Option::<u32>::from_stack(state, 4)?;
     let name = super::super::font_strings::resolve_child_name(state, name_raw, parent_id);
     let child_id = allocate_control_point(state, parent_id, name.clone(), order)?;
     if let Some(name) = &name {
@@ -87,17 +80,13 @@ fn allocate_control_point(
     state: &LuaState,
     parent_id: u64,
     name: Option<String>,
-    order: u32,
+    order: Option<u32>,
 ) -> LuaResult<u64> {
     let mut child = Frame::new(WidgetType::Frame, name, Some(parent_id));
     child.object_type_name = Some("ControlPoint".to_string());
     let child_id = child.id;
     mutate_path(state, parent_id, |animation| {
-        animation.control_points.push(ControlPointState {
-            frame_id: child_id,
-            order,
-            offset: [0.0; 2],
-        });
+        animation.control_points.create(child_id, order);
         Ok(())
     })?;
     register_control_point(state, parent_id, child)?;
@@ -118,7 +107,8 @@ fn get_control_points(state: &mut LuaState) -> LuaResult<u32> {
     let ids: Vec<_> = {
         let sim = borrow_state(state)?;
         find_path(&sim, frame_id)?
-            .ordered_control_points()
+            .control_points
+            .on_the_way()
             .iter()
             .map(|point| point.frame_id)
             .collect()
@@ -137,10 +127,9 @@ fn get_max_control_point_order(state: &mut LuaState) -> LuaResult<u32> {
         let sim = borrow_state(state)?;
         find_path(&sim, frame_id)?
             .control_points
-            .iter()
-            .map(|point| point.order)
-            .max()
-            .unwrap_or(0)
+            .on_the_way()
+            .last()
+            .map_or(0, |point| point.order)
     };
     state.push(Val::Num(order as f64));
     Ok(1)
@@ -179,16 +168,15 @@ fn read_point(state: &LuaState, frame_id: u64) -> LuaResult<ControlPointState> {
         .ok_or_else(|| runtime_error("ControlPoint parent not found"))?;
     find_path(&sim, parent_id)?
         .control_points
-        .iter()
-        .find(|point| point.frame_id == frame_id)
+        .get(frame_id)
         .cloned()
         .ok_or_else(|| runtime_error("ControlPoint not found"))
 }
 
-fn mutate_point(
+fn mutate_points(
     state: &LuaState,
     frame_id: u64,
-    update: impl FnOnce(&mut ControlPointState),
+    update: impl FnOnce(&mut ControlPoints),
 ) -> LuaResult<()> {
     let parent_id = {
         let sim = borrow_state(state)?;
@@ -198,12 +186,7 @@ fn mutate_point(
             .ok_or_else(|| runtime_error("ControlPoint parent not found"))?
     };
     mutate_path(state, parent_id, |animation| {
-        let point = animation
-            .control_points
-            .iter_mut()
-            .find(|point| point.frame_id == frame_id)
-            .ok_or_else(|| runtime_error("ControlPoint not found"))?;
-        update(point);
+        update(&mut animation.control_points);
         Ok(())
     })
 }
@@ -211,7 +194,7 @@ fn mutate_point(
 fn set_point_order(state: &mut LuaState) -> LuaResult<u32> {
     let frame_id = frame_id_from_stack(state, 1)?;
     let order = u32::from_stack(state, 2)?;
-    mutate_point(state, frame_id, |point| point.order = order)?;
+    mutate_points(state, frame_id, |points| points.set_order(frame_id, order))?;
     Ok(0)
 }
 
@@ -225,7 +208,11 @@ fn get_point_order(state: &mut LuaState) -> LuaResult<u32> {
 fn set_point_offset(state: &mut LuaState) -> LuaResult<u32> {
     let frame_id = frame_id_from_stack(state, 1)?;
     let offset = [f64::from_stack(state, 2)?, f64::from_stack(state, 3)?];
-    mutate_point(state, frame_id, |point| point.offset = offset)?;
+    mutate_points(state, frame_id, |points| {
+        if let Some(point) = points.get_mut(frame_id) {
+            point.offset = offset;
+        }
+    })?;
     Ok(0)
 }
 

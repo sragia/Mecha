@@ -10,9 +10,6 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 - About 1,000 answers of the open world differ from Mecha's or have no function in Mecha yet. Many depend on the character, others are
   real gaps: `node tests/conformance/run-client-probe.mjs tests/conformance/client/12.2.0.71601-probe9.json` lists them. The largest
   groups are nameplates, moving status bars, text tooltips and errors without file and line.
-- In which order a Path animation takes points that Lua creates. With the orders 1 2 3 4 the game goes to the points 4 3 1 2, with
-  4 3 2 1 to 1 2 3 4, and without an order only to the first one; `SetOrder` 1 2 3 4 works as expected. Mecha sorts by the order.
-  `/pathcard 2` of MechaProbe asks more, and needs a screenshot.
 - When a text to speech begins and ends. The voice of the measured computer answered with an internal error.
 - The restrictions in raids, arenas and battlegrounds. A raid encounter counts as the Mythic+ boss that was measured, arenas and
   battlegrounds follow Blizzard's documentation.

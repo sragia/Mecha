@@ -356,8 +356,10 @@ fn emit_animation_path_props(code: &mut String, anim: &crate::xml::AnimationXml)
     let Some(points) = &anim.control_points else {
         return;
     };
+    // The orders count from 0 (measured in 12.2.0.71601, the last cell of `/pathcard 2`). A point
+    // without an order follows the one before.
     for (index, point) in points.points.iter().enumerate() {
-        let order = index + 1;
+        let order = if index == 0 { "0" } else { "nil" };
         code.push_str(&format!(
             "\nif __anim.CreateControlPoint then local __point = __anim:CreateControlPoint({}, nil, {order})\n__point:SetOffset({}, {})\nend\n",
             lua_opt_str(point.name.as_deref()),

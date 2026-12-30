@@ -81,12 +81,9 @@ impl LoopType {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ControlPointState {
-    pub frame_id: u64,
-    pub order: u32,
-    pub offset: [f64; 2],
-}
+pub use control_points::{ControlPointState, ControlPoints};
+
+mod control_points;
 
 #[derive(Debug, Clone)]
 pub enum AnimationTarget {
@@ -147,7 +144,7 @@ pub struct AnimState {
     pub origin_offset: [f64; 2],
     pub smoothing: String,
     pub curve: String,
-    pub control_points: Vec<ControlPointState>,
+    pub control_points: ControlPoints,
     pub flipbook: FlipbookGrid,
     pub scripts: HashMap<String, ()>,
 }
@@ -184,16 +181,10 @@ impl AnimState {
             origin_offset: [0.0; 2],
             smoothing: "NONE".to_string(),
             curve: "NONE".to_string(),
-            control_points: Vec::new(),
+            control_points: ControlPoints::default(),
             flipbook: FlipbookGrid::default(),
             scripts: HashMap::new(),
         }
-    }
-
-    pub fn ordered_control_points(&self) -> Vec<&ControlPointState> {
-        let mut points: Vec<_> = self.control_points.iter().collect();
-        points.sort_by_key(|point| point.order);
-        points
     }
 
     pub fn total_time(&self) -> f64 {
