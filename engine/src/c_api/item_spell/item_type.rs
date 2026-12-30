@@ -1,6 +1,7 @@
 //! Retail equipped-item type matching over supplied equipment and generated DB2 names.
 
 use crate::client_profile::{ACTIVE, ClientProfile};
+use crate::lua_api::SimState;
 use crate::lua_api::methods::{borrow_state, table_get, val_to_string};
 use crate::lua_bridge::stack_val;
 use rilua::vm::state::LuaState;
@@ -104,27 +105,40 @@ pub(super) fn is_equipped_item_type(state: &mut LuaState) -> LuaResult<u32> {
         _ => return Err(runtime_error("C_Item.IsEquippedItemType: expected string")),
     };
     let inventory_type = find_inventory_type(state, &query).filter(|index| *index > 0);
-    let found = {
-        let sim = borrow_state(state)?;
-        sim.player.present
-            && sim.player.equipped_items.iter().any(|(slot, item)| {
-                if !(0..=18).contains(slot) {
-                    return false;
-                }
-                let Some(item) = sim.item_info(item.item_id) else {
-                    return false;
-                };
-                match (inventory_type, item.item_class, item.item_subclass) {
-                    (Some(expected), ..) => item.inventory_type == expected,
-                    (None, Some(class), Some(subclass)) => {
-                        matches_category(&query, class, subclass)
-                    }
-                    _ => false,
-                }
-            })
-    };
+    let found = wears(&*borrow_state(state)?, &query, inventory_type);
     state.push(Val::Bool(found));
     Ok(1)
+}
+
+/// Whether the player wears an item of a type, by its name in English: a slot, a class or a
+/// subclass of items.
+pub(crate) fn wears_type_named(sim: &SimState, query: &str) -> bool {
+    let inventory_type = TOKENS.iter().position(|token| {
+        equal_name(query, token)
+            || crate::global_strings::get_global_string(token)
+                .is_some_and(|name| equal_name(query, name))
+    });
+    let inventory_type = inventory_type
+        .map(|index| index as u8)
+        .filter(|index| *index > 0);
+    wears(sim, query, inventory_type)
+}
+
+fn wears(sim: &SimState, query: &str, inventory_type: Option<u8>) -> bool {
+    sim.player.present
+        && sim.player.equipped_items.iter().any(|(slot, item)| {
+            if !(0..=18).contains(slot) {
+                return false;
+            }
+            let Some(item) = sim.item_info(item.item_id) else {
+                return false;
+            };
+            match (inventory_type, item.item_class, item.item_subclass) {
+                (Some(expected), ..) => item.inventory_type == expected,
+                (None, Some(class), Some(subclass)) => matches_category(query, class, subclass),
+                _ => false,
+            }
+        })
 }
 
 /// `C_Item.GetItemInventorySlotKey(inventorySlot)` (ItemDocumentation.lua:673

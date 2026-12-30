@@ -23,15 +23,18 @@ struct KnownSpell<'a> {
 /// The known spell of `Name`, `Name()` or `Name(subtext)`, in any case, after one leading
 /// `!`. The whole text is a name first. A space before `(` stays in the name.
 pub(crate) fn find_known_spell(state: &LuaState, text: &str) -> Option<u32> {
+    find_known_spell_of(&*borrow_state(state).ok()?, text)
+}
+
+pub(crate) fn find_known_spell_of(sim: &SimState, text: &str) -> Option<u32> {
     let passive_text = crate::global_strings::get_global_string("SPELL_PASSIVE")?;
-    let sim = borrow_state(state).ok()?;
-    let spells = known_spells(&sim, passive_text);
+    let spells = known_spells(sim, passive_text);
     let text = text.strip_prefix('!').unwrap_or(text);
-    find_by_name(&sim, &spells, text).or_else(|| {
+    find_by_name(sim, &spells, text).or_else(|| {
         let (name, rest) = text.split_once('(')?;
         let (subtext, _) = rest.rsplit_once(')')?;
         if subtext.is_empty() {
-            find_by_name(&sim, &spells, name)
+            find_by_name(sim, &spells, name)
         } else {
             find_by_subtext(&spells, name, subtext)
         }

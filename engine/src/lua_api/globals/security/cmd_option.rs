@@ -1,6 +1,9 @@
 //! `SecureCmdOptionParse(options)` returns the first option with a matching
 //! condition group and the explicit unit selector from that group.
 
+#[path = "cmd_option_player.rs"]
+mod player;
+
 use std::cell::RefCell;
 
 use rilua::vm::state::LuaState;
@@ -162,7 +165,11 @@ fn condition_matches(
     }
     let is_measured_client = crate::client_profile::is_active_retail_12_2_0();
     let lower = condition.to_ascii_lowercase();
-    let spelled = if is_measured_client { condition } else { lower.as_str() };
+    let spelled = if is_measured_client {
+        condition
+    } else {
+        lower.as_str()
+    };
     let (name, argument) = spelled.split_once(':').unwrap_or((spelled, ""));
     let argument = argument.to_ascii_lowercase();
     let (name, expected) = match name.strip_prefix("no") {
@@ -215,16 +222,27 @@ fn known_condition(
         // As `IsOutdoors()`: the simulator's world has no buildings.
         "outdoors" => true,
         "spec" => any_number(argument, sim.player.active_spec_index.max(1)),
-        "known" => argument
-            .split('/')
-            .filter_map(|spell| spell.trim().parse().ok())
-            .any(|spell| crate::lua_api::globals::spellbook_data::player_knows_spell(sim, spell)),
-        "pet" if argument.is_empty() => sim.pet.is_present(),
-        // Known to the client (`macro.*` brought no message), but without a model: they never hold.
-        "party" | "raid" | "indoors" | "pet" | "petbattle" | "channeling"
-        | "equipped" | "worn" | "talent" | "extrabar" | "possessbar"
-        | "overridebar" | "canexitvehicle" | "cursor" | "house" | "pvpcombat"
-        | "pvptalent" => false,
+        "known" => player::knows(argument, sim),
+        "pet" => player::has_pet(argument, sim),
+        "channeling" => player::channels(argument, sim),
+        "equipped" | "worn" => player::wears(argument, sim),
+        "party" => player::unit_in_party(unit, sim),
+        "raid" => player::unit_in_raid(unit, sim),
+        "petbattle" => !matches!(sim.pet_battles.battle_state, 0 | 6),
+        "pvpcombat" => player::may_use_pvp_talents(sim),
+        "house" => player::in_house(argument, sim),
+        "extrabar" => sim.extra_action_button.spell_id.is_some(),
+        "possessbar" => sim.action_bar_state.possess_bar_visible,
+        "overridebar" => sim.has_override_action_bar,
+        // As `CanExitVehicle()`.
+        "canexitvehicle" => sim.player.has_vehicle_ui || sim.player.on_taxi,
+        // As `GetCursorInfo()`.
+        "cursor" => sim.cursor_item.is_some(),
+        // As `IsIndoors()`, see "outdoors".
+        "indoors" => false,
+        // The client still knows them (`macro.talent:1/1` brought no message), but the talents by
+        // row and column are gone since 10.0 (warcraft.wiki.gg, "Macro conditionals").
+        "talent" | "pvptalent" => false,
         _ => return None,
     })
 }

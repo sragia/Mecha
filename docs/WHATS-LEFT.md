@@ -42,8 +42,8 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 **Macros and fights**
 
-- These conditions of macros and state drivers never hold: `channeling`, `equipped`, `worn`, `talent`, `extrabar`,
-  `possessbar`, `overridebar`, `petbattle`, `pvpcombat`, `cursor`, `indoors`, `party`, `raid` and `pet` with a name.
+- In conditions of macros and state drivers, `pet:` knows the name of the pet but not its family, and `indoors` never holds. When
+  `party`, `raid` and `pvpcombat` hold was never compared with the game, nor how names after `:` match.
 - Auto attacks give no rage, a channel costs its price only once, empowered casts show "Channeled", and some descriptions of spells
   have wrong numbers.
 

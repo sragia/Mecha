@@ -41,7 +41,7 @@ pub mod item_range;
 mod item_set;
 pub mod item_spec;
 pub mod item_spec_derive;
-mod item_type;
+pub(crate) mod item_type;
 pub(crate) use item_type::equip_location_token;
 mod item_uniqueness;
 mod item_use;

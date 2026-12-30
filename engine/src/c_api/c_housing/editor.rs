@@ -9,7 +9,7 @@ use crate::lua_bridge::{FromStack, stack_val, table_set_rust_fn_static};
 use rilua::vm::state::LuaState;
 use rilua::{LuaResult, Val};
 
-const MODE_NONE: i32 = 0;
+pub(crate) const MODE_NONE: i32 = 0;
 const MODE_BASIC: i32 = 1;
 const LAST_MODE: i32 = 6;
 const SUCCESS: i32 = 0;

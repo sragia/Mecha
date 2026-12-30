@@ -8,7 +8,7 @@ use rilua::{LuaResult, Val, runtime_error};
 
 mod action_info;
 #[cfg(modern_retail_api)]
-mod known_spell;
+pub(crate) mod known_spell;
 mod mount_spells;
 mod resolved;
 pub(crate) use action_info::macro_action_info;

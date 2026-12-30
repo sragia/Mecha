@@ -109,4 +109,58 @@ C.documented("globals.parent-key-as-written", "ui:Blizzard_TokenUI/Blizzard_Toke
 	C.eq(rawget(TokenFramePopup, "CloseButton"), nil, "the key without it")
 end)
 
+local function holds(condition) return (SecureCmdOptionParse("[" .. condition .. "] yes; no")) == "yes" end
+
+C.documented("macro.equipped-types", "client:12.2.0.71601-probe9.json macro.equipped:Cloth and macro.worn:Cloth", function()
+	-- The breastplate of the simulated paladin.
+	for _, name in ipairs({ "Plate", "plate", "Cloth/Plate", "Armor" }) do C.eq(holds("equipped:" .. name), true, name) end
+	C.eq(holds("worn:Plate"), true, "worn")
+	C.eq(holds("equipped:Leather"), false, "leather")
+	C.eq(holds("noequipped:Leather"), true, "no leather")
+end)
+
+C.documented("macro.known-names", "wiki:Macro conditionals#known:name, known:spellID", function()
+	local name = C_Spell.GetSpellName(6603)
+	C.eq(holds("known:6603"), true, "ID")
+	C.eq(holds("known:" .. name), true, name)
+	C.eq(holds("known:No Such Spell"), false, "an unknown name")
+end)
+
+C.documented("macro.cursor", "wiki:Macro conditionals#cursor", function()
+	C.eq(holds("cursor"), false, "empty")
+	C_Spell.PickupSpell(6603)
+	C.eq(holds("cursor"), true, "with a spell")
+	ClearCursor()
+	C.eq(holds("cursor"), false, "empty again")
+end)
+
+C.inferred("macro.groups", "wiki:Macro conditionals#party, raid", function()
+	Mecha.ApplyScenario("party-dungeon")
+	C.eq(holds("@party1,party"), true, "party member")
+	C.eq(holds("@party1,raid"), false, "no raid")
+	C.eq(holds("@player,party"), false, "the player is not in it")
+	Mecha.ApplyScenario("raid")
+	C.eq(holds("@raid2,raid"), true, "raid member")
+	Mecha.Reset()
+end)
+
+C.inferred("macro.pvpcombat", "wiki:Macro conditionals#pvpcombat", function()
+	C.eq(holds("pvpcombat"), false, "open world")
+	Mecha.ApplyScenario("pvp-arena")
+	C.eq(holds("pvpcombat"), true, "arena")
+	Mecha.Reset()
+end)
+
+C.documented("macro.state-driver-of-a-bar", "ui:Blizzard_FrameXML/SecureStateDriver.lua", function()
+	local bar = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+	RegisterStateDriver(bar, "page", "[possessbar] possess; [overridebar] override; main")
+	Mecha.AdvanceTime(0.5)
+	C.eq(bar:GetAttribute("state-page"), "main", "at first")
+	A_Admin.SetPossessBarVisible(true)
+	Mecha.AdvanceTime(0.5)
+	C.eq(bar:GetAttribute("state-page"), "possess", "with the possess bar")
+	A_Admin.SetPossessBarVisible(false)
+	UnregisterStateDriver(bar, "page")
+end)
+
 C.done()

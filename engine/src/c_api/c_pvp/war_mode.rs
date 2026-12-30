@@ -43,7 +43,7 @@ fn register_controls(state: &mut LuaState, ns: GcRef<Table>) -> LuaResult<()> {
     Ok(())
 }
 
-fn unlocked(sim: &crate::lua_api::state::SimState) -> bool {
+pub(crate) fn unlocked(sim: &crate::lua_api::state::SimState) -> bool {
     sim.player.present && sim.player.level >= TALENT_UNLOCK_LEVEL
 }
 
