@@ -959,3 +959,239 @@ fn propagated_mouse_clicks_fire_parent_mouse_handlers() {
     assert_eq!(child_down, "LeftButton;");
     assert_eq!(parent_down, "LeftButton;");
 }
+
+/// Three frames on one spot that are no relatives, `Top` above `Middle` above `Low`. Each writes
+/// what it hears into `Heard`.
+fn build_stacked_frames(top_kind: &str, setup: &str) -> App {
+    let app = build_test_app(ScreenKind::Game);
+    app.env
+        .borrow()
+        .exec(&format!(
+            r#"
+            Heard = ""
+            local function stacked(kind, name, level)
+                local frame = CreateFrame(kind, name, UIParent)
+                frame:SetSize(100, 100)
+                frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
+                frame:SetFrameStrata("DIALOG")
+                frame:SetFrameLevel(level)
+                for _, script in ipairs({{ "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }}) do
+                    frame:SetScript(script, function() Heard = Heard .. name .. script .. ";" end)
+                end
+                if kind == "Button" then
+                    frame:SetScript("OnClick", function() Heard = Heard .. name .. "OnClick;" end)
+                end
+                return frame
+            end
+            Low = stacked("Button", "Low", 10)
+            Middle = stacked("Button", "Middle", 20)
+            Top = stacked("{top_kind}", "Top", 30)
+            {setup}
+            "#
+        ))
+        .unwrap();
+    rebuild_hittable_cache(&app);
+    app
+}
+
+fn heard(app: &App) -> String {
+    app.env
+        .borrow()
+        .eval("local heard = Heard Heard = '' return heard")
+        .unwrap()
+}
+
+/// warcraft.wiki.gg, SetPropagateMouseClicks: the next frame below hears the press as well,
+/// related or not, and the one below that only if the second lets it through too.
+#[test]
+fn clicks_go_on_to_the_next_frame_below_the_pointer() {
+    let mut app = build_stacked_frames("Frame", "Top:SetPropagateMouseClicks(true)");
+    let point = Point::new(150.0, 150.0);
+    app.handle_mouse_down(point);
+    assert_eq!(heard(&app), "TopOnMouseDown;MiddleOnMouseDown;");
+    app.handle_mouse_up(point);
+    assert_eq!(
+        heard(&app),
+        "TopOnMouseUp;MiddleOnMouseUp;MiddleOnClick;TopOnEnter;"
+    );
+    let pushed: String = app
+        .env
+        .borrow()
+        .eval("return Middle:GetButtonState()")
+        .unwrap();
+    assert_eq!(pushed, "NORMAL");
+
+    app.env
+        .borrow()
+        .exec("Middle:SetPropagateMouseClicks(true)")
+        .unwrap();
+    app.handle_mouse_down(point);
+    assert_eq!(
+        heard(&app),
+        "TopOnMouseDown;MiddleOnMouseDown;LowOnMouseDown;"
+    );
+}
+
+#[test]
+fn motion_goes_on_to_the_next_frame_below_the_pointer() {
+    let mut app = build_stacked_frames("Frame", "Top:SetPropagateMouseMotion(true)");
+    app.handle_mouse_move(Point::new(150.0, 150.0));
+    assert_eq!(heard(&app), "TopOnEnter;MiddleOnEnter;");
+    let foci: (i32, bool, bool, bool) = app
+        .env
+        .borrow()
+        .eval(
+            "local foci = GetMouseFoci()
+            return #foci, foci[1] == Top, foci[2] == Middle, Middle:IsMouseMotionFocus()",
+        )
+        .unwrap();
+    assert_eq!(foci, (2, true, true, true));
+    // Motion alone lets no clicks through.
+    app.handle_mouse_down(Point::new(150.0, 150.0));
+    assert_eq!(heard(&app), "TopOnMouseDown;");
+
+    app.env.borrow().exec("Middle:Hide()").unwrap();
+    assert_eq!(heard(&app), "MiddleOnLeave;");
+    app.handle_mouse_move(Point::new(400.0, 400.0));
+    assert_eq!(heard(&app), "TopOnLeave;");
+}
+
+/// An invisible frame with a tooltip over a slider, as in the options of EllesmereUI.
+#[test]
+fn a_press_that_goes_on_to_a_slider_or_a_registered_frame_starts_its_drag() {
+    let mut app = build_stacked_frames(
+        "Frame",
+        r#"
+        Top:SetPropagateMouseClicks(true)
+        Middle:RegisterForDrag("LeftButton")
+        Middle:SetScript("OnDragStart", function() Heard = Heard .. "MiddleOnDragStart;" end)
+        "#,
+    );
+    app.handle_mouse_down(Point::new(150.0, 150.0));
+    heard(&app);
+    app.handle_mouse_move(Point::new(180.0, 150.0));
+    assert!(heard(&app).contains("MiddleOnDragStart;"));
+
+    let mut app = build_stacked_frames(
+        "Frame",
+        r#"
+        Top:SetPropagateMouseClicks(true)
+        Middle:Hide()
+        Low:Hide()
+        Bar = CreateFrame("Slider", nil, UIParent)
+        Bar:SetPoint("TOPLEFT", Top)
+        Bar:SetSize(100, 100)
+        Bar:SetFrameStrata("DIALOG")
+        Bar:SetFrameLevel(5)
+        Bar:SetOrientation("HORIZONTAL")
+        Bar:EnableMouse(true)
+        Bar:SetThumbTexture("Interface\\Buttons\\WHITE8X8")
+        Bar:GetThumbTexture():SetSize(10, 10)
+        Bar:SetMinMaxValues(0, 100)
+        Bar:SetValue(0)
+        "#,
+    );
+    app.handle_mouse_down(Point::new(105.0, 150.0));
+    app.handle_mouse_move(Point::new(160.0, 150.0));
+    let value: f64 = app.env.borrow().eval("return Bar:GetValue()").unwrap();
+    assert!(value > 40.0, "{value}");
+}
+
+fn run(app: &App, code: &str) {
+    app.env.borrow().exec(code).unwrap();
+    rebuild_hittable_cache(app);
+}
+
+#[test]
+fn a_click_goes_on_only_to_frames_that_the_button_also_comes_up_on() {
+    // Another window covers a part of the button below.
+    let mut app = build_stacked_frames(
+        "Frame",
+        "Top:SetPropagateMouseClicks(true) Top:SetWidth(50) Low:SetFrameLevel(25)
+        Low:ClearAllPoints() Low:SetPoint('TOPLEFT', Middle, 'TOPLEFT', 60, 0)",
+    );
+    app.handle_mouse_down(Point::new(120.0, 150.0));
+    app.handle_mouse_up(Point::new(180.0, 150.0));
+    let events = heard(&app);
+    assert!(events.contains("MiddleOnMouseUp;"), "{events}");
+    assert!(!events.contains("OnClick"), "{events}");
+}
+
+#[test]
+fn a_frame_that_hides_on_the_press_leaves_the_click_to_the_button_below() {
+    let mut app = build_stacked_frames(
+        "Frame",
+        "Top:SetPropagateMouseClicks(true) Top:SetScript('OnMouseDown', Top.Hide)",
+    );
+    app.handle_mouse_down(Point::new(150.0, 150.0));
+    rebuild_hittable_cache(&app);
+    app.handle_mouse_up(Point::new(150.0, 150.0));
+    let events = heard(&app);
+    assert!(
+        events.starts_with("MiddleOnMouseDown;MiddleOnEnter;MiddleOnMouseUp;MiddleOnClick;"),
+        "{events}"
+    );
+}
+
+#[test]
+fn a_double_click_goes_on_like_a_click() {
+    let mut app = build_stacked_frames(
+        "Frame",
+        "Top:SetPropagateMouseClicks(true)
+        Middle:SetScript('OnDoubleClick', function() Heard = Heard .. 'MiddleOnDoubleClick;' end)",
+    );
+    for _ in 0..2 {
+        app.handle_mouse_down(Point::new(150.0, 150.0));
+        app.handle_mouse_up(Point::new(150.0, 150.0));
+    }
+    let events = heard(&app);
+    assert_eq!(events.matches("MiddleOnClick;").count(), 1, "{events}");
+    assert_eq!(
+        events.matches("MiddleOnDoubleClick;").count(),
+        1,
+        "{events}"
+    );
+}
+
+#[test]
+fn a_disabled_button_below_starts_no_drag() {
+    let mut app = build_stacked_frames(
+        "Frame",
+        "Top:SetPropagateMouseClicks(true) Middle:RegisterForDrag('LeftButton') Middle:Disable()
+        Middle:SetScript('OnDragStart', function() Heard = Heard .. 'MiddleOnDragStart;' end)",
+    );
+    app.handle_mouse_down(Point::new(150.0, 150.0));
+    app.handle_mouse_move(Point::new(180.0, 150.0));
+    let events = heard(&app);
+    assert!(!events.contains("OnDragStart"), "{events}");
+}
+
+/// The hit test prefers a child to its parent, so the parent comes next even if it is higher.
+#[test]
+fn input_goes_on_to_a_parent_with_a_higher_level() {
+    let mut app = build_stacked_frames(
+        "Frame",
+        "Low:SetParent(Top) Low:SetFrameLevel(10) Low:SetPropagateMouseClicks(true)",
+    );
+    run(&app, "Low:SetFrameStrata('DIALOG') Low:SetFrameLevel(10)");
+    app.handle_mouse_down(Point::new(150.0, 150.0));
+    assert_eq!(heard(&app), "LowOnMouseDown;TopOnMouseDown;");
+}
+
+#[test]
+fn a_right_click_that_clears_the_cursor_clicks_no_button_below() {
+    let mut app = build_stacked_frames(
+        "Frame",
+        "Top:SetPropagateMouseClicks(true) Middle:RegisterForClicks('RightButtonUp')",
+    );
+    let point = Point::new(150.0, 150.0);
+    for (held, clicks) in [(true, 0), (false, 1)] {
+        if held {
+            let spell = wow_ui_sim::lua_api::state::CursorInfo::Spell { spell_id: 19750 };
+            app.env.borrow().state().borrow_mut().cursor_item = Some(spell);
+        }
+        app.handle_other_button_down(point, OtherButton::Right);
+        app.handle_other_button_up(point, OtherButton::Right);
+        assert_eq!(heard(&app).matches("MiddleOnClick;").count(), clicks);
+    }
+}

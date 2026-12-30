@@ -68,6 +68,9 @@ pub struct WidgetRegistry {
     /// `C_ColorOverrides` store for the glyph build.
     pub item_quality_overrides: [Option<u32>; 9],
     layout_pixel_scale: pixel_scale::LayoutPixelScale,
+    /// The frames below the one with the pointer focus that its mouse motion goes on to, from
+    /// the top down.
+    pub hovered_beneath: Vec<u64>,
     /// Widgets by ID.
     widgets: frame_storage::FrameStorage,
     /// Widget IDs by name.

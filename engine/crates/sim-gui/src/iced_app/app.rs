@@ -131,6 +131,8 @@ pub struct App {
     pub(super) pressed_link: Option<PressedLink>,
     pub(crate) pressed_frame: Option<u64>,
     pub(crate) mouse_down_frame: Option<u64>,
+    /// The frames below it that the press went on to.
+    pub(super) mouse_down_beneath: Vec<u64>,
     pub(super) other_presses: super::mouse_buttons::OtherPresses,
     pub(super) wheel_rest: super::mouse_buttons::WheelRest,
     pub(super) world_press: super::mouse_world::WorldPress,
@@ -328,6 +330,7 @@ macro_rules! app_from_initial_state {
             pressed_link: None,
             pressed_frame: None,
             mouse_down_frame: None,
+            mouse_down_beneath: Vec::new(),
             other_presses: super::mouse_buttons::OtherPresses::default(),
             wheel_rest: super::mouse_buttons::WheelRest::default(),
             world_press: super::mouse_world::WorldPress::default(),
@@ -568,6 +571,7 @@ impl App {
         self.pressed_link = None;
         self.pressed_frame = None;
         self.mouse_down_frame = None;
+        self.mouse_down_beneath.clear();
         self.other_presses = super::mouse_buttons::OtherPresses::default();
         self.world_press = super::mouse_world::WorldPress::default();
         self.last_button_click = None;

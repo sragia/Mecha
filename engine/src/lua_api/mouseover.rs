@@ -36,6 +36,16 @@ impl MouseoverState {
 }
 
 impl SimState {
+    /// The frame with the pointer focus, then those that its motion goes on to.
+    pub fn hovered_frames(&self) -> impl Iterator<Item = u64> + '_ {
+        let beneath = self.widgets.hovered_beneath.iter().copied();
+        self.hovered_frame.into_iter().chain(beneath)
+    }
+
+    pub fn is_hovered(&self, id: u64) -> bool {
+        self.hovered_frames().any(|hovered| hovered == id)
+    }
+
     /// The nameplate at a point, in the coordinates of `Frame::layout_rect`. The host asks only
     /// where no frame takes the mouse.
     pub fn nameplate_at(&self, x: f32, y: f32) -> Option<u64> {
@@ -52,8 +62,9 @@ impl SimState {
 impl WowLuaEnv {
     /// The pointer is on another frame, or on none. Call it before `OnLeave` and `OnEnter`,
     /// which may ask for the focus.
-    pub fn set_hovered_frame(&self, frame: Option<u64>) -> crate::Result<()> {
-        focus(self.rilua_mut().state_mut(), frame)?;
+    /// `beneath` are the frames that its motion goes on to.
+    pub fn set_hovered_frames(&self, frame: Option<u64>, beneath: Vec<u64>) -> crate::Result<()> {
+        focus(self.rilua_mut().state_mut(), frame, beneath)?;
         Ok(())
     }
 
@@ -75,14 +86,16 @@ impl WowLuaEnv {
     }
 }
 
-fn focus(state: &mut LuaState, frame: Option<u64>) -> LuaResult<()> {
-    borrow_state_mut(state)?.hovered_frame = frame;
+fn focus(state: &mut LuaState, frame: Option<u64>, beneath: Vec<u64>) -> LuaResult<()> {
+    let mut sim = borrow_state_mut(state)?;
+    sim.hovered_frame = frame;
+    sim.widgets.hovered_beneath = beneath;
     Ok(())
 }
 
 /// Put the pointer on a frame, or on none, without the scripts of a movement.
 pub(crate) fn hover(state: &mut LuaState, frame: Option<u64>) -> LuaResult<()> {
-    focus(state, frame)?;
+    focus(state, frame, Vec::new())?;
     scan(state)
 }
 
@@ -96,24 +109,28 @@ pub(crate) fn leave_hidden_focus(state: &mut LuaState) -> LuaResult<()> {
         super::frame::methods::button_anchor_hierarchy::release_hidden_buttons(&mut sim);
         take_hidden_focus(&mut sim)
     };
-    let Some((id, motion_scripts)) = taken else {
-        return Ok(());
-    };
-    refresh_button_font(state, id)?;
-    if motion_scripts {
-        fire_script_handler_state(state, id, "OnLeave", vec![Val::Bool(false)])
-            .map_err(|error| runtime_error(error.to_string()))?;
+    for (id, motion_scripts) in taken {
+        refresh_button_font(state, id)?;
+        if motion_scripts {
+            fire_script_handler_state(state, id, "OnLeave", vec![Val::Bool(false)])
+                .map_err(|error| runtime_error(error.to_string()))?;
+        }
     }
     Ok(())
 }
 
-fn take_hidden_focus(sim: &mut SimState) -> Option<(u64, bool)> {
-    let id = sim
-        .hovered_frame
-        .filter(|&id| !sim.widgets.is_ancestor_visible(id))?;
-    sim.hovered_frame = None;
-    let frame = sim.widgets.get(id)?;
-    Some((id, frame.allows_motion_scripts()))
+fn take_hidden_focus(sim: &mut SimState) -> Vec<(u64, bool)> {
+    let is_hidden = |id: &u64| !sim.widgets.is_ancestor_visible(*id);
+    let hidden: Vec<u64> = sim.hovered_frames().filter(is_hidden).collect();
+    if hidden.is_empty() {
+        return Vec::new();
+    }
+    sim.hovered_frame = sim.hovered_frame.filter(|id| !hidden.contains(id));
+    sim.widgets
+        .hovered_beneath
+        .retain(|id| !hidden.contains(id));
+    let motion = |id| Some((id, sim.widgets.get(id)?.allows_motion_scripts()));
+    hidden.into_iter().filter_map(motion).collect()
 }
 
 /// The pointer work of a tick. The unit is read again while an explicitly protected
@@ -148,10 +165,10 @@ pub(crate) fn scan(state: &mut LuaState) -> LuaResult<()> {
     publish(state, unit, false)
 }
 
-/// The visible, explicitly protected frame under the pointer. `is_protected` is the
+/// The first visible, explicitly protected frame that the motion of the pointer reaches. `is_protected` is the
 /// explicit bit, the second result of `IsProtected`.
 fn eligible_focus(sim: &SimState) -> Option<u64> {
-    sim.hovered_frame.filter(|&id| {
+    sim.hovered_frames().find(|&id| {
         sim.widgets.is_ancestor_visible(id)
             && sim.widgets.get(id).is_some_and(|frame| frame.is_protected)
     })
@@ -160,7 +177,9 @@ fn eligible_focus(sim: &SimState) -> Option<u64> {
 /// The token of the unit whose nameplate is under the pointer.
 fn plate_unit(sim: &SimState) -> Option<String> {
     #[cfg(feature = "retail-12-2-0")]
-    return sim.nameplates.token_of(sim.hovered_frame?);
+    return sim
+        .hovered_frames()
+        .find_map(|id| sim.nameplates.token_of(id));
     #[cfg(not(feature = "retail-12-2-0"))]
     {
         let _ = sim;

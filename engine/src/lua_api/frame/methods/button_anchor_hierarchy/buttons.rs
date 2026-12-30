@@ -482,7 +482,7 @@ fn active_button_font_slot(state: &LuaState, id: u64) -> LuaResult<Option<&'stat
     // Text highlight remains active while pushed, unlike highlight textures.
     Ok(Some(if !button_enabled(frame) {
         "disabled"
-    } else if frame.highlight_locked || sim.hovered_frame == Some(id) {
+    } else if frame.highlight_locked || sim.is_hovered(id) {
         "highlight"
     } else {
         "normal"

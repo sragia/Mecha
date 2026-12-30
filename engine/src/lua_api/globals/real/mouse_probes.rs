@@ -137,21 +137,25 @@ fn get_mouse_focus(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
-/// Where no frame takes the mouse, it is on the world frame. Addons compare with `WorldFrame`.
+/// The frame under the pointer and those that its motion goes on to. Where no frame takes the
+/// mouse, it is on the world frame. Addons compare with `WorldFrame`.
 fn get_mouse_foci(state: &mut LuaState) -> LuaResult<u32> {
-    let hovered_id = {
+    let foci: Vec<u64> = {
         let sim = borrow_state(state)?;
-        let world = || sim.widgets.get_id_by_name("WorldFrame");
-        sim.hovered_frame
-            .or_else(|| world().filter(|_| sim.cursor_storage.over_world))
+        let mut foci: Vec<u64> = sim.hovered_frames().collect();
+        if foci.is_empty() && sim.cursor_storage.over_world {
+            foci.extend(sim.widgets.get_id_by_name("WorldFrame"));
+        }
+        foci
     };
     let table = create_table(state);
-    if let (Some(id), Val::Table(table_ref)) = (hovered_id, table) {
-        let frame = frame_ref(state, id)?;
-        table_set_num(state, table_ref, 1.0, frame);
-        state.push(Val::Table(table_ref));
-    } else {
-        state.push(table);
+    // The table stays on the stack while the frames are looked up.
+    state.push(table);
+    if let Val::Table(table_ref) = table {
+        for (index, id) in foci.into_iter().enumerate() {
+            let frame = frame_ref(state, id)?;
+            table_set_num(state, table_ref, (index + 1) as f64, frame);
+        }
     }
     Ok(1)
 }

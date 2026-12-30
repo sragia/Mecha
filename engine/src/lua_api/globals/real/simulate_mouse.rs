@@ -52,12 +52,13 @@ fn read_wheel_delta(state: &LuaState) -> LuaResult<f32> {
 }
 
 fn focus_blocks_simulation(sim: &SimState) -> bool {
-    let Some(frame) = sim.hovered_frame.and_then(|id| sim.widgets.get(id)) else {
-        return false;
-    };
-    frame.forbidden
-        || frame.access_restrictions != 0
-        || (frame.is_protected && sim.player.in_combat)
+    sim.hovered_frames()
+        .filter_map(|id| sim.widgets.get(id))
+        .any(|frame| {
+            frame.forbidden
+                || frame.access_restrictions != 0
+                || (frame.is_protected && sim.player.in_combat)
+        })
 }
 
 fn simulation_allowed(state: &LuaState) -> LuaResult<bool> {

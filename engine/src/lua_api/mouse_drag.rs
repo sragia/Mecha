@@ -16,22 +16,23 @@ use crate::lua_api::state::SimState;
 mod movement;
 
 impl WowLuaEnv {
-    /// The pointer left the spot where a button went down on a frame. Returns whether a drag
-    /// starts.
-    pub fn start_drag(&self, pressed: u64, button: &str) -> crate::Result<bool> {
+    /// The pointer left the spot where a button went down on a frame, the first of `pressed`.
+    /// The others are those that its clicks go on to. Returns whether a drag starts.
+    pub fn start_drag(&self, pressed: &[u64], button: &str) -> crate::Result<bool> {
         let started = start(self.rilua_mut().state_mut(), pressed, button)?;
         flush_at_host_boundary(self)?;
         Ok(started)
     }
 
-    /// The button of a drag was let go over a frame, or over none.
-    pub fn finish_drag(&self, target: Option<u64>) -> crate::Result<()> {
+    /// The button of a drag was let go over a frame, or over none. `target` is that frame and
+    /// those that its clicks go on to.
+    pub fn finish_drag(&self, target: &[u64]) -> crate::Result<()> {
         finish(self.rilua_mut().state_mut(), target)?;
         flush_at_host_boundary(self)
     }
 }
 
-fn start(state: &mut LuaState, pressed: u64, button: &str) -> LuaResult<bool> {
+fn start(state: &mut LuaState, pressed: &[u64], button: &str) -> LuaResult<bool> {
     let source = listener(state, pressed, |state, frame| {
         let registered = borrow_state(state)?
             .widgets
@@ -50,14 +51,11 @@ fn start(state: &mut LuaState, pressed: u64, button: &str) -> LuaResult<bool> {
 
 /// `InterceptStartDrag` may have handed the drag to another frame, and `AbortDrag` or hiding the
 /// frame may have ended it.
-fn finish(state: &mut LuaState, target: Option<u64>) -> LuaResult<()> {
+fn finish(state: &mut LuaState, target: &[u64]) -> LuaResult<()> {
     let source = borrow_state_mut(state)?.active_drag_frame.take();
     if let Some(source) = source {
         run_script(state, source, "OnDragStop", Vec::new())?;
     }
-    let Some(target) = target else {
-        return Ok(());
-    };
     let receiver = listener(state, target, |state, frame| {
         Ok(get_script(state, frame, "OnReceiveDrag").is_some())
     })?;
@@ -87,17 +85,27 @@ fn run_script(state: &mut LuaState, frame: u64, script: &str, args: Vec<Val>) ->
         .map_err(|error| runtime_error(error.to_string()))
 }
 
-/// The frame under the pointer, or the next one that its clicks go on to: the first that `hears`.
+/// The first of the frames that `hears`.
 fn listener(
     state: &mut LuaState,
-    pressed: u64,
+    frames: &[u64],
     hears: impl Fn(&mut LuaState, u64) -> LuaResult<bool>,
 ) -> LuaResult<Option<u64>> {
-    let mut frame = pressed;
-    loop {
+    for &frame in frames {
         if hears(state, frame)? {
             return Ok(Some(frame));
         }
+    }
+    Ok(None)
+}
+
+/// A frame and those that its clicks go on to. The client asks what lies below the pointer. A
+/// test names a frame and no place, so here it is the parents.
+#[cfg(feature = "retail-12-2-0")]
+fn with_parents(state: &mut LuaState, frame: u64) -> LuaResult<Vec<u64>> {
+    let mut frames = vec![frame];
+    let mut frame = frame;
+    loop {
         let forced = crate::lua_api::input_propagation_forced(state, frame)?;
         let next = borrow_state(state)?
             .widgets
@@ -105,8 +113,9 @@ fn listener(
             .filter(|frame| forced || frame.propagate_mouse_clicks)
             .and_then(|frame| frame.parent_id);
         let Some(next) = next else {
-            return Ok(None);
+            return Ok(frames);
         };
+        frames.push(next);
         frame = next;
     }
 }
@@ -117,7 +126,8 @@ pub(crate) fn start_from_lua(state: &mut LuaState) -> LuaResult<u32> {
     use crate::lua_bridge::FromStack;
     let frame = super::methods::frame_id_from_stack(state, 1)?;
     let button = String::from_stack(state, 2)?;
-    let started = start(state, frame, &button)?;
+    let pressed = with_parents(state, frame)?;
+    let started = start(state, &pressed, &button)?;
     state.push(Val::Bool(started));
     Ok(1)
 }
@@ -126,10 +136,13 @@ pub(crate) fn start_from_lua(state: &mut LuaState) -> LuaResult<u32> {
 #[cfg(feature = "retail-12-2-0")]
 pub(crate) fn finish_from_lua(state: &mut LuaState) -> LuaResult<u32> {
     let target = match crate::lua_bridge::stack_val(state, 1) {
-        Val::Nil => None,
-        _ => Some(super::methods::frame_id_from_stack(state, 1)?),
+        Val::Nil => Vec::new(),
+        _ => {
+            let frame = super::methods::frame_id_from_stack(state, 1)?;
+            with_parents(state, frame)?
+        }
     };
-    finish(state, target)?;
+    finish(state, &target)?;
     Ok(0)
 }
 

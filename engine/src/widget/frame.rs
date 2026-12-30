@@ -161,9 +161,9 @@ pub struct FrameCold {
     pub gamepad_button_enabled: bool,
     /// Whether gamepad stick input is enabled for this frame.
     pub gamepad_stick_enabled: bool,
-    /// Whether mouse clicks propagate to parent frames.
+    /// Whether mouse clicks go on to the next frame below the pointer.
     pub propagate_mouse_clicks: bool,
-    /// Whether mouse motion propagates to parent frames.
+    /// Whether mouse motion goes on to the next frame below the pointer.
     pub propagate_mouse_motion: bool,
     /// Whether hyperlinks propagate to parent frames.
     pub propagate_hyperlinks_to_parent: bool,

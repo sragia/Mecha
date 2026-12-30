@@ -1,6 +1,7 @@
 use crate::iced_app::app::App;
+use crate::iced_app::frame_collect::frame_accepts_mouse_button;
 use crate::iced_app::hit_area::{line_contains, passes_line_test};
-use crate::iced_app::mouse::mouse_wheel_handler;
+use crate::iced_app::mouse::{mouse_propagation_forced, mouse_wheel_handler};
 use rustc_hash::FxHashSet;
 use wow_ui_sim::lua_api::hyperlinks::LinkArea;
 
@@ -129,6 +130,72 @@ impl App {
         });
         frame.or_else(|| state.nameplate_at(pos.x, pos.y))
     }
+
+    /// The frames that input on `top` goes on to, from the top down: always the next one below
+    /// the pointer that takes it, whether related or not, as long as the one before lets it
+    /// through (warcraft.wiki.gg, `SetPropagateMouseClicks` and `SetPropagateMouseMotion`).
+    pub(crate) fn frames_beneath(
+        &self,
+        top: u64,
+        pos: iced::Point,
+        input: PointerInput<'_>,
+    ) -> Vec<u64> {
+        let cache = self.cached_hittable.borrow();
+        let env = self.env.borrow();
+        let mut beneath = Vec::new();
+        let Some(grid) = cache.as_ref() else {
+            return beneath;
+        };
+        let mut above = top;
+        loop {
+            let forced = mouse_propagation_forced(&env, above);
+            let state = env.state().borrow();
+            let widgets = &state.widgets;
+            let goes_on = widgets.get(above).is_some_and(|frame| {
+                forced
+                    || match input {
+                        PointerInput::Button(_) => frame.propagate_mouse_clicks,
+                        PointerInput::Motion => frame.propagate_mouse_motion,
+                    }
+            });
+            if !goes_on {
+                return beneath;
+            }
+            // A hit test prefers a child to its parent, whatever their levels are.
+            let is_below = |id| {
+                id != top
+                    && !beneath.contains(&id)
+                    && (grid.render_order_key(id) < grid.render_order_key(above)
+                        || is_ancestor(widgets, id, above))
+            };
+            let next = grid.topmost_matching_at(pos, |id| {
+                let takes_it = widgets.get(id).is_some_and(|frame| match input {
+                    PointerInput::Button(name) => frame_accepts_mouse_button(frame, name),
+                    PointerInput::Motion => frame.mouse_motion_enabled,
+                });
+                takes_it && is_below(id) && target_contains_point(widgets, id, pos)
+            });
+            let Some(next) = next else {
+                let plate = state.nameplate_at(pos.x, pos.y);
+                beneath.extend(plate.filter(|plate| *plate != top && !beneath.contains(plate)));
+                return beneath;
+            };
+            beneath.push(next);
+            above = next;
+        }
+    }
+}
+
+fn is_ancestor(widgets: &wow_ui_sim::widget::WidgetRegistry, id: u64, of: u64) -> bool {
+    let parent = |id: &u64| widgets.get(*id)?.parent_id;
+    std::iter::successors(parent(&of), parent).any(|ancestor| ancestor == id)
+}
+
+/// What `frames_beneath` asks about.
+#[derive(Clone, Copy)]
+pub(crate) enum PointerInput<'a> {
+    Button(&'a str),
+    Motion,
 }
 
 fn deepest_hover_target_through_visible_children(

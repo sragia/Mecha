@@ -55,7 +55,9 @@ fn shows_highlight(
         return false;
     };
     let is_disabled = frame_is_button(parent) && !parent.is_enabled();
-    (parent.highlight_locked || hovered_frame == Some(parent.id)) && !is_disabled
+    let is_hovered =
+        hovered_frame == Some(parent.id) || registry.hovered_beneath.contains(&parent.id);
+    (parent.highlight_locked || is_hovered) && !is_disabled
 }
 
 #[cfg(test)]

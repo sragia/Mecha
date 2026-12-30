@@ -11,14 +11,18 @@ use super::app::App;
 use super::mouse_buttons::OtherButton;
 use super::mouse_drag::SliderDragTrack;
 use super::mouse_links::run_link_script;
+use super::view::hit_testing::PointerInput;
 pub(crate) use wow_ui_sim::widget::frame_click_registration_matches;
 
 /// Minimum distance (in pixels) the mouse must move while held to start a drag.
 const DRAG_THRESHOLD: f32 = 5.0;
 
-fn refresh_hovered_button_fonts(env: &wow_ui_sim::lua_api::WowLuaEnv, hovered: [Option<u64>; 2]) {
+fn refresh_hovered_button_fonts(
+    env: &wow_ui_sim::lua_api::WowLuaEnv,
+    hovered: impl IntoIterator<Item = u64>,
+) {
     let mut lua = env.rilua_mut();
-    for id in hovered.into_iter().flatten() {
+    for id in hovered {
         if let Err(error) = wow_ui_sim::lua_api::refresh_button_font(lua.state_mut(), id) {
             wow_ui_sim::lua_api::call_error_handler_state(lua.state_mut(), &error.to_string());
         }
@@ -116,8 +120,16 @@ impl App {
             self.clear_pressed_frame();
         }
         self.sync_pointer_focus();
-        if self.hovered_frame.is_some() || self.hovered_link.is_some() {
-            self.fire_hover_transition(None, None, true);
+        let any_hovered = self
+            .env
+            .borrow()
+            .state()
+            .borrow()
+            .hovered_frames()
+            .next()
+            .is_some();
+        if any_hovered || self.hovered_link.is_some() {
+            self.fire_hover_transition(None, Vec::new(), None, true);
             self.flush_mouse_move_visual_updates();
         } else if cleared_pressed {
             self.flush_mouse_move_visual_updates();
@@ -140,7 +152,9 @@ impl App {
             (self.mouse_down_pos, self.mouse_down_frame, self.dragging)
         {
             if is_drag_distance(down_pos, pos) && !self.other_presses.is_dragging() {
-                self.dragging = self.fire_drag_start(down_frame, "LeftButton");
+                let mut pressed = vec![down_frame];
+                pressed.extend(self.taking_input(&self.mouse_down_beneath));
+                self.dragging = self.fire_drag_start(&pressed, "LeftButton");
                 self.flush_post_script_updates();
             }
         }
@@ -181,12 +195,17 @@ impl App {
         let link = self.link_at(pos, hit);
         self.set_pointer_over_world(hit.is_none() && link.is_none() && self.world_at(pos));
         let new_hovered = hit.filter(|_| link.is_none());
-        if new_hovered == self.hovered_frame && self.is_on_same_link(link.as_ref()) {
+        let beneath = new_hovered.map_or_else(Vec::new, |top| {
+            self.frames_beneath(top, pos, PointerInput::Motion)
+        });
+        let same_beneath = self.env.borrow().state().borrow().widgets.hovered_beneath == beneath;
+        if new_hovered == self.hovered_frame && same_beneath && self.is_on_same_link(link.as_ref())
+        {
             self.flush_mouse_move_visual_updates();
             return;
         }
 
-        self.fire_hover_transition(new_hovered, link, motion);
+        self.fire_hover_transition(new_hovered, beneath, link, motion);
         // OnEnter/OnLeave scripts may show/hide tooltips or change widget
         // state; hit_test freshens the grid on entry, so the pending changes
         // coalesce until the next query instead of being applied eagerly here.
@@ -197,29 +216,34 @@ impl App {
     fn fire_hover_transition(
         &mut self,
         new_hovered: Option<u64>,
+        beneath: Vec<u64>,
         new_link: Option<LinkArea>,
         motion: bool,
     ) {
         // Update hovered_frame in both iced_app and SimState BEFORE firing events,
         // so IsMouseMotionFocus() / GetMouseFocus() return correct values in OnEnter.
-        let old_hovered = self.hovered_frame;
         self.hovered_frame = new_hovered;
         let old_link = std::mem::replace(&mut self.hovered_link, new_link);
         {
             let env = self.env.borrow();
-            if let Err(error) = env.set_hovered_frame(new_hovered) {
+            let old: Vec<u64> = env.state().borrow().hovered_frames().collect();
+            let new: Vec<u64> = new_hovered.into_iter().chain(beneath.clone()).collect();
+            let left: Vec<u64> = old.iter().copied().filter(|id| !new.contains(id)).collect();
+            let entered: Vec<u64> = new.iter().copied().filter(|id| !old.contains(id)).collect();
+            if let Err(error) = env.set_hovered_frames(new_hovered, beneath) {
                 eprintln!("mouse focus change failed: {error}");
             }
             {
                 let mut state = env.state().borrow_mut();
-                mark_button_state_visuals_dirty(&mut state, old_hovered);
-                mark_button_state_visuals_dirty(&mut state, new_hovered);
+                for &id in left.iter().chain(&entered) {
+                    mark_button_state_visuals_dirty(&mut state, Some(id));
+                }
             }
-            refresh_hovered_button_fonts(&env, [old_hovered, new_hovered]);
+            refresh_hovered_button_fonts(&env, left.iter().chain(&entered).copied());
             if let Some(link) = &old_link {
                 run_link_script(&env, link, LinkScript::Leave);
             }
-            self.fire_hover_scripts(old_hovered, new_hovered, motion);
+            self.fire_hover_scripts(&left, &entered, motion);
             if let Some(link) = &self.hovered_link {
                 run_link_script(&env, link, LinkScript::Enter);
             }
@@ -229,17 +253,20 @@ impl App {
         }
     }
 
-    /// `OnLeave` of the old frame, then `OnEnter` of the new one. `OnLeave` can hide the
+    /// `OnLeave` of the frames left, then `OnEnter` of the new ones. `OnLeave` can hide a
     /// new frame, which then leaves the focus again and gets no `OnEnter`.
-    fn fire_hover_scripts(&self, old: Option<u64>, new: Option<u64>, motion: bool) {
+    fn fire_hover_scripts(&self, left: &[u64], entered: &[u64], motion: bool) {
         let env = self.env.borrow();
-        if let Some(id) = old.filter(|id| self.motion_scripts_allowed(*id)) {
-            let _ = env.fire_script_handler(id, "OnLeave", vec![Val::Bool(motion)]);
+        for &id in left {
+            if self.motion_scripts_allowed(id) {
+                let _ = env.fire_script_handler(id, "OnLeave", vec![Val::Bool(motion)]);
+            }
         }
-        let focus = env.state().borrow().hovered_frame;
-        let entered = new.filter(|id| focus == Some(*id) && self.motion_scripts_allowed(*id));
-        if let Some(id) = entered {
-            let _ = env.fire_script_handler(id, "OnEnter", vec![Val::Bool(motion)]);
+        for &id in entered {
+            let has_focus = env.state().borrow().is_hovered(id);
+            if has_focus && self.motion_scripts_allowed(id) {
+                let _ = env.fire_script_handler(id, "OnEnter", vec![Val::Bool(motion)]);
+            }
         }
     }
 
@@ -304,7 +331,11 @@ impl App {
             return;
         }
 
-        report(self.env.borrow().leave_edit_box(hit_frame));
+        let beneath = hit_frame.map_or_else(Vec::new, |frame| {
+            self.frames_beneath(frame, pos, PointerInput::Button("LeftButton"))
+        });
+        let edit_box = beneath.iter().copied().find(|id| self.is_edit_box(*id));
+        report(self.env.borrow().leave_edit_box(edit_box.or(hit_frame)));
 
         let Some(frame_id) = hit_frame else {
             self.press_world(pos, "LeftButton");
@@ -319,10 +350,28 @@ impl App {
         self.mouse_down_frame = Some(frame_id);
         self.mouse_down_pos = Some(pos);
         self.dragging = false;
-        self.begin_slider_drag(frame_id, pos);
+        let slider = std::iter::once(frame_id)
+            .chain(self.taking_input(&beneath))
+            .find(|id| self.is_slider(*id));
+        self.begin_slider_drag(slider.unwrap_or(frame_id), pos);
+        self.mouse_down_beneath = beneath;
         self.fire_left_press(frame_id);
         self.push_frame_in(frame_id);
         self.flush_post_script_updates();
+    }
+
+    fn is_edit_box(&self, id: u64) -> bool {
+        self.is_of_type(id, wow_ui_sim::widget::WidgetType::EditBox)
+    }
+
+    fn is_slider(&self, id: u64) -> bool {
+        self.is_of_type(id, wow_ui_sim::widget::WidgetType::Slider)
+    }
+
+    fn is_of_type(&self, id: u64, kind: wow_ui_sim::widget::WidgetType) -> bool {
+        let env = self.env.borrow();
+        let state = env.state().borrow();
+        (state.widgets.get(id)).is_some_and(|frame| frame.widget_type == kind)
     }
 
     /// A press on a Slider drags its thumb; a press elsewhere ends that drag.
@@ -353,7 +402,7 @@ impl App {
         if clicks_on_down {
             self.fire_click_sequence(frame_id, &env, &button_val, true);
         }
-        self.fire_propagated_mouse_script(frame_id, &env, "LeftButton", &button_val, true);
+        self.press_frames_beneath(&self.mouse_down_beneath, &env, "LeftButton", &button_val);
     }
 
     pub(super) fn handle_mouse_up(&mut self, pos: Point) {
@@ -383,9 +432,10 @@ impl App {
         let was_dragging = self.take_left_drag_state();
         let released_on = pos.and_then(|pos| self.hit_test_mouse_button(pos, "LeftButton", false));
 
+        let targets = self.drop_targets(released_on, pos, "LeftButton");
         if was_dragging {
             self.last_button_click = None;
-            self.finish_drag(released_on);
+            self.finish_drag(&targets);
         }
         // Finish the drop before mouse-up scripts can change the held thing.
         let over_world = pos.is_some_and(|pos| self.world_at(pos));
@@ -398,10 +448,12 @@ impl App {
         // cursor in `OnClick`, and AceGUI and LibActionButton handle both for that reason.
         // A drag has neither `OnMouseUp` nor `OnClick` (Blizzard_TimeManager.lua).
         if !was_dragging {
-            self.dispatch_left_mouse_release(released_on);
+            self.dispatch_left_mouse_release(&targets);
         }
         self.mouse_down_frame = None;
         self.mouse_down_pos = None;
+        let beneath = std::mem::take(&mut self.mouse_down_beneath);
+        self.let_go_beneath(&beneath);
         self.clear_pressed_frame();
         self.flush_post_script_updates();
     }
@@ -442,32 +494,67 @@ impl App {
         std::mem::take(&mut self.dragging)
     }
 
-    /// A frame that was hidden meanwhile hears nothing of the release.
-    fn dispatch_left_mouse_release(&mut self, click_target: Option<u64>) {
-        let Some(frame_id) = (self.mouse_down_frame).filter(|id| self.is_frame_visible(*id)) else {
+    /// `released_on` are the frames that the button came up on.
+    fn dispatch_left_mouse_release(&mut self, released_on: &[u64]) {
+        let Some(frame_id) = self.mouse_down_frame else {
             self.last_button_click = None;
             return;
         };
-
         let clicks_on_up = self.frame_clicks_on_edge(frame_id, "LeftButton", false);
         self.log_click_dispatch_if_enabled(frame_id, clicks_on_up);
-        let click = (click_target == Some(frame_id) && clicks_on_up).then_some(frame_id);
-        let double_click = self.record_button_release(click, Button::Left);
+        let mut pressed = vec![frame_id];
+        pressed.extend(&self.mouse_down_beneath);
+        self.release_on_frames(&pressed, released_on, "LeftButton", Button::Left);
+    }
+
+    /// For each frame that the button went down on, the top one first: `OnMouseUp`, then the
+    /// click if the button also came up on it. The order is the same for every button (whoa,
+    /// `CSimpleButton::OnLayerMouseUp`). A frame that was hidden meanwhile hears nothing.
+    pub(super) fn release_on_frames(
+        &mut self,
+        pressed: &[u64],
+        released_on: &[u64],
+        button_name: &str,
+        button: Button,
+    ) {
+        let clicks = |id: &u64| {
+            released_on.contains(id) && self.frame_clicks_on_edge(*id, button_name, false)
+        };
+        let clicked = pressed
+            .iter()
+            .copied()
+            .find(|id| self.is_frame_visible(*id) && clicks(id));
+        let double_click = self.record_button_release(clicked, button);
         let env = self.env.borrow();
-        let button_val = env.lua_string_static("LeftButton");
-
-        if self.frame_mouse_on_edge(frame_id, "LeftButton", false) {
-            self.fire_mouse_up(frame_id, &env, &button_val);
-        }
-
-        if click_target == Some(frame_id) {
-            click_nameplate(&env, frame_id);
-            if clicks_on_up && !dispatch_double_click(&env, frame_id, &button_val, double_click) {
-                self.fire_click_sequence(frame_id, &env, &button_val, false);
+        let argument = env.lua_string(button_name);
+        for (index, &id) in pressed.iter().enumerate() {
+            // The top frame was enabled when it was pressed.
+            if !self.is_frame_visible(id) || (index > 0 && !self.is_frame_enabled(id)) {
+                continue;
+            }
+            if self.frame_mouse_on_edge(id, button_name, false) {
+                self.fire_mouse_up(id, &env, &argument);
+            }
+            if released_on.contains(&id) {
+                if matches!(button, Button::Left | Button::Right) {
+                    click_nameplate(&env, id);
+                }
+                if self.frame_clicks_on_edge(id, button_name, false)
+                    && !dispatch_double_click(&env, id, &argument, double_click)
+                {
+                    self.fire_click_sequence(id, &env, &argument, false);
+                }
+            }
+            if index > 0 {
+                mark_button_state_visuals_dirty(&mut env.state().borrow_mut(), Some(id));
             }
         }
+    }
 
-        self.fire_propagated_mouse_script(frame_id, &env, "LeftButton", &button_val, false);
+    /// Those of the frames that are still shown and enabled.
+    pub(super) fn taking_input(&self, frames: &[u64]) -> Vec<u64> {
+        let takes_input = |id: &u64| self.is_frame_visible(*id) && self.is_frame_enabled(*id);
+        frames.iter().copied().filter(takes_input).collect()
     }
 
     pub(super) fn record_button_release(&mut self, target: Option<u64>, button: Button) -> bool {
@@ -578,58 +665,53 @@ impl App {
         );
     }
 
-    pub(super) fn fire_propagated_mouse_script(
+    /// A press goes on to the frames below. INFERRED: a button there is clicked too, which the
+    /// invisible frames that EllesmereUI lays over its dropdowns rely on.
+    pub(super) fn press_frames_beneath(
         &self,
-        frame_id: u64,
+        beneath: &[u64],
         env: &wow_ui_sim::lua_api::WowLuaEnv,
         button_name: &str,
         button_val: &Val,
-        down: bool,
     ) {
-        for parent_id in self.propagated_mouse_targets(frame_id, button_name, down) {
-            if down {
-                let _ = env.fire_script_handler(parent_id, "OnMouseDown", vec![button_val.clone()]);
-                press_edit_box(env, parent_id);
-            } else {
-                self.fire_mouse_up(parent_id, env, button_val);
+        for &id in beneath {
+            if !self.is_frame_visible(id) || !self.is_frame_enabled(id) {
+                continue;
             }
+            let clicks = self.frame_clicks_on_edge(id, button_name, true);
+            if self.frame_mouse_on_edge(id, button_name, true) {
+                let _ = env.fire_script_handler(id, "OnMouseDown", vec![button_val.clone()]);
+            }
+            press_edit_box(env, id);
+            if clicks {
+                self.fire_click_sequence(id, env, button_val, true);
+            }
+            env.push_button(id, true);
+            mark_button_state_visuals_dirty(&mut env.state().borrow_mut(), Some(id));
         }
     }
 
-    fn propagated_mouse_targets(&self, frame_id: u64, button_name: &str, down: bool) -> Vec<u64> {
+    /// The button is no longer held on these frames.
+    pub(super) fn let_go_beneath(&self, beneath: &[u64]) {
         let env = self.env.borrow();
-        let mut targets = Vec::new();
-        let mut current_id = frame_id;
-
-        loop {
-            let forced = mouse_propagation_forced(&env, current_id);
-            let state = env.state().borrow();
-            let Some(current) = state.widgets.get(current_id) else {
-                break;
-            };
-            if !current.propagate_mouse_clicks && !forced {
-                break;
-            }
-            let Some(parent_id) = current.parent_id else {
-                break;
-            };
-            let Some(parent) = state.widgets.get(parent_id) else {
-                break;
-            };
-            let parent_accepts_button =
-                crate::iced_app::frame_collect::frame_accepts_mouse_button(parent, button_name);
-            let parent_accepts_edge =
-                crate::iced_app::frame_collect::frame_mouse_registration_matches(
-                    parent,
-                    button_name,
-                    down,
-                );
-            if parent_accepts_button && parent_accepts_edge {
-                targets.push(parent_id);
-            }
-            current_id = parent_id;
+        for &id in beneath {
+            env.push_button(id, false);
+            mark_button_state_visuals_dirty(&mut env.state().borrow_mut(), Some(id));
         }
+    }
 
+    /// The frame that a button is let go on, and those that its clicks go on to.
+    pub(super) fn drop_targets(
+        &self,
+        frame: Option<u64>,
+        pos: Option<Point>,
+        button_name: &str,
+    ) -> Vec<u64> {
+        let (Some(frame), Some(pos)) = (frame, pos) else {
+            return Vec::new();
+        };
+        let mut targets = vec![frame];
+        targets.extend(self.frames_beneath(frame, pos, PointerInput::Button(button_name)));
         targets
     }
 
@@ -647,15 +729,15 @@ impl App {
         }
     }
 
-    pub(super) fn fire_drag_start(&mut self, frame_id: u64, button_name: &str) -> bool {
-        let started = self.env.borrow().start_drag(frame_id, button_name);
+    pub(super) fn fire_drag_start(&mut self, pressed: &[u64], button_name: &str) -> bool {
+        let started = self.env.borrow().start_drag(pressed, button_name);
         started.unwrap_or_else(|error| {
-            eprintln!("drag of frame {frame_id} failed: {error}");
+            eprintln!("drag of frames {pressed:?} failed: {error}");
             false
         })
     }
 
-    pub(super) fn finish_drag(&mut self, target: Option<u64>) {
+    pub(super) fn finish_drag(&mut self, target: &[u64]) {
         if let Err(error) = self.env.borrow().finish_drag(target) {
             eprintln!("end of a drag failed: {error}");
         }
@@ -776,8 +858,12 @@ fn mark_button_state_visuals_dirty(
     }
 }
 
-/// AlwaysPropagateInput forces click propagation regardless of SetPropagateMouseClicks.
-fn mouse_propagation_forced(env: &wow_ui_sim::lua_api::WowLuaEnv, frame_id: u64) -> bool {
+/// AlwaysPropagateInput forces propagation regardless of SetPropagateMouseClicks and
+/// SetPropagateMouseMotion.
+pub(super) fn mouse_propagation_forced(
+    env: &wow_ui_sim::lua_api::WowLuaEnv,
+    frame_id: u64,
+) -> bool {
     let mut lua = env.rilua_mut();
     wow_ui_sim::lua_api::input_propagation_forced(lua.state_mut(), frame_id).unwrap_or_else(
         |error| {

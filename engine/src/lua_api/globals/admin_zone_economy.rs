@@ -124,14 +124,14 @@ pub(super) fn set_mouse_over_frame(state: &mut LuaState) -> LuaResult<u32> {
     };
     let (old_hovered, new_hovered) = {
         let mut st = borrow_state_mut(state)?;
-        let old_hovered = st.hovered_frame;
+        let old_hovered: Vec<u64> = st.hovered_frames().collect();
         let position = target.and_then(|id| frame_center(&mut st, id));
         st.set_mouse_position(position);
         (old_hovered, target.filter(|_| position.is_some()))
     };
     crate::lua_api::mouseover::hover(state, new_hovered)?;
-    if old_hovered != new_hovered {
-        for id in [old_hovered, new_hovered].into_iter().flatten() {
+    if !old_hovered.iter().copied().eq(new_hovered) {
+        for id in old_hovered.into_iter().chain(new_hovered) {
             crate::lua_api::frame::methods::button_anchor_hierarchy::refresh_button_font(
                 state, id,
             )?;

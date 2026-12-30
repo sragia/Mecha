@@ -3,10 +3,10 @@
 //! See `docs/specs/mouse-buttons-and-wheel.md`.
 
 use iced::{Point, mouse};
-use rilua::Val;
 
 use super::app::App;
-use super::mouse::{click_nameplate, dispatch_double_click, press_edit_box, release_edit_box};
+use super::mouse::{press_edit_box, release_edit_box};
+use super::view::hit_testing::PointerInput;
 
 /// A trackpad scrolls by window points; so many are one step of a wheel.
 const POINTS_PER_STEP: f32 = 40.0;
@@ -61,10 +61,12 @@ impl OtherButton {
 }
 
 /// A button that went down on a frame.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Press {
     button: OtherButton,
     frame: u64,
+    /// The frames below it that the press went on to.
+    beneath: Vec<u64>,
     pos: Point,
     dragging: bool,
 }
@@ -138,10 +140,12 @@ impl App {
         if !self.is_frame_enabled(frame) {
             return;
         }
+        let beneath = self.frames_beneath(frame, pos, PointerInput::Button(name));
         self.other_presses.take(button);
         self.other_presses.0.push(Press {
             button,
             frame,
+            beneath: beneath.clone(),
             pos,
             dragging: false,
         });
@@ -156,7 +160,7 @@ impl App {
             if clicks_on_down {
                 self.fire_click_sequence(frame, &env, &argument, true);
             }
-            self.fire_propagated_mouse_script(frame, &env, name, &argument, true);
+            self.press_frames_beneath(&beneath, &env, name, &argument);
         }
         self.push_frame_in(frame);
         self.flush_post_script_updates();
@@ -168,11 +172,13 @@ impl App {
             return;
         }
         for index in 0..self.other_presses.0.len() {
-            let press = self.other_presses.0[index];
+            let press = self.other_presses.0[index].clone();
             if !super::mouse::is_drag_distance(press.pos, pos) {
                 continue;
             }
-            let started = self.fire_drag_start(press.frame, press.button.name());
+            let mut pressed = vec![press.frame];
+            pressed.extend(self.taking_input(&press.beneath));
+            let started = self.fire_drag_start(&pressed, press.button.name());
             // The script may have let go of the buttons.
             if let Some(press) = self.other_presses.0.get_mut(index) {
                 press.dragging = started;
@@ -218,7 +224,7 @@ impl App {
         }
         self.release_world(pos, name);
         let press = self.other_presses.take(button);
-        let was_dragging = press.is_some_and(|press| press.dragging);
+        let was_dragging = press.as_ref().is_some_and(|press| press.dragging);
         // In the game the right button lets go of what the cursor holds.
         let clears_cursor = button == OtherButton::Right
             && pos.is_some()
@@ -228,50 +234,27 @@ impl App {
             let _ = self.env.borrow().call_global("ClearCursor", &[]);
         }
         let released_on = pos.and_then(|pos| self.hit_test_mouse_button(pos, name, false));
+        let targets = self.drop_targets(released_on, pos, name);
         if was_dragging {
             self.last_button_click = None;
-            self.finish_drag(released_on);
+            self.finish_drag(&targets);
         } else {
-            let pressed = press.map(|press| press.frame);
-            let pressed = pressed.filter(|frame| self.is_frame_visible(*frame));
-            let clicked = pressed.filter(|frame| released_on == Some(*frame) && !clears_cursor);
-            self.release_on_frame(pressed, clicked, button);
+            let mut pressed = Vec::new();
+            if let Some(press) = &press {
+                pressed.push(press.frame);
+                pressed.extend(&press.beneath);
+            }
+            let clicked = if clears_cursor { &[][..] } else { &targets };
+            self.release_on_frames(&pressed, clicked, name, button.iced());
         }
-        if press.is_some() {
+        if let Some(press) = press {
+            self.let_go_beneath(&press.beneath);
             self.clear_pressed_frame();
         }
         self.flush_post_script_updates();
         if !clears_cursor && let Some(pos) = pos {
             self.update_hovered_frame(pos, true);
         }
-    }
-
-    /// `OnMouseUp`, then the click if the button also came up on the frame. The order is the same
-    /// for every button (whoa, `CSimpleButton::OnLayerMouseUp`).
-    fn release_on_frame(
-        &mut self,
-        pressed: Option<u64>,
-        clicked: Option<u64>,
-        button: OtherButton,
-    ) {
-        let name = button.name();
-        let click = clicked.filter(|frame| self.frame_clicks_on_edge(*frame, name, false));
-        let double_click = self.record_button_release(click, button.iced());
-        let Some(frame) = pressed else {
-            return;
-        };
-        let env = self.env.borrow();
-        let argument: Val = env.lua_string(name);
-        if self.frame_mouse_on_edge(frame, name, false) {
-            self.fire_mouse_up(frame, &env, &argument);
-        }
-        if clicked.is_some() && button == OtherButton::Right {
-            click_nameplate(&env, frame);
-        }
-        if click.is_some() && !dispatch_double_click(&env, frame, &argument, double_click) {
-            self.fire_click_sequence(frame, &env, &argument, false);
-        }
-        self.fire_propagated_mouse_script(frame, &env, name, &argument, false);
     }
 
     /// No frame wants the button or the wheel: the key binding of that name runs, if there is one.

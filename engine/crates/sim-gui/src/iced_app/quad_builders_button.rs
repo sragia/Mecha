@@ -339,7 +339,7 @@ pub(super) fn emit_button_quads(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>
         frame.bounds,
         frame.widget,
         is_button_pressed(frame.widget, frame.id, frame.pressed_frame),
-        frame.hovered_frame == Some(frame.id),
+        frame.hovered_frame == Some(frame.id) || frame.registry.hovered_beneath.contains(&frame.id),
         frame.eff_alpha,
     );
 }

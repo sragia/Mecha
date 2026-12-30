@@ -376,7 +376,7 @@ fn the_mouse_on_a_plate_makes_its_unit_the_mouseover_and_a_click_the_target() {
     let [first, second] = ["NamePlate1", "NamePlate2"].map(|name| frame_id(&env, name));
     let check = |script: &str| env.exec(script).expect("mouse on a nameplate");
     let hover = |frame| {
-        env.set_hovered_frame(frame).expect("hover");
+        env.set_hovered_frames(frame, Vec::new()).expect("hover");
         env.update_mouseover_unit().expect("unit under the mouse");
     };
     hover(first);
