@@ -6,9 +6,9 @@ name: Tests
 on:
   push:
     branches: [main]
-    paths: ['cli/**', 'panel/**', 'lua/**', 'tools/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
+    paths: ['cli/**', 'panel/**', 'lua/**', 'tools/**', 'tests/conformance/*.mjs', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
   pull_request:
-    paths: ['cli/**', 'panel/**', 'lua/**', 'tools/**', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
+    paths: ['cli/**', 'panel/**', 'lua/**', 'tools/**', 'tests/conformance/*.mjs', 'docs/CONTROL-PROTOCOL.md', 'package.json', '.gitattributes', '.github/workflows/test.yml']
   workflow_dispatch:
 
 permissions:
@@ -39,6 +39,7 @@ jobs:
             api
             assets
             tools
+            tests/conformance
       - uses: actions/setup-node@v7
         with:
           node-version: 22
