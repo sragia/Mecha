@@ -360,6 +360,16 @@ local function cover(x, y, w, h)
 end
 cases["mask-clamp"] = function(f) masked(f, 32, 32, "CLAMP", cover(8, 8, 16, 16)) end
 cases["mask-default-wrap"] = function(f) masked(f, 32, 32, nil, cover(8, 8, 16, 16)) end
+cases["mask-white"] = function(f) masked(f, 32, 32, "CLAMPTOWHITE", cover(4, 4, 24, 24)) end
+cases["mask-black"] = function(f) masked(f, 32, 32, "CLAMPTOBLACK", cover(8, 8, 16, 16)) end
+cases["mask-white-sliced"] = function(f)
+	local t = texture(f, "noise.tga", 0, 0, 32, 32)
+	local mask = f:CreateMaskTexture()
+	mask:SetTexture(TEXTURES .. "hole.tga", "CLAMPTOWHITE", "CLAMPTOWHITE")
+	mask:SetTextureSliceMargins(4, 4, 4, 4)
+	cover(4, 6, 24, 20)(mask)
+	t:AddMaskTexture(mask)
+end
 cases["mask-two"] = function(f)
 	local t = masked(f, 32, 32, "CLAMPTOBLACKADDITIVE", cover(0, 0, 24, 32))
 	local mask = f:CreateMaskTexture()

@@ -96,6 +96,7 @@ const FLAG_SNAP_Y: u32 = 0x8000u;
 const DESATURATION_SHIFT: u32 = 16u;
 const TEXEL_BIAS_SHIFT: u32 = 24u;
 const EDGE_BLACK: u32 = 2u;
+const EDGE_WHITE: u32 = 3u;
 
 // Textures that snap to the pixel grid have the vertices of their region rounded
 // to the nearest physical pixel; seams inside it stay in place. The epsilon keeps an exact half on one side despite
@@ -179,9 +180,10 @@ struct CellSample {
 struct EdgeTaps {
     inner: vec2<f32>,
     outer: vec2<f32>,
-    // Share of the outer sample, and whether it holds a texel or black.
+    // Share of the outer sample, and whether it holds a texel or the colour of the edge.
     weight: vec2<f32>,
-    live: vec2<f32>,
+    live: vec2<bool>,
+    colour: vec2<f32>,
 }
 
 fn edge_taps(cell: CellSample) -> EdgeTaps {
@@ -196,11 +198,29 @@ fn edge_taps(cell: CellSample) -> EdgeTaps {
     taps.inner = (origin + select(texel, inner, ends)) / ATLAS_SIZE;
     taps.outer = (origin + select(vec2<f32>(0.5), size - 0.5, over < vec2<f32>(0.0))) / ATLAS_SIZE;
     // MEASURED on 12.2.0.71601 (tests/render/reference): nothing outside a mask shows.
-    let black_outside = (edges == vec2<u32>(EDGE_BLACK)) & ((texel < vec2<f32>(0.0)) | (texel > size));
-    over = select(over, sign(over), black_outside);
+    // INFERRED: everything outside a CLAMPTOWHITE mask does, as sharply.
+    let coloured = edges >= vec2<u32>(EDGE_BLACK);
+    let outside = coloured & ((texel < vec2<f32>(0.0)) | (texel > size));
+    over = select(over, sign(over), outside);
     taps.weight = select(vec2<f32>(0.0), min(abs(over), vec2<f32>(1.0)), ends);
-    taps.live = select(vec2<f32>(1.0), vec2<f32>(0.0), edges == vec2<u32>(EDGE_BLACK));
+    taps.live = !coloured;
+    taps.colour = select(vec2<f32>(0.0), vec2<f32>(1.0), edges == vec2<u32>(EDGE_WHITE));
     return taps;
+}
+
+// Blends the four samples of edge_taps.
+fn blend_taps(
+    taps: EdgeTaps,
+    inner: vec4<f32>,
+    beside_texel: vec4<f32>,
+    below_texel: vec4<f32>,
+    corner_texel: vec4<f32>,
+) -> vec4<f32> {
+    let beside = select(vec4<f32>(taps.colour.x), beside_texel, taps.live.x);
+    let below = select(vec4<f32>(taps.colour.y), below_texel, taps.live.y);
+    var corner = select(vec4<f32>(taps.colour.y), corner_texel, taps.live.y);
+    corner = select(vec4<f32>(taps.colour.x), corner, taps.live.x);
+    return mix(mix(inner, beside, taps.weight.x), mix(below, corner, taps.weight.x), taps.weight.y);
 }
 
 fn sample_tier_mip(
@@ -238,12 +258,12 @@ fn sample_tier_base(tex: texture_2d_array<f32>, cell: CellSample) -> vec4<f32> {
         return inner;
     }
     at.uv = vec2<f32>(taps.outer.x, taps.inner.y);
-    let beside = sample_tier_mip(tex, at, 0.0) * taps.live.x;
+    let beside = sample_tier_mip(tex, at, 0.0);
     at.uv = vec2<f32>(taps.inner.x, taps.outer.y);
-    let below = sample_tier_mip(tex, at, 0.0) * taps.live.y;
+    let below = sample_tier_mip(tex, at, 0.0);
     at.uv = taps.outer;
-    let corner = sample_tier_mip(tex, at, 0.0) * taps.live.x * taps.live.y;
-    return mix(mix(inner, beside, taps.weight.x), mix(below, corner, taps.weight.x), taps.weight.y);
+    let corner = sample_tier_mip(tex, at, 0.0);
+    return blend_taps(taps, inner, beside, below, corner);
 }
 
 fn sample_tier(tex: texture_2d_array<f32>, sample: CellSample) -> vec4<f32> {
@@ -282,10 +302,10 @@ fn sample_bc(tex: texture_2d<f32>, sample: CellSample) -> vec4<f32> {
     if all(taps.weight == vec2<f32>(0.0)) {
         return inner;
     }
-    let beside = sample_bc_at(tex, cell, vec2<f32>(taps.outer.x, taps.inner.y)) * taps.live.x;
-    let below = sample_bc_at(tex, cell, vec2<f32>(taps.inner.x, taps.outer.y)) * taps.live.y;
-    let corner = sample_bc_at(tex, cell, taps.outer) * taps.live.x * taps.live.y;
-    return mix(mix(inner, beside, taps.weight.x), mix(below, corner, taps.weight.x), taps.weight.y);
+    let beside = sample_bc_at(tex, cell, vec2<f32>(taps.outer.x, taps.inner.y));
+    let below = sample_bc_at(tex, cell, vec2<f32>(taps.inner.x, taps.outer.y));
+    let corner = sample_bc_at(tex, cell, taps.outer);
+    return blend_taps(taps, inner, beside, below, corner);
 }
 
 // Sample the atlas cell that tex_index names. UV coordinates already point into

@@ -229,11 +229,12 @@ fn resolve_mask_info(
     let path = mask_frame.texture.clone()?;
     // MEASURED on 12.2.0.71601 (tests/render/reference): CLAMP, the default,
     // carries the mask's edge texels on for ever. CLAMPTOBLACKADDITIVE hides what
-    // is outside and blends the edge texels with that. The shader does both, so
-    // the texture stays whole and the mask moves with it onto the pixel grid.
-    // INFERRED: the same for the other colour modes. Not modelled: masks that
-    // repeat, and the edge of an atlas entry, whose neighbours in the file would
-    // show here.
+    // is outside and blends the edge texels with that. SEEN in a screenshot of the
+    // client (the rounded borders of EllesmereUI): CLAMPTOWHITE shows what is
+    // outside. The shader does all three, so the texture stays whole and the mask
+    // moves with it onto the pixel grid. INFERRED: CLAMPTOBLACK is as
+    // CLAMPTOBLACKADDITIVE. Not modelled: masks that repeat, and the edge of an
+    // atlas entry, whose neighbours in the file would show here.
     let black = |mode| {
         matches!(
             mode,
@@ -242,18 +243,23 @@ fn resolve_mask_info(
     };
     let in_atlas = mask_frame.atlas_tex_coords.is_some();
     let edges = mask_frame.wrap_modes.map(|mode| {
-        if black(mode) && !in_atlas {
+        if in_atlas {
+            TextureEdge::Clamp
+        } else if black(mode) {
             TextureEdge::Black
+        } else if mode == WrapMode::ClampToWhite {
+            TextureEdge::White
         } else {
             TextureEdge::Clamp
         }
     });
+    let shows_outside = |mode| matches!(mode, WrapMode::Clamp | WrapMode::ClampToWhite);
     let hides_outside = mask_frame
         .wrap_modes
-        .map(|mode| mode != WrapMode::Clamp || in_atlas);
+        .map(|mode| in_atlas || !shows_outside(mode));
     let bounded = mask_frame
         .wrap_modes
-        .map(|mode| in_atlas || mode != WrapMode::Clamp && !black(mode));
+        .map(|mode| in_atlas || !shows_outside(mode) && !black(mode));
     let mask_screen = layout_mask_bounds(mask_frame)?;
     let empty = mask_screen.width <= 0.0 || mask_screen.height <= 0.0;
     if empty
@@ -324,7 +330,7 @@ fn apply_mask_to_deformed_texture(
     mask: &MaskInfo,
 ) {
     let cells = match mask.slice {
-        Some(slice) => slice_cells(mask.screen_rect, slice),
+        Some(slice) => slice_cells(mask, slice, bounds.expand(1.0)),
         // The edges of the shapes themselves are not to be cut.
         None => vec![reach_of(mask.screen_rect, bounds.expand(1.0), mask.bounded)],
     };
@@ -362,7 +368,7 @@ fn vertex_bounds(vertices: &[QuadVertex]) -> Rectangle {
 
 fn apply_mask_to_quads(batch: &mut QuadBatch, vert_before: usize, slot: usize, mask: &MaskInfo) {
     if let Some(slice) = mask.slice {
-        apply_sliced_mask_to_quads(batch, vert_before, slot, mask.screen_rect, slice);
+        apply_sliced_mask_to_quads(batch, vert_before, slot, mask, slice);
         return;
     }
     for quad in batch.vertices[vert_before..].as_chunks_mut::<4>().0 {
@@ -392,15 +398,15 @@ fn apply_sliced_mask_to_quads(
     batch: &mut QuadBatch,
     vert_before: usize,
     slot: usize,
-    mask_screen: Rectangle,
+    mask: &MaskInfo,
     slice: MaskSlice,
 ) {
-    let cells = slice_cells(mask_screen, slice);
+    let cells = slice_cells(mask, slice, vertex_bounds(&batch.vertices[vert_before..]));
     let mut out = Vec::with_capacity(batch.vertices.len() - vert_before);
     let mut starts = Vec::new();
     for quad in batch.vertices[vert_before..].as_chunks::<4>().0 {
         starts.push(out.len());
-        append_sliced_quad(*quad, slot, &cells, mask_screen, slice, &mut out);
+        append_sliced_quad(*quad, slot, &cells, mask.screen_rect, slice, &mut out);
     }
     starts.push(out.len());
     remap_tail_requests(&mut batch.texture_requests, vert_before, &starts);
@@ -450,20 +456,25 @@ fn replace_quad_tail(batch: &mut QuadBatch, vert_before: usize, replacement: &[[
     }
 }
 
-/// The nine slice rects of the mask on screen, empty ones left out.
-fn slice_cells(mask: Rectangle, slice: MaskSlice) -> Vec<Rectangle> {
-    let xs = [
+/// The nine slice rects of the mask on screen, empty ones left out. The outer
+/// ones go on to the ends of `region` where the mask's wrap mode counts there.
+fn slice_cells(mask: &MaskInfo, slice: MaskSlice, region: Rectangle) -> Vec<Rectangle> {
+    let reach = reach_of(mask.screen_rect, region, mask.bounded);
+    let mask = mask.screen_rect;
+    let mut xs = [
         mask.x,
         mask.x + slice.left * slice.texel,
         mask.x + mask.width - slice.right * slice.texel,
         mask.x + mask.width,
     ];
-    let ys = [
+    let mut ys = [
         mask.y,
         mask.y + slice.top * slice.texel,
         mask.y + mask.height - slice.bottom * slice.texel,
         mask.y + mask.height,
     ];
+    (xs[0], xs[3]) = (xs[0].min(reach.x), xs[3].max(reach.x + reach.width));
+    (ys[0], ys[3]) = (ys[0].min(reach.y), ys[3].max(reach.y + reach.height));
     let mut cells = Vec::with_capacity(9);
     for row in ys.windows(2) {
         for col in xs.windows(2) {
@@ -509,17 +520,17 @@ fn sliced_mask_uvs(mask: Rectangle, slice: MaskSlice, rect: Rectangle) -> [[f32;
 }
 
 /// The source texel at `offset` screen pixels into a span of `span` pixels:
-/// the margins map one texel to `size` pixels, the centre stretches.
+/// the margins map one texel to `size` pixels, the centre stretches. A place outside
+/// the span is outside the source too, as far as its texel size takes it.
 fn sliced_texel(offset: f32, span: f32, near: f32, far: f32, source: f32, size: f32) -> f32 {
     let (near_px, far_px) = (near * size, far * size);
-    let texel = if offset <= near_px {
+    if offset <= near_px {
         offset / size
     } else if offset >= span - far_px {
         source - (span - offset) / size
     } else {
         near + (offset - near_px) * (source - near - far) / (span - near_px - far_px)
-    };
-    texel.clamp(0.0, source)
+    }
 }
 
 /// Moves the texture requests at or after `vert_before` onto the quads that
@@ -922,6 +933,33 @@ mod tests {
         let centre = &batch.vertices[16..20];
         assert_eq!(centre[0].mask_tex_coords, [4.0 / 9.0, 4.0 / 9.0]);
         assert_eq!(centre[2].mask_tex_coords, [5.0 / 9.0, 5.0 / 9.0]);
+    }
+
+    /// The one pixel border of EllesmereUI: a mask that cuts out all but the edge.
+    #[test]
+    fn a_sliced_white_mask_shows_what_lies_outside_it() {
+        let bounds = Rectangle::new(iced::Point::new(0.0, 0.0), iced::Size::new(100.0, 40.0));
+        let hole = Rectangle::new(iced::Point::new(1.0, 1.0), iced::Size::new(98.0, 38.0));
+        let mut batch = QuadBatch::new();
+        batch.vertices.extend(quad(bounds));
+        batch.indices.extend([0, 1, 2, 0, 2, 3]);
+        let mut registry = WidgetRegistry::new();
+        let mut mask = sliced_mask(1, hole);
+        mask.wrap_modes = [WrapMode::ClampToWhite; 2];
+        registry.register(mask);
+
+        apply_mask(&mut batch, bounds, &registry);
+
+        assert_eq!(batch.vertices.len(), 9 * 4);
+        let corner = &batch.vertices[0..4];
+        assert_eq!(corner[0].position, [0.0, 0.0]);
+        assert_eq!(corner[2].position, [5.0, 5.0]);
+        // One texel outside, not squeezed onto the edge texel.
+        assert_eq!(corner[0].mask_tex_coords, [-1.0 / 9.0, -1.0 / 9.0]);
+        assert_eq!(corner[2].mask_tex_coords, [4.0 / 9.0, 4.0 / 9.0]);
+        assert_eq!(batch.vertices[34].position, [100.0, 40.0]);
+        let white = texture_edge_bits([TextureEdge::White; 2]);
+        assert!(batch.vertices.iter().all(|v| v.mask_extents[0] == white));
     }
 
     #[cfg(any(feature = "client-retail", feature = "client-wowforever"))]

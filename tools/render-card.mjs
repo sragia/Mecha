@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// The render test card for the real client, on a screen of 3024x1964 pixels.
+// The render test card for the real client, on any screen of at least 2200x1300 pixels.
 //
 //   node tools/render-card.mjs write [folder]             Writes the addon (default tools/RenderCard, generated: do not edit).
 //   node tools/render-card.mjs compare <screenshot.png>   Compares a screenshot of the card with what is known and with Mecha.
 //        [--json] [--all] [--images <folder>] [--no-mecha]
-//   node tools/render-card.mjs draw <out.png> [page]      Draws the card in Mecha, as a screenshot of the client would show it.
+//   node tools/render-card.mjs draw <out.png> [page] [3840x2160]   Draws the card in Mecha, as a screenshot of the client would show it.
 //
 // In the game: copy the folder to Interface/AddOns, start the client, type /rendercard (or /rendercard 2 for a second page),
-// wait two seconds and take a picture of the whole screen with Cmd+Shift+3. Escape closes the card.
+// wait two seconds and take a picture of the whole screen (Cmd+Shift+3, or Win+PrtScn on Windows). Escape closes the card.
 //
 // --images writes the client's and Mecha's picture of each differing case next to each other. `compare` accepts PNG files in
 // Display P3, as macOS writes them, and in sRGB. Exit code: 0 every documented and inferred case is as expected and Mecha
@@ -27,6 +27,7 @@ import { cases } from "../tests/render/lib/cases.mjs";
 import { compareCell, comparePictures, p3ToSrgb, srgbToP3 } from "../tests/render/lib/compare.mjs";
 
 const ADDON = "RenderCard";
+/** `compare` takes the size of the screenshot instead. */
 const SCREEN = { width: 3024, height: 1964, uiScale: 0.64 };
 // Far below the notch, which takes about 62 pixels at the top.
 const CARD = { size: { width: 2000, height: 800 }, left: 200, bottom: 500, command: "/rendercard" };
@@ -49,7 +50,7 @@ function usage(message) {
 	process.exit(2);
 }
 
-async function draw(file, page) {
+async function draw(file, page, { width, height } = SCREEN) {
 	const work = mkdtempSync(path.join(tmpdir(), "mecha-card-"));
 	let stage;
 	try {
@@ -57,7 +58,7 @@ async function draw(file, page) {
 		await writeCard(addon, CARD);
 		const { addons, dependencies } = resolveAddons({ paths: [addon], dependencies: [] });
 		stage = new Stage([...addons, ...dependencies]);
-		const command = ["screenshot", "--output", file, "--png", "--width", String(SCREEN.width), "--height", String(SCREEN.height), "--ui-scale", String(SCREEN.uiScale)];
+		const command = ["screenshot", "--output", file, "--png", "--width", String(width), "--height", String(height), "--ui-scale", String(SCREEN.uiScale)];
 		const run = await runEngine(stage, command, { exec: execSource({ library: false, code: `SlashCmdList.${ADDON.toUpperCase()}("${page}")` }) });
 		if (run.failedStep) throw new Error(run.failedStep.message);
 		if (!existsSync(file)) throw new Error(`the engine wrote no image\n${run.text.slice(-500)}`);
@@ -66,6 +67,12 @@ async function draw(file, page) {
 		stage?.remove();
 		rmSync(work, { recursive: true, force: true });
 	}
+}
+
+function screenOf(size) {
+	if (!size) return SCREEN;
+	const [, width, height] = size.match(/^(\d+)x(\d+)$/) ?? usage(`${size} is no size such as 3840x2160`);
+	return { width: Number(width), height: Number(height) };
 }
 
 /** "p3" or "srgb", from the file's own colour information. */
@@ -129,7 +136,7 @@ async function compare(file) {
 		const work = mkdtempSync(path.join(tmpdir(), "mecha-card-"));
 		try {
 			const drawing = path.join(work, "mecha.png");
-			await draw(drawing, page);
+			await draw(drawing, page, image);
 			const picture = decodePng(readFileSync(drawing));
 			const at = findCard(picture, pixelOf(picture), CARD.size);
 			mecha = shifted(pixelOf(picture), at.left, at.top);
@@ -142,7 +149,7 @@ async function compare(file) {
 	const card = shifted(raw, left, top);
 	const rows = cases.filter((c) => c.page === page).map((c) => {
 		const client = shifted(card, c.x, c.y);
-		const wrong = compareCell(c, client, { scale: 768 / SCREEN.height, slack: p3 ? 1 : 0, encode, decode });
+		const wrong = compareCell(c, client, { scale: 768 / image.height, slack: p3 ? 1 : 0, encode, decode });
 		const row = { id: c.id, basis: c.basis, evidence: c.evidence, clientAsExpected: !wrong, message: wrong ?? "" };
 		if (!mecha) return row;
 		const own = shifted(mecha, c.x, c.y);
@@ -159,7 +166,7 @@ async function compare(file) {
 	return { screenshot: file, colours: p3 ? "Display P3" : "sRGB", card: { left, top, page }, rows };
 }
 
-const [command, target, page = "1"] = words;
+const [command, target, page = "1", size] = words;
 try {
 	if (command === "write") {
 		const folder = path.resolve(target ?? fileURLToPath(new URL(ADDON, import.meta.url)));
@@ -167,7 +174,7 @@ try {
 		const pages = await writeCard(folder, CARD);
 		console.log(`${folder}: ${cases.length} cases on ${pages} page(s), ${CARD.command}`);
 	} else if (command === "draw" && target) {
-		const { errors, prints } = await draw(path.resolve(target), Number(page));
+		const { errors, prints } = await draw(path.resolve(target), Number(page), screenOf(size));
 		for (const line of prints) console.log(line);
 		for (const error of errors) console.error(error);
 		if (errors.length) process.exitCode = 1;

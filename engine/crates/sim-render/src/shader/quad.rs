@@ -31,12 +31,13 @@ pub const FLAG_FILTER_NEAREST: u32 = 0x2000;
 pub const FLAG_FILTER_TRILINEAR: u32 = 0x4000;
 
 /// What a sample takes beyond the edge of its texture, on one axis. The clamp
-/// modes that name a colour blend with transparent black there.
+/// modes that name a colour blend with transparent black or white there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureEdge {
     Clamp = 0,
     Repeat = 1,
     Black = 2,
+    White = 3,
 }
 
 /// The edges of both axes as the upper bits of `QuadVertex::tex_extent`.

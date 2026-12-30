@@ -24,6 +24,7 @@ const EVIDENCE = {
 	fill: "Measured: the fill is a whole number of units long, and shows that part of the file from its left end",
 	bias: "Measured: a sample moves 0.3 of the way to the middle of its texel. Only TRILINEAR uses mipmaps, at the logarithm of the scale",
 	crop: "Measured: the margins lie inside the part that SetTexCoord chose",
+	maskwhite: "Seen in game: EllesmereUI cuts its one pixel outlines out of a fill with sliced CLAMPTOWHITE masks that are smaller than the fill",
 	maskclamp: "Measured: without a wrap mode and with CLAMP, the mask's edge texels go on outside it",
 	statusbar: "Blizzard's health bar art shows its right end only on a full bar: the fill is cut, not squeezed",
 	margins: "SimpleTextureBaseAPIDocumentation.lua, SetTextureSliceMargins, and UITextureSliceMode in UITextureConstantsDocumentation.lua",
@@ -231,6 +232,12 @@ open("slice-cropped", 100, 60, "Slice margins together with SetTexCoord");
 open("mask-clamp", 32, 32, "Mask outside its own rectangle");
 open("mask-default-wrap", 32, 32, "Mask outside its own rectangle");
 open("mask-two", 32, 32, "Two masks on one texture");
+add("mask-white", 32, 32, "maskwhite", (x, y) => {
+	const over = inside(x - 4, y - 4, 24, 24);
+	return blend(nearest(noise, x, y), BACKGROUND, { alpha: over ? nearest(images["ramp-alpha.tga"], x - 4, y - 4)[3] / 255 : 1 });
+}, inferred);
+add("mask-white-sliced", 32, 32, "maskwhite", (x, y) => (inside(x - 5, y - 7, 22, 18) ? BACKGROUND : nearest(noise, x, y)), inferred);
+open("mask-black", 32, 32, "Mask outside its own rectangle, CLAMPTOBLACK");
 open("mask-unit", 32 * UNIT, 32 * UNIT, "Rounding of the mask rectangle");
 
 // ---- answers of the real client to open questions ----------------------------------------------
