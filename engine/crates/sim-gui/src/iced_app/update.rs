@@ -59,6 +59,12 @@ impl App {
         match message {
             Message::InitialWindowSized => {
                 self.initial_window_size_pending = false;
+                // Windows never draws a hidden window, so its size does not come from there.
+                if super::hidden_window::is_wanted()
+                    && let Some(size) = self.canvas_bounds.get()
+                {
+                    self.record_canvas_size(size);
+                }
                 request_redraw_task()
             }
             Message::WindowScaleChanged(scale) => {

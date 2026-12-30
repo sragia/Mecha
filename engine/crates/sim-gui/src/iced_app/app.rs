@@ -145,7 +145,7 @@ pub struct App {
     /// Canvas size in game layout coordinates.
     pub(crate) screen_size: std::cell::Cell<Size>,
     /// Bounds of the canvas in window points, as last drawn.
-    canvas_bounds: std::cell::Cell<Option<Size>>,
+    pub(super) canvas_bounds: std::cell::Cell<Option<Size>>,
     /// Physical pixels per window point.
     pub(super) window_scale: std::cell::Cell<f32>,
     fixed_display_size: Option<Size>,
@@ -464,6 +464,10 @@ impl App {
         app.fixed_display_size = window_size
             .filter(|_| !super::view::bare_window())
             .map(|(width, height)| Size::new(width as f32, height as f32));
+        if super::hidden_window::is_wanted() {
+            (app.canvas_bounds)
+                .set(window_size.map(|(width, height)| Size::new(width as f32, height as f32)));
+        }
 
         (app, scale.chain(Task::done(Message::InitialWindowSized)))
     }
