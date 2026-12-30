@@ -506,8 +506,7 @@ Mecha.Drag = I.entry(function(frame, target, y)
 			Mecha.AdvanceTime(0.1)
 		end
 	end
-	local over = byDistance and frame or target
-	letGo(button, over ~= WorldFrame and over:IsVisible() and over or nil)
+	letGo(button, frame:IsVisible() and frame or nil)
 	releaseText()
 	if dragged then
 		-- The dragged frame hears no OnMouseUp, one that let the press through does.

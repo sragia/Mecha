@@ -274,7 +274,7 @@ fn a_mask_stays_where_it_is_when_only_its_texture_moves() {
 }
 
 #[test]
-fn a_frame_that_clips_takes_its_edges_along() {
+fn a_frame_that_clips_leaves_its_edges_in_place() {
     let clip = "owner:SetClipsChildren(true)
         probe:ClearAllPoints(); probe:SetSize(80, 20); probe:SetPoint('LEFT') ";
     let extent_with = |code: &str| {
@@ -284,7 +284,7 @@ fn a_frame_that_clips_takes_its_edges_along() {
     };
     assert_eq!(
         extent_with("animate('Translation', owner):SetOffset(20, 0)"),
-        [110.0, 100.0, 150.0, 120.0]
+        [110.0, 100.0, 140.0, 120.0]
     );
     assert_eq!(
         extent_with("animate('Translation', probe):SetOffset(20, 0)"),
@@ -369,6 +369,32 @@ fn a_font_string_grows_by_its_font_or_by_its_letters() {
                 [120.0, 110.0],
                 5.0,
             );
+        }
+    }
+}
+
+/// MEASURED on 12.2.0.71601 (cells 17 to 19 of /nextcard).
+#[test]
+fn each_line_starts_in_its_usual_place_while_its_font_grows() {
+    for side in ["LEFT", "CENTER", "RIGHT"] {
+        let env = scene(&format!(
+            r"probe:Hide()
+            local text = owner:CreateFontString()
+            text:SetFont('Fonts\\FRIZQT__.TTF', 20, ''); text:SetTextColor(1, 0, 1)
+            text:SetPoint('CENTER'); text:SetSize(100, 60); text:SetJustifyH('{side}')
+            text:SetText('HHHH\nH')
+            animate('Scale', text):SetScale(2, 2)"
+        ));
+        let starts = |env: &WowLuaEnv| {
+            let vertices = shown(env);
+            assert_eq!(vertices.len(), 20, "five letters");
+            [vertices[0].position[0], vertices[16].position[0]]
+        };
+        let usual = starts(&env);
+        env.fire_on_update(1.0).unwrap();
+        let grown = starts(&env);
+        for (usual, grown) in usual.iter().zip(grown) {
+            assert!((grown - usual).abs() < 3.0, "{side}: {usual} {grown}");
         }
     }
 }

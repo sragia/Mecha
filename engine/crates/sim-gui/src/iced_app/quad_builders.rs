@@ -39,11 +39,11 @@ pub(super) use animation::{region_transform, transform_vertices, transformed_bou
 pub(super) use clipping::{
     clip_deformed_texture, clip_deformed_texture_to_cells, clip_recent_quads, clip_to_sector,
 };
-use textures::{region_on_pixels, stretch_region, texture_is_sliced};
 pub(super) use textures::{
     build_minimap_quads, build_texture_quads, remap_atlas_crop_uv4, shift_and_wrap_uvs,
     slice_texel_size, snap_lone_corners, snap_region_to_pixel_grid,
 };
+use textures::{region_on_pixels, stretch_region, texture_is_sliced};
 
 /// Build quads for a Frame widget.
 pub fn build_frame_quads(
@@ -201,6 +201,7 @@ fn emit_plain_widget_text(
             glyph_style: GlyphStyle::of(frame),
             justify_h: layout.justify_h,
             justify_v: layout.justify_v,
+            line_stretch: layout.stretch,
             alpha_gradient: fontstring_alpha_gradient(frame),
         },
         pre_stripped: frame

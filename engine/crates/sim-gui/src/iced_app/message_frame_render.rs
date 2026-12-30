@@ -281,12 +281,7 @@ fn render_message(render: &mut MessageFrameTextRenderer<'_>, f: &Frame, line: Me
         let runs = [message_run(f, &line)];
         let layout = message_layout(render.glyph_atlas, f);
         let request = message_inline_request(f, &line, &runs, layout);
-        emit_inline_markup_quads(
-            render.batch,
-            render.font_sys,
-            render.glyph_atlas,
-            &request,
-        );
+        emit_inline_markup_quads(render.batch, render.font_sys, render.glyph_atlas, &request);
     } else {
         render_plain_message(render, f, &line);
     }
@@ -358,6 +353,7 @@ fn message_inline_request<'a>(
         icon_scale: f.effective_scale,
         justify_h: style.justify_h,
         justify_v: style.justify_v,
+        line_stretch: 1.0,
         word_wrap: true,
         max_lines: 0,
         truncate: false,
@@ -390,6 +386,7 @@ fn render_message_style(f: &Frame, line: &MessageLine<'_>) -> TextStyle {
         glyph_style: GlyphStyle::of(f),
         justify_h: f.justify_h,
         justify_v: TextJustify::Left,
+        line_stretch: 1.0,
         alpha_gradient: None,
     }
 }

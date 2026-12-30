@@ -682,6 +682,7 @@ pub(super) struct GlyphCacheEmitRequest<'a> {
     bounds: Rectangle,
     y_offset: f32,
     justify_h: TextJustify,
+    line_stretch: f32,
     style: GlyphStyle,
     glyph_color: [f32; 4],
     inline_colors: &'a [sim_render::wow_markup::InlineColorChange],
@@ -702,7 +703,11 @@ fn emit_glyphs_from_cache(
         let origin = line_origin(
             request.bounds,
             request.y_offset,
-            (request.justify_h, request.style.outline),
+            (
+                request.justify_h,
+                request.line_stretch,
+                request.style.outline,
+            ),
             glyph_atlas.raster_scale,
             run,
         );
@@ -731,22 +736,29 @@ fn emit_glyphs_from_cache(
 fn line_origin(
     bounds: Rectangle,
     y_offset: f32,
-    (justify_h, outline): (TextJustify, crate::widget::TextOutline),
+    (justify_h, stretch, outline): (TextJustify, f32, crate::widget::TextOutline),
     raster_scale: f32,
     run: &CachedLayoutRun,
 ) -> iced::Point {
     let line = (run.aligned_width, run.glyphs.len());
     let indent = run.indent * raster_scale;
-    let x = line_x_offset(bounds, justify_h, outline, line, indent, raster_scale);
+    let x = line_x_offset(
+        bounds,
+        (justify_h, stretch),
+        outline,
+        line,
+        indent,
+        raster_scale,
+    );
     let y = next_pixel((bounds.y + y_offset) * raster_scale);
     iced::Point::new(x / raster_scale, y / raster_scale)
 }
 
 /// Where a line starts, in pixels from the left edge of the screen. `indent` is
-/// in pixels and zero for the first line.
+/// in pixels and zero for the first line. `stretch` is `TextStyle::line_stretch`.
 fn line_x_offset(
     bounds: Rectangle,
-    justify_h: TextJustify,
+    (justify_h, stretch): (TextJustify, f32),
     outline: crate::widget::TextOutline,
     (width, glyphs): (f32, usize),
     indent: f32,
@@ -760,7 +772,7 @@ fn line_x_offset(
         TextJustify::Center => room / 2.0,
         TextJustify::Right => room - indent,
     };
-    next_pixel(bounds.x * raster_scale + offset)
+    next_pixel(bounds.x * raster_scale + offset / stretch)
 }
 
 /// The whole pixel at or after a position. In the client, positions that should

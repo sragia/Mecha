@@ -27,18 +27,16 @@ Until then Mecha assumes an answer. All of this works on the PTR.
   inside an escape sequence stops the game with a fatal error, so Mecha should report one.
 - The speed with very long texts was not measured.
 
-**Cooldowns and animations.** Compared by eye with screenshots of the client. Not compared, `/nextcard` of
-`tools/MechaProbe` shows all of it on one page:
+**Cooldowns and animations.** Compared by eye with screenshots of the client (`/cooldowncard`, `/animationcard` and `/nextcard` of
+`tools/MechaProbe`). Not measured:
 
-- `SetUseCircularEdge` with another scale than the default, and `SetRadialProgressBarFeather` in reverse or on a full circle.
-- Whether the cut of a frame with `SetClipsChildren` moves along while an animation moves it. In Mecha it does.
-- A text of several lines whose font grows by a scale animation.
+- Whether `SetUseCircularEdge` replaces a scale that `SetEdgeScale` has set before. In Mecha it does not.
 
 **Windows and mouse**
 
 - Dragging a clamped window against the edge of the screen is not exact.
-- When `GLOBAL_REGION_MOUSE_DOWN` and `GLOBAL_REGION_MOUSE_UP` come, and which of several frames they name, is assumed: before the
-  scripts, and the topmost. Squares 21 to 24 of `/nextcard` ask.
+- `GLOBAL_REGION_MOUSE_UP` was measured for a release over the pressed frame. That it names the pressed frame when the mouse is
+  elsewhere by then, or drags something, is assumed.
 - Who takes the mouse beside a frame with `SetToplevel` is assumed: its siblings are not compared by level across it.
 
 **Macros and fights**

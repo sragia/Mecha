@@ -43,7 +43,7 @@ pub(crate) fn build_texture_quads(
     let feather = f
         .radial_progress
         .map_or(0.0, |radial| radial.feather as f32);
-    let fades = sector.is_some() && feather > 0.0;
+    let fades = sector.is_some_and(|[from, to]| to - from < 1.0) && feather > 0.0;
     let vertices = &mut batch.vertices[start..];
     let translucent = fades || vertices.iter().any(|vertex| vertex.color[3] < 1.0);
     let blend = match f.blend_mode {
@@ -81,9 +81,9 @@ pub(crate) fn build_texture_quads(
 /// How much of a circle with a feather is left near its end, by the part of the feather that is
 /// still to come.
 ///
-/// MEASURED on 12.2.0.71601 (cells 36 and 37 of /cooldowncard): the feather is in turns, lies
-/// before the end, and is a smooth step. A feather longer than the circle leaves its start faded.
-/// INFERRED: the end that fades is the one that moves with the percent, also in reverse.
+/// MEASURED on 12.2.0.71601 (cells 36 and 37 of /cooldowncard, 7 to 12 of /nextcard): the feather
+/// is in turns, lies before the end that moves with the percent, also in reverse, and is a smooth
+/// step. A feather longer than the circle leaves its start faded. A whole circle has none.
 fn feathered(to_come: f32) -> f32 {
     let part = to_come.clamp(0.0, 1.0);
     part * part * (3.0 - 2.0 * part)

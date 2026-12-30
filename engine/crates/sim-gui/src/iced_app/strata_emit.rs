@@ -258,6 +258,11 @@ pub(super) fn resolve_eff_alpha(
     0.0
 }
 
+/// What the clipping frames above a region leave of the screen.
+///
+/// MEASURED on 12.2.0.71601 (cells 31 and 32 of /animationcard, 14 and 16 of /nextcard): they clip
+/// where they are laid out while animations move, scale or turn them or a parent of theirs,
+/// although their regions move, grow and turn.
 fn resolve_clip_rect(
     id: u64,
     registry: &wow_ui_sim::widget::WidgetRegistry,
@@ -275,7 +280,6 @@ fn resolve_clip_rect(
         if (parent.clips_children || clips_scroll_child)
             && let Some(parent_rect) = parent.layout_rect
         {
-            let parent_rect = drawn_clip_rect(registry, parent_id, parent_rect);
             clip_rect = Some(match clip_rect {
                 // An empty intersection is an empty clip, not absence of clipping.
                 Some(existing) => intersect_rects(existing, parent_rect).unwrap_or_default(),
@@ -285,24 +289,6 @@ fn resolve_clip_rect(
         current_id = parent_id;
     }
     clip_rect
-}
-
-/// The area a clipping frame clips to while an animation changes it.
-///
-/// MEASURED on 12.2.0.71601 (cells 31 and 32 of /animationcard): it stays where it is while
-/// animations scale or turn the frame, although its regions grow and turn.
-/// UNKNOWN: whether it moves with the frame; here it does.
-fn drawn_clip_rect(
-    registry: &wow_ui_sim::widget::WidgetRegistry,
-    id: u64,
-    rect: wow_ui_sim::LayoutRect,
-) -> wow_ui_sim::LayoutRect {
-    let [x, y] = registry.drawn_offset(id);
-    wow_ui_sim::LayoutRect {
-        x: rect.x + x,
-        y: rect.y + y,
-        ..rect
-    }
 }
 
 fn intersect_rects(

@@ -82,6 +82,9 @@ pub struct TextStyle {
     pub glyph_style: GlyphStyle,
     pub justify_h: TextJustify,
     pub justify_v: TextJustify,
+    /// How much an animation enlarges the font, 1 without one. Each line then starts as far from
+    /// the left of the bounds as it does without the animation.
+    pub line_stretch: f32,
     pub alpha_gradient: Option<crate::widget::AlphaGradient>,
 }
 
@@ -155,6 +158,7 @@ fn styled_text_pass<'a>(
         bounds,
         y_offset: vertical_text_offset(style.justify_v, bounds.height, layout.total_height),
         justify_h: style.justify_h,
+        line_stretch: style.line_stretch,
         glyph_style: style.glyph_style,
         glyph_tex_index: crate::render::shader::GLYPH_ATLAS_TEX_INDEX,
         alpha_gradient: style.alpha_gradient,
@@ -448,6 +452,7 @@ struct TextPassContext<'a> {
     bounds: Rectangle,
     y_offset: f32,
     justify_h: TextJustify,
+    line_stretch: f32,
     glyph_style: GlyphStyle,
     glyph_tex_index: i32,
     alpha_gradient: Option<crate::widget::AlphaGradient>,
@@ -514,6 +519,7 @@ fn emit_glyph_paint(
         bounds: pass.bounds,
         y_offset: pass.y_offset,
         justify_h: pass.justify_h,
+        line_stretch: pass.line_stretch,
         style: pass.glyph_style,
         glyph_color: paint.color,
         inline_colors: paint.inline_colors,

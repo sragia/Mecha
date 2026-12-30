@@ -92,7 +92,8 @@ fn pieces_of_plain_text(
         let height = (run.line_height * pixels).round();
         let pitch = height + (shape.line_spacing() * pixels).round();
         let width = (fonts.aligned_line_width(&run), run.glyphs.len());
-        let left = line_x_offset(bounds, text.justify_h, outline, width, 0.0, pixels);
+        let justify = (text.justify_h, text.stretch);
+        let left = line_x_offset(bounds, justify, outline, width, 0.0, pixels);
         for (index, glyph) in run.glyphs.iter().enumerate() {
             let letter = positions[run.line_i][glyph.start];
             let Some(link) = labels.iter().position(|label| label.contains(&letter)) else {

@@ -18,6 +18,7 @@ fn render_gradient_frame(frame: &wow_ui_sim::widget::Frame) -> QuadBatch {
             bounds: Rectangle::new(Point::ORIGIN, Size::new(200.0, 600.0)),
             justify_h: wow_ui_sim::widget::TextJustify::Left,
             justify_v: wow_ui_sim::widget::TextJustify::Left,
+            stretch: 1.0,
             word_wrap: true,
             max_lines: 0,
             truncate: false,

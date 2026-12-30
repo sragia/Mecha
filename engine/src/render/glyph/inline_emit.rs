@@ -35,6 +35,8 @@ pub struct InlineTextRequest<'a> {
     pub icon_scale: f32,
     pub justify_h: TextJustify,
     pub justify_v: TextJustify,
+    /// See `TextStyle::line_stretch`.
+    pub line_stretch: f32,
     pub word_wrap: bool,
     pub max_lines: u32,
     /// End text that does not fit the bounds with "..." instead of letting it overflow.
@@ -309,7 +311,8 @@ fn line_start_x(
     let outline = request.glyph_style.outline.width_in_pixels() / pixels;
     let indent = if index == 0 { 0.0 } else { request.indent };
     let width = request.bounds.width - outline;
-    let x = request.bounds.x + line_x(request.justify_h, width, line_width, indent).max(0.0);
+    let offset = line_x(request.justify_h, width, line_width, indent) / request.line_stretch;
+    let x = request.bounds.x + offset.max(0.0);
     if request.snap_icon_edge {
         next_pixel(x * pixels) / pixels
     } else {
@@ -367,6 +370,7 @@ fn inline_text_style(
         color,
         justify_h: TextJustify::Left,
         justify_v: TextJustify::Center,
+        line_stretch: 1.0,
         shadow: request.shadow_color,
         shadow_offset: request.shadow_offset,
         glyph_style: request.glyph_style,
@@ -448,6 +452,7 @@ mod tests {
             icon_scale: 2.0,
             justify_h: TextJustify::Left,
             justify_v: TextJustify::Left,
+            line_stretch: 1.0,
             word_wrap,
             max_lines: 0,
             truncate: false,

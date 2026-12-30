@@ -306,7 +306,6 @@ impl App {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state("LeftButton", true);
         self.fire_global_mouse_event("LeftButton", true);
-        self.fire_region_mouse_event(Some(pos), "LeftButton", true);
         self.press_left_button(pos);
     }
 
@@ -329,33 +328,27 @@ impl App {
         self.flush_post_script_updates();
     }
 
-    /// The same with the frame that the button meets. Blizzard's gamepad code takes nil for the
-    /// world (`OnGlobalRegionMouseDown` in FrameControlsManager.lua) and looks for a window among
-    /// the parents of the frame.
+    /// The same with a frame that the button meets, and nil for the world.
     ///
-    /// INFERRED: it comes before the scripts of the frame, also for a release, so that a frame
-    /// that its click hides is still named; and only the topmost frame is named when it lets the
-    /// button through.
-    pub(super) fn fire_region_mouse_event(&mut self, pos: Option<Point>, button: &str, down: bool) {
+    /// MEASURED on 12.2.0.71601 (squares 21 to 24 of /nextcard): each frame that hears the button
+    /// is named just before its `OnMouseDown` or `OnMouseUp`, also those below one that lets
+    /// clicks through. INFERRED: a release names the frames that were pressed, like `OnMouseUp`.
+    pub(super) fn fire_region_mouse_event(&self, frame: Option<u64>, button: &str, down: bool) {
         let event = if down {
             "GLOBAL_REGION_MOUSE_DOWN"
         } else {
             "GLOBAL_REGION_MOUSE_UP"
         };
-        let frame = pos.and_then(|pos| self.hit_test_mouse_button(pos, button, down));
-        let sent = self
-            .env
-            .borrow()
-            .fire_region_mouse_event(event, frame, button);
-        if let Err(error) = sent {
-            self.log_messages.push(format!("Event error: {error}"));
+        let env = self.env.borrow();
+        if let Err(error) = env.fire_region_mouse_event(event, frame, button) {
+            eprintln!("{event} failed: {error}");
         }
-        self.flush_post_script_updates();
     }
 
     fn press_left_button(&mut self, pos: Point) {
         let hit_frame = self.hit_test_mouse_button(pos, "LeftButton", true);
         if self.press_link(pos, "LeftButton", hit_frame) {
+            self.fire_region_mouse_event(hit_frame, "LeftButton", true);
             return;
         }
 
@@ -366,6 +359,7 @@ impl App {
         report(self.env.borrow().leave_edit_box(edit_box.or(hit_frame)));
 
         let Some(frame_id) = hit_frame else {
+            self.fire_region_mouse_event(None, "LeftButton", true);
             self.press_world(pos, "LeftButton");
             self.press_mouse_key("BUTTON1");
             return;
@@ -422,7 +416,6 @@ impl App {
 
     pub(super) fn handle_mouse_up(&mut self, pos: Point) {
         self.sync_mouse_position(pos);
-        self.fire_region_mouse_event(Some(pos), "LeftButton", false);
         self.release_left_button(Some(pos));
         self.fire_global_mouse_event("LeftButton", false);
         self.update_hovered_frame(pos, true);
@@ -432,7 +425,6 @@ impl App {
         if self.mouse_down_frame.is_some() || self.env.borrow().state().borrow().mouse_buttons.left
         {
             self.handle_mouse_leave();
-            self.fire_region_mouse_event(None, "LeftButton", false);
             self.release_left_button(None);
             self.fire_global_mouse_event("LeftButton", false);
         }
@@ -443,6 +435,8 @@ impl App {
         release_edit_box(&self.env.borrow());
         self.release_mouse_key("BUTTON1");
         if self.release_link(pos, "LeftButton") {
+            let frame = pos.and_then(|pos| self.hit_test_mouse_button(pos, "LeftButton", false));
+            self.fire_region_mouse_event(frame, "LeftButton", false);
             self.flush_post_script_updates();
             return;
         }
@@ -459,6 +453,9 @@ impl App {
         let over_world = pos.is_some_and(|pos| self.world_at(pos));
         if over_world && (was_dragging || self.world_press.left()) {
             self.drop_on_world();
+        }
+        if pressed.is_empty() {
+            self.fire_region_mouse_event(None, "LeftButton", false);
         }
         self.release_world(pos, "LeftButton");
         // A click with something on the cursor is a click like any other: only a drag gives a
@@ -562,6 +559,7 @@ impl App {
             if !self.is_frame_visible(id) {
                 continue;
             }
+            self.fire_region_mouse_event(Some(id), button_name, false);
             if self.frame_mouse_on_edge(id, button_name, false) {
                 self.fire_mouse_up(id, &env, &argument);
             }
@@ -723,6 +721,10 @@ impl App {
         button_name: &str,
         button_val: &Val,
     ) {
+        self.fire_region_mouse_event(Some(id), button_name, true);
+        if !self.is_frame_visible(id) {
+            return;
+        }
         let enabled = self.is_frame_enabled(id);
         let clicks = enabled && self.frame_clicks_on_edge(id, button_name, true);
         self.press_slider(id, env);
@@ -810,6 +812,9 @@ impl App {
         let others: Vec<u64> = (pressed.iter().copied())
             .filter(|id| Some(*id) != source)
             .collect();
+        if source.is_some() {
+            self.fire_region_mouse_event(source, button_name, false);
+        }
         self.release_on_frames(&others, Some(target), button_name, button);
         self.last_button_click = None;
         if let Err(error) = self.env.borrow().finish_drag(target) {

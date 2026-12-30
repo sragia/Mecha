@@ -173,3 +173,13 @@ fn an_animation_sweeps_the_texture_until_it_ends() {
     // Its own percent is back.
     assert_eq!(after(2.0), [false, false, true, true]);
 }
+
+/// MEASURED on 12.2.0.71601 (cells 8, 11 and 12 of /nextcard).
+#[test]
+fn a_whole_circle_has_no_soft_end() {
+    let env = texture("probe:SetRadialProgressBarFeather(0.25)");
+    env.exec("probe:SetRadialProgressBarPercent(1)").unwrap();
+    assert_eq!(quarters(&env), [true; 4]);
+    env.exec("probe:SetRadialProgressBarPercent(0.75)").unwrap();
+    assert_eq!(quarters(&env), [false, false, true, true]);
+}

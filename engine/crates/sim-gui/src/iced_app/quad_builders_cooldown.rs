@@ -4,12 +4,12 @@
 //! Not modelled: the flash at the end (`SetBlingTexture`). How it moves and fades is unknown.
 
 use iced::{Rectangle, Size};
-use std::f32::consts::{SQRT_2, TAU};
+use std::f32::consts::TAU;
 
 use wow_ui_sim::render::{BlendMode, QuadBatch};
 
 use super::textures::snap_edges_to_pixel_grid;
-use super::{FrameQuadEmit, clip_deformed_texture, clip_to_sector, color_with_alpha};
+use super::{FrameQuadEmit, clip_to_sector, color_with_alpha};
 
 pub(super) fn emit_cooldown_quads(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>) {
     let Some(progress) = frame.widget.cooldown_progress(frame.elapsed_secs) else {
@@ -58,14 +58,11 @@ fn emit_swipe(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, from: f32, hand:
 
 /// The edge texture points from the middle to the top of its file, and turns with the hand.
 ///
-/// MEASURED on 12.2.0.71601 (cells 1, 11 to 14 and 24 of /cooldowncard): the scale enlarges the
-/// picture, but not the rectangle that shows it. That is as large as the frame and turns with the
-/// hand, so the edge ends half the height of the frame away from the middle, also towards a side of
-/// a wide frame, towards a corner and at a scale of 2. With `SetUseCircularEdge` and the default
-/// scale, the square root of 2, the whole picture shows, as at a scale of 1.
-///
-/// INFERRED: a circular edge is smaller by that factor at every scale, and nothing of an edge
-/// shows outside of the frame.
+/// MEASURED on 12.2.0.71601 (cells 1, 11 to 14 and 24 of /cooldowncard, 1 to 6 of /nextcard): the
+/// scale enlarges the picture, but not the rectangle that shows it. That is as large as the frame
+/// and turns with the hand, so the edge ends half the height of the frame away from the middle,
+/// also towards a side of a wide frame, towards a corner and at a scale of 2. In a high frame it
+/// goes out at the sides. `SetUseCircularEdge` only changes the scale that nobody has set.
 fn emit_edge(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, hand: f32) {
     let cooldown = frame.widget;
     let Some(path) = cooldown
@@ -75,10 +72,7 @@ fn emit_edge(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, hand: f32) {
     else {
         return;
     };
-    let mut scale = cooldown.cooldown_edge_scale as f32;
-    if cooldown.cooldown_use_circular_edge {
-        scale /= SQRT_2;
-    }
+    let scale = cooldown.cooldown_edge_scale as f32;
     if scale <= 0.0 {
         return;
     }
@@ -99,7 +93,6 @@ fn emit_edge(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, hand: f32) {
             frame.bounds.center_y() + x * sin + y * cos,
         ];
     }
-    clip_deformed_texture(batch, start, frame.bounds);
 }
 
 #[cfg(test)]
@@ -285,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_points_where_the_hand_is_and_stays_inside_the_frame() {
+    fn the_edge_points_where_the_hand_is_and_ends_half_a_side_from_the_middle() {
         let mut cooldown = cooldown();
         cooldown.cooldown_draw_swipe = false;
         cooldown.cooldown_draw_edge = true;
@@ -305,11 +298,6 @@ mod tests {
         let along = |distance: f32| [20.0 + distance / SQRT_2, 20.0 - distance / SQRT_2];
         assert!(pointer(&batch, along(19.5)));
         assert!(vertex_at(&batch, along(20.5)).is_none());
-        for index in &batch.indices {
-            let [x, y] = batch.vertices[*index as usize].position;
-            let inside = -0.01..=SIZE + 0.01;
-            assert!(inside.contains(&x) && inside.contains(&y));
-        }
     }
 
     #[test]
@@ -319,9 +307,8 @@ mod tests {
         cooldown.cooldown_draw_edge = true;
         cooldown.cooldown_edge_texture = Some("Interface/Edge".to_string());
         // The end of the hand, which points to the right, and the row of the file there.
-        let mut end_at = |scale: f64, circular: bool| {
+        let mut end_at = |scale: f64| {
             cooldown.cooldown_edge_scale = scale;
-            cooldown.cooldown_use_circular_edge = circular;
             let batch = drawn(&cooldown, 102.5);
             let vertices = batch.indices.iter().map(|&i| batch.vertices[i as usize]);
             let end = vertices.max_by(|a, b| a.position[0].total_cmp(&b.position[0]));
@@ -329,17 +316,16 @@ mod tests {
             [end.position[0], end.tex_coords[1]]
         };
         let root = f64::from(SQRT_2);
-        for (scale, circular, expected) in [
-            (1.0, false, [40.0, 0.0]),
-            (2.0, false, [40.0, 0.25]),
-            (0.5, false, [30.0, 0.0]),
-            (root, false, [40.0, 0.5 - 0.5 / SQRT_2]),
-            (root, true, [40.0, 0.0]),
+        for (scale, expected) in [
+            (1.0, [40.0, 0.0]),
+            (2.0, [40.0, 0.25]),
+            (0.5, [30.0, 0.0]),
+            (root, [40.0, 0.5 - 0.5 / SQRT_2]),
         ] {
-            let end = end_at(scale, circular);
+            let end = end_at(scale);
             assert!(
                 (0..2).all(|i| (end[i] - expected[i]).abs() < 0.001),
-                "{scale} {circular}: {end:?}"
+                "{scale}: {end:?}"
             );
         }
     }

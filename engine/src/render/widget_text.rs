@@ -22,6 +22,8 @@ pub struct WidgetTextLayout<'a> {
     /// Size of the letters, relative to the font of the widget.
     pub scale: f32,
     pub alpha: f32,
+    /// How much an animation enlarges the font. The bounds and `scale` have it already.
+    pub stretch: f32,
 }
 
 /// What limits a text, in the units of its FontString. By default nothing.
@@ -50,6 +52,7 @@ impl<'a> WidgetTextLayout<'a> {
             truncate: Self::is_limited(frame),
             scale,
             alpha: 1.0,
+            stretch: 1.0,
         })
     }
 
@@ -70,6 +73,7 @@ impl<'a> WidgetTextLayout<'a> {
             truncate: room.max_lines > 0 || room.height.is_some(),
             scale: scale * frame.text_scale as f32,
             alpha: 1.0,
+            stretch: 1.0,
         }
     }
 
@@ -97,26 +101,24 @@ impl<'a> WidgetTextLayout<'a> {
     /// not of the FontString, whatever the origin of the animation, the alignment, or a scaled
     /// parent (measured in 12.2.0.71601, cells 34, 38, 39 and 54 of /animationcard).
     ///
-    /// INFERRED: a text of several lines keeps its lines and grows as a whole.
+    /// Each line starts where it does without the animation, also in a text that is centered or on
+    /// the right (measured in the same build, cells 17 to 19 of /nextcard).
     pub fn enlarged(self, fonts: &mut WowFontSystem, frame: &'a Frame, factor: f32) -> Self {
         if factor == 1.0 {
             return self;
         }
         let mut text = self.as_drawn(frame);
-        let mut free_before = |text: &Self| {
-            let shown = Letters::Fonts(fonts).shown_text(frame, text);
-            let across = (text.bounds.width - shown.width) * before(text.justify_h);
-            let down = (text.bounds.height - shown.height) * before(text.justify_v);
-            [across, down]
-        };
-        let [across, down] = free_before(&text);
+        let mut shown = |text: &Self| Letters::Fonts(fonts).shown_text(frame, text);
+        let usual = shown(&text);
+        let down = (text.bounds.height - usual.height) * before(text.justify_v);
         text.bounds.width *= factor;
         text.bounds.height *= factor;
         text.scale *= factor;
-        // A larger font is not exactly wider by the factor, so its own size counts.
-        let [across_enlarged, down_enlarged] = free_before(&text);
-        text.bounds.x += across - across_enlarged;
-        text.bounds.y += down - down_enlarged;
+        text.stretch = factor;
+        // A larger font is not exactly wider and higher by the factor, so its own size counts.
+        let large = shown(&text);
+        text.bounds.x += (large.width / factor - usual.width) * before(text.justify_h);
+        text.bounds.y += down - (text.bounds.height - large.height) * before(text.justify_v);
         text
     }
 
@@ -152,6 +154,7 @@ impl<'a> WidgetTextLayout<'a> {
             icon_scale: self.scale,
             justify_h: self.justify_h,
             justify_v: self.justify_v,
+            line_stretch: self.stretch,
             word_wrap: self.word_wrap,
             max_lines: self.max_lines,
             truncate: self.truncate,

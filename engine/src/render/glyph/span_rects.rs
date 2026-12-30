@@ -42,7 +42,11 @@ pub fn styled_text_span_rects(
     let style = request.style;
     let y_offset = vertical_text_offset(style.justify_v, bounds.height, layout.total_height);
     let mut rects = Vec::new();
-    let justify = (style.justify_h, style.glyph_style.outline);
+    let justify = (
+        style.justify_h,
+        style.line_stretch,
+        style.glyph_style.outline,
+    );
     for run in &layout.runs {
         let origin = line_origin(bounds, y_offset, justify, glyph_atlas.raster_scale, run);
         append_run_rects(&mut rects, run, origin, line_height, spans);

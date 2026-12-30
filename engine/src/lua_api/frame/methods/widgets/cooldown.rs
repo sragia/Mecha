@@ -457,11 +457,25 @@ pub(super) fn get_use_aura_display_time(state: &mut LuaState) -> LuaResult<u32> 
     v.into_stack(state)
 }
 
+/// The edge scale that a Cooldown has until `SetEdgeScale` sets one. MEASURED on 12.2.0.71601
+/// (`GetEdgeScale`; cell 14 of /cooldowncard and 6 of /nextcard).
+fn default_edge_scale(circular: bool) -> f64 {
+    if circular {
+        1.0
+    } else {
+        std::f64::consts::SQRT_2
+    }
+}
+
 pub(super) fn set_use_circular_edge(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let enabled = val_to_bool(stack_val(state, 2));
     let mut sim = borrow_state_mut(state)?;
     if let Some(f) = sim.widgets.get_mut_visual(id) {
+        // UNKNOWN: whether it also replaces a scale that was set before. Here it does not.
+        if f.cooldown_edge_scale == default_edge_scale(f.cooldown_use_circular_edge) {
+            f.cooldown_edge_scale = default_edge_scale(enabled);
+        }
         f.cooldown_use_circular_edge = enabled;
     }
     Ok(0)

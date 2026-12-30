@@ -123,7 +123,6 @@ impl App {
         self.sync_mouse_position(pos);
         self.set_mouse_button_state(button.name(), true);
         self.fire_global_mouse_event(button.name(), true);
-        self.fire_region_mouse_event(Some(pos), button.name(), true);
         self.press_other_button(pos, button);
     }
 
@@ -131,9 +130,11 @@ impl App {
         let name = button.name();
         let hit_frame = self.hit_test_mouse_button(pos, name, true);
         if self.press_link(pos, name, hit_frame) {
+            self.fire_region_mouse_event(hit_frame, name, true);
             return;
         }
         let Some(frame) = hit_frame else {
+            self.fire_region_mouse_event(None, name, true);
             self.press_world(pos, name);
             self.press_mouse_key(button.key());
             return;
@@ -187,7 +188,6 @@ impl App {
         }
         self.sync_mouse_position(pos);
         self.set_mouse_button_state(button.name(), false);
-        self.fire_region_mouse_event(Some(pos), button.name(), false);
         self.release_other_button(Some(pos), button);
         self.fire_global_mouse_event(button.name(), false);
     }
@@ -201,7 +201,6 @@ impl App {
         if is_down {
             self.set_mouse_button_state(button.name(), false);
             self.handle_mouse_leave();
-            self.fire_region_mouse_event(None, button.name(), false);
             self.release_other_button(None, button);
             self.fire_global_mouse_event(button.name(), false);
         }
@@ -212,11 +211,16 @@ impl App {
         release_edit_box(&self.env.borrow());
         self.release_mouse_key(button.key());
         if self.release_link(pos, name) {
+            let frame = pos.and_then(|pos| self.hit_test_mouse_button(pos, name, false));
+            self.fire_region_mouse_event(frame, name, false);
             self.flush_post_script_updates();
             return;
         }
-        self.release_world(pos, name);
         let press = self.other_presses.take(button);
+        if press.is_none() {
+            self.fire_region_mouse_event(None, name, false);
+        }
+        self.release_world(pos, name);
         let was_dragging = press.as_ref().is_some_and(|press| press.dragging);
         // In the game the right button lets go of what the cursor holds.
         let clears_cursor = button == OtherButton::Right

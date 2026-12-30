@@ -208,6 +208,59 @@ fn an_event_names_the_frame_under_a_mouse_button_and_nothing_for_the_world() {
     );
 }
 
+/// MEASURED on 12.2.0.71601 (squares 22 and 24 of /nextcard).
+#[test]
+fn an_event_names_each_frame_that_hears_a_click_and_a_texture_that_takes_the_mouse() {
+    let mut app = app_with_window();
+    let frames = r#"
+        local function place(region, x)
+            region:SetSize(40, 40)
+            region:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, -400)
+        end
+        local below = CreateFrame("Button", "Below", UIParent)
+        place(below, 400)
+        below:SetScript("OnMouseDown", function() table.insert(Log, "below down") end)
+        below:SetScript("OnMouseUp", function() table.insert(Log, "below up") end)
+        local top = CreateFrame("Frame", "Top", below)
+        top:SetAllPoints()
+        top:EnableMouse(true)
+        top:SetPropagateMouseClicks(true)
+        top:SetScript("OnMouseDown", function() table.insert(Log, "top down") end)
+        local holder = CreateFrame("Frame", nil, UIParent)
+        place(holder, 500)
+        local picture = holder:CreateTexture("Picture")
+        picture:SetAllPoints()
+        picture:SetColorTexture(1, 1, 1)
+        picture:EnableMouse(true)
+        local events = CreateFrame("Frame")
+        events:RegisterEvent("GLOBAL_REGION_MOUSE_DOWN")
+        events:RegisterEvent("GLOBAL_REGION_MOUSE_UP")
+        events:SetScript("OnEvent", function(_, event, region)
+            table.insert(Log, event:match("_(%u+)$") .. " " .. (region and region:GetName() or "nothing"))
+        end)
+    "#;
+    app.env.borrow().exec(frames).expect("frames");
+    rebuild_hittable_cache(&app);
+    let mut click = |x: f32, right: bool| {
+        let at = Point::new(x, 420.0);
+        app.handle_mouse_move(at);
+        if right {
+            app.handle_right_mouse_down(at);
+            app.handle_right_mouse_up(at);
+        } else {
+            app.handle_mouse_down(at);
+            app.handle_mouse_up(at);
+        }
+        let log = log_and_place(&app).0;
+        let kept = log.split(", ").filter(|entry| !entry.starts_with("event"));
+        kept.collect::<Vec<_>>().join(", ")
+    };
+    let both = "DOWN Top, top down, DOWN Below, below down, UP Top, UP Below, below up";
+    assert_eq!(click(420.0, false), both);
+    assert_eq!(click(420.0, true), both);
+    assert_eq!(click(520.0, false), "DOWN Picture, UP Picture");
+}
+
 #[test]
 fn a_window_follows_the_mouse_until_it_is_stopped_or_hidden() {
     let mut app = app_with_window();
