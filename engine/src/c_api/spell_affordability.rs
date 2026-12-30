@@ -106,11 +106,16 @@ fn cost_maximum(sim: &SimState, power_type: i8) -> i32 {
     }
 }
 
+/// What a cost can take on top of its lowest price, such as 4 more combo points.
+pub(crate) fn optional_points(cost: &SpellPowerCost) -> i32 {
+    cost.optional_cost.max(0) / units_per_point(cost.power_type)
+}
+
 /// The price with the optional part. VERIFIED on Retail (answer 321, C4): not more than the maximum
 /// power. INFERRED: without a pool in the simulator there is no limit.
 pub(crate) fn total_cost_points(sim: &SimState, cost: &SpellPowerCost) -> i32 {
     let lowest = min_cost_points(sim, cost);
-    let total = lowest + cost.optional_cost.max(0) / units_per_point(cost.power_type);
+    let total = lowest + optional_points(cost);
     match power_pool(sim, cost.power_type) {
         Some((_, maximum)) if ACTIVE.uses_retail_model() => total.min(maximum.max(lowest)),
         _ => total,

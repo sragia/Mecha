@@ -1,10 +1,16 @@
 //! Cost, range, cast time, cooldown and charges in the tooltip of a spell, from the client's tables.
 //!
-//! INFERRED: which of them share a line, and that the charges come after them.
+//! MEASURED (`client:12.2.0.71601-probe9.json tooltip.spell.*`, 134 spells): the line of cost and
+//! range and the line of cast time and cooldown are there also when they have nothing to say, with an
+//! empty text on each side that has none. The charges and `Passive` have no right side.
 
 use super::{format_global_numeric, format_global_pair, format_global_text, global_text};
-use crate::c_api::spell_affordability::{cost_applies, min_cost_points, points_per_second};
+use crate::c_api::spell_affordability::{
+    cost_applies, min_cost_points, optional_points, points_per_second,
+};
 use crate::lua_api::methods::borrow_state;
+use crate::spell_cast_rows::{CastRowRule, cast_row_rules};
+use crate::spell_description_resolver::amount_text::filled;
 use crate::spell_description_resolver::grouped;
 use crate::spell_power::{get_spell_power, power_type_name};
 use crate::spell_recovery::{base_cooldown_ms, charges_of};
@@ -31,47 +37,82 @@ pub(super) struct FactLine {
 
 pub(super) fn lines(state: &mut LuaState, spell_id: u32) -> LuaResult<Vec<FactLine>> {
     if sim_data::class_spells::is_passive(spell_id) {
+        // INFERRED: a passive spell never has a cost or a range; the measured ones have neither.
         let passive = global_text(state, "SPELL_PASSIVE").unwrap_or_default();
-        return Ok(line(SPELL_PASSIVE, Some(passive), None)
-            .into_iter()
-            .collect());
+        return Ok(vec![pair(None, None), alone(SPELL_PASSIVE, passive)]);
     }
     let Some(times) = client_catalog::spell_times(spell_id) else {
         return Ok(Vec::new());
     };
     let cost = costs(state, spell_id)?;
-    let range = range(state, times)?;
-    let cast = cast(state, times)?;
+    let range = range(state, spell_id, times)?;
     let (recast, charges) = recast(state, spell_id)?;
-    let lines = [(cost, range), (Some(cast), recast), (charges, None)];
-    let lines = lines.into_iter();
-    Ok(lines
-        .filter_map(|(left, right)| line(NONE, left, right))
-        .collect())
+    let mut lines = vec![pair(cost, range)];
+    lines.extend(cast_line(state, spell_id, times, recast)?);
+    lines.extend(charges.map(|text| alone(NONE, text)));
+    Ok(lines)
 }
 
-/// A text without another on its left stands there itself.
-fn line(line_type: f64, left: Option<String>, right: Option<String>) -> Option<FactLine> {
-    let (left, right) = match (left, right) {
-        (Some(left), right) => (left, right),
-        (None, right) => (right?, None),
+/// A line with two sides. A text without another on its left stands there itself.
+fn pair(left: Option<String>, right: Option<String>) -> FactLine {
+    let (left, right) = match left {
+        Some(left) => (left, right),
+        None => (right.unwrap_or_default(), None),
     };
-    Some(FactLine {
+    FactLine {
+        line_type: NONE,
+        left,
+        right: Some(right.unwrap_or_default()),
+    }
+}
+
+/// A line without a right side.
+fn alone(line_type: f64, left: String) -> FactLine {
+    FactLine {
         line_type,
         left,
-        right,
-    })
+        right: None,
+    }
 }
 
-/// `3 Holy Power`, `2,500 Mana, plus 500 per sec`.
+/// Cast time and cooldown. None for a spell that the client's rules give no such line, such as
+/// Auto Attack. A hidden cast text is empty, or a space beside a cooldown (MEASURED:
+/// `tooltip.spell.251463`; the space is VERIFIED, see `spell_cast_row.rs`). The rules are those of
+/// 12.1.5 (INFERRED for 12.2).
+fn cast_line(
+    state: &mut LuaState,
+    spell_id: u32,
+    times: SpellTimes,
+    recast: Option<String>,
+) -> LuaResult<Option<FactLine>> {
+    let rules = cast_row_rules(spell_id);
+    if rules.has(CastRowRule::NoRow) {
+        return Ok(None);
+    }
+    let recast = recast.filter(|_| !rules.has(CastRowRule::NoCooldownText));
+    let left = match rules.has(CastRowRule::NoCastText) {
+        true if recast.is_some() => " ".to_owned(),
+        true => String::new(),
+        false => cast(state, times)?,
+    };
+    Ok(Some(FactLine {
+        line_type: NONE,
+        left,
+        right: Some(recast.unwrap_or_default()),
+    }))
+}
+
+/// `3 Holy Power`, `2,500 Mana, plus 500 per sec`. Several costs have a line each (MEASURED:
+/// `tooltip.spell.1943`, `25 Energy` above the combo points).
 fn costs(state: &mut LuaState, spell_id: u32) -> LuaResult<Option<String>> {
     let mut texts = Vec::new();
     for cost in get_spell_power(spell_id).unwrap_or_default() {
-        let (applies, amount, per_second) = {
+        let (applies, amount, optional, per_second) = {
             let sim = borrow_state(state)?;
             (
                 cost_applies(&sim, cost),
                 min_cost_points(&sim, cost),
+                optional_points(cost),
                 points_per_second(&sim, cost),
             )
         };
@@ -83,7 +124,14 @@ fn costs(state: &mut LuaState, spell_id: u32) -> LuaResult<Option<String>> {
             kind => kind,
         };
         let (amount, per_second) = (f64::from(amount), f64::from(per_second));
-        let written = grouped(amount, 0);
+        // `1 to 5 Combo |4Point:Points;`, also for a character without such power (MEASURED).
+        let written = if optional > 0 {
+            let highest = grouped(amount + f64::from(optional), 0);
+            let lowest = grouped(amount, 0);
+            filled("INT_SPELL_POINTS_SPREAD_TEMPLATE", &[&lowest, &highest])
+        } else {
+            grouped(amount, 0)
+        };
         let text = if per_second == 0.0 {
             format_global_text(state, &format!("{kind}_COST"), &written)
         } else if amount == 0.0 {
@@ -95,11 +143,14 @@ fn costs(state: &mut LuaState, spell_id: u32) -> LuaResult<Option<String>> {
         // Some powers have no text of their own.
         texts.extend(text.ok());
     }
-    Ok((!texts.is_empty()).then(|| texts.join(", ")))
+    Ok((!texts.is_empty()).then(|| texts.join("\n")))
 }
 
 /// `40 yd range`, `8-25 yd range`, `Melee Range`; none for the caster itself.
-fn range(state: &mut LuaState, times: SpellTimes) -> LuaResult<Option<String>> {
+fn range(state: &mut LuaState, spell_id: u32, times: SpellTimes) -> LuaResult<Option<String>> {
+    if crate::spell_ranges::hides_catalog_range(spell_id) {
+        return Ok(None);
+    }
     let (nearest, farthest) = times.range;
     if times.melee {
         return Ok(global_text(state, "MELEE_RANGE"));

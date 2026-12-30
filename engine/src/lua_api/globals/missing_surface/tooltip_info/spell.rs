@@ -20,6 +20,15 @@ use rilua::vm::state::LuaState;
 
 const SPELL_TOOLTIP_WORD_WRAP_MIN_WIDTH: f64 = 240.0;
 
+/// The line types of the name and the text of an aura. MEASURED
+/// (`client:12.2.0.71601-probe9.json tooltip.aura.*`): both are 0 on 12.2. INFERRED for the older
+/// clients: those of a spell.
+const AURA_LINE_TYPES: (f64, f64) = if cfg!(feature = "retail-12-2-0") {
+    (0.0, 0.0)
+} else {
+    (LINE_TYPE_SPELL_NAME, LINE_TYPE_SPELL_DESCRIPTION)
+};
+
 #[derive(Clone, Copy, PartialEq)]
 enum SpellTooltipSource {
     Direct,
@@ -40,7 +49,7 @@ pub(super) fn push_highlight_spell_line(
 
 fn push_spell_name_line(state: &mut LuaState, lines: Val, index: i64, text: &str) {
     let color = spell_color(state, b"HIGHLIGHT_FONT_COLOR", (1.0, 1.0, 1.0));
-    push_tooltip_line(
+    let line = push_tooltip_line(
         state,
         lines,
         index,
@@ -49,6 +58,11 @@ fn push_spell_name_line(state: &mut LuaState, lines: Val, index: i64, text: &str
         Some(color),
         false,
     );
+    // MEASURED (`client:12.2.0.71601-probe9.json tooltip.spell.*`): an empty grey right side.
+    if cfg!(feature = "retail-12-2-0") {
+        let gray = spell_color(state, b"GRAY_FONT_COLOR", (0.5, 0.5, 0.5));
+        super::builders::publish_right_side(state, line, "", gray);
+    }
 }
 
 /// Return the index of the next row. INFERRED: a spell without a description has no row, instead
@@ -99,7 +113,7 @@ pub(super) fn tooltip_line_count(state: &LuaState, lines: Val) -> i64 {
 
 pub(super) fn resolved_spell_description(state: &LuaState, spell_id: u32) -> String {
     match borrow_state(state) {
-        Ok(sim) => crate::spell_description_resolver::resolve_spell_description(&sim, spell_id),
+        Ok(sim) => crate::spell_description_resolver::resolve_tooltip_description(&sim, spell_id),
         Err(_) => "No description available.".to_string(),
     }
 }
@@ -501,15 +515,7 @@ pub(super) fn tooltip_for_unit_aura(
 
 /// The name and, at the right, how the aura can be dispelled, such as `Magic`.
 fn push_aura_name_line(state: &mut LuaState, lines: Val, aura: &game_data::AuraInfo) {
-    let line = push_tooltip_line(
-        state,
-        lines,
-        1,
-        LINE_TYPE_SPELL_NAME,
-        &aura.name,
-        None,
-        false,
-    );
+    let line = push_tooltip_line(state, lines, 1, AURA_LINE_TYPES.0, &aura.name, None, false);
     if let Some(kind) = aura.dispel_type.as_deref().filter(|kind| !kind.is_empty()) {
         // The parent line already roots its color before any further Lua allocation.
         let color = table_get(state, line, "leftColor");
@@ -537,7 +543,7 @@ fn push_aura_description_line(state: &mut LuaState, lines: Val, index: i64, desc
         state,
         lines,
         index,
-        LINE_TYPE_SPELL_DESCRIPTION,
+        AURA_LINE_TYPES.1,
         description,
         Some(color),
         true,

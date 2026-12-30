@@ -25,19 +25,31 @@ const SECONDS_PER_DAY: f64 = 86400.0;
 const BASE_MASTERY: f64 = 8.0;
 
 pub(super) fn description(sim: &SimState, spell_id: u32) -> String {
-    whole_text(sim, spell_id, |spell| &spell.description)
+    whole_text(sim, spell_id, |spell| &spell.description, false)
+}
+
+/// The description in the data of a tooltip, with the plural escapes of the client.
+pub(super) fn tooltip_description(sim: &SimState, spell_id: u32) -> String {
+    whole_text(sim, spell_id, |spell| &spell.description, true)
 }
 
 /// What the tooltip of the active aura says.
 pub(super) fn aura_description(sim: &SimState, spell_id: u32) -> String {
-    whole_text(sim, spell_id, |spell| &spell.aura_description)
+    whole_text(sim, spell_id, |spell| &spell.aura_description, true)
 }
 
-fn whole_text(sim: &SimState, spell_id: u32, field: fn(&SpellText) -> &str) -> String {
+fn whole_text(
+    sim: &SimState,
+    spell_id: u32,
+    field: fn(&SpellText) -> &str,
+    escapes: bool,
+) -> String {
     let Some(spell) = client_spell_texts::get(spell_id) else {
         return String::new();
     };
-    let text = Reader::new(sim, spell, 0).render(field(spell));
+    let mut reader = Reader::new(sim, spell, 0);
+    reader.escapes = escapes;
+    let text = reader.render(field(spell));
     // What is left of parts that do not apply is not shown.
     text.trim().to_owned()
 }
@@ -76,6 +88,8 @@ struct Reader<'a> {
     depth: u8,
     /// The number that `$lpoint:points;` goes by.
     last_number: f64,
+    /// A time keeps the client's plural escape, such as `|4hour:hrs;`, instead of one of its words.
+    escapes: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -85,6 +99,7 @@ impl<'a> Reader<'a> {
             spell,
             depth,
             last_number: 0.0,
+            escapes: false,
         }
     }
 
@@ -140,7 +155,7 @@ impl<'a> Reader<'a> {
         let mut rest = code;
         let value = self.value(&mut rest)?;
         self.last_number = value.number();
-        shown.push_str(&written(&value));
+        shown.push_str(&written(&value, self.escapes));
         Some(rest)
     }
 
@@ -482,7 +497,9 @@ impl<'a> Reader<'a> {
         }
         let spell = client_spell_texts::get(spell_id);
         spell.map_or_else(String::new, |spell| {
-            Reader::new(self.sim, spell, self.depth + 1).render(field(spell))
+            let mut reader = Reader::new(self.sim, spell, self.depth + 1);
+            reader.escapes = self.escapes;
+            reader.render(field(spell))
         })
     }
 
@@ -814,18 +831,18 @@ fn decimals(text: &str) -> (usize, &str) {
 
 // ── Writing ─────────────────────────────────────────────────────────
 
-fn written(value: &Value) -> String {
+fn written(value: &Value, escapes: bool) -> String {
     match value {
         Value::Amount(number) => trimmed(number.abs()),
         Value::Number(number) => trimmed(*number),
-        Value::Duration(Some(seconds)) => duration(*seconds),
+        Value::Duration(Some(seconds)) => duration(*seconds, escapes),
         Value::Duration(None) => "until canceled".to_owned(),
         Value::Word(word) => word.clone(),
     }
 }
 
 /// `SPELL_DURATION_SEC`, `INT_SPELL_DURATION_SEC` and so on in the client's texts.
-fn duration(seconds: f64) -> String {
+fn duration(seconds: f64, escapes: bool) -> String {
     let (number, one, many) = if seconds < SECONDS_PER_MINUTE {
         (seconds, "sec", "sec")
     } else if seconds < SECONDS_PER_HOUR {
@@ -836,7 +853,14 @@ fn duration(seconds: f64) -> String {
         (seconds / SECONDS_PER_DAY, "day", "days")
     };
     let places = usize::from(number.fract() != 0.0);
-    let unit = if number == 1.0 { one } else { many };
+    // `sec` and `min` have one form. `|4day:days;` is INFERRED from `SPELL_DURATION_DAYS`.
+    let unit = if escapes && one != many {
+        format!("|4{one}:{many};")
+    } else if number == 1.0 {
+        one.to_owned()
+    } else {
+        many.to_owned()
+    };
     format!("{} {unit}", grouped(number, places))
 }
 
@@ -1004,11 +1028,15 @@ mod tests {
 
     #[test]
     fn durations_and_numbers_are_written_like_the_client_does() {
-        let durations = [8.0, 4.5, 90.0, 60.0, 3600.0, 7200.0, 86400.0].map(duration);
+        let seconds = [8.0, 4.5, 90.0, 60.0, 3600.0, 7200.0, 86400.0];
+        let durations = seconds.map(|seconds| duration(seconds, false));
         let expected = [
             "8 sec", "4.5 sec", "1.5 min", "1 min", "1 hour", "2 hrs", "1 day",
         ];
         assert_eq!(durations, expected);
+        // MEASURED in a tooltip: `for 1 |4hour:hrs;.`
+        assert_eq!(duration(3600.0, true), "1 |4hour:hrs;");
+        assert_eq!(duration(90.0, true), "1.5 min");
         let numbers = [1234567.0, 999.0, -1000.0, 0.25, 33.299999].map(trimmed);
         assert_eq!(numbers, ["1,234,567", "999", "-1,000", "0.25", "33.3"]);
         assert_eq!(grouped(-0.2, 0), "0");

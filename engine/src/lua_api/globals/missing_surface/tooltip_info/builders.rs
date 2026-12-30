@@ -109,6 +109,22 @@ pub(super) fn push_tooltip_line(
     line
 }
 
+/// The right side of a line that is there already.
+pub(super) fn publish_right_side(
+    state: &mut LuaState,
+    line: Val,
+    text: &str,
+    rgb: (f64, f64, f64),
+) {
+    // CreateColor executes Lua and may collect; Rust-held Vals are not GC roots.
+    let saved_top = state.top;
+    state.push(line);
+    let color = color_table(state, rgb.0, rgb.1, rgb.2, 1.0);
+    crate::c_api::tooltip_data::publish_rgb(state, color, rgb);
+    crate::c_api::tooltip_data::publish_side(state, line, true, Some(text), color);
+    state.top = saved_top;
+}
+
 fn publish_modern_line(state: &mut LuaState, line: Val, text: &str, rgb: Option<(f64, f64, f64)>) {
     let rgb = rgb
         .or_else(|| client_color(state, b"NORMAL_FONT_COLOR"))

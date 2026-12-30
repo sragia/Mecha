@@ -9,7 +9,7 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 - About 600 answers of the open world differ from Mecha's or have no function in Mecha yet. Many depend on the character, others are
   real gaps: `node tests/conformance/run-client-probe.mjs tests/conformance/client/12.2.0.71601-probe9.json` lists them. The largest
-  groups are text tooltips, animations and auras.
+  groups are tooltips (mostly because of the other character), animations and auras.
 - When a text to speech begins and ends. The voice of the measured computer answered with an internal error.
 - The restrictions in raids, arenas and battlegrounds. A raid encounter counts as the Mythic+ boss that was measured, arenas and
   battlegrounds follow Blizzard's documentation.

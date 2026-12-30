@@ -27,6 +27,24 @@ pub fn resolve_spell_description(sim: &SimState, spell_id: u32) -> String {
         .unwrap_or_else(|| "No description available.".to_string())
 }
 
+/// The description as the data of a tooltip has it. On 12.2 a time in hours or days keeps the
+/// plural escape, such as `1 |4hour:hrs;` (MEASURED: `client:12.2.0.71601-probe9.json
+/// tooltip.spell.1459`), which a FontString draws as `1 hour`. UNKNOWN whether
+/// `C_Spell.GetSpellDescription` has it too.
+pub(crate) fn resolve_tooltip_description(sim: &SimState, spell_id: u32) -> String {
+    #[cfg(feature = "retail-12-2-0")]
+    if !has_supplied_description(sim, spell_id) && crate::spells::get_spell(spell_id).is_some() {
+        return client_text::tooltip_description(sim, spell_id);
+    }
+    resolve_spell_description(sim, spell_id)
+}
+
+fn has_supplied_description(sim: &SimState, spell_id: u32) -> bool {
+    sim.spell_tooltip_inputs
+        .get(&spell_id)
+        .is_some_and(|input| input.description.is_some())
+}
+
 pub fn resolve_spell_description_or_empty(sim: &SimState, spell_id: u32) -> String {
     spell_description(sim, spell_id, None).unwrap_or_default()
 }
@@ -38,10 +56,7 @@ pub fn resolve_item_spell_description(
     spell_id: u32,
     item: (u32, ItemKind),
 ) -> String {
-    let is_supplied = sim
-        .spell_tooltip_inputs
-        .get(&spell_id)
-        .is_some_and(|input| input.description.is_some());
+    let is_supplied = has_supplied_description(sim, spell_id);
     if is_supplied || crate::spell_descriptions::client_spell_description(spell_id).is_some() {
         spell_description(sim, spell_id, Some(item)).unwrap_or_default()
     } else {

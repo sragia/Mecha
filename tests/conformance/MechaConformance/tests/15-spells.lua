@@ -85,16 +85,19 @@ C.inferred("spells.tooltip-lines", "client:GlobalStrings SPELL_RANGE and SPELL_R
 		mana = (cost.requiredAuraID == 0 or cost.hasRequiredAura) and cost.cost or mana
 	end
 	local strike = tooltip(CRUSADER_STRIKE)
-	C.eq(strike[1], "Crusader Strike", "name")
+	-- The empty right sides are measured: client:12.2.0.71601-probe9.json tooltip.spell.*.
+	C.eq(strike[1], "Crusader Strike | ", "name")
 	C.eq(strike[2], BreakUpLargeNumbers(mana) .. " Mana | Melee Range", "cost and range")
 	C.eq(strike[3], "Instant | 6 sec recharge", "cast time and recharge")
 	C.eq(strike[4], "Max 2 Charges", "charges")
 	C.eq(strike[5], C_Spell.GetSpellDescription(CRUSADER_STRIKE), "description")
-	C.eq(tooltip(AVENGERS_SHIELD)[2], "30 yd range", "range without a cost")
-	C.eq(tooltip(DIVINE_SHIELD)[2], "Instant | 5 min cooldown", "neither")
+	C.eq(tooltip(AVENGERS_SHIELD)[2], "30 yd range | ", "range without a cost")
+	C.eq(tooltip(DIVINE_SHIELD)[2], " | ", "neither: the line of cost and range is empty")
+	C.eq(tooltip(DIVINE_SHIELD)[3], "Instant | 5 min cooldown", "cast time and cooldown")
 	C.eq(tooltip(BLESSING_OF_PROTECTION)[3], "Instant | 5 min cooldown", "a single charge")
-	C.eq(tooltip(FIREBALL)[3]:match("%S+ sec cast"), tooltip(FIREBALL)[3], "a cast time")
-	C.eq(tooltip(PARRY)[2], "Passive", "a passive spell")
+	C.eq(tooltip(FIREBALL)[3]:match("%S+ sec cast | "), tooltip(FIREBALL)[3], "a cast time")
+	C.eq(tooltip(PARRY)[2], " | ", "a passive spell has no cost and no range")
+	C.eq(tooltip(PARRY)[3], "Passive", "a passive spell")
 end)
 
 C.inferred("spells.descriptions-with-numbers", "client:Spell.Description_lang", function()

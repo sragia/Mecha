@@ -55,6 +55,10 @@ PTR does as Retail, Era and Anniversary as Forever, Wrath as Mists.
   (1454). Mists: the rounded number of the table, `15%`. INFERRED: no cost line while the maximum health
   is 0.
 - [ ] Amounts have digit groups and no abbreviation: `1,250 Mana`. Wrath has plain digits (INFERRED).
+- [ ] 12.2: `GetSpellPowerCost` gives no more than the character's maximum of the power, also a maximum of 0: 1 combo point for a
+  character without them, while the tooltip says `1 to 5 Combo |4Point:Points;` (MEASURED, `tooltip.spell-numbers.1943`).
+- [ ] 12.2: the range that 12.1.5 hid stays hidden (`tools/gen_hidden_ranges.py`; MEASURED for 25771, 125439 and 322101, INFERRED
+  for the rest).
 - [ ] Forever: Warriors and Mages do not see combo points. The client tests 8388608 in their
   `ChrClasses.Flags`; the name of the flag is UNKNOWN.
 - [ ] `Uses 100% mana` is a row of its own for a spell that uses all power (`SpellMisc` attribute group 1,

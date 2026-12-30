@@ -557,6 +557,19 @@ fn test_c_tooltip_info_get_spell_book_item_returns_spell_tooltip_lines() {
     );
 }
 
+/// The line types of an aura tooltip. MEASURED (`client:12.2.0.71601-probe9.json tooltip.aura.*`):
+/// both lines have type 0 on 12.2; the older clients have those of a spell.
+fn with_aura_line_types(lua: &str) -> String {
+    if !cfg!(feature = "retail-12-2-0") {
+        return lua.to_owned();
+    }
+    lua.replace("TooltipDataLineType.SpellName", "TooltipDataLineType.None")
+        .replace(
+            "TooltipDataLineType.SpellDescription",
+            "TooltipDataLineType.None",
+        )
+}
+
 #[test]
 fn test_c_tooltip_info_get_unit_buff_returns_aura_tooltip_lines() {
     let env = WowLuaEnv::new().unwrap();
@@ -577,7 +590,7 @@ fn test_c_tooltip_info_get_unit_buff_returns_aura_tooltip_lines() {
     }
 
     let has_real_tooltip: bool = env
-        .eval(
+        .eval(&with_aura_line_types(
             r#"
             local tooltip = C_TooltipInfo.GetUnitBuff("player", 1, "HELPFUL")
             local auraTooltip = C_TooltipInfo.GetUnitAura("player", 1, "HELPFUL")
@@ -613,7 +626,7 @@ fn test_c_tooltip_info_get_unit_buff_returns_aura_tooltip_lines() {
                 and auraDescriptionLine.leftText ~= ""
                 and auraDescriptionLine.wrapText == true
             "#,
-        )
+        ))
         .unwrap();
     assert!(
         has_real_tooltip,
@@ -654,7 +667,7 @@ fn test_c_tooltip_info_get_unit_aura_instance_getters_return_expected_tooltips()
     seed_c_tooltip_info_test_state(&env);
 
     let has_expected_tooltips: bool = env
-        .eval(
+        .eval(&with_aura_line_types(
             r#"
             local buffTooltip = C_TooltipInfo.GetUnitBuffByAuraInstanceID("player", 1, "HELPFUL")
             local auraTooltip = C_TooltipInfo.GetUnitAuraByAuraInstanceID("player", 1)
@@ -685,7 +698,7 @@ fn test_c_tooltip_info_get_unit_aura_instance_getters_return_expected_tooltips()
                 and auraDurationLine.leftText == "1 hr"
                 and debuffIsEmpty
             "#,
-        )
+        ))
         .unwrap();
     assert!(
         has_expected_tooltips,
@@ -706,7 +719,7 @@ fn test_c_tooltip_info_get_unit_aura_returns_helpful_and_harmful_tooltips() {
     seed_c_tooltip_info_test_state(&env);
 
     let has_expected_tooltips: bool = env
-        .eval(
+        .eval(&with_aura_line_types(
             r#"
             local helpfulTooltip = C_TooltipInfo.GetUnitAura("player", 1, "HELPFUL")
             local harmfulTooltip = C_TooltipInfo.GetUnitAura("player", 1, "HARMFUL")
@@ -727,7 +740,7 @@ fn test_c_tooltip_info_get_unit_aura_returns_helpful_and_harmful_tooltips() {
                 and helpfulDurationLine.leftText == "1 hr"
                 and harmfulIsEmpty
             "#,
-        )
+        ))
         .unwrap();
     assert!(
         has_expected_tooltips,

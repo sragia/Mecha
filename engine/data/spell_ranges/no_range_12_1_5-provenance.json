@@ -1,0 +1,14 @@
+{
+  "generator": "tools/gen_hidden_ranges.py",
+  "sources": {
+    "data/spell_ranges/retail.bin": "3dd3736b9c512ba6eaf555b39392ae4ccdfbd72981defff0d0d2b2641e8735f8",
+    "data/db2/retail-12.1.5.70783/SpellName.csv": "60a20a27fd16cd1611ac255cdf9ff716e04a8e9fb76c1b7fea4f522ef17d34ef",
+    "crates/sim-data/data/client_spells.bin": "ae7d25e5ee581028008427710fc33aef04e52b9e8aa14e158328af84c9a35400"
+  },
+  "outputs": {
+    "data/spell_ranges/no_range_12_1_5.bin": {
+      "rows": 13714,
+      "sha256": "87a0cc5436e7d5f2c6b8822e7c18e9af6c335cc84d4e6b53d0d32d4ed54a5441"
+    }
+  }
+}

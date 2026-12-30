@@ -37,7 +37,8 @@ use super::action_usability::{is_replacement, push_usability, replacement, spell
 use super::helpers::ensure_namespace;
 use crate::c_api::item_spell::{parse_prefixed_id, spell_link_for_id};
 use crate::c_api::spell_affordability::{
-    cost_applies, has_required_aura, min_cost_points, points_per_second, total_cost_points,
+    cost_applies, has_required_aura, min_cost_points, points_per_second, power_pool,
+    total_cost_points,
 };
 use crate::lua_api::globals::combat_verbs::known_rank_by_name;
 use crate::lua_api::globals::spellbook_data;
@@ -829,10 +830,24 @@ fn power_cost_entry(
     PowerCostEntry {
         cost,
         min_cost: amount(min_cost_points(sim, cost)),
-        total_cost: amount(total_cost_points(sim, cost)),
+        total_cost: amount(listed_cost_points(sim, cost)),
         per_second: amount(points_per_second(sim, cost)),
         has_required_aura: has_required_aura(sim, cost),
     }
+}
+
+/// The `cost` of an entry: not more than the character's maximum of the power. MEASURED on 12.2
+/// (`tooltip.spell-numbers.1943`): 1, not 5, combo points for a character whose maximum is 0. The
+/// tooltip still says `1 to 5`.
+fn listed_cost_points(
+    sim: &crate::lua_api::SimState,
+    cost: &crate::spell_power::SpellPowerCost,
+) -> i32 {
+    let lacks_power = cfg!(feature = "retail-12-2-0") && power_pool(sim, cost.power_type).is_none();
+    if lacks_power {
+        return min_cost_points(sim, cost);
+    }
+    total_cost_points(sim, cost)
 }
 
 fn power_cost_entry_table(state: &mut LuaState, entry: &PowerCostEntry) -> Val {

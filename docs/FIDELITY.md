@@ -67,8 +67,12 @@ Assumed: the ranges of most enumerations, that a line with one end at a nameplat
   CVars; there is no camera. Why `UnitFrame` has level 2 is not known.
 - **What a cooldown or an animation looks like while it runs** follows the documentation and Blizzard's own code, corrected where a screenshot of
   the client showed something else.
-- **Spell tooltips.** The client builds the lines for cost, range, cast time, cooldown and remaining time itself, so their order and
-  colours are assumed. The numbers in a description follow the formulas in the client's tables with the stats of the simulated
+- **Spell tooltips.** The client builds the lines for cost, range, cast time, cooldown and remaining time itself. The shape of the
+  data of `C_TooltipInfo` for a spell and for a buff was compared with the client on 12.2: line types, empty texts and the two
+  cost lines. Not simulated: the lines for a required form or weapon, the cast line of an empowered spell, and the client's
+  line ends in descriptions (`\n` here, `\r\n` there). Which spells hide their range comes from the tables of 12.1.5, the rules
+  of the cast line too. The order and colours of the other lines are assumed.
+  The numbers in a description follow the formulas in the client's tables with the stats of the simulated
   character, and a condition that Mecha does not know counts as not met.
 - **Pages of `SimpleHTML` frames.** A player's list of the regions of a page shows that it consists of texts and textures. How they hang
   together, and which tags count, follows rebuilt code of the 3.3.5 client.

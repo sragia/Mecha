@@ -92,6 +92,19 @@ pub fn spell_range(spell_id: u32) -> SpellRange {
     decode_set(&sets()[set as usize])
 }
 
+/// A spell that 12.1.5 had without a range record (`tools/gen_hidden_ranges.py`): the client hides
+/// the range that the 12.2 catalog has for it, such as that of Forbearance. MEASURED for three spells
+/// (`tooltip.spell.25771`, `.125439` and `.322101`), INFERRED for the others.
+#[cfg(feature = "retail-12-2-0")]
+pub(crate) fn hides_catalog_range(spell_id: u32) -> bool {
+    static HIDDEN: &[u8] = include_bytes!("../data/spell_ranges/no_range_12_1_5.bin");
+    HIDDEN
+        .as_chunks::<4>()
+        .0
+        .binary_search_by_key(&spell_id, |bytes| u32::from_le_bytes(*bytes))
+        .is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
