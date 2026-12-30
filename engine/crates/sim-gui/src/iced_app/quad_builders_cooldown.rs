@@ -59,13 +59,12 @@ fn emit_swipe(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, from: f32, hand:
 /// The edge texture points from the middle to the top of its file, and turns with the hand.
 ///
 /// MEASURED on 12.2.0.71601 (cells 1, 11 to 14 and 24 of /cooldowncard): the scale enlarges the
-/// picture, but not the square that shows it. That is as large as the frame and turns with the
-/// hand, so the edge ends half a side of the frame away from the middle, also towards a corner and
-/// at a scale of 2. In a wide frame it is as large as the frame is high. With `SetUseCircularEdge` and the default scale, the square root of 2, the
-/// whole picture shows, as at a scale of 1.
+/// picture, but not the rectangle that shows it. That is as large as the frame and turns with the
+/// hand, so the edge ends half the height of the frame away from the middle, also towards a side of
+/// a wide frame, towards a corner and at a scale of 2. With `SetUseCircularEdge` and the default
+/// scale, the square root of 2, the whole picture shows, as at a scale of 1.
 ///
-/// INFERRED: in a high frame it is as large as the frame is wide; a circular edge is smaller by
-/// that factor at every scale; and nothing of an edge
+/// INFERRED: a circular edge is smaller by that factor at every scale, and nothing of an edge
 /// shows outside of the frame.
 fn emit_edge(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, hand: f32) {
     let cooldown = frame.widget;
@@ -89,12 +88,15 @@ fn emit_edge(batch: &mut QuadBatch, frame: &FrameQuadEmit<'_>, hand: f32) {
     let part = Rectangle::new([(1.0 - shown) / 2.0; 2].into(), Size::new(shown, shown));
     batch.push_textured_path_uv(frame.bounds, part, path, color, BlendMode::Alpha);
     let (sin, cos) = (hand * TAU).sin_cos();
-    let half = scale.min(1.0) * frame.bounds.width.min(frame.bounds.height) / 2.0;
+    let half = scale.min(1.0) / 2.0;
+    let [half_width, half_height] =
+        [frame.bounds.width, frame.bounds.height].map(|side| side * half);
     let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     for (vertex, (x, y)) in batch.vertices[start..].iter_mut().zip(corners) {
+        let (x, y) = (x * half_width, y * half_height);
         vertex.position = [
-            frame.bounds.center_x() + (x * cos - y * sin) * half,
-            frame.bounds.center_y() + (x * sin + y * cos) * half,
+            frame.bounds.center_x() + x * cos - y * sin,
+            frame.bounds.center_y() + x * sin + y * cos,
         ];
     }
     clip_deformed_texture(batch, start, frame.bounds);
