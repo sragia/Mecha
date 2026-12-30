@@ -69,7 +69,7 @@ fn drawn_text_width(text_scale: f64) -> f32 {
     let mut font_sys = WowFontSystem::new();
     let mut glyph_atlas = GlyphAtlas::new();
     let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(600.0, 100.0));
-    let layout = WidgetTextLayout::of_font_string(&font_sys, &frame, bounds, 1.0).unwrap();
+    let layout = WidgetTextLayout::of_font_string(&font_sys, &frame, bounds).unwrap();
     let mut text_renderer = WidgetTextRenderer {
         batch: &mut batch,
         font_sys: &mut font_sys,

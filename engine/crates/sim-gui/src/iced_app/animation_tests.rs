@@ -311,7 +311,7 @@ fn a_font_string_grows_by_its_font_or_by_its_letters() {
             r"probe:Hide()
             local text = owner:CreateFontString()
             text:SetFont('Fonts\\FRIZQT__.TTF', 20, ''); text:SetTextColor(1, 0, 1)
-            text:SetPoint('CENTER'); text:SetText('H')
+            text:SetPoint('CENTER'); text:SetText('H'); TEXT = text
             text:SetScaleAnimationMode(Enum.FontStringScaleAnimationMode.{mode})
             animate('Scale', text):SetScale(5, 5)"
         ))
@@ -328,6 +328,7 @@ fn a_font_string_grows_by_its_font_or_by_its_letters() {
     for (mode, picture_grows) in [("FontSize", true), ("Vertex", false)] {
         let env = text(mode);
         let [height, picture] = heights(&env);
+        let before = extent(&env);
         env.fire_on_update(1.0).unwrap();
         let [grown, grown_picture] = heights(&env);
         assert!(
@@ -336,8 +337,34 @@ fn a_font_string_grows_by_its_font_or_by_its_letters() {
         );
         assert_eq!(grown_picture > picture * 2.0, picture_grows, "{mode}");
         let [left, top, right, bottom] = extent(&env);
-        let middle = [(left + right) / 2.0, (top + bottom) / 2.0];
-        assert!((middle[0] - 120.0).abs() < 3.0 && (middle[1] - 110.0).abs() < 5.0);
+        let near = |[x, y]: [f32; 2], [to_x, to_y]: [f32; 2], within: f32| {
+            assert!(
+                (x - to_x).abs() < within && (y - to_y).abs() < within,
+                "{mode}: {x} {y} instead of {to_x} {to_y}"
+            );
+        };
+        // A font grows from the upper left corner of the text, letters from its middle (measured
+        // in 12.2.0.71601, cells 38 and 40 of /animationcard).
+        if mode == "FontSize" {
+            // The margins of the letter to that corner grow with it. They are compared in the
+            // size of the small letter, whose edges are rounded to pixels.
+            let [width, height]: [f32; 2] = env
+                .eval::<(f32, f32)>("return TEXT:GetStringWidth(), TEXT:GetStringHeight()")
+                .unwrap()
+                .into();
+            let corner = [120.0 - width / 2.0, 110.0 - height / 2.0];
+            near(
+                [(left - corner[0]) / 3.0, (top - corner[1]) / 3.0],
+                [before[0] - corner[0], before[1] - corner[1]],
+                2.0,
+            );
+        } else {
+            near(
+                [(left + right) / 2.0, (top + bottom) / 2.0],
+                [120.0, 110.0],
+                5.0,
+            );
+        }
     }
 }
 

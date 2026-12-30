@@ -559,10 +559,10 @@ fn emit_fontstring_quads(
     };
     let bounds = button::button_text_bounds(frame);
     let stretch = frame.registry.font_stretch(frame.widget);
-    if let Some(layout) = WidgetTextLayout::of_font_string(fs, frame.widget, bounds, stretch) {
+    if let Some(layout) = WidgetTextLayout::of_font_string(fs, frame.widget, bounds) {
         let layout = WidgetTextLayout {
             alpha: frame.eff_alpha,
-            ..layout
+            ..layout.enlarged(fs, frame.widget, stretch)
         };
         let mut text_renderer = WidgetTextRenderer {
             batch,

@@ -10,7 +10,7 @@ use wow_ui_sim::widget::{Affine2, Quad, WidgetRegistry, WidgetType};
 
 /// The map, in layout units, that animations apply to what is drawn for region
 /// `id` whose layout screen rect is `bounds`. A line takes its stroke as its quad.
-/// A FontString whose font grows is laid out again, see `font_stretch`.
+/// A FontString whose font grows is drawn with a larger font instead, see `font_stretch`.
 pub(in crate::iced_app) fn region_transform(
     registry: &WidgetRegistry,
     id: u64,

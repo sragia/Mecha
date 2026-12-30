@@ -46,7 +46,8 @@ impl PivotTransform {
     /// size. "The direction of scaling respects horizontal and vertical
     /// justification settings (eg. text at the bottom-right scaling up grows
     /// toward the top-left)" (Blizzard's API documentation,
-    /// `FontStringScaleAnimationMode`).
+    /// `FontStringScaleAnimationMode`). MEASURED on 12.2.0.71601 (cells 38 to 42
+    /// of /animationcard): that is so for `Vertex` only.
     fn map(&self, quad: Quad, text_point: Option<[f32; 2]>) -> Affine2 {
         let (origin, offset) = match (self.change, text_point) {
             // UNKNOWN: where the text-local zero is; the rect centre is used.
@@ -227,7 +228,7 @@ impl WidgetRegistry {
     }
 
     /// `drawn_transform` for the vertices that are laid out for the region: a
-    /// FontString whose font grows (`font_stretch`) is laid out again in its box.
+    /// FontString whose font grows (`font_stretch`) is drawn with a larger font instead.
     pub fn drawn_vertex_transform(&self, id: u64, quad: Quad) -> Option<Affine2> {
         let keeps_scales = !scales_its_font(self.get(id)?);
         self.drawn_transform_of(id, quad, |pivot| keeps_scales || !is_scale(pivot))
@@ -254,9 +255,8 @@ impl WidgetRegistry {
         }))
     }
 
-    /// How much higher animations make the font of a FontString, which "may adjust the
-    /// layout of text if used on a fixed-size font string" (Blizzard's API documentation,
-    /// `FontStringScaleAnimationMode`).
+    /// How much higher animations make the font of a FontString. `WidgetTextLayout::enlarged`
+    /// says where the text goes.
     pub fn font_stretch(&self, fontstring: &Frame) -> f32 {
         if !scales_its_font(fontstring) || !self.is_region_animated(fontstring.id) {
             return 1.0;

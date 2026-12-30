@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use iced::{Point, Rectangle, Size};
 
 use super::font::{WowFontSystem, line_height};
-use super::glyph::{GlyphStyle, InlineTextRequest, InlineTextRun, TextLayoutCacheRequest};
+use super::glyph::{GlyphStyle, InlineTextRequest, InlineTextRun, Letters, TextLayoutCacheRequest};
 use super::indented_wrap::indent_in_units;
 use super::shader::GLYPH_ATLAS_TEX_INDEX;
 use crate::widget::{Frame, TextJustify, TextSegment, WidgetType};
@@ -33,14 +33,13 @@ pub struct TextRoom {
 }
 
 impl<'a> WidgetTextLayout<'a> {
-    /// The text of a FontString. An animation may stretch its letters.
+    /// The text of a FontString.
     pub fn of_font_string(
         fonts: &WowFontSystem,
         frame: &'a Frame,
         bounds: Rectangle,
-        stretch: f32,
     ) -> Option<Self> {
-        let scale = letter_scale(frame) * stretch;
+        let scale = letter_scale(frame);
         Some(Self {
             text: Cow::Borrowed(frame.text.as_deref()?),
             bounds: one_line_at_least(fonts, frame, bounds, scale),
@@ -94,6 +93,33 @@ impl<'a> WidgetTextLayout<'a> {
         self
     }
 
+    /// The text as an animation enlarges its font. It grows from the upper left corner of the text,
+    /// not of the FontString, whatever the origin of the animation, the alignment, or a scaled
+    /// parent (measured in 12.2.0.71601, cells 34, 38, 39 and 54 of /animationcard).
+    ///
+    /// INFERRED: a text of several lines keeps its lines and grows as a whole.
+    pub fn enlarged(self, fonts: &mut WowFontSystem, frame: &'a Frame, factor: f32) -> Self {
+        if factor == 1.0 {
+            return self;
+        }
+        let mut text = self.as_drawn(frame);
+        let mut free_before = |text: &Self| {
+            let shown = Letters::Fonts(fonts).shown_text(frame, text);
+            let across = (text.bounds.width - shown.width) * before(text.justify_h);
+            let down = (text.bounds.height - shown.height) * before(text.justify_v);
+            [across, down]
+        };
+        let [across, down] = free_before(&text);
+        text.bounds.width *= factor;
+        text.bounds.height *= factor;
+        text.scale *= factor;
+        // A larger font is not exactly wider by the factor, so its own size counts.
+        let [across_enlarged, down_enlarged] = free_before(&text);
+        text.bounds.x += across - across_enlarged;
+        text.bounds.y += down - down_enlarged;
+        text
+    }
+
     /// `px_per_unit` is the screen pixels per unit of the bounds.
     pub fn shape<'s>(&'s self, frame: &'s Frame, px_per_unit: f32) -> TextLayoutCacheRequest<'s> {
         TextLayoutCacheRequest {
@@ -139,6 +165,15 @@ impl<'a> WidgetTextLayout<'a> {
             glyph_style: GlyphStyle::of(frame),
             alpha: self.alpha,
         }
+    }
+}
+
+/// The part of the free room that lies before a text.
+fn before(justify: TextJustify) -> f32 {
+    match justify {
+        TextJustify::Left => 0.0,
+        TextJustify::Center => 0.5,
+        TextJustify::Right => 1.0,
     }
 }
 
@@ -213,7 +248,7 @@ mod tests {
         frame.width_is_text_auto = width.is_none();
         let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(40.0, 20.0));
         let fonts = WowFontSystem::new_without_casc();
-        let text = WidgetTextLayout::of_font_string(&fonts, &frame, bounds, 1.0).unwrap();
+        let text = WidgetTextLayout::of_font_string(&fonts, &frame, bounds).unwrap();
         text.as_drawn(&frame).word_wrap
     }
 

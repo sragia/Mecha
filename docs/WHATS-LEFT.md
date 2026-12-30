@@ -32,7 +32,7 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 - The edge of a cooldown is shorter, and `SetRadialProgressBarFeather` makes the edge of a circle soft.
 - A frame with `SetClipsChildren` cuts at its usual place while an animation scales or turns it.
-- A text that an animation scales, by itself or with its frame, stands further to the right.
+- A text of several lines whose font grows by a scale animation was never compared.
 
 **Windows and mouse**
 

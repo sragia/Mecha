@@ -150,7 +150,7 @@ fn link_areas(widgets: &WidgetRegistry, id: u64, fonts: &mut WowFontSystem) -> V
     let Some((region, bounds)) = widgets.get(id).zip(bounds_on_screen(widgets, id)) else {
         return Vec::new();
     };
-    let Some(text) = WidgetTextLayout::of_font_string(fonts, region, bounds, 1.0) else {
+    let Some(text) = WidgetTextLayout::of_font_string(fonts, region, bounds) else {
         return Vec::new();
     };
     let written = region.text.as_deref().unwrap_or_default();
