@@ -85,7 +85,51 @@ fn fake_chat_pick_cycles_messages() {
     );
 }
 
+/// Each of the four tickers sends its line as the event of its type, which the chat frames print.
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[test]
+fn fake_chat_lines_arrive_as_events() {
+    use crate::common::event_log;
+
+    let env = env();
+    env.exec(
+        r#"
+        ChatFrame1 = CreateFrame("ScrollingMessageFrame", "ChatFrame1", UIParent)
+        C_Timer.After = function(_, callback) callback() end
+        C_Timer.NewTicker = function(_, callback) callback() end
+        "#,
+    )
+    .unwrap();
+    event_log::install(&env);
+    wow_ui_sim::lua_api::chat_init::show_chat_frame(&env);
+
+    let lines: Vec<_> = event_log::take(&env)
+        .iter()
+        .map(|line| line.split('|').map(str::to_owned).collect::<Vec<_>>())
+        .filter(|line| line[0].starts_with("CHAT_MSG_") && line[0] != "CHAT_MSG_CHANNEL_NOTICE")
+        .collect();
+    let types: Vec<_> = lines.iter().map(|line| line[0].as_str()).collect();
+    assert_eq!(
+        types,
+        [
+            "CHAT_MSG_CHANNEL",
+            "CHAT_MSG_CHANNEL",
+            "CHAT_MSG_SAY",
+            "CHAT_MSG_GUILD"
+        ]
+    );
+    // channelName, zoneChannelID, channelIndex, channelBaseName and lineID.
+    let trade = &lines[1];
+    assert_eq!(
+        [&trade[4], &trade[7], &trade[8], &trade[9], &trade[11]],
+        ["2. Trade", "2", "2", "Trade", "2"]
+    );
+    let printed = &env.state().borrow().message_frames;
+    assert!(printed.values().all(|frame| frame.messages.is_empty()));
+}
+
 /// Each of the four tickers posts to ChatFrame1.
+#[cfg(not(any(feature = "client-retail", feature = "client-wowforever")))]
 #[test]
 fn fake_chat_tickers_add_their_messages_to_the_chat_frame() {
     let env = env();

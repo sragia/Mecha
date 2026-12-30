@@ -9,8 +9,10 @@
 //!                             `message_log`; queue `CHAT_MSG_ADDON` when the
 //!                             message comes back to the player.
 //! - `SendChatMessage(message, chatType, language, target)` — append to
-//!                             `message_log` with kind `"chat"`. Only `AFK`
-//!                             and `DND` fire events (see `chat_status`).
+//!                             `message_log` with kind `"chat"`. The player
+//!                             gets the line back as its `CHAT_MSG_*` event
+//!                             (see `chat_lines`); `AFK` and `DND` change
+//!                             the status (see `chat_status`).
 //!
 //! Registered from `register_tail_globals` after `missing_surface`.
 
@@ -236,11 +238,17 @@ fn send_chat_message(state: &mut LuaState) -> LuaResult<u32> {
         "chat",
         String::new(),
         message.clone(),
-        chat_type,
-        target,
+        chat_type.clone(),
+        target.clone(),
     )?;
+    if status || message.is_empty() {
+        return Ok(0);
+    }
+    #[cfg(all(local_channel_api, not(feature = "client-wrath")))]
+    if super::chat_lines::echo(state, &message, &chat_type, &target)? {
+        return Ok(0);
+    }
     match whisper_to {
-        _ if status || message.is_empty() => {}
         Some(target) => publish_whisper_inform(state, &message, &target)?,
         None => append_chat_frame_message(state, message)?,
     }

@@ -137,6 +137,45 @@ fn send_chat_message_logs_entry_without_firing_event() {
     assert_eq!(entry.channel, "SAY");
 }
 
+#[cfg(any(feature = "client-retail", feature = "client-wowforever"))]
+#[test]
+fn a_sent_line_comes_back_as_the_event_of_its_type() {
+    let env = env();
+    event_log::install(&env);
+    let name: String = env.eval("return (UnitName('player'))").unwrap();
+    let mut heard = |send: &str| {
+        env.exec(send).unwrap();
+        event_log::take(&env)
+            .iter()
+            .filter(|line| line.starts_with("CHAT_MSG_") && !line.contains("_NOTICE|"))
+            .map(|line| {
+                let parts: Vec<_> = line.split('|').collect();
+                let sender = parts[2].split('-').next().unwrap();
+                format!("{} {} {} {}", parts[0], parts[1], sender, parts[8])
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for (send, line) in [
+        ("SendChatMessage('hi')", format!("CHAT_MSG_SAY hi {name} 0")),
+        (
+            "SendChatMessage('hi', 'guild')",
+            format!("CHAT_MSG_GUILD hi {name} 0"),
+        ),
+        (
+            "SendChatMessage('hi', 'WHISPER', nil, 'Bob')",
+            "CHAT_MSG_WHISPER_INFORM hi Bob 0".into(),
+        ),
+        (
+            "JoinPermanentChannel('General'); SendChatMessage('hi', 'CHANNEL', nil, 1)",
+            format!("CHAT_MSG_CHANNEL hi {name} 1"),
+        ),
+        ("SendChatMessage('hi', 'CHANNEL', nil, 7)", String::new()),
+    ] {
+        assert_eq!(heard(send), line, "{send}");
+    }
+}
+
 #[test]
 fn send_chat_message_whisper_preserves_target() {
     let env = env();

@@ -149,3 +149,17 @@ fn inferred_tainted_positional_formatting_preserves_secrecy_and_stack_taint() {
     assert_inferred_tainted_formatting("%1$.5s", "%1$12s");
 }
 }
+
+#[test]
+fn a_secret_format_works_for_code_that_may_read_it() {
+    let env = inject_host_secret_string();
+    env.exec(
+        r#"
+        -- As the chat frames do: "%s says: " .. message, with the name of the sender.
+        assert(issecretvalue(string.format('%s says: ' .. HostSecretString, 'Bob')))
+        SecretFormatResult = string.format(HostSecretString, 'unused')
+        "#,
+    )
+    .expect("secure code formats by a secret text");
+    assert_secret_payload(&env, "SecretFormatResult");
+}

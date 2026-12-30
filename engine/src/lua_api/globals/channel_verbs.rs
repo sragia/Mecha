@@ -180,7 +180,21 @@ pub(crate) fn join_permanent_channel(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     };
     let frame_id = stack_i32(state, 3).filter(|id| (1..=10).contains(id));
-    let (local_id, joined) = join_and_route_channel(state, &name, frame_id)?;
+    join_channel(state, &name, frame_id)?;
+    let canonical_name = create_string(state, &name);
+    state.push(Val::Num(channel_type(&name)));
+    state.push(canonical_name);
+    Ok(2)
+}
+
+/// Joins a channel, unless the player is in it, and gives its number.
+#[cfg(local_channel_api)]
+pub(crate) fn join_channel(
+    state: &mut LuaState,
+    name: &str,
+    frame: Option<i32>,
+) -> LuaResult<usize> {
+    let (local_id, joined) = join_and_route_channel(state, name, frame)?;
     // Commit membership/routing before callbacks query GetChannelName. Event
     // timing/order is an inferred local policy, not a native server recording.
     if joined {
@@ -189,15 +203,12 @@ pub(crate) fn join_permanent_channel(state: &mut LuaState) -> LuaResult<u32> {
             "CHAT_MSG_CHANNEL_NOTICE",
             "YOU_JOINED",
             local_id,
-            &name,
+            name,
             "",
         );
         fire_named_event_state(state, "CHANNEL_UI_UPDATE", &[]);
     }
-    let canonical_name = create_string(state, &name);
-    state.push(Val::Num(channel_type(&name)));
-    state.push(canonical_name);
-    Ok(2)
+    Ok(local_id)
 }
 
 #[cfg(local_channel_api)]

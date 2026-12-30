@@ -172,6 +172,17 @@ fn public_short_and_other_contexts_preserve_existing_hyphen_pattern() {
 }
 
 #[test]
+fn none_drops_only_the_realm_of_the_player() {
+    let env = WowLuaEnv::new().expect("env");
+    env.exec(
+        "local own = 'Alessio-' .. GetNormalizedRealmName()
+        assert(Ambiguate(own, 'none') == 'Alessio')
+        assert(Ambiguate(own .. 'x', 'none') == own .. 'x')",
+    )
+    .unwrap();
+}
+
+#[test]
 fn public_none_preserves_fullname_with_or_without_hyphens() {
     fixture_env()
         .exec(

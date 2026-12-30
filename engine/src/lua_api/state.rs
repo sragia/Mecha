@@ -1702,6 +1702,7 @@ macro_rules! build_empty_sim_state {
             can_teleport: true,
             has_hearthstone: true,
             message_log: Vec::new(),
+            last_chat_line_id: 0,
             keybindings: Keybindings::default(),
             debug_borders: false,
             debug_anchors: false,

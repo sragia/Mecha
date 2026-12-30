@@ -37,6 +37,8 @@ pub mod battlefield_lfg_probes;
 pub mod battlefield_verbs;
 pub(crate) mod camera_zoom;
 pub mod channel_verbs;
+#[cfg(all(local_channel_api, not(feature = "client-wrath")))]
+pub(crate) mod chat_lines;
 pub mod chat_frame_util;
 mod chat_status;
 pub mod chat_window_verbs;

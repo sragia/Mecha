@@ -1,6 +1,6 @@
 //! Chat frame initialization — simulator features, not workarounds.
 //!
-//! Shows ChatFrame1 and posts fake chat messages for a realistic UI appearance.
+//! Shows ChatFrame1 and sends the chat lines of simulated players, for a realistic UI.
 //! The vendor files and Edit Mode own its layout.
 //!
 use super::WowLuaEnv;
@@ -38,6 +38,22 @@ fn start_fake_chat(env: &WowLuaEnv) {
 fn register_fake_chat_data(env: &WowLuaEnv) {
     register_fake_chat_messages(env);
     register_fake_chat_names(env);
+    #[cfg(all(local_channel_api, not(feature = "client-wrath")))]
+    register_chat_line_receiver(env);
+}
+
+#[cfg(all(local_channel_api, not(feature = "client-wrath")))]
+fn register_chat_line_receiver(env: &WowLuaEnv) {
+    use super::methods::table_get;
+    use rilua::{LuaApiMut, Val};
+
+    let mut lua = env.rilua_mut();
+    let state = lua.state_mut();
+    let globals = Val::Table(state.global);
+    if let Val::Table(chat) = table_get(state, globals, "_FakeChat") {
+        let receive = super::globals::chat_lines::receive;
+        let _ = crate::lua_bridge::table_set_rust_fn_static(state, chat, "receive", receive);
+    }
 }
 
 fn register_fake_chat_messages(env: &WowLuaEnv) {
@@ -133,6 +149,23 @@ const FAKE_CHAT_MESSAGES_LUA: &str = r#"
 const SCHEDULE_FAKE_CHAT_TICKERS_LUA: &str = r#"
     if not _FakeChat then return end
     local fc = _FakeChat
+    local function every(delay, post)
+        C_Timer.After(delay, function() C_Timer.NewTicker(40, post) end)
+    end
+    -- The lines arrive as events, for the chat frames and for addons.
+    if fc.receive then
+        local function line(event, kind, channel)
+            return function()
+                local msg, name = fc:pick(kind)
+                fc.receive(event, msg, name, channel)
+            end
+        end
+        every(0, line("CHAT_MSG_CHANNEL", "general", "General"))
+        every(5, line("CHAT_MSG_CHANNEL", "trade", "Trade"))
+        every(10, line("CHAT_MSG_SAY", "say"))
+        every(15, line("CHAT_MSG_GUILD", "guild"))
+        return
+    end
     local function timestamp()
         local fmt = GetCVar and GetCVar("showTimestamps")
         if fmt and fmt ~= "" and fmt ~= "none" then
@@ -146,19 +179,19 @@ const SCHEDULE_FAKE_CHAT_TICKERS_LUA: &str = r#"
             "|Hplayer:" .. name .. "|h[" .. name .. "]|h: " .. msg,
             r, g, b)
     end
-    C_Timer.After(0, function() C_Timer.NewTicker(40, function()
+    every(0, function()
         post("general", "|Hchannel:General|h[1. General]|h ", 1.0, 0.75, 0.5)
-    end) end)
-    C_Timer.After(5, function() C_Timer.NewTicker(40, function()
+    end)
+    every(5, function()
         post("trade", "|Hchannel:Trade|h[2. Trade]|h ", 1.0, 0.75, 0.5)
-    end) end)
-    C_Timer.After(10, function() C_Timer.NewTicker(40, function()
+    end)
+    every(10, function()
         local msg, name = fc:pick("say")
         ChatFrame1[ADD_MESSAGE](ChatFrame1,
             timestamp() .. "|Hplayer:" .. name .. "|h[" .. name .. "]|h says: " .. msg,
             1.0, 1.0, 1.0)
-    end) end)
-    C_Timer.After(15, function() C_Timer.NewTicker(40, function()
+    end)
+    every(15, function()
         post("guild", "|Hchannel:Guild|h[Guild]|h ", 0.25, 1.0, 0.25)
-    end) end)
+    end)
 "#;

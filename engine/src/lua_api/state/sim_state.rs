@@ -2135,6 +2135,8 @@ pub struct SimState {
     pub can_teleport: bool,
     pub has_hearthstone: bool,
     pub message_log: Vec<MessageLogEntry>,
+    /// `lineID` of the last chat line of a player.
+    pub last_chat_line_id: u32,
     pub keybindings: Keybindings,
     pub debug_borders: bool,
     pub debug_anchors: bool,

@@ -108,7 +108,28 @@ fn wow_string_format(state: &mut LuaState) -> LuaResult<u32> {
     if hides_format_errors(state) {
         return format_without_errors(state);
     }
+    #[cfg(feature = "secret-rules")]
+    if state.base < state.top && is_secret_string(state, state.stack_get(state.base)) {
+        return format_by_secret(state);
+    }
     format_arguments(state)
+}
+
+/// Code that may read secrets may also have them in the format, and the result is secret.
+/// INFERRED: the chat frames format a line by a text with its message in it, which is secret in a
+/// chat lockdown (`MessageFormatter` in Blizzard_ChatFrameBase/Mainline/ChatFrameOverrides.lua).
+#[cfg(feature = "secret-rules")]
+fn format_by_secret(state: &mut LuaState) -> LuaResult<u32> {
+    use rilua::table_security::{host_secret_payload, is_secret_value, wrap_secret};
+    let format = host_secret_payload(state, state.stack_get(state.base));
+    state.stack_set(state.base, format);
+    format_arguments(state)?;
+    let text = state.stack_get(state.top - 1);
+    if !is_secret_value(state, text) {
+        let secret = wrap_secret(state, text)?;
+        state.push(secret);
+    }
+    Ok(1)
 }
 
 /// 12.2: an error would tell tainted code something about a secret argument.
