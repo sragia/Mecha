@@ -34,7 +34,7 @@ use rilua::vm::closure::{BOUNDARY_ALWAYS_ENTER, BOUNDARY_SECRET_RESULTS, Closure
 use rilua::vm::gc::arena::GcRef;
 use rilua::vm::state::LuaState;
 use rilua::vm::table::Table;
-use rilua::{LuaError, LuaResult, Val, runtime_error};
+use rilua::{LuaError, LuaResult, Val};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Print documented functions without a guarded native closure.
@@ -76,7 +76,7 @@ pub(crate) fn install(state: &mut LuaState) -> LuaResult<()> {
     state.api_boundary = Some(ApiBoundary { enter, exit, fail });
     state.strict_taint = true;
     state.host_source = Some(crate::lua_api::callstack::stands_in_for_native);
-    state.quote_line_break_as_n = true;
+    state.client_errors = true;
     state.taint_outlives_calls = TAINT_OUTLIVES_CALLS.load(Ordering::Relaxed);
     let environments = [
         Val::Table(state.global),
@@ -567,7 +567,7 @@ fn check_types(state: &mut LuaState, policy: &Policy) -> LuaResult<()> {
         } else {
             Val::Nil
         };
-        match rule.read(state, value) {
+        match rule.read(state, value, policy.object) {
             Ok(read) if read == value => {}
             Ok(read) => state.stack_set(slot, read),
             Err(reason) => return refuse(state, policy, slot, &reason),
@@ -578,6 +578,9 @@ fn check_types(state: &mut LuaState, policy: &Policy) -> LuaResult<()> {
 
 /// The client's error for the argument at `slot`, with the usage of the function.
 fn refuse(state: &LuaState, policy: &Policy, slot: usize, reason: &str) -> LuaResult<()> {
+    if policy.name == "SetTexCoord" {
+        return Err(rilua::error_without_position(TEX_COORD_USAGE));
+    }
     let reason = format!("{reason}Usage: {}", policy.usage());
     let error = arg_error(state, slot - state.base + 1, &reason);
     if std::env::var_os("WOW_SIM_TRACE_ARGUMENTS").is_none() {
@@ -630,6 +633,9 @@ fn fail(state: &LuaState, boundary: u32, error: LuaError) -> LuaError {
 
 const NUMERIC: &str = "perform numeric conversion on";
 const TEXT: &str = "perform string conversion on";
+/// A secret in the place of a table is a wrong argument. MEASURED on 12.2.0.71601 for `next`,
+/// `pairs`, `rawget` and `unpack`; INFERRED for the other table functions.
+const TABLE: &str = "table";
 
 /// A client raises when the function reads the secret (12.2.0.71601: `math.floor`,
 /// `math.max`, `bit.band`, `string.len`, `string.sub`, `strsplit`). INFERRED: so does
@@ -643,6 +649,8 @@ fn enter_library(state: &mut LuaState, rejects: bool) -> LuaResult<BoundaryCall>
     if rejects && name == "tonumber" && reads_as_nil(state) {
         return Ok(BoundaryCall::default());
     }
+    // A secret number stays one (measured in 12.2.0.71601).
+    let rejects = rejects && !(name == "tonumber" && state.top == state.base + 1);
     for slot in state.base..state.top {
         let value = state.stack_get(slot);
         if !is_secret_value(state, value) {
@@ -708,6 +716,9 @@ fn enter_table_library(state: &mut LuaState, rejects: bool) -> LuaResult<()> {
         let Some(operation) = table_operation(&name, index, count) else {
             continue;
         };
+        if rejects && operation == TABLE {
+            return Err(arg_error(state, index + 1, "table expected, got secret"));
+        }
         if rejects {
             return Err(secret_operation_error(state, operation, value));
         }
@@ -718,18 +729,12 @@ fn enter_table_library(state: &mut LuaState, rejects: bool) -> LuaResult<()> {
 }
 
 /// What a table function does with the argument at `index`, or `None` if it only stores
-/// it. A client confirms `select`; the words for a secret table are INFERRED from those of
-/// the operators.
+/// it. A client confirms `select`.
 fn table_operation(name: &str, index: usize, count: usize) -> Option<&'static str> {
     match (name, index) {
         ("select", 0) => Some(NUMERIC),
         ("select", _) => None,
-        ("next" | "pairs" | "ipairs" | "foreach" | "foreachi", 0) => Some("iterate"),
-        ("rawset" | "insert" | "remove" | "sort" | "setn" | "wipe", 0) => {
-            Some("perform indexed assignment on")
-        }
-        ("getn" | "maxn", 0) => Some("get length of"),
-        (_, 0) => Some("index"),
+        (_, 0) => Some(TABLE),
         ("concat", 1) => Some(TEXT),
         ("concat" | "unpack" | "remove" | "setn", _) => Some(NUMERIC),
         ("insert", 1) if count > 2 => Some(NUMERIC),
@@ -776,17 +781,22 @@ fn check_arguments(state: &mut LuaState, policy: &Policy, call: &mut Context) ->
         };
         if let Err(reason) = checked {
             if policy.name == "SetTexture" && reason == MISSING_CAPS {
-                return Err(runtime_error(MISSING_ASSET));
+                return Err(rilua::error_without_position(MISSING_ASSET));
             }
-            let reason = format!("Usage: {}. {reason}", policy.usage());
+            let mut usage = format!("Usage: {}", policy.usage());
+            if !reason.is_empty() {
+                usage = format!("{usage}. {reason}");
+            }
+            let reason = usage;
             return Err(arg_error(state, slot - state.base + 1, &reason));
         }
     }
     Ok(())
 }
 
-/// INFERRED: the documented rule is about the function, so it also covers a secret
-/// that the documentation has no parameter for.
+/// A secret after the documented parameters is ignored like any other value there (measured in
+/// 12.2.0.71601 with `SetScale`). INFERRED: without any documented parameter, the documentation is
+/// incomplete and the rule of the function covers the secret.
 fn check_extra_argument(
     state: &LuaState,
     policy: &Policy,
@@ -794,7 +804,7 @@ fn check_extra_argument(
     call: &Context,
 ) -> Result<bool, String> {
     // `issecretvalue(UnitName(unit))` passes every result of the inner call.
-    if policy.arg(0).is_some_and(|rule| rule.reference) {
+    if policy.arg(0).is_some() {
         return Ok(false);
     }
     let rejected = match policy.arguments {
@@ -837,7 +847,10 @@ fn check_argument(
         Contents::Fields(names) => {
             for name in *names {
                 let field = table_get(state, Val::Table(table), name);
-                found |= check_value(state, policy, rule, required, field, call)?;
+                // The client gives no reason for a field (measured in 12.2.0.71601 with
+                // `SetGradient`).
+                found |= check_value(state, policy, rule, required, field, call)
+                    .map_err(|_| String::new())?;
             }
         }
         Contents::Struct(id) => {
@@ -924,6 +937,9 @@ const MISSING_CAPS: &str =
 /// `SetTexture` checks this itself in the client, and its error has no position.
 const MISSING_ASSET: &str =
     "Texture:SetTexture(): Cannot set texture to a secret value without Asset capability.";
+/// MEASURED on 12.2.0.71601, with the client's own spelling of the method.
+const TEX_COORD_USAGE: &str = "Texture:SetTextCoord(): Usage (minX, maxX, minY, maxY) or \
+     (ULx, ULy, LLx, LLy, URx, URy, LRx, LRy)";
 const NEVER: &str = "Secret values are not allowed for this argument.";
 
 fn label_rejection(arguments: Arguments) -> &'static str {

@@ -320,8 +320,12 @@ fn set_frame_font(state: &mut LuaState, id: u64) -> LuaResult<u32> {
         Val::Num(n) => Some(n as f32),
         _ => None,
     };
-    check_frame_font(state, id, &font, size)?;
     let flags = val_to_string(state, stack_val(state, 4));
+    #[cfg(feature = "retail-12-2-0")]
+    if let Some(flags) = &flags {
+        check_font_flags(state, flags)?;
+    }
+    check_frame_font(state, id, &font, size)?;
     let changed = borrow_state_mut(state)?
         .widgets
         .get_mut(id)
@@ -334,6 +338,27 @@ fn set_frame_font(state: &mut LuaState, id: u64) -> LuaResult<u32> {
     }
     state.push(Val::Bool(true));
     Ok(1)
+}
+
+/// MEASURED on 12.2.0.71601 for "BOGUS". UNKNOWN: whether "NONE", which many addons pass, fails too
+/// (here it does not), and which signs separate flags.
+#[cfg(feature = "retail-12-2-0")]
+fn check_font_flags(state: &LuaState, flags: &str) -> LuaResult<()> {
+    const KNOWN: &str = "OUTLINE, THICKOUTLINE, MONOCHROME, FILTER, FIXEDHEIGHT, NEVERCULL, SLUG";
+    let known = |flag: &str| {
+        flag.is_empty()
+            || flag.eq_ignore_ascii_case("NONE")
+            || KNOWN
+                .split(", ")
+                .any(|name| name.eq_ignore_ascii_case(flag))
+    };
+    if flags.split([',', ' ', '|']).all(known) {
+        return Ok(());
+    }
+    let reason = format!(
+        "supported flags: {KNOWN} - Usage: local success = self:SetFont(fontFile, fontHeight [, flags])"
+    );
+    Err(rilua::stdlib::arg_error(state, 4, &reason))
 }
 
 fn check_frame_font(state: &LuaState, id: u64, path: &str, size: Option<f32>) -> LuaResult<()> {

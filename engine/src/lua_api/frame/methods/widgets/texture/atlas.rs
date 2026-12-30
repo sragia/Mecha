@@ -180,13 +180,18 @@ fn push_atlas_application_result(state: &mut LuaState, applied: bool) -> LuaResu
     // Simulator compatibility policy for cached TextureKit visibility consumers.
     // Generated docs/Wowless omit returns; native parity is not established.
     // See docs/specs/texture-atlas-application-result.md.
-    state.push(Val::Bool(applied));
+    // MEASURED on 12.2.0.71601: nothing comes back for an unknown atlas.
+    if !applied {
+        return Ok(0);
+    }
+    state.push(Val::Bool(true));
     Ok(1)
 }
 
 fn set_atlas_usage_error() -> LuaResult<u32> {
-    Err(runtime_error(
-        "SetAtlas(): Usage: (\"atlasName\"[, useAtlasSize, filterMode, resetTexCoords, \
+    // MEASURED on 12.2.0.71601.
+    Err(rilua::error_without_position(
+        "Texture:SetAtlas(): Usage: (\"atlasName\"[, useAtlasSize, filterMode, resetTexCoords, \
          wrapModeHorizontal, wrapModeVertical])",
     ))
 }

@@ -255,6 +255,8 @@ pub fn nop(_state: &mut LuaState) -> LuaResult<u32> {
 /// `strsplit(delimiter, str [, limit])` — split `str` on any character in
 /// `delimiter` and push each piece as a separate return value.
 pub fn strsplit(state: &mut LuaState) -> LuaResult<u32> {
+    require_text(state, 0)?;
+    require_text(state, 1)?;
     let delim = val_to_string_bytes(state, stack_val(state, 1));
     let input = val_to_string_bytes(state, stack_val(state, 2));
     let limit = match stack_val(state, 3) {
@@ -334,6 +336,7 @@ fn split_on_delimiter_set(input: &[u8], delim: &[u8], limit: Option<usize>) -> V
 /// else raises "attempt to concatenate a <type> value" (3.3.5a Script_strjoin;
 /// Retail 12.1.5 observation in Meorawr/elune#16).
 pub fn strjoin(state: &mut LuaState) -> LuaResult<u32> {
+    require_text(state, 0)?;
     let nargs = (state.top as i32 - state.base as i32) as usize;
     let mut out: Vec<u8> = Vec::new();
     for index in 2..=nargs {
@@ -346,6 +349,15 @@ pub fn strjoin(state: &mut LuaState) -> LuaResult<u32> {
     let joined = state.gc.intern_string(&out);
     state.push(Val::Str(joined));
     Ok(1)
+}
+
+/// MEASURED on 12.2.0.71601: `strsplit(",", nil)` and `strjoin(nil, "a")` fail with Lua's own error.
+/// INFERRED: so does a missing delimiter of `strsplit`.
+fn require_text(state: &LuaState, index: usize) -> LuaResult<()> {
+    match stack_val(state, index as i32 + 1) {
+        Val::Str(_) | Val::Num(_) => Ok(()),
+        _ => Err(rilua::stdlib::type_error(state, index, "string")),
+    }
 }
 
 fn concat_operand_bytes(state: &LuaState, val: Val) -> LuaResult<Vec<u8>> {

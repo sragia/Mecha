@@ -14,13 +14,15 @@ fn test_set_atlas_reports_application_success_to_texture_kit_consumers() {
         end
         expectResult(true, texture:SetAtlas(atlas, true))
         assert(texture:GetAtlas() == atlas, 'known atlas remains applied')
+        -- MEASURED on 12.2.0.71601: an unknown atlas returns nothing, not false.
+        local function expectNothing(...) assert(select('#', ...) == 0, 'a miss returns nothing') end
         for _, input in ipairs({'sim-missing-texture-kit-atlas', '', '   '}) do
-            expectResult(false, texture:SetAtlas(input))
+            expectNothing(texture:SetAtlas(input))
         end
         expectResult(true, texture:SetAtlas(atlas))
         assert(texture:GetAtlas() == atlas, 'restored atlas remains applied')
         for _, id in ipairs({0, 999999999}) do
-            expectResult(false, texture:SetAtlas(id))
+            expectNothing(texture:SetAtlas(id))
             assert(texture:GetAtlas() == atlas, 'numeric miss must preserve the applied atlas')
         end
         "##,

@@ -44,7 +44,10 @@ error reports of 2024 to 2026, public wikis and the tests that wowless ran on th
 | A point that ties a frame to a second place on the screen, such as `UIParent` and a window that was dragged | `Action[SetPoint] failed because[SetPoint would result in anchor family connection]` |
 | Asking for the place of a frame that hangs on a nameplate | `Action[FrameMeasurement] failed because[Can't measure restricted regions]` |
 | A text without a font | `FontString:SetText(): Font not set` |
-| `SetPoint` with the name of a region that does not exist | a warning among the script errors, and the parent takes its place |
+| `SetPoint` with the name of a region that does not exist | `Frame:SetPoint(): Couldn't find region named 'X'` |
+
+A division by zero gives `inf`, as in the released client. The client of the PTR raises `Division by zero` instead.
+It also names what was called (`attempt to call field 'x' (a nil value)`), where released Retail and Forever, and so Mecha, say `attempt to call a nil value`.
 
 Not an error, but often a mistake: `SetPoint("CENTER", nil, "CENTER")` anchors to the screen and not to the parent, as in the game.
 

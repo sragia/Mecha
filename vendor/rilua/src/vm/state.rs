@@ -826,8 +826,10 @@ pub struct LuaState {
     pub host_source: Option<fn(&str) -> bool>,
     /// A tainted Lua function leaves its Lua caller tainted when it returns.
     pub taint_outlives_calls: bool,
-    /// `%q` writes a line break as `\\n`, not as a backslash and a line break.
-    pub quote_line_break_as_n: bool,
+    /// A write to a value without fields has an error text of its own, as in the client (measured
+    /// in 12.2.0.71601). The PTR also refuses to divide by zero. The released client gives inf,
+    /// and so does this VM.
+    pub client_errors: bool,
 
     /// Direct-mapped cache of closure taint lookups.
     ///
@@ -950,7 +952,7 @@ impl LuaState {
             strict_taint: false,
             host_source: None,
             taint_outlives_calls: false,
-            quote_line_break_as_n: false,
+            client_errors: false,
             closure_taint_cache: std::array::from_fn(|_| None),
             string_method_cache: [None; 8],
             leaf_call: false,

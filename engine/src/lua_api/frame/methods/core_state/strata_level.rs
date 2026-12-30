@@ -106,6 +106,12 @@ fn push_frame_bool(state: &mut LuaState, read: impl FnOnce(&Frame) -> bool) -> L
 pub fn set_frame_level(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id(state, 1)?;
     let level = i32::from_stack(state, 2)?;
+    #[cfg(feature = "retail-12-2-0")]
+    if !(0..=65_535).contains(&level) {
+        // MEASURED on 12.2.0.71601 for -5.
+        let reason = "outside of expected range 0 to 65535 - Usage: self:SetFrameLevel(frameLevel)";
+        return Err(rilua::stdlib::arg_error(state, 2, reason));
+    }
     if !can_change_protected_state_for(state, id) {
         emit_addon_action_blocked(state, id, "SetFrameLevel");
         return Ok(0);

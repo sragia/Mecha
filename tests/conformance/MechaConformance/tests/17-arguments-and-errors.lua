@@ -236,16 +236,45 @@ C.documented("errors.secure-frame-at-a-text", "client:error reports of September
 	C.eq(button:GetNumPoints(), 1, "at a frame")
 end)
 
-C.documented("warnings.unknown-region", "client:forum reports of 12.0 and 12.1.7: Couldn't find region named", function()
-	local seen = {}
-	local watcher = CreateFrame("Frame")
-	watcher:RegisterEvent("SCRIPT_ERROR")
-	watcher:SetScript("OnEvent", function(_, _, kind, text) seen[#seen + 1] = kind .. " " .. text end)
+C.documented("errors.unknown-region", "client:12.2.0.71601-probe9.json error.widget.SetPoint.unknown-relative", function()
 	local frame = CreateFrame("Frame", "MechaConfLost", UIParent)
-	frame:SetPoint("CENTER", "MechaConfNoRegion")
-	Mecha.AdvanceTime(0.1)
+	C.eq(C.raises(function() frame:SetPoint("CENTER", "MechaConfNoRegion") end), "MechaConfLost:SetPoint(): Couldn't find region named 'MechaConfNoRegion'", "SetPoint")
+	C.eq(C.raises(function() frame:SetAllPoints("MechaConfNoRegion") end), "MechaConfLost:SetAllPoints(): Couldn't find region named 'MechaConfNoRegion'", "SetAllPoints")
 	C.eq(frame:GetNumPoints(), 0, "nothing was set")
-	C.eq(seen[1], Enum.ScriptErrorType.Runtime .. " MechaConfLost:SetPoint(): Couldn't find region named 'MechaConfNoRegion'", "the warning")
+end)
+
+-- The PTR and beta clients name what was called ("attempt to call field 'gone' (a nil value)"), the released ones do not.
+C.documented("errors.call-of-nothing", "client:error logs of released Retail and Forever, 2026-12-30", function()
+	local missing = {}
+	errors({
+		{ "@ attempt to call a nil value", function() MechaConfNothing() end },
+		{ "@ attempt to call a nil value", function() missing.gone() end },
+		{ "@ attempt to call a nil value", function() missing:Gone() end },
+	})
+end)
+
+C.documented("errors.library-and-write", "client:12.2.0.71601-probe9.json error.lua.index.write, error.library.*", function()
+	local up = nil
+	errors({
+		{ "@ attempt to perform indexed assignment on local 'x' (a nil value)", function() local x; x.y = 1 end },
+		{ "@ bad argument #1 to 'random' (interval is empty)", function() local n = random(5, 1) end },
+		{ "@ bad argument #2 to 'strsplit' (string expected, got nil)", function() local s = strsplit(",", up) end },
+		{ "invalid key to 'next'", function() local k = next({}, "gone") end },
+	})
+	C.eq(("%q"):format("a\nb"), '"a\\\nb"', "%q keeps the line break")
+end)
+
+C.documented("errors.division-by-zero", "client:released builds give inf; the PTR (12.2.0.71601) raises \"Division by zero\"", function()
+	local zero = 0
+	C.eq(1 / zero, math.huge, "1 / 0")
+end)
+
+C.documented("secret.what-stays-public", "client:12.2.0.71601-probe9.json op.equal-nil, open.tonumber, open.extra-argument, open.next, lib.math.floor", function()
+	C.eq(secretwrap(true) == nil, false, "a secret boolean and nil")
+	C.eq(issecretvalue(tonumber(secretwrap(5))), true, "tonumber")
+	CreateFrame("Frame"):SetScale(1, secretwrap(2))
+	C.eq(errorOf(function() local k = next(secretwrap({})) end), "@ bad argument #1 to 'next' (table expected, got secret)", "next")
+	C.eq(C.raises(function() local n = math.floor(secretwrap(1)) end):find("attempt to perform numeric conversion on a secret number value", 1, true), 1, "no file and line")
 end)
 
 C.documented("frames.no-parent-without-the-argument", "wiki:API_CreateFrame", function()
@@ -327,7 +356,7 @@ C.documented("arguments.wrong-type", WIDGETS .. "and error reports of 12.0 to 12
 		{ usage:format(1, "SetBlendMode", "self:SetBlendMode(blendMode)"), function() texture:SetBlendMode("SHINE") end },
 		{ usage:format(1, "SetJustifyV", "self:SetJustifyV(justifyV)"), function() text:SetJustifyV("CENTER") end },
 		{ usage:format(1, "SetScrollChild", "self:SetScrollChild(scrollChild)"), function() scroll:SetScrollChild(texture) end },
-		{ usage:format(1, "SetParent", "self:SetParent([parent])"), function() frame:SetParent("UIParent") end },
+		{ "@ bad argument #1 to 'SetParent' (Attempt to find 'this' in non-table object (used '.' instead of ':' ?) - Usage: self:SetParent([parent]))", function() frame:SetParent("UIParent") end },
 		{ usage:format(2, "SetSize", "self:SetSize(x, y)"), function() frame:SetSize(10) end },
 		{ usage:format(1, "SetAlpha", "self:SetAlpha(alpha)"), function() frame:SetAlpha(1.5) end },
 		{ usage:format(2, "After", "C_Timer.After(seconds, callback)"), function() C_Timer.After(1) end },

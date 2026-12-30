@@ -409,7 +409,6 @@ pub fn str_format(state: &mut LuaState) -> LuaResult<u32> {
                         b'\\' => result.extend_from_slice(b"\\\\"),
                         b'"' => result.extend_from_slice(b"\\\""),
                         // PUC-Rio: newline is escaped as backslash + actual newline.
-                        b'\n' if state.quote_line_break_as_n => result.extend_from_slice(b"\\n"),
                         b'\n' => {
                             result.push(b'\\');
                             result.push(b'\n');

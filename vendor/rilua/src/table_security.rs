@@ -652,7 +652,7 @@ pub(crate) fn secret_violation(
     };
     match site {
         Some(site) => crate::vm::execute::runtime_error(site.proto, site.pc, &message),
-        None => runtime_error(message),
+        None => crate::error::error_without_position(message),
     }
 }
 
@@ -746,6 +746,11 @@ fn checked_secret_equality_userdata(
     (left, left_site): (Val, Option<OperandSite<'_>>),
     (right, right_site): (Val, Option<OperandSite<'_>>),
 ) -> LuaResult<Option<bool>> {
+    // Whether there is a value is public, also for a boolean (measured in 12.2.0.71601).
+    let hides_nil = |value| matches!(secret_payload(state, value), Some(Val::Nil));
+    if left.is_nil() && !hides_nil(right) || right.is_nil() && !hides_nil(left) {
+        return Ok(Some(left.is_nil() && right.is_nil()));
+    }
     if let Some(equal) =
         checked_secret_scalar_equality(state, (left, left_site), (right, right_site))?
     {

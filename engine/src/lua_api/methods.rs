@@ -83,7 +83,11 @@ pub fn frame_id_from_stack_unrestricted(state: &LuaState, index: i32) -> LuaResu
 
 fn frame_id_from_val(state: &LuaState, val: Val) -> LuaResult<u64> {
     dispatch_frame_id_from_val(state, val)
-        .ok_or_else(|| runtime_error("expected frame-backed table"))
+        // MEASURED on 12.2.0.71601 for `frame.SetPoint({}, "CENTER")`.
+        .ok_or_else(|| {
+            let taint = crate::lua_api::taint::taint_line(state);
+            rilua::error_without_position(format!("Wrong object type for function{taint}"))
+        })
 }
 
 fn dispatch_frame_id_from_val(state: &LuaState, val: Val) -> Option<u64> {
@@ -364,7 +368,8 @@ pub(crate) fn native_method(state: &mut LuaState, id: u64, name: &'static str) -
         .get(id)
         .map(MethodSet::of_frame)
         .transpose()?;
-    let (Some(methods), Val::Table(base)) = (methods, registry_get(state, "__rilua_frame_mt")) else {
+    let (Some(methods), Val::Table(base)) = (methods, registry_get(state, "__rilua_frame_mt"))
+    else {
         return Ok(Val::Nil);
     };
     let metatable = frame_metatable(state, base, methods)?;

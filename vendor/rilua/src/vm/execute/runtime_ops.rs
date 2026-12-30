@@ -1133,7 +1133,12 @@ fn settable_type_error(
         return secret_violation(state, INDEXED_ASSIGNMENT, current, Some(site));
     }
     if let Some(reg) = obj_reg {
-        return type_error(state, proto, pc, base, reg, "index");
+        let operation = if state.client_errors {
+            INDEXED_ASSIGNMENT
+        } else {
+            "index"
+        };
+        return type_error(state, proto, pc, base, reg, operation);
     }
     runtime_error(
         proto,

@@ -90,13 +90,14 @@ fn a_secret_inside_a_structure_or_list_counts_as_a_secret_argument() {
 }
 
 #[test]
-fn an_undocumented_extra_argument_follows_the_rule_of_the_function() {
+fn an_undocumented_extra_argument_may_be_secret() {
     run(r#"
         local frame = CreateFrame("Frame")
-        rejected("(Usage: self:SetScale(scale). Secret values are only allowed", function() frame:SetScale(2, secretwrap(1)) end)
-        assert(frame:GetScale() == 1)
-        frame:SetScale(2, secretwrap(1))
+        -- MEASURED on 12.2.0.71601: `open.extra-argument` of MechaProbe.
+        accepted(function() frame:SetScale(2, secretwrap(1)) end)
         assert(frame:GetScale() == 2)
+        frame:SetScale(3, secretwrap(1))
+        assert(frame:GetScale() == 3)
     "#);
 }
 
@@ -181,7 +182,7 @@ fn library_functions_reject_secrets_from_addon_code_only() {
 
 #[test]
 fn quoted_text_writes_line_breaks_like_the_client() {
-    run(r#"assert(string.format("%q", "a\nb") == '"a\\nb"')"#);
+    run(r#"assert(string.format("%q", "a\nb") == '"a\\\nb"')"#);
 }
 
 #[test]
@@ -257,8 +258,8 @@ fn table_functions_accept_a_secret_table_from_secure_code_only() {
         rawset(plain, "x", secretwrap(1))
         table.insert(plain, secretwrap(2))
         assert(issecretvalue(rawget(plain, "x")) and issecretvalue(plain[1]))
-        rejected("attempt to index a secret table value", function() return unpack(list) end)
-        rejected("attempt to iterate a secret table value", function() return next(list) end)
+        rejected("table expected, got secret", function() return unpack(list) end)
+        rejected("table expected, got secret", function() return next(list) end)
         accepted(function() rawset(plain, "y", secretwrap(3)) end)
     "#);
 }

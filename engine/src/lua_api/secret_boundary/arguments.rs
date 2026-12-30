@@ -163,7 +163,7 @@ impl TypeRule {
 
     /// What the engine's function gets for `value`, or what the client says before the usage of
     /// the function if it refuses the value. A secret stays as it is.
-    pub fn read(&self, state: &mut LuaState, value: Val) -> Result<Val, String> {
+    pub fn read(&self, state: &mut LuaState, value: Val, object: &str) -> Result<Val, String> {
         let plain = host_secret_payload(state, value);
         if plain == Val::Nil {
             return if self.required {
@@ -173,7 +173,11 @@ impl TypeRule {
             };
         }
         let Some(found) = self.accepts.find(state, plain) else {
-            return Err(self.accepts.refusal(plain));
+            // MEASURED on 12.2.0.71601 for a table as the unit of `UnitHealth`.
+            if self.reads == Reads::Text {
+                return Err("Expected a string. - ".to_owned());
+            }
+            return Err(self.accepts.refusal(plain, object));
         };
         if plain != value {
             return Ok(value);
@@ -236,9 +240,14 @@ impl Accepts {
         accepted.then_some(value)
     }
 
-    fn refusal(self, value: Val) -> String {
+    fn refusal(self, value: Val, object: &str) -> String {
         match self {
-            Self::Number(reader) => reader.refusal(value),
+            // MEASURED on 12.2.0.71601 with `SetParent`, for text and numbers.
+            Self::OnlyObject(_) if !matches!(value, Val::Table(_)) => {
+                "Attempt to find 'this' in non-table object (used '.' instead of ':' ?) - "
+                    .to_owned()
+            }
+            Self::Number(reader) => reader.refusal(value, object),
             _ => String::new(),
         }
     }
@@ -258,8 +267,15 @@ impl Reader {
     /// alpha of `GameTooltip:SetText` (28 January 2026, 12.0.0.65560), values that are not
     /// finite (docs/specs/glue-state-r88ad.md), an index of another type
     /// (docs/specs/tooltip-totem.md), one enumeration (`AzeriteEssenceSlot`).
-    fn refusal(self, value: Val) -> String {
-        let not_finite = matches!(value, Val::Num(number) if !number.is_finite());
+    ///
+    /// MEASURED on 12.2.0.71601: text is no finite number for `C_Timer.After`, and gets the usage
+    /// alone from `SetAlpha` and `SetSize`. INFERRED: so it does from the other simple widgets.
+    fn refusal(self, value: Val, object: &str) -> String {
+        let text = matches!(value, Val::Str(_));
+        if self == Self::Float && text && object.starts_with("Simple") {
+            return String::new();
+        }
+        let not_finite = text || matches!(value, Val::Num(number) if !number.is_finite());
         let range = match self {
             Self::Index => return String::new(),
             Self::Float if not_finite => return "must be a finite number - ".to_owned(),
@@ -333,6 +349,10 @@ pub(super) fn type_rules(
         rule.accepts = match rule.accepts {
             Accepts::Number(_) if full_name.starts_with("math.") => Accepts::OnlyNumber,
             Accepts::Number(Reader::Signed) if widget && !is_whole(&value.name) => {
+                Accepts::Number(Reader::Float)
+            }
+            // MEASURED on 12.2.0.71601 for `C_Timer.After`, which takes parts of a second.
+            Accepts::Number(Reader::Signed) if value.name == "seconds" => {
                 Accepts::Number(Reader::Float)
             }
             Accepts::Object(object) if matches!(full_name, "SetParent" | "SetScrollChild") => {

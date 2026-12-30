@@ -11,7 +11,6 @@ use crate::lua_api::frame::methods::text_attribute_event::refresh_auto_text_heig
 use crate::lua_api::methods::{
     borrow_state, borrow_state_mut, create_string, frame_id_from_stack, val_to_string,
 };
-use crate::lua_api::warnings::queue_operation_warning_state;
 use crate::lua_bridge::{FromStack, IntoStack, stack_val};
 use crate::widget::clamp_geometry::{COORDINATE_ROOT, uses_retail_clamp_producers};
 use rilua::vm::state::LuaState;
@@ -72,9 +71,7 @@ fn set_line_endpoint(state: &mut LuaState, is_start: bool) -> LuaResult<u32> {
     let point = line_point(state, id, method)?;
     // VERIFIED for Retail and Mists (clean-room 184): the method text of a line has its own `()`.
     let region_method = format!("{method}()");
-    if names_unknown_region(state, id, stack_val(state, 3), &region_method)? {
-        return Ok(0);
-    }
+    refuse_unknown_region(state, id, stack_val(state, 3), &region_method)?;
     let (point, target_id, x_offset, y_offset) =
         parse_line_anchor_args(state, id, point, &region_method)?;
     ensure_line_stays_at_nameplate(state, id, is_start, target_id)?;
@@ -554,9 +551,7 @@ pub(crate) fn set_point_for_xml(state: &mut LuaState) -> LuaResult<u32> {
         return Ok(0);
     }
 
-    if names_unknown_region(state, id, arguments[1], "SetPoint")? {
-        return Ok(0);
-    }
+    refuse_unknown_region(state, id, arguments[1], "SetPoint")?;
 
     let request = set_point_request(
         state,
@@ -577,30 +572,24 @@ pub(crate) fn set_point_for_xml(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
-/// Whether the value is the name of a region that does not exist. The client then queues a
-/// warning (an error report of 2 December 2026, 12.1.7): `LossOfControlFrame:SetPoint(): Couldn't
-/// find region named 'PersonalGrowingResourceDisplay'`. INFERRED: the method changes nothing. XML
-/// files name regions that are made later.
-fn names_unknown_region(
-    state: &mut LuaState,
-    id: u64,
-    value: Val,
-    method: &str,
-) -> LuaResult<bool> {
+/// Refuses the name of a region that does not exist (MEASURED on 12.2.0.71601 for `SetPoint` and
+/// `SetAllPoints`: the call fails, and the text has no position). XML files name regions that are
+/// made later.
+fn refuse_unknown_region(state: &mut LuaState, id: u64, value: Val, method: &str) -> LuaResult<()> {
     if !matches!(value, Val::Str(_))
         || numeric_f32(state, value).is_some()
         || is_called_by_host(state)
     {
-        return Ok(false);
+        return Ok(());
     }
     let name = val_to_string(state, value).unwrap_or_default();
-    let unknown = region_id_by_name(state, id, &name).is_none();
-    if unknown {
-        let label = object_label(&*borrow_state(state)?, id);
-        let warning = format!("{label}:{method}(): Couldn't find region named '{name}'");
-        queue_operation_warning_state(state, warning);
+    if region_id_by_name(state, id, &name).is_some() {
+        return Ok(());
     }
-    Ok(unknown)
+    let label = object_label(&*borrow_state(state)?, id);
+    Err(rilua::error_without_position(format!(
+        "{label}:{method}(): Couldn't find region named '{name}'"
+    )))
 }
 
 /// A protected frame cannot anchor to a Texture or FontString, directly or
@@ -940,8 +929,8 @@ pub(crate) fn set_all_points_for_xml(state: &mut LuaState) -> LuaResult<u32> {
     if !wrath && arg == Val::Bool(false) {
         return Ok(0);
     }
-    if !wrath && names_unknown_region(state, id, arg, "SetAllPoints")? {
-        return Ok(0);
+    if !wrath {
+        refuse_unknown_region(state, id, arg, "SetAllPoints")?;
     }
     let has_target_arg = state.top.saturating_sub(state.base) >= 2;
     let relative_to_id = if wrath {

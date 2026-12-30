@@ -23,7 +23,10 @@ pub(super) fn create_frame_with_options(state: &mut LuaState) -> LuaResult<u32> 
     let args = decode_options(state, options)?;
     let wants_forbidden = args.initial_flags.is_some_and(|flags| flags.forbidden);
     if wants_forbidden && !rilua::api::state_is_secure(state) {
-        return Err(runtime_error(FORBIDDEN_FROM_TAINTED));
+        let taint = crate::lua_api::taint::taint_line(state);
+        return Err(rilua::error_without_position(format!(
+            "{FORBIDDEN_FROM_TAINTED}{taint}"
+        )));
     }
     create_frame_from_args(state, args)
 }

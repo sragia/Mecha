@@ -43,6 +43,13 @@ pub(crate) fn register(lua: &mut rilua::Lua) -> LuaResult<()> {
 fn mixin(state: &mut LuaState) -> LuaResult<u32> {
     let argument_count = state.top.saturating_sub(state.base);
     let object = stack_val(state, 1);
+    if !matches!(object, Val::Table(_) | Val::Userdata(_)) {
+        // MEASURED on 12.2.0.71601 for nil.
+        let taint = crate::lua_api::taint::taint_line(state);
+        return Err(rilua::error_without_position(format!(
+            "Usage: local outObject = Mixin(object, ...){taint}"
+        )));
+    }
     apply_mixins(state, object, 2, argument_count)?;
     state.push(object);
     Ok(1)

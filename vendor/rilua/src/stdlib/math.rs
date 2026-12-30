@@ -275,7 +275,8 @@ pub fn math_random(state: &mut LuaState) -> LuaResult<u32> {
             let l = check_int(state, 0)?;
             let u = check_int(state, 1)?;
             if l > u {
-                return Err(arg_error(state, 2, "interval is empty"));
+                // Stock Lua names the second argument, the client the first (12.2.0.71601).
+                return Err(arg_error(state, 1, "interval is empty"));
             }
             #[allow(clippy::cast_precision_loss)]
             let result = (r * f64::from(u - l + 1)).floor() + f64::from(l);

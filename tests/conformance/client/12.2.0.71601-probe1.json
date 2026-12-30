@@ -229,8 +229,8 @@
    "wrap.type": "ok: <secret number>, \"number\", true"
   },
   "party": {
-   "aura.player.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.player.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
+   "aura.player.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.player.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
    "caps.enum": "ok: 2, nil",
    "caps.kept.add": "ok: false",
    "caps.query.addon": "ok: true, false",
@@ -432,12 +432,12 @@
    "wrap.type": "ok: <secret number>, \"number\", true"
   },
   "party+combat+target": {
-   "aura.nameplate1.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.nameplate1.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.player.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.player.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.target.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.target.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
+   "aura.nameplate1.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.nameplate1.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.player.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.player.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.target.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.target.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
    "caps.enum": "ok: 2, nil",
    "caps.kept.add": "ok: false",
    "caps.query.addon": "ok: true, false",
@@ -908,12 +908,12 @@
    "wrap.type": "ok: <secret number>, \"number\", true"
   },
   "scenario+combat+target": {
-   "aura.nameplate1.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.nameplate1.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.player.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.player.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.target.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
-   "aura.target.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\nLua Taint: MechaProbe\"",
+   "aura.nameplate1.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.nameplate1.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.player.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.player.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.target.HARMFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
+   "aura.target.HELPFUL": "ERROR: \"GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'MechaProbe'\\\nLua Taint: MechaProbe\"",
    "caps.enum": "ok: 2, nil",
    "caps.kept.add": "ok: false",
    "caps.query.addon": "ok: true, false",

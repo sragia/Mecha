@@ -1311,7 +1311,9 @@ impl Table {
             }
         }
 
-        Err(runtime_error("invalid key to 'next'"))
+        Err(crate::error::error_without_position(
+            "invalid key to 'next'",
+        ))
     }
 
     // -----------------------------------------------------------------------

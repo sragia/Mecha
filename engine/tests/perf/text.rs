@@ -88,6 +88,7 @@ impl TextPerfCase {
                 color: [1.0, 1.0, 1.0, 1.0],
                 justify_h: TextJustify::Left,
                 justify_v: TextJustify::Left,
+                line_stretch: 1.0,
                 shadow: None,
                 shadow_offset: (0.0, 0.0),
                 glyph_style: TextOutline::None.into(),

@@ -54,8 +54,9 @@ const groupOf = (question) => Object.keys(GROUPS).find((g) => GROUPS[g].includes
  * situation itself have to be right. */
 const PERSONAL = /^(unit|aura|cooldown|power|cvar|moment|default|macro(?!\.(line\.(?!target$).*|(no)?combat|exists|group|group:party|@player,(?!raid$).*|@target,exists|@none,exists)$))\./;
 /** Not comparable: another addon had moved the minimap, the client names its own render target, the time of a frame is not exact, only the client has a mouse, and how
- * fast power and speech go depends on the character and the computer. */
-const NOT_COMPARABLE = /^(layers\.minimap|portrait\.texture|alpha\.during|points\.parent-without-points\.mouse|pace\..*|click\..*)$/;
+ * fast power and speech go depends on the character and the computer. Only the PTR refuses to divide by zero and names what was
+ * called in "attempt to call a nil value". */
+const NOT_COMPARABLE = /^(layers\.minimap|portrait\.texture|alpha\.during|points\.parent-without-points\.mouse|pace\..*|click\..*|error\.lua\.(index\.nan-key|call\..*))$/;
 /** The first version of the probe asked these without a second unit. */
 const CHANGED_SINCE_FIRST = /^unit\..*\.(UnitCanAttack|UnitReaction|UnitThreatSituation)$/;
 

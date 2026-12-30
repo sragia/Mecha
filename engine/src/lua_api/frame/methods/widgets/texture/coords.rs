@@ -108,7 +108,10 @@ fn reject_tex_coords_out_of_range(coords: &[f32]) -> LuaResult<()> {
     if coords.iter().all(|coordinate| ALLOWED.contains(coordinate)) {
         return Ok(());
     }
-    Err(rilua::runtime_error("TexCoord out of range"))
+    // MEASURED on 12.2.0.71601.
+    Err(rilua::error_without_position(
+        "Texture:SetTextCoord(): TexCoord out of range",
+    ))
 }
 
 fn read_wrath_tex_coords(state: &mut LuaState) -> LuaResult<Vec<f32>> {

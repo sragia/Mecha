@@ -51,6 +51,7 @@ fn glyph_tops(text: &str, outline: TextOutline) -> Vec<f32> {
             glyph_style: outline.into(),
             justify_h: TextJustify::Left,
             justify_v: TextJustify::Left,
+            line_stretch: 1.0,
             alpha_gradient: None,
         },
         pre_stripped: None,

@@ -345,7 +345,14 @@ fn dispatch_runtime_initial_show(
     }
 }
 
+/// MEASURED on 12.2.0.71601, without a type and with text as the parent.
+const CREATE_FRAME_USAGE: &str =
+    "Usage: CreateFrame(\"frameType\" [, \"name\"] [, parent] [, \"template\"] [, id])";
+
 fn parse_create_frame_args(state: &mut LuaState) -> LuaResult<CreateFrameArgs> {
+    if !matches!(stack_val(state, 1), Val::Str(_) | Val::Num(_)) {
+        return Err(rilua::error_without_position(CREATE_FRAME_USAGE));
+    }
     let frame_type: String = FromStack::from_stack(state, 1)?;
     let raw_name = stack_val(state, 2);
     let name = match raw_name {
@@ -357,6 +364,9 @@ fn parse_create_frame_args(state: &mut LuaState) -> LuaResult<CreateFrameArgs> {
     let parent_val = has_name_slot
         .then_some(stack_val(state, 3))
         .unwrap_or(Val::Nil);
+    if matches!(parent_val, Val::Str(_)) {
+        return Err(rilua::error_without_position(CREATE_FRAME_USAGE));
+    }
     if let Some(parent_id) = extract_frame_id(state, parent_val) {
         crate::c_api::unit_aura_access::ensure_script_object_accessible(state, parent_id)?;
     }
