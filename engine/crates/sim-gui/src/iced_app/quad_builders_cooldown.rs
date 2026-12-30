@@ -18,11 +18,13 @@ pub(super) fn emit_cooldown_quads(batch: &mut QuadBatch, frame: &FrameQuadEmit<'
     };
     let start = batch.vertices.len();
     // `SetRotation` turns the start of the sweep, not the picture: "Rotates the "start" clockwise
-    // a certain degrees where 0 is straight up" (warcraft.wiki.gg, XML/Cooldown).
-    let from = frame.widget.rotation / TAU;
-    let hand = from + progress as f32;
-    emit_swipe(batch, frame, from, hand);
-    emit_edge(batch, frame, hand);
+    // a certain degrees where 0 is straight up" (warcraft.wiki.gg, XML/Cooldown). That is so for
+    // the edge. The client turns the start of the swipe the other way, so that the two come apart
+    // unless it is half a turn (measured in 12.2.0.71601, cells 3, 4 and 20 of /cooldowncard).
+    let turned = frame.widget.rotation / TAU;
+    let progress = progress as f32;
+    emit_swipe(batch, frame, -turned, progress - turned);
+    emit_edge(batch, frame, turned + progress);
     snap_edges_to_pixel_grid(&mut batch.vertices[start..], frame.bounds);
 }
 
@@ -209,6 +211,29 @@ mod tests {
             (u - 0.75).abs() < 1e-5 && (v - 0.275).abs() < 1e-5,
             "{u} {v}"
         );
+    }
+
+    #[test]
+    fn rotation_turns_the_swipe_against_the_clock_and_the_edge_with_it() {
+        let mut cooldown = cooldown();
+        cooldown.rotation = PI / 2.0;
+        assert_eq!(
+            quarters(&drawn(&cooldown, 102.5)),
+            [true, true, true, false]
+        );
+        cooldown.cooldown_reverse = true;
+        assert_eq!(
+            quarters(&drawn(&cooldown, 102.5)),
+            [false, false, false, true]
+        );
+        cooldown.cooldown_draw_swipe = false;
+        cooldown.cooldown_draw_edge = true;
+        cooldown.cooldown_edge_scale = f64::from(SQRT_2);
+        cooldown.cooldown_edge_texture = Some("Interface/Edge".to_string());
+        let [u, v] = vertex_at(&drawn(&cooldown, 102.5), [20.0, 39.0])
+            .unwrap()
+            .tex_coords;
+        assert!((u - 0.5).abs() < 0.01 && v < 0.5, "{u} {v}");
     }
 
     #[test]

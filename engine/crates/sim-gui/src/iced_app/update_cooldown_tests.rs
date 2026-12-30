@@ -131,7 +131,7 @@ fn tick_a_frame(app: &mut App) {
 fn the_headless_picture_shows_the_time_of_the_session() {
     let app = build_test_app(ScreenKind::Game);
     create_cooldown(&app, "HalfOver", 5.0, 10.0, 1.0);
-    let code = "HalfOver:SetSwipeColor(1, 0, 1, 1)";
+    let code = "HalfOver:SetSwipeTexture(\"\", 1, 0, 1, 1)";
     app.env.borrow().exec(code).expect(code);
 
     let (batch, _) = app.build_screenshot_batch(1024, 768, None);

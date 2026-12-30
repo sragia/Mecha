@@ -390,6 +390,45 @@ fn cooldown_set_tex_coord_range_persists_vector_bounds() {
     );
 }
 
+/// Measured in 12.2.0.71601 with /cooldowncard: cells 5, 7, 10, 16, 17 and 18.
+#[test]
+fn cooldown_colours_follow_the_client() {
+    let env = WowLuaEnv::new().unwrap();
+    env.exec(
+        r#"
+        local function cooldown(name) return CreateFrame("Cooldown", name, UIParent) end
+        cooldown("ColourAlone"):SetSwipeColor(0, 0.5, 1, 0.8)
+        cooldown("FileAlone"):SetSwipeTexture("Interface\\Cooldown\\swipe")
+        cooldown("NoFile"):SetSwipeTexture("")
+        local own = cooldown("OwnColour")
+        own:SetSwipeTexture("", 0, 0, 0, 0.64)
+        own:SetSwipeTexture("Interface\\Cooldown\\swipe")
+        local opaque = cooldown("Opaque")
+        opaque:SetSwipeTexture("", 0, 0, 0, 0.64)
+        opaque:SetSwipeColor(1, 0, 0)
+        opaque:SetEdgeColor(1, 1, 1, 0.5)
+        opaque:SetEdgeColor(1, 1, 1)
+        "#,
+    )
+    .unwrap();
+    let state = env.state().borrow();
+    let cooldown = |name| {
+        let id = state.widgets.get_id_by_name(name).unwrap();
+        state.widgets.get(id).unwrap()
+    };
+    let swipe = |name| {
+        cooldown(name)
+            .cooldown_swipe_color
+            .map(|color| [color.r, color.g, color.b, color.a])
+    };
+    assert_eq!(swipe("ColourAlone"), None);
+    assert_eq!(swipe("FileAlone"), Some([1.0; 4]));
+    assert_eq!(swipe("NoFile"), Some([1.0; 4]));
+    assert_eq!(swipe("OwnColour"), Some([0.0, 0.0, 0.0, 0.64]));
+    assert_eq!(swipe("Opaque"), Some([1.0, 0.0, 0.0, 1.0]));
+    assert_eq!(cooldown("Opaque").cooldown_edge_color.a, 1.0);
+}
+
 /// The defaults are those of the 12.2 client (wowless).
 #[test]
 fn cooldown_threshold_storage_preserves_fractional_units_and_independence() {

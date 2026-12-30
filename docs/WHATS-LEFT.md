@@ -1,6 +1,6 @@
 # What is left
 
-State of 27 December 2026. Mecha is ready for everyday addon work. This page lists what is missing, assumed or was never tried.
+State of 30 December 2026. Mecha is ready for everyday addon work. This page lists what is missing, assumed or was never tried.
 [FIDELITY.md](FIDELITY.md) says what was compared with the game.
 
 ## Only the game can answer
@@ -10,11 +10,11 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 - About 1,000 answers of the open world differ from Mecha's or have no function in Mecha yet. Many depend on the character, others are
   real gaps: `node tests/conformance/run-client-probe.mjs tests/conformance/client/12.2.0.71601-probe9.json` lists them. The largest
   groups are nameplates, moving status bars, text tooltips and errors without file and line.
-- Screenshots of `/cooldowncard` and `/animationcard` were taken on 27 December and not compared yet.
+- Which way a Path animation takes: the order of its points and the SMOOTH curve. `/animationcard` showed that Mecha is wrong.
+  `/pathcard` of MechaProbe asks, and needs a screenshot.
 - When a text to speech begins and ends. The voice of the measured computer answered with an internal error.
 - The restrictions in raids, arenas and battlegrounds. A raid encounter counts as the Mythic+ boss that was measured, arenas and
   battlegrounds follow Blizzard's documentation.
-- What happens to the old texture of a button when `SetNormalTexture` gets another one.
 
 ## What an addon can notice
 
@@ -29,6 +29,15 @@ Until then Mecha assumes an answer. All of this works on the PTR.
   bytes from 1, the end is the one behind the last, at most `#text + 1`, and an empty span is 4.4 wide at a size of 16. A span that ends
   inside an escape sequence stops the game with a fatal error, so Mecha should report one.
 - The speed with very long texts was not measured.
+
+**Cooldowns, animations and buttons.** Compared by eye with screenshots of the client and with its answers. The game differs so:
+
+- The edge of a cooldown is shorter, and `SetRadialProgressBarFeather` makes the edge of a circle soft.
+- A scale animation shows its start already during its delay.
+- A frame with `SetClipsChildren` cuts at its usual place while an animation scales or turns it.
+- A text that an animation scales, by itself or with its frame, stands further to the right.
+- A file for `SetNormalTexture` shows the texture again that an addon has hidden (`widget.button.hidden-texture`), and
+  `SetPushedTexture` hides the normal texture when it gets the same one (`widget.button.one-texture-for-two`).
 
 **Windows and mouse**
 

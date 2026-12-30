@@ -11,10 +11,7 @@ use timing::{
     BLING_SECONDS, Timing, clamp_start, clear_widget, keep_secret_mark, set_timing, start_now,
 };
 
-use super::shared::{
-    animation_group_id_for_frame, rgba_from_stack, rgba_with_alpha_presence_from_stack,
-    val_to_bool, val_to_f64,
-};
+use super::shared::{animation_group_id_for_frame, rgba_from_stack, val_to_bool, val_to_f64};
 use super::texture::resolve_texture_value;
 use crate::client_profile::{ACTIVE, ClientProfile};
 use crate::lua_api::frame::methods::methods_helpers::{
@@ -614,19 +611,8 @@ fn texture_arg(state: &LuaState, index: i32) -> Option<String> {
     resolve_texture_value(state, stack_val(state, index)).and_then(|(path, _)| path)
 }
 
-/// The colour arguments from the second one on.
-///
-/// INFERRED, not measured: without an alpha the present one stays, as with `SetVertexColor`.
-/// The pet, stance and possess bars pass three numbers and have translucent swipes.
-fn color_args(state: &mut LuaState, present: Option<Color>) -> Option<Color> {
-    let (mut color, has_alpha) = rgba_with_alpha_presence_from_stack(state, 2)?;
-    if let Some(present) = present.filter(|_| !has_alpha) {
-        color.a = present.a;
-    }
-    Some(color)
-}
-
-/// Without a colour the present one stays: TotemFrame gives its black swipe a white file.
+/// Without a colour the present one stays, and a cooldown that had no swipe gets a white one, also
+/// with `""` for a file (measured in 12.2.0.71601, cells 7, 17 and 18 of /cooldowncard).
 pub(super) fn set_swipe_texture(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
     let texture = texture_arg(state, 2);
@@ -634,21 +620,24 @@ pub(super) fn set_swipe_texture(state: &mut LuaState) -> LuaResult<u32> {
     let mut sim = borrow_state_mut(state)?;
     if let Some(f) = sim.widgets.get_mut_visual(id) {
         f.cooldown_swipe_texture = texture;
-        f.cooldown_swipe_color = color.or(f.cooldown_swipe_color);
+        f.cooldown_swipe_color = color
+            .or(f.cooldown_swipe_color)
+            .or(Some(Color::rgb(1.0, 1.0, 1.0)));
     }
     Ok(0)
 }
 
+/// Without an alpha it is 1. A cooldown that never got a swipe texture, from its template or from
+/// `SetSwipeTexture`, has nothing to colour and still draws no swipe (measured in 12.2.0.71601,
+/// cells 5 and 16 of /cooldowncard).
 pub(super) fn set_swipe_color(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let present = borrow_state(state)?
-        .widgets
-        .get(id)
-        .and_then(|f| f.cooldown_swipe_color);
-    let color = color_args(state, present);
+    let color = rgba_from_stack(state, 2);
     let mut sim = borrow_state_mut(state)?;
-    if let Some(f) = sim.widgets.get_mut_visual(id) {
-        f.cooldown_swipe_color = color.or(present);
+    if let Some(f) = sim.widgets.get_mut_visual(id)
+        && f.cooldown_swipe_color.is_some()
+    {
+        f.cooldown_swipe_color = color.or(f.cooldown_swipe_color);
     }
     Ok(0)
 }
@@ -667,13 +656,10 @@ pub(super) fn set_edge_texture(state: &mut LuaState) -> LuaResult<u32> {
     Ok(0)
 }
 
+/// Without an alpha it is 1 (measured in 12.2.0.71601, cell 10 of /cooldowncard).
 pub(super) fn set_edge_color(state: &mut LuaState) -> LuaResult<u32> {
     let id = frame_id_from_stack(state, 1)?;
-    let present = borrow_state(state)?
-        .widgets
-        .get(id)
-        .map(|f| f.cooldown_edge_color);
-    if let Some(color) = color_args(state, present)
+    if let Some(color) = rgba_from_stack(state, 2)
         && let Some(f) = borrow_state_mut(state)?.widgets.get_mut_visual(id)
     {
         f.cooldown_edge_color = color;

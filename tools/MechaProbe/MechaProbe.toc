@@ -1,6 +1,6 @@
 ## Interface: 120200
 ## Title: Mecha Probe
-## Notes: Records how the real client behaves, so that Mecha can be checked against it. /mechaprobe asks everything; /cooldowncard and /animationcard show pages for a screenshot; /mousecard asks for a few clicks.
+## Notes: Records how the real client behaves, so that Mecha can be checked against it. /mechaprobe asks everything; /cooldowncard, /animationcard and /pathcard show pages for a screenshot; /mousecard asks for a few clicks.
 ## SavedVariables: MechaProbeDB
 
 MechaProbe.lua
@@ -19,4 +19,5 @@ Animations.lua
 Errors.lua
 CooldownCard.lua
 AnimationCard.lua
+PathCard.lua
 MouseCard.lua

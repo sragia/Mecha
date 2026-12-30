@@ -594,7 +594,7 @@ pub struct FrameCold {
     pub cooldown_hide_countdown: bool,
     /// Swipe texture; `None` is a plain colour.
     pub cooldown_swipe_texture: Option<String>,
-    /// Colour of the swipe. A cooldown that never got one draws no swipe.
+    /// Colour of the swipe. `None` until the cooldown gets a swipe texture, and then it draws none.
     pub cooldown_swipe_color: Option<Color>,
     /// Optional edge overlay texture path.
     pub cooldown_edge_texture: Option<String>,
