@@ -202,6 +202,8 @@ fn known_condition(
         "dead" => unit_is_dead(unit, sim),
         "stance" | "form" => number_matches(argument, sim.active_form_index()),
         "bonusbar" => bonus_bar_matches(argument, sim),
+        // INFERRED: the bar behind `HasTempShapeshiftActionBar`. Addons use `[shapeshift]` in their pagers.
+        "shapeshift" => sim.has_temp_shapeshift_action_bar,
         "bar" | "actionbar" => number_matches(argument, sim.action_bar_page as usize),
         "stealth" => sim.is_stealthed(),
         "group" => group_condition_matches(argument, sim),

@@ -90,6 +90,7 @@ fn an_unknown_condition_holds_and_is_told_in_the_chat() {
         assert(SecureCmdOptionParse('[nosuchcondition] a; b') == 'b')
         assert(SecureCmdOptionParse('[house] a; b') == 'b')
         assert(SecureCmdOptionParse('[nomounted,nopetbattle] a; b') == 'a')
+        assert(SecureCmdOptionParse('[shapeshift] a; b') == 'b')
         for index, name in ipairs({ 'COMBAT', 'combat a', 'nosuchcondition', 'suchcondition' }) do
             local wanted = 'Unknown macro option: ' .. name
             assert(seen[index] == wanted, tostring(seen[index]) .. ' instead of ' .. wanted)
