@@ -11,6 +11,8 @@ Until then Mecha assumes an answer. All of this works on the PTR.
   real gaps: `node tests/conformance/run-client-probe.mjs tests/conformance/client/12.2.0.71601-probe9.json` lists them. The largest
   groups are nameplates, moving status bars, text tooltips and errors without file and line.
 - Screenshots of `/cooldowncard` and `/animationcard` were taken on 27 December and not compared yet.
+- What frames below hear when the one on top lets clicks or the pointer through is partly assumed (clicks, drags, double clicks, disabled
+  frames). `/mousecard` of `tools/MechaProbe` asks for it in the game.
 - When a text to speech begins and ends. The voice of the measured computer answered with an internal error.
 - The restrictions in raids, arenas and battlegrounds. A raid encounter counts as the Mythic+ boss that was measured, arenas and
   battlegrounds follow Blizzard's documentation.
@@ -37,7 +39,7 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 **Macros and fights**
 
-- These conditions of macros and state drivers never hold: `stealth`, `channeling`, `equipped`, `worn`, `talent`, `bonusbar`, `extrabar`,
+- These conditions of macros and state drivers never hold: `channeling`, `equipped`, `worn`, `talent`, `extrabar`,
   `possessbar`, `overridebar`, `petbattle`, `pvpcombat`, `cursor`, `indoors`, `party`, `raid` and `pet` with a name.
 - Auto attacks give no rage, a channel costs its price only once, empowered casts show "Channeled", and some descriptions of spells
   have wrong numbers.
