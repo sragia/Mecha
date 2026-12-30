@@ -43,7 +43,8 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 **Macros and fights**
 
 - In conditions of macros and state drivers, `pet:` knows the name of the pet but not its family, and `indoors` never holds. When
-  `party`, `raid` and `pvpcombat` hold was never compared with the game, nor how names after `:` match.
+  `pvpcombat` holds, `party` and `raid` in a raid, and how names after `:` match was never compared with the game. A member of the party
+  once did not count for `party`, and not for `help`, perhaps because they were far away.
 - Auto attacks give no rage, a channel costs its price only once, empowered casts show "Channeled", and some descriptions of spells
   have wrong numbers.
 

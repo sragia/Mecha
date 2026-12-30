@@ -62,8 +62,12 @@ pub(super) fn wears(argument: &str, sim: &SimState) -> bool {
     })
 }
 
-/// INFERRED: in a raid it is the own subgroup, as for `UnitInParty`. The player does not count
-/// (warcraft.wiki.gg: "party excludes self").
+/// The player does not count, though `UnitInParty("player")` is true, and `raid` does not hold in a
+/// party (measured in WoW Forever on 30 December 2026: `@player`, `@party1` and `@target`).
+/// INFERRED: Retail does the same, and in a raid it is the own subgroup, as for `UnitInParty`.
+///
+/// UNKNOWN: once `[@party1,party]` did not hold while `UnitInParty("party1")` was true, and
+/// `[@party1,help]` did not hold for the same member. How far away they were was not noted.
 pub(super) fn unit_in_party(unit: &str, sim: &SimState) -> bool {
     active_group_member_index(sim, unit)
         .is_some_and(|index| !is_raid_group(sim) || own_subgroup(sim).any(|own| own == index))
