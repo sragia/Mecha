@@ -13,7 +13,7 @@ use wow_ui_sim::widget::WidgetType;
 
 use super::frame_collect::{CollectedFrames, collect_subtree_ids};
 use super::hit_area::hit_grid_rect;
-use super::quad_builders::{FrameQuadEmit, emit_frame_quads, region_transform, transformed_bounds};
+use super::quad_builders::{FrameQuadEmit, emit_frame_quads};
 use super::quad_builders_line::drawn_line_ends;
 use super::statusbar::collect_statusbar_fills;
 use super::tooltip::TooltipRenderData;
@@ -287,25 +287,21 @@ fn resolve_clip_rect(
     clip_rect
 }
 
-/// The area a clipping frame clips to while an animation changes it: the
-/// upright rect around the frame as drawn.
+/// The area a clipping frame clips to while an animation changes it.
 ///
-/// UNKNOWN: whether the native clip follows the drawn frame; here it does.
+/// MEASURED on 12.2.0.71601 (cells 31 and 32 of /animationcard): it stays where it is while
+/// animations scale or turn the frame, although its regions grow and turn.
+/// UNKNOWN: whether it moves with the frame; here it does.
 fn drawn_clip_rect(
     registry: &wow_ui_sim::widget::WidgetRegistry,
     id: u64,
     rect: wow_ui_sim::LayoutRect,
 ) -> wow_ui_sim::LayoutRect {
-    let bounds = layout_rect_to_screen_rect(rect);
-    let Some(map) = region_transform(registry, id, bounds) else {
-        return rect;
-    };
-    let drawn = transformed_bounds(&map, bounds);
+    let [x, y] = registry.drawn_offset(id);
     wow_ui_sim::LayoutRect {
-        x: drawn.x / UI_SCALE,
-        y: drawn.y / UI_SCALE,
-        width: drawn.width / UI_SCALE,
-        height: drawn.height / UI_SCALE,
+        x: rect.x + x,
+        y: rect.y + y,
+        ..rect
     }
 }
 

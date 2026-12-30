@@ -19,7 +19,7 @@ use super::super::slice_render::{
 };
 use super::super::statusbar::StatusBarFill;
 use super::super::tiling::{emit_tiled_texture, has_uv_repeat};
-use super::clipping::{clip_to_sector, uv_outside_unit, wrap_texture_uvs};
+use super::clipping::{clip_to_fading_sector, clip_to_sector, uv_outside_unit, wrap_texture_uvs};
 
 const TEXTURE_SLICE_MODE_STRETCHED: i32 = 0;
 const TEXTURE_SLICE_MODE_TILED: i32 = 1;
@@ -39,8 +39,13 @@ pub(crate) fn build_texture_quads(
         WrapMode::Repeat if !texture_is_sliced(f) => TextureEdge::Repeat,
         _ => TextureEdge::Clamp,
     }));
+    let sector = shown_sector(f, bar_fill);
+    let feather = f
+        .radial_progress
+        .map_or(0.0, |radial| radial.feather as f32);
+    let fades = sector.is_some() && feather > 0.0;
     let vertices = &mut batch.vertices[start..];
-    let translucent = vertices.iter().any(|vertex| vertex.color[3] < 1.0);
+    let translucent = fades || vertices.iter().any(|vertex| vertex.color[3] < 1.0);
     let blend = match f.blend_mode {
         BlendMode::Opaque if translucent => BlendMode::Alpha,
         mode => mode,
@@ -49,8 +54,16 @@ pub(crate) fn build_texture_quads(
         vertex.flags = (vertex.flags & !0xff) | blend as u32 | sampling;
         vertex.tex_extent = edges;
     }
-    if let Some(sector) = shown_sector(f, bar_fill) {
-        clip_to_sector(batch, start, bounds, sector);
+    if let Some(sector @ [from, to]) = sector {
+        if fades {
+            let reverse = f.radial_progress.is_some_and(|radial| radial.reverse);
+            let left = |turns| if reverse { turns - from } else { to - turns };
+            clip_to_fading_sector(batch, start, bounds, sector, |turns| {
+                feathered(left(turns) / feather)
+            });
+        } else {
+            clip_to_sector(batch, start, bounds, sector);
+        }
     }
     if let Some(offsets) = f.vertex_offsets {
         deform_texture(
@@ -65,13 +78,24 @@ pub(crate) fn build_texture_quads(
     }
 }
 
+/// How much of a circle with a feather is left near its end, by the part of the feather that is
+/// still to come.
+///
+/// MEASURED on 12.2.0.71601 (cells 36 and 37 of /cooldowncard): the feather is in turns, lies
+/// before the end, and is a smooth step. A feather longer than the circle leaves its start faded.
+/// INFERRED: the end that fades is the one that moves with the percent, also in reverse.
+fn feathered(to_come: f32) -> f32 {
+    let part = to_come.clamp(0.0, 1.0);
+    part * part * (3.0 - 2.0 * part)
+}
+
 /// The part of its picture that a texture with `SetRadialProgressBar*` shows, in turns clockwise
 /// from the top.
 ///
 /// The start is "0 to 1, where 0 is at the bottom", and reverse means "counterclockwise"
 /// (Blizzard's API documentation). Clockwise otherwise: the ring around a held key in
 /// InputIconTexture.xml fills beside a tip that turns clockwise. INFERRED: the start offset
-/// always runs clockwise, and the end offset shortens the whole circle. Not modelled: the feather.
+/// always runs clockwise, and the end offset shortens the whole circle.
 fn shown_sector(f: &Frame, bar_fill: Option<&StatusBarFill>) -> Option<[f32; 2]> {
     const BOTTOM: f64 = 0.5;
     let driven = f.anim_radial_percent.or_else(|| {
@@ -525,13 +549,7 @@ fn emit_textured_quad(
         let atlas_uv4 = map_quad_into_atlas(cropped_uv4, f.atlas_tex_coords);
         let (effective_path, effective_uv4) =
             remap_atlas_crop_uv4(tex_path, atlas_uv4, f.atlas_tex_coords);
-        batch.push_textured_path_uv4(
-            bounds,
-            effective_uv4,
-            &effective_path,
-            tint,
-            f.blend_mode,
-        );
+        batch.push_textured_path_uv4(bounds, effective_uv4, &effective_path, tint, f.blend_mode);
         return;
     }
 

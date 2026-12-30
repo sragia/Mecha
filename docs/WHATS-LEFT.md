@@ -21,18 +21,17 @@ Until then Mecha assumes an answer. All of this works on the PTR.
 
 **Texts and edit boxes**
 
-- The second line of a chat message starts at the left edge. The game indents it by 15 pixels.
 - Edit boxes do not show `|T...|t` pictures and do not apply `SetNonSpaceWrap(false)`.
 - `CalculateScreenAreaFromCharacterSpan` and `FindCharacterIndexAtCoordinate` are not simulated. Measured (`span.*`): positions are
   bytes from 1, the end is the one behind the last, at most `#text + 1`, and an empty span is 4.4 wide at a size of 16. A span that ends
   inside an escape sequence stops the game with a fatal error, so Mecha should report one.
 - The speed with very long texts was not measured.
 
-**Cooldowns and animations.** Compared by eye with screenshots of the client. The game differs so:
+**Cooldowns and animations.** Compared by eye with screenshots of the client. Not compared:
 
-- The edge of a cooldown is shorter, and `SetRadialProgressBarFeather` makes the edge of a circle soft.
-- A frame with `SetClipsChildren` cuts at its usual place while an animation scales or turns it.
-- A text of several lines whose font grows by a scale animation was never compared.
+- `SetUseCircularEdge` with another scale than the default, and `SetRadialProgressBarFeather` in reverse or on a full circle.
+- Whether the cut of a frame with `SetClipsChildren` moves along while an animation moves it. In Mecha it does.
+- A text of several lines whose font grows by a scale animation.
 
 **Windows and mouse**
 

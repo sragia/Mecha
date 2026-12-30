@@ -290,6 +290,11 @@ fn a_frame_that_clips_takes_its_edges_along() {
         extent_with("animate('Translation', probe):SetOffset(20, 0)"),
         [110.0, 100.0, 140.0, 120.0]
     );
+    // The edges stay while the frame grows or turns, and its region does so.
+    assert_eq!(
+        extent_with("animate('Scale', owner):SetScale(3, 3)"),
+        [100.0, 100.0, 140.0, 120.0]
+    );
     // A turned region is cut along the same edges.
     assert_eq!(
         extent_with("animate('Rotation', probe):SetDegrees(180)"),

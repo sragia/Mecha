@@ -59,6 +59,54 @@ pub(in crate::iced_app) fn clip_to_sector(
     clip_to_convex_cells(batch, start, &cells);
 }
 
+/// `clip_to_sector` for a sector that fades out: `alpha_at` says how much of the picture is left
+/// at an angle. The angles are close enough together that a straight line between two of them does
+/// not show.
+pub(in crate::iced_app) fn clip_to_fading_sector(
+    batch: &mut QuadBatch,
+    start: usize,
+    region: Rectangle,
+    [from, to]: [f32; 2],
+    alpha_at: impl Fn(f32) -> f32,
+) {
+    const STEPS_PER_TURN: f32 = 72.0;
+    let steps = ((to - from) * STEPS_PER_TURN).ceil().max(0.0);
+    let indices = take_indices_since(batch, start);
+    for step in 0..steps as usize {
+        let [low, middle, high] =
+            [0.0, 0.5, 1.0].map(|part| from + (to - from) * (step as f32 + part) / steps);
+        let wedge = [
+            Edge::clockwise_of(low, region),
+            Edge::clockwise_of(high, region).reversed(),
+        ];
+        let fade = |mut vertex: QuadVertex| {
+            let across = (vertex.position[0] - region.center_x()) / region.width;
+            let down = (vertex.position[1] - region.center_y()) / region.height;
+            // The turns from the middle of the wedge. The centre itself has no angle.
+            let turns = across.atan2(-down) / std::f32::consts::TAU - middle;
+            let aside = turns - turns.round();
+            let is_centre = across.hypot(down) < 1e-4;
+            let angle = if is_centre {
+                middle
+            } else {
+                (middle + aside).clamp(low, high)
+            };
+            vertex.color[3] *= alpha_at(angle);
+            vertex
+        };
+        for triangle in indices.chunks_exact(3) {
+            let vertices = triangle.iter().map(|&i| batch.vertices[i as usize]);
+            let polygon = wedge
+                .iter()
+                .fold(vertices.collect(), |points: Vec<_>, edge| {
+                    clip_polygon(&points, edge)
+                });
+            let polygon: Vec<_> = polygon.into_iter().map(fade).collect();
+            append_polygon(batch, triangle[0], &polygon);
+        }
+    }
+}
+
 fn clip_to_convex_cells(batch: &mut QuadBatch, start: usize, cells: &[Vec<Edge>]) {
     let indices = take_indices_since(batch, start);
     for triangle in indices.chunks_exact(3) {
@@ -92,8 +140,12 @@ fn clip_triangle(batch: &mut QuadBatch, triangle: &[u32], edges: &[Edge]) {
     let polygon = edges
         .iter()
         .fold(vertices, |points, edge| clip_polygon(&points, edge));
+    append_polygon(batch, triangle[0], &polygon);
+}
+
+fn append_polygon(batch: &mut QuadBatch, source: u32, polygon: &[QuadVertex]) {
     for i in 1..polygon.len().saturating_sub(1) {
-        append_clipped_triangle(batch, triangle[0], [polygon[0], polygon[i], polygon[i + 1]]);
+        append_clipped_triangle(batch, source, [polygon[0], polygon[i], polygon[i + 1]]);
     }
 }
 
@@ -522,7 +574,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_recent_quads, clip_to_sector};
+    use super::{clip_recent_quads, clip_to_fading_sector, clip_to_sector};
     use iced::{Point, Rectangle, Size};
     use wow_ui_sim::render::{BlendMode, QuadBatch};
 
@@ -584,5 +636,31 @@ mod tests {
             .sum();
         assert!((area - 600.0).abs() < 0.01, "{area}");
         assert_nothing_moved(&batch);
+    }
+
+    #[test]
+    fn a_fading_sector_covers_the_same_place_and_fades_by_the_angle() {
+        let mut batch = turned_gradient();
+        let region = Rectangle::new(Point::ORIGIN, Size::new(40.0, 20.0));
+        clip_to_fading_sector(&mut batch, 0, region, [0.5, 1.0], |turns| 2.0 - 2.0 * turns);
+        assert_nothing_moved(&batch);
+        let mut area = 0.0;
+        for triangle in batch.indices.as_chunks::<3>().0 {
+            let vertices = triangle.map(|index| batch.vertices[index as usize]);
+            let [[ax, ay], [bx, by], [cx, cy]] = vertices.map(|vertex| vertex.position);
+            area += ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2.0;
+            for vertex in vertices {
+                let [x, y] = vertex.position;
+                assert!(x < 20.01, "{x}");
+                let expected = match [x, y] {
+                    [0.0, 20.0] => 0.75,
+                    [0.0, 10.0] => 0.5,
+                    [0.0, 0.0] => 0.25,
+                    _ => continue,
+                };
+                assert!((vertex.color[3] - expected).abs() < 0.01, "{x} {y}");
+            }
+        }
+        assert!((area - 400.0).abs() < 0.01, "{area}");
     }
 }
