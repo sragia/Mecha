@@ -174,8 +174,15 @@ impl<'a> GroupTimeline<'a> {
     /// hundreds of Blizzard's groups fade a texture in and out again within one order, and the
     /// second Alpha waits with its start delay. In reverse play that is the end delay, or the
     /// wait for a longer animation of the order.
+    ///
+    /// A Scale already has its first size while it waits for its start delay (measured in
+    /// 12.2.0.71601, cell 9 of /animationcard). An Alpha does not (`anim.alpha.delay`).
+    /// INFERRED: the other kinds wait like Alpha, and reverse play has no such rule.
     fn has_started(&self, animation: &AnimState) -> bool {
-        let (start, end) = self.active_span(animation);
+        let (mut start, end) = self.active_span(animation);
+        if animation.anim_type == AnimationType::Scale {
+            start -= animation.start_delay;
+        }
         match self.group.reverse {
             true => self.group.elapsed <= end,
             false => self.group.elapsed >= start,

@@ -190,6 +190,20 @@ fn a_fade_starts_in_the_first_picture_after_play() {
     assert_eq!(shown(&env)[0].color[3], 0.4);
 }
 
+/// Measured in 12.2.0.71601, cell 9 of /animationcard.
+#[test]
+fn a_scale_has_its_first_size_during_its_delay() {
+    let env = scene(
+        "local grow = animate('Scale', probe); grow:SetStartDelay(1)
+        grow:SetScaleFrom(0.5, 0.5); grow:SetScaleTo(2.5, 2.5)",
+    );
+    assert_eq!(extent(&env), [110.0, 105.0, 130.0, 115.0]);
+    env.fire_on_update(0.5).unwrap();
+    assert_eq!(extent(&env), [110.0, 105.0, 130.0, 115.0]);
+    env.fire_on_update(1.5).unwrap();
+    assert_eq!(extent(&env), [90.0, 95.0, 150.0, 125.0]);
+}
+
 #[test]
 fn the_own_alpha_shows_until_the_animation_begins_and_after_it() {
     let fade = "probe:SetAlpha(0.8)

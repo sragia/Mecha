@@ -84,8 +84,8 @@ pub(crate) fn place_button_texture(
 
 /// The texture that showed is hidden when another one takes its place (measured in 12.2.0.71601,
 /// `widget.button.replaced-texture`).
-///
-/// INFERRED: a texture with two places stays visible as long as one of them shows.
+/// One that gets a second place shows only if that is the place of the present state: the normal
+/// texture is hidden when it becomes the pushed one too (`widget.button.one-texture-for-two`).
 fn show_new_state_texture(
     sim: &mut SimState,
     button: u64,
@@ -103,7 +103,7 @@ fn show_new_state_texture(
     } else if replaced.is_some() {
         shown.texture = None;
     }
-    let shows = shown.texture == Some(texture);
+    let shows = shown.place == place;
     if let Some(replaced) = replaced {
         sim.set_frame_visible(replaced, false);
     }

@@ -28,14 +28,11 @@ Until then Mecha assumes an answer. All of this works on the PTR.
   inside an escape sequence stops the game with a fatal error, so Mecha should report one.
 - The speed with very long texts was not measured.
 
-**Cooldowns, animations and buttons.** Compared by eye with screenshots of the client and with its answers. The game differs so:
+**Cooldowns and animations.** Compared by eye with screenshots of the client. The game differs so:
 
 - The edge of a cooldown is shorter, and `SetRadialProgressBarFeather` makes the edge of a circle soft.
-- A scale animation shows its start already during its delay.
 - A frame with `SetClipsChildren` cuts at its usual place while an animation scales or turns it.
 - A text that an animation scales, by itself or with its frame, stands further to the right.
-- A file for `SetNormalTexture` shows the texture again that an addon has hidden (`widget.button.hidden-texture`), and
-  `SetPushedTexture` hides the normal texture when it gets the same one (`widget.button.one-texture-for-two`).
 
 **Windows and mouse**
 

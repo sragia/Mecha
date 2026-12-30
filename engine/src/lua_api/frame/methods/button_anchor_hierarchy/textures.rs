@@ -195,21 +195,26 @@ fn apply_texture_path(
     let mut sim = borrow_state_mut(state)?;
 
     if texture_path_already_applied(&sim, button_id, place, &texture) {
-        reshow_highlight_texture(&mut sim, button_id, place);
+        show_texture_again(&mut sim, button_id, place);
         return Ok(());
     }
 
     apply_texture_path_to_widgets(&mut sim, button_id, place, texture, set_button_field);
+    show_texture_again(&mut sim, button_id, place);
     Ok(())
 }
 
-/// A file sets the highlight texture to shown, also when it is the same file.
-fn reshow_highlight_texture(sim: &mut crate::lua_api::SimState, button_id: u64, place: &str) {
-    if place != "HighlightTexture" {
+/// A file shows the texture again that an addon has hidden, if it is the highlight or belongs to the
+/// present state (measured in 12.2.0.71601, `widget.button.hidden-texture`). INFERRED for the
+/// states: also when it is the same file, as with the highlight.
+fn show_texture_again(sim: &mut crate::lua_api::SimState, button_id: u64, place: &str) {
+    let Some(button) = sim.widgets.get(button_id) else {
+        return;
+    };
+    if place != "HighlightTexture" && place != button.shown_state.place {
         return;
     }
-    let button = sim.widgets.get(button_id);
-    if let Some(tex_id) = button.and_then(|button| button.native_regions.get(place)) {
+    if let Some(tex_id) = button.native_regions.get(place) {
         sim.set_frame_visible(tex_id, true);
     }
 }
