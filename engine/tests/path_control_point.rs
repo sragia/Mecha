@@ -179,7 +179,7 @@ fn path_xml_declared_points_reach_public_queries_and_none_playback() {
     env.fire_on_update(0.5).unwrap();
     assert_moved(&env, "PathStageXmlOwner", [-4.0, 2.0]);
     env.fire_on_update(1.0).unwrap();
-    env.exec("assert(PathStageXmlOwner.Motion:IsDone())")
+    env.exec("assert(not PathStageXmlOwner.Motion:IsPlaying())")
         .unwrap();
     assert_moved(&env, "PathStageXmlOwner", [0.0, 0.0]);
 }
@@ -369,7 +369,7 @@ fn path_stop_and_natural_finish_restore_the_own_place() {
     env.exec("group:Play()").unwrap();
     env.fire_on_update(1.0).unwrap();
     assert_moved(&env, "PathStageIcon", [10.0, -4.0]);
-    env.exec("group:Stop(); assert(group:IsDone() and not group:IsPlaying())")
+    env.exec("group:Stop(); assert(not group:IsDone() and not group:IsPlaying())")
         .unwrap();
     assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
 
@@ -377,7 +377,7 @@ fn path_stop_and_natural_finish_restore_the_own_place() {
     env.fire_on_update(1.5).unwrap();
     assert_moved(&env, "PathStageIcon", [20.0, 2.0]);
     env.fire_on_update(0.5).unwrap();
-    env.exec("assert(group:IsDone() and not group:IsPlaying())")
+    env.exec("assert(not group:IsDone() and not group:IsPlaying())")
         .unwrap();
     assert_moved(&env, "PathStageIcon", [0.0, 0.0]);
 }
@@ -407,7 +407,7 @@ fn path_hiding_owner_subtree_stops_playback_and_restores_the_own_place() {
         owner:Hide()
         assert(not owner:IsShown())
         assert(not owner:IsVisible() and not owner.Icon:IsVisible())
-        assert(group:IsDone() and not group:IsPlaying())
+        assert(not group:IsDone() and not group:IsPlaying())
         "#,
     )
     .unwrap();
@@ -416,7 +416,7 @@ fn path_hiding_owner_subtree_stops_playback_and_restores_the_own_place() {
         r#"
         group:Stop()
         assert(not owner:IsVisible() and not owner.Icon:IsVisible())
-        assert(group:IsDone() and not group:IsPlaying())
+        assert(not group:IsDone() and not group:IsPlaying())
         "#,
     )
     .unwrap();

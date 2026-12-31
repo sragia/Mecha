@@ -705,8 +705,19 @@ pub(super) fn stub_nil(state: &mut LuaState) -> LuaResult<u32> {
     Ok(1)
 }
 
+/// The result is a `Vector3DMixin`, as documented in `SimpleModelAPIDocumentation.lua`;
+/// `Model_ApplyUICamera` passes a plain table and calls `GetXYZ` on what it gets. No model
+/// is drawn, so the position stays the same.
 pub(super) fn transform_camera_space_to_model_space(state: &mut LuaState) -> LuaResult<u32> {
-    state.push(stack_val(state, 2));
+    let position = stack_val(state, 2);
+    if !matches!(position, Val::Table(_)) {
+        state.push(position);
+        return Ok(1);
+    }
+    let xyz = ["x", "y", "z"].map(|axis| table_get_static(state, position, axis));
+    let factory = crate::c_api::global_val(state, "CreateVector3D");
+    let transformed = crate::lua_api::methods::call_function_state(state, factory, &xyz)?;
+    state.push(transformed);
     Ok(1)
 }
 
