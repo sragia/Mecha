@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { checkXml, discoverAddons, inspectAddon, parseToc, resolveDependency, tocOutdated } from '../src/addons.mjs';
@@ -33,6 +34,18 @@ test('follows the variables and conditions of a .toc as the client does', (t) =>
   });
   const { problems } = inspectAddon(discoverAddons(root)[0]);
   assert.deepEqual(problems.map(({ message }) => message), ['file not found: new.lua']);
+});
+
+test('looks again at a file that changed, and remembers the others', (t) => {
+  const root = folder(t, { 'A/A.toc': 'a.lua\nb.xml', 'A/a.lua': 'local x = = 1', 'A/b.xml': '<Ui><Script file="c.lua"/></Ui>', 'A/c.lua': 'Foo()' });
+  const inspect = () => inspectAddon(discoverAddons(root)[0]);
+  const before = inspect();
+  assert.equal(before.problems.length, 1);
+  assert.deepEqual(inspect(), before);
+  writeFileSync(path.join(root, 'A/a.lua'), 'Bar()');
+  const { problems, refs } = inspect();
+  assert.deepEqual(problems, []);
+  assert.deepEqual([...refs.keys()], ['Bar', 'Foo']);
 });
 
 test('reads a .toc with a BOM and CRLF line ends', () => {

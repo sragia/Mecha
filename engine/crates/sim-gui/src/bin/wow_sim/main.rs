@@ -24,6 +24,12 @@ use wow_ui_sim::lua_api::WowLuaEnv;
 use wow_ui_sim::saved_variables::SavedVariablesManager;
 use wow_ui_sim::screen::ScreenKind;
 
+/// A load makes millions of small allocations, and the heap of Windows is slow at
+/// those.
+#[cfg(windows)]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser, Clone)]
 #[command(name = "wow-sim", about = "WoW UI Simulator", version)]
 struct Args {

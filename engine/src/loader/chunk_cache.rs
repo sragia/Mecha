@@ -5,7 +5,25 @@ use crate::loader::error::LoadError;
 use rilua::LuaApiMut;
 
 /// Compile a generated Lua chunk for the active rilua VM.
+///
+/// Without global slots, a chunk that this VM had before is only instantiated again.
 pub fn load_chunk<L: LuaApiMut>(
+    lua: &mut L,
+    code: &str,
+    tag: &str,
+) -> Result<rilua::Function, LoadError> {
+    let state = lua.state_mut();
+    if state.global_slots.is_some() {
+        return load_new_chunk(state, code, tag);
+    }
+    let (_, chunk_name) = build_generated_chunk_identity(code, tag);
+    crate::lua_api::script_helpers::load_generated_prototype(state, &chunk_name, |state| {
+        load_new_chunk(state, code, tag)
+    })?
+    .map_err(|error| LoadError::Lua(error.to_string()))
+}
+
+fn load_new_chunk<L: LuaApiMut>(
     lua: &mut L,
     code: &str,
     tag: &str,

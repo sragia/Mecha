@@ -818,6 +818,17 @@ impl<P: Selection> TocFile<P> {
 /// Resolve a path with case-insensitive matching (WoW is case-insensitive on Windows/macOS).
 fn resolve_path_case_insensitive<P: Selection>(base: &Path, path: &Path) -> PathBuf {
     let path_str = path.to_string_lossy().replace('\\', "/");
+    // One look at the disk is enough for nearly all files. Without the empty components
+    // the path is the one that the search below builds.
+    let mut named = base.to_path_buf();
+    named.extend(
+        path_str
+            .split('/')
+            .filter(|component| !component.is_empty()),
+    );
+    if named.exists() {
+        return named;
+    }
     let components: Vec<&str> = path_str.split('/').collect();
     let mut current = base.to_path_buf();
 

@@ -134,6 +134,29 @@ function loadsHere(entry) {
   return !locales || /\benUS\b/i.test(locales);
 }
 
+const readings = new Map();
+
+/** What the text of a .lua or .xml file says. A reload asks again for files that did not change. */
+function readScript(file) {
+  const { mtimeMs, size } = statSync(file);
+  const known = readings.get(file);
+  if (known?.mtimeMs === mtimeMs && known.size === size) return known;
+  const source = readFileSync(file, 'utf8');
+  const reading = { mtimeMs, size, error: null, refs: [], includes: [] };
+  if (/\.lua$/i.test(file)) {
+    const { error, refs } = checkLua(source);
+    Object.assign(reading, { error, refs });
+  } else {
+    reading.error = checkXml(source);
+    const code = source.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, ' '));
+    for (const match of code.matchAll(/<(?:\w+:)?(?:Script|Include)\s[^>]*?\bfile\s*=\s*["']([^"']+)["']/gi)) {
+      reading.includes.push({ reference: match[1], line: code.slice(0, match.index).split('\n').length });
+    }
+  }
+  readings.set(file, reading);
+  return reading;
+}
+
 /** Reads every file the .toc loads (following XML includes). */
 export function inspectAddon(addon) {
   const toc = parseToc(readFileSync(addon.toc, 'utf8'));
@@ -149,17 +172,13 @@ export function inspectAddon(addon) {
     if (files.has(file)) return;
     files.add(file);
     if (/\.lua$/i.test(file)) {
-      const { error, refs: found } = checkLua(readFileSync(file, 'utf8'));
+      const { error, refs: found } = readScript(file);
       if (error) report(file, error.line, error.message);
       for (const [name, at] of found) if (!refs.has(name)) refs.set(name, { file, line: at });
     } else if (/\.xml$/i.test(file)) {
-      const source = readFileSync(file, 'utf8');
-      const error = checkXml(source);
+      const { error, includes } = readScript(file);
       if (error) return report(file, error.line, error.message);
-      const code = source.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, ' '));
-      for (const match of code.matchAll(/<(?:\w+:)?(?:Script|Include)\s[^>]*?\bfile\s*=\s*["']([^"']+)["']/gi)) {
-        visit(file, path.dirname(file), match[1], code.slice(0, match.index).split('\n').length);
-      }
+      for (const { reference: included, line: at } of includes) visit(file, path.dirname(file), included, at);
     }
   };
   for (const entry of toc.files) {

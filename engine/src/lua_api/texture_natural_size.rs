@@ -21,7 +21,7 @@ pub struct TextureLoading {
     /// Normalized paths, in lower case.
     loaded: FxHashSet<String>,
     /// The hidden textures that name a file which is not loaded, by path.
-    named_by_hidden: FxHashMap<String, Vec<u64>>,
+    named_by_hidden: FxHashMap<String, FxHashSet<u64>>,
     /// Textures that wait for their file.
     waiting: Vec<u64>,
 }
@@ -49,7 +49,7 @@ impl SimState {
                 self.texture_loading.loaded.insert(key);
             } else {
                 let hidden = &mut self.texture_loading.named_by_hidden;
-                hidden.entry(key).or_default().push(id);
+                hidden.entry(key).or_default().insert(id);
             }
         }
         for id in waiting {
@@ -86,11 +86,22 @@ impl SimState {
         };
         let size = match source_path(frame) {
             None => (0.0, 0.0),
+            // Its size does not matter now, and it settles again when that changes. Whether
+            // its file is loaded takes a look at all textures that name the file, which may
+            // be thousands, so it only gets in line for the next frame.
+            Some(path) if !crate::layout::depends_on_natural_size(frame) => {
+                let key = loaded_key(&path);
+                let loading = &mut self.texture_loading;
+                let named = loading.named_by_hidden.get(&key);
+                if !loading.loaded.contains(&key) && named.is_none_or(|ids| !ids.contains(&id)) {
+                    loading.waiting.push(id);
+                }
+                return;
+            }
             Some(path) if !self.knows_texture_file(id, &loaded_key(&path)) => {
                 self.texture_loading.waiting.push(id);
                 (0.0, 0.0)
             }
-            Some(_) if !crate::layout::depends_on_natural_size(frame) => return,
             Some(path) => {
                 let textures = self.texture_manager();
                 let size = textures.borrow_mut().get_or_load_texture_size(&path);

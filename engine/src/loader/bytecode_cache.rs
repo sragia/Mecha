@@ -17,15 +17,23 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const PACK_FILE: &str = "pack.bin";
 // Version 3 adds the compiler identity to the existing whitelist ABI header.
-const PACK_MAGIC: &[u8; 8] = b"WOWBC003";
+// Version 4 has the same format. It drops the packs of earlier versions, which hold
+// generated chunks with frame IDs in their text: those grew with every reload and
+// were never used again.
+const PACK_MAGIC: &[u8; 8] = b"WOWBC004";
 const RILUA_COMPILER_REVISION: &str = env!("WOW_SIM_RILUA_COMPILER_REVISION");
 const PACK_VERSION_END: usize = PACK_MAGIC.len() + 4;
 const PACK_HEADER_LEN: usize = PACK_VERSION_END + RILUA_COMPILER_REVISION.len();
 const PACK_ENTRY_HEADER_LEN: usize = 8 + 4;
 const MAX_PACK_SIZE: u64 = 768 * 1024 * 1024;
+/// A load compiles thousands of chunks, and opening and locking the file for each
+/// takes longer than compiling them. Entries that follow each other within this time
+/// are written together.
+const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
 static NEXT_TEMP_PACK_ID: AtomicU64 = AtomicU64::new(1);
 static BYTECODE_CACHE_MODE: AtomicU8 = AtomicU8::new(CacheMode::WRITABLE);
 
@@ -120,6 +128,9 @@ struct CacheState {
     pack_exists: bool,
     values: Vec<u8>,
     index: HashMap<u64, (usize, usize)>,
+    /// Entries that are in memory but not in the file yet.
+    pending: Vec<(u64, Vec<u8>)>,
+    last_flush: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,7 +213,8 @@ pub fn with_cached_bytecode<R>(hash: u64, callback: impl FnOnce(&[u8]) -> R) -> 
     with_cached_bytecode_from_state(&state, hash, callback)
 }
 
-/// Save compiled bytecode to cache.
+/// Save compiled bytecode to cache. It is used from memory at once; the file gets it
+/// with the next write, see [`flush`].
 pub fn put(hash: u64, bytecode: &[u8]) -> PutResult {
     let mode = CacheMode::current();
     if !mode.allows_writes() {
@@ -219,7 +231,113 @@ pub fn put(hash: u64, bytecode: &[u8]) -> PutResult {
     let Some(path) = path else {
         return PutResult::Failed;
     };
-    store_entry_at_path_with_max(&mut state, &path, MAX_PACK_SIZE, mode, hash, bytecode)
+    if cached_bytes_equal(&state, hash, bytecode) {
+        return PutResult::Unchanged;
+    }
+    add_to_state(&mut state, hash, bytecode);
+    state.pending.push((hash, bytecode.to_vec()));
+    if state
+        .last_flush
+        .is_none_or(|last| last.elapsed() >= FLUSH_INTERVAL)
+    {
+        return flush_pending(&mut state, &path, MAX_PACK_SIZE, mode);
+    }
+    PutResult::Stored
+}
+
+/// Write the entries that are only in memory. Called at the end of a load; without
+/// it, they would wait for the next chunk that is compiled.
+pub fn flush() {
+    let Ok(mut state) = cache_state().lock() else {
+        return;
+    };
+    if let Some(path) = pack_path() {
+        flush_pending(&mut state, &path, MAX_PACK_SIZE, CacheMode::current());
+    }
+}
+
+fn add_to_state(state: &mut CacheState, hash: u64, bytecode: &[u8]) {
+    let offset = state.values.len();
+    state.values.extend_from_slice(bytecode);
+    state.index.insert(hash, (offset, bytecode.len()));
+}
+
+fn flush_pending(
+    state: &mut CacheState,
+    path: &Path,
+    max_pack_size: u64,
+    mode: CacheMode,
+) -> PutResult {
+    let pending = std::mem::take(&mut state.pending);
+    if pending.is_empty() || !mode.allows_writes() {
+        return PutResult::Skipped;
+    }
+    let result = write_entries(state, path, max_pack_size, mode, &pending);
+    state.last_flush = Some(Instant::now());
+    result
+}
+
+fn write_entries(
+    state: &mut CacheState,
+    path: &Path,
+    max_pack_size: u64,
+    mode: CacheMode,
+    entries: &[(u64, Vec<u8>)],
+) -> PutResult {
+    let Ok(_writer_lock) = lock_pack(path) else {
+        return PutResult::Failed;
+    };
+    if !state.pack_exists && path.is_file() {
+        state.pack_exists = load_pack_unlocked(state, path, max_pack_size, mode);
+    }
+    // A pack that is missing or full is rebuilt with the first entry. The others can
+    // be appended to it.
+    let mut entries = entries;
+    let mut result = PutResult::Stored;
+    while let Some(((hash, bytecode), rest)) = entries.split_first() {
+        if state.pack_exists && append_entries(state, path, max_pack_size, entries) {
+            return result;
+        }
+        result = store_entry_unlocked(state, path, max_pack_size, *hash, bytecode);
+        if result == PutResult::Failed {
+            return result;
+        }
+        entries = rest;
+    }
+    result
+}
+
+/// Append all entries with one write. False when they do not fit or the write failed;
+/// the file is then as before.
+fn append_entries(
+    state: &mut CacheState,
+    path: &Path,
+    max_pack_size: u64,
+    entries: &[(u64, Vec<u8>)],
+) -> bool {
+    let mut bytes = Vec::new();
+    for (hash, bytecode) in entries {
+        append_entry_bytes(&mut bytes, *hash, bytecode);
+    }
+    let Ok(mut file) = std::fs::OpenOptions::new().append(true).open(path) else {
+        return false;
+    };
+    let Ok(original_len) = file.metadata().map(|metadata| metadata.len()) else {
+        return false;
+    };
+    if original_len + bytes.len() as u64 > max_pack_size {
+        return false;
+    }
+    if file.write_all(&bytes).is_err() {
+        let _ = file.set_len(original_len);
+        return false;
+    }
+    for (hash, bytecode) in entries {
+        if !cached_bytes_equal(state, *hash, bytecode) {
+            add_to_state(state, *hash, bytecode);
+        }
+    }
+    true
 }
 
 fn ensure_loaded(state: &mut CacheState, mode: CacheMode, pack: Option<&Path>) {
@@ -492,9 +610,7 @@ fn append_and_update_state(
         return PutResult::Failed;
     }
 
-    let offset = state.values.len();
-    state.values.extend_from_slice(bytecode);
-    state.index.insert(hash, (offset, bytecode.len()));
+    add_to_state(state, hash, bytecode);
     PutResult::Stored
 }
 
@@ -517,9 +633,11 @@ fn rewrite_and_replace_state(
 
 fn replace_state_with_pack(state: &mut CacheState, bytes: Vec<u8>) {
     let initialized = state.initialized;
+    let last_flush = state.last_flush;
     let mut replacement = CacheState::default();
     load_pack_bytes(&mut replacement, bytes).expect("new cache pack must be structurally valid");
     replacement.initialized = initialized;
+    replacement.last_flush = last_flush;
     replacement.pack_exists = true;
     *state = replacement;
 }
@@ -1017,6 +1135,37 @@ mod tests {
         assert_eq!(state.values, original_values);
         assert_eq!(state.index, original_index);
         assert_eq!(state.pack_exists, original_pack_exists);
+    }
+
+    #[test]
+    fn pending_entries_are_written_together_and_read_back() {
+        for existing in [false, true] {
+            let (_dir, path) = temp_pack_path("pending");
+            let mut state = CacheState::default();
+            let writable = CacheMode::Writable;
+            if existing {
+                store_entry_at_path_with_max(&mut state, &path, 4096, writable, 1, b"one");
+            }
+            state.pending = vec![(2, b"two".to_vec()), (3, b"three".to_vec())];
+            assert_eq!(
+                flush_pending(&mut state, &path, 4096, writable),
+                PutResult::Stored
+            );
+            assert!(state.pending.is_empty());
+
+            let mut reopened = CacheState::default();
+            assert!(load_pack_from_path_with_max(
+                &mut reopened,
+                &path,
+                4096,
+                writable
+            ));
+            assert_eq!(reopened.index.len(), 2 + usize::from(existing));
+            for loaded in [&state, &reopened] {
+                assert_cached_bytes(loaded, 2, b"two");
+                assert_cached_bytes(loaded, 3, b"three");
+            }
+        }
     }
 
     #[test]

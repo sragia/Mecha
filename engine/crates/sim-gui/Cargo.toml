@@ -62,6 +62,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor"] }
 
 [target.'cfg(windows)'.dependencies]
+mimalloc = { version = "0.1.52", default-features = false }
 winapi = { version = "0.3", features = ["libloaderapi", "wingdi", "winuser"] }
 
 [build-dependencies]

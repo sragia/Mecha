@@ -10,6 +10,7 @@ use rilua::Val;
 use rilua::vm::closure::RustFn;
 use rilua::vm::state::LuaState;
 use rilua::{Function, LuaApiMut};
+use std::borrow::Cow;
 use std::cell::{Ref, RefMut};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -161,16 +162,27 @@ impl<'a> LoaderEnv<'a> {
     }
 
     fn exec_chunk(&self, code: &str, use_loading_environment: bool) -> Result<()> {
+        let (code, frame_ids) = frame_ids_as_arguments(code, 0);
+        let code = if frame_ids.is_empty() {
+            code
+        } else {
+            format!("local __args = ...; {code}").into()
+        };
         self.with_state(|state| {
-            let func = Self::load_dynamic_chunk_without_slots(state, code, "loader-exec")?;
+            let func = Self::load_dynamic_chunk_without_slots(state, &code, "loader-exec")?;
             if use_loading_environment {
                 self.apply_generated_chunk_environment(state, &func)?;
             }
             stamp_load_source(state, &func)?;
+            let args = if frame_ids.is_empty() {
+                Vec::new()
+            } else {
+                vec![create_generated_args_table(state, &[], &frame_ids)?]
+            };
             crate::lua_api::script_helpers::call_void_function_state(
                 state,
                 Val::Function(func.gc_ref()),
-                &[],
+                &args,
             )
             .map_err(crate::Error::Other)
         })
@@ -181,6 +193,11 @@ impl<'a> LoaderEnv<'a> {
         code: &str,
         args: &[GeneratedChunkArg],
     ) -> Result<Vec<Val>> {
+        let positional = args
+            .iter()
+            .filter(|arg| !matches!(arg, GeneratedChunkArg::NativeFunction { .. }))
+            .count();
+        let (code, frame_ids) = frame_ids_as_arguments(code, positional);
         self.with_state(|state| {
             // Generated code reads its arguments through the `__args` local, so no
             // statement starts with `(`, which Lua 5.1 can reject as ambiguous.
@@ -196,17 +213,21 @@ impl<'a> LoaderEnv<'a> {
             let func = Self::load_dynamic_chunk_without_slots(state, &source, "loader-exec")?;
             self.apply_generated_chunk_environment(state, &func)?;
             stamp_load_source(state, &func)?;
-            let values = Self::generated_values(state, args)?;
+            let values = Self::generated_values(state, args, &frame_ids)?;
             call_function_state_multi(state, Val::Function(func.gc_ref()), &values)
                 .map_err(|error| crate::Error::Other(error.to_string()))
         })
     }
 
-    fn generated_values(state: &mut LuaState, args: &[GeneratedChunkArg]) -> Result<[Val; 4]> {
-        let args = if args.is_empty() {
+    fn generated_values(
+        state: &mut LuaState,
+        args: &[GeneratedChunkArg],
+        frame_ids: &[f64],
+    ) -> Result<[Val; 4]> {
+        let args = if args.is_empty() && frame_ids.is_empty() {
             Val::Nil
         } else {
-            create_generated_args_table(state, args)?
+            create_generated_args_table(state, args, frame_ids)?
         };
         let [evaluate, accept, set_binding] =
             super::globals::loader_script_bindings::xml_helper_values(state);
@@ -272,12 +293,57 @@ impl<'a> LoaderEnv<'a> {
     }
 }
 
-fn create_generated_args_table(state: &mut LuaState, args: &[GeneratedChunkArg]) -> Result<Val> {
+/// Replace the frame IDs in generated code with arguments, numbered after `positional`
+/// others. Frame IDs differ in every load, so with them in the text no reload would find
+/// its chunks in the bytecode cache.
+fn frame_ids_as_arguments(code: &str, positional: usize) -> (Cow<'_, str>, Vec<f64>) {
+    const REFERENCE: &str = "__rilua_frame_refs[";
+    let mut ids: Vec<f64> = Vec::new();
+    let mut result = String::new();
+    let mut copied = 0;
+    for (start, _) in code.match_indices(REFERENCE) {
+        let start = start + REFERENCE.len();
+        let Some(length) = code[start..].find(']') else {
+            break;
+        };
+        // An index that is already an argument is not a number.
+        let Ok(id) = code[start..start + length].parse::<u64>() else {
+            continue;
+        };
+        let id = id as f64;
+        let index = ids
+            .iter()
+            .position(|known| *known == id)
+            .unwrap_or_else(|| {
+                ids.push(id);
+                ids.len() - 1
+            });
+        result.push_str(&code[copied..start]);
+        result.push_str(&format!("__args[{}]", positional + index + 1));
+        copied = start + length;
+    }
+    if ids.is_empty() {
+        return (code.into(), ids);
+    }
+    result.push_str(&code[copied..]);
+    (result.into(), ids)
+}
+
+fn create_generated_args_table(
+    state: &mut LuaState,
+    args: &[GeneratedChunkArg],
+    frame_ids: &[f64],
+) -> Result<Val> {
+    let size = args.len() + frame_ids.len();
     let table_ref = state
         .gc
-        .alloc_table(rilua::vm::table::Table::with_sizes(args.len(), 1));
+        .alloc_table(rilua::vm::table::Table::with_sizes(size, 1));
     let mut positional_index = 0;
-    for arg in args {
+    let frame_ids: Vec<_> = frame_ids
+        .iter()
+        .map(|id| GeneratedChunkArg::Number(*id))
+        .collect();
+    for arg in args.iter().chain(&frame_ids) {
         let value = match arg {
             GeneratedChunkArg::String(text) => create_string(state, text),
             GeneratedChunkArg::Number(number) => Val::Num(*number),
@@ -358,4 +424,21 @@ fn addon_table_values(state: &LuaState, table: Val) -> [Val; 4] {
         values.get(2).copied().unwrap_or(Val::Nil),
         values.get(3).copied().unwrap_or(Val::Nil),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_ids_as_arguments;
+
+    #[test]
+    fn frame_ids_leave_the_text_of_generated_code() {
+        let code = "local a = r.__rilua_frame_refs[12] r.__rilua_frame_refs[__args[1]]:B(r.__rilua_frame_refs[7], r.__rilua_frame_refs[12])";
+        let (text, ids) = frame_ids_as_arguments(code, 1);
+        assert_eq!(
+            text,
+            "local a = r.__rilua_frame_refs[__args[2]] r.__rilua_frame_refs[__args[1]]:B(r.__rilua_frame_refs[__args[3]], r.__rilua_frame_refs[__args[2]])"
+        );
+        assert_eq!(ids, [12.0, 7.0]);
+        assert!(frame_ids_as_arguments("return 1", 0).1.is_empty());
+    }
 }

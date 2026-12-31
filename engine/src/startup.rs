@@ -306,6 +306,7 @@ pub fn fire_startup_events_for_screen(env: &WowLuaEnv, screen: ScreenKind) {
             fire_glue_startup_events(env, screen)
         }
     }
+    crate::loader::bytecode_cache::flush();
 }
 
 /// Run the startup events of the asked screen and close the warning that covers it.
@@ -366,6 +367,7 @@ pub fn fire_startup_events_headless(env: &WowLuaEnv) {
         fire_world_enter_sequence(env)
     });
     time_startup_step(env, "post-login events", || fire_post_login_events(env));
+    crate::loader::bytecode_cache::flush();
 }
 
 fn time_startup_step(env: &WowLuaEnv, label: &str, step: impl FnOnce()) {

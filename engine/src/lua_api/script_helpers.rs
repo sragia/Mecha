@@ -57,7 +57,6 @@ pub(crate) fn load_constant_factory(
     chunk_name: &str,
 ) -> rilua::LuaResult<rilua::Function> {
     use crate::lua_api::methods::{table_get_static, table_set_static};
-    use rilua::vm::closure::{Closure, LuaClosure, Upvalue};
 
     let sources = find_or_create_factory_sources(state, chunk_name);
     let anchor = match table_get_static(state, sources, source) {
@@ -68,6 +67,36 @@ pub(crate) fn load_constant_factory(
             function.gc_ref()
         }
     };
+    instantiate_anchor(state, anchor)
+}
+
+/// The same for a chunk that is generated while the program runs. `chunk_name` holds the
+/// hash of its text. A load uses each of its generated chunks about five times.
+pub(crate) fn load_generated_prototype<E>(
+    state: &mut LuaState,
+    chunk_name: &str,
+    load: impl FnOnce(&mut LuaState) -> Result<rilua::Function, E>,
+) -> Result<rilua::LuaResult<rilua::Function>, E> {
+    use crate::lua_api::methods::{registry_table_or_create, table_get, table_set};
+
+    let cache = registry_table_or_create(state, "__wow_generated_prototypes");
+    let anchor = match table_get(state, cache, chunk_name) {
+        Val::Function(function) => function,
+        _ => {
+            let function = load(state)?;
+            table_set(state, cache, chunk_name, Val::Function(function.gc_ref()));
+            function.gc_ref()
+        }
+    };
+    Ok(instantiate_anchor(state, anchor))
+}
+
+fn instantiate_anchor(
+    state: &mut LuaState,
+    anchor: rilua::vm::gc::arena::GcRef<rilua::vm::closure::Closure>,
+) -> rilua::LuaResult<rilua::Function> {
+    use rilua::vm::closure::{Closure, LuaClosure, Upvalue};
+
     let proto = match state.gc.closures.get(anchor) {
         Some(Closure::Lua(closure)) => closure.proto.clone(),
         _ => {
